@@ -75,8 +75,29 @@
 
   &::placeholder { color: var(--fl-text-faint); }
   &:hover:not(:disabled) { border-color: var(--fl-border-strong); }
-  &:focus { outline: none; border-color: var(--fl-focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fl-focus) 18%, transparent); }
+  &:focus-visible {
+    outline: 2px solid transparent;
+    border-color: var(--fl-focus);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--fl-focus) 20%, transparent);
+  }
+  &[aria-invalid='true'] {
+    border-color: var(--fl-danger);
+    &:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--fl-danger) 20%, transparent); }
+  }
   &:disabled { opacity: 0.55; cursor: not-allowed; }
+}
+
+.fl-input--sm, .fl-select--sm {
+  height: var(--fl-control-sm);
+  padding: 0 8px;
+  font-size: 0.8rem;
+}
+
+.fl-skeleton {
+  display: inline-block;
+  background: linear-gradient(90deg, var(--fl-bg-subtle) 25%, var(--fl-bg-hover) 50%, var(--fl-bg-subtle) 75%);
+  background-size: 200% 100%;
+  animation: fl-shimmer 1.6s linear infinite;
 }
 
 .fl-textarea {
@@ -252,7 +273,8 @@
     font-weight: 520;
     cursor: pointer;
     transition: background 0.14s, color 0.14s, box-shadow 0.14s;
-    &:hover:not([aria-pressed='true']) { color: var(--fl-text); }
+    &:hover:not([aria-checked='true']):not([aria-pressed='true']) { color: var(--fl-text); }
+    &[aria-checked='true'],
     &[aria-pressed='true'] {
       background: var(--fl-bg-elevated);
       color: var(--fl-text);
@@ -451,10 +473,22 @@
 
 // Toast theme integration
 [data-sonner-toaster].fl-toaster [data-sonner-toast] {
-  background: var(--fl-bg-elevated) !important;
-  color: var(--fl-text) !important;
-  border: 1px solid var(--fl-border) !important;
-  border-radius: var(--fl-radius) !important;
-  box-shadow: var(--fl-shadow-lg) !important;
-  font-family: var(--fl-font) !important;
+  background: var(--fl-bg-elevated);
+  color: var(--fl-text);
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius);
+  box-shadow: var(--fl-shadow-lg);
+  font-family: var(--fl-font);
+}
+
+[data-sonner-toaster].fl-toaster [data-sonner-toast][data-type='success'] {
+  border-color: color-mix(in srgb, var(--fl-success) 38%, var(--fl-border));
+}
+
+[data-sonner-toaster].fl-toaster [data-sonner-toast][data-type='error'] {
+  border-color: color-mix(in srgb, var(--fl-danger) 42%, var(--fl-border));
+}
+
+[data-sonner-toaster].fl-toaster [data-sonner-toast][data-type='warning'] {
+  border-color: color-mix(in srgb, var(--fl-warning) 42%, var(--fl-border));
 }

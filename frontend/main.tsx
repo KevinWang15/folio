@@ -4,16 +4,34 @@ import { App } from './App.tsx'
 import { hasActivePluginsFlag, isSafeModeUrl, setPluginHostMeta } from './plugins/registry.ts'
 import type { StockCssDecision } from './plugins/types.ts'
 
+function ensurePluginsPageFallbackStyles(): void {
+  if (document.getElementById('fl-plugins-rescue-css')) return
+  const style = document.createElement('style')
+  style.id = 'fl-plugins-rescue-css'
+  style.textContent = `
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #18181b; }
+    .fl-page { padding: 24px; max-width: 960px; margin: 0 auto; }
+    .fl-card { border: 1px solid #d4d4d8; border-radius: 8px; padding: 14px; margin-bottom: 12px; }
+    .fl-btn { padding: 6px 12px; border: 1px solid #a1a1aa; border-radius: 6px; background: #f4f4f5; cursor: pointer; }
+  `
+  document.head.appendChild(style)
+}
+
 async function loadStockCss(decision: StockCssDecision): Promise<void> {
   const loads: Array<Promise<unknown>> = []
   if (decision.fonts) {
     loads.push(
-      import('@fontsource-variable/inter'),
+      import('@fontsource-variable/inter/opsz.css'),
       import('@fontsource-variable/jetbrains-mono'),
     )
   }
   if (decision.app) {
     loads.push(import('./styles/index.scss'))
+  } else {
+    ensurePluginsPageFallbackStyles()
+  }
+  if (decision.markdown) {
+    loads.push(import('markora-extension-components/styles.css'))
   }
   await Promise.all(loads)
 }
@@ -24,8 +42,14 @@ async function start() {
     await loadStockCss({ app: true, fonts: true, markdown: true })
     setPluginHostMeta({ booted: true, safeMode: false })
   } else {
-    const { bootActivePlugins } = await import('./plugins/runtime.ts')
-    await bootActivePlugins(loadStockCss)
+    try {
+      const { bootActivePlugins } = await import('./plugins/runtime.ts')
+      await bootActivePlugins(loadStockCss)
+    } catch (err) {
+      console.error('Plugin boot failed; falling back to stock assets:', err)
+      await loadStockCss({ app: true, fonts: true, markdown: true })
+      setPluginHostMeta({ booted: true, safeMode: true })
+    }
   }
 
   createRoot(document.getElementById('root')!).render(

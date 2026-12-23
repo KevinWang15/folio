@@ -1,9 +1,11 @@
-import type { ReactNode } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+import { useEffect, useState, type ReactNode } from 'react'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
 import { Toaster } from 'sonner'
+import { onAppUpdate } from './api.ts'
 import { FolioAssistantProvider } from './assistant/FolioAssistant.tsx'
 import { AccessPage } from './pages/AccessPage.tsx'
 import { AskPage } from './pages/AskPage.tsx'
+import { AuditPage } from './pages/AuditPage.tsx'
 import { DocumentPage } from './pages/DocumentPage.tsx'
 import { GroupsPage } from './pages/GroupsPage.tsx'
 import { HomePage } from './pages/HomePage.tsx'
@@ -16,34 +18,75 @@ import { SpacePage } from './pages/SpacePage.tsx'
 import { useHookValue } from './plugins/registry.ts'
 import type { RouteDefinition } from './plugins/types.ts'
 import { SessionProvider, useSession } from './session/SessionProvider.tsx'
+import { Alert, Button, ConfirmHost } from './ui/index.ts'
 import { WorkspaceProvider } from './workspace/WorkspaceProvider.tsx'
 
 function RequireAuth({ children }: { children: ReactNode }) {
-  const { loading, session } = useSession()
+  const { loading, loadError, session, refresh } = useSession()
+  const location = useLocation()
+
   if (loading) {
     return (
       <div style={{ display: 'grid', placeItems: 'center', minHeight: '100dvh' }}>
-        <span className="fl-spinner fl-spinner--lg" />
+        <span className="fl-spinner fl-spinner--lg" aria-label="Loading session" />
       </div>
     )
   }
-  if (!session?.user) return <Navigate to="/login" replace />
+
+  if (loadError) {
+    return (
+      <main className="fl-auth-page">
+        <div className="fl-auth-page__card">
+          <h1 style={{ fontSize: '1.2rem' }}>Could not reach Folio</h1>
+          <Alert tone="danger">{loadError}</Alert>
+          <Button variant="primary" icon="refresh" onClick={() => void refresh()}>
+            Retry connection
+          </Button>
+        </div>
+      </main>
+    )
+  }
+
+  if (!session?.user) {
+    const dest = `${location.pathname}${location.search}`
+    const loginUrl = dest && dest !== '/' ? `/login?returnTo=${encodeURIComponent(dest)}` : '/login'
+    return <Navigate to={loginUrl} replace />
+  }
+
   return <>{children}</>
+}
+
+function UpdateBanner() {
+  const [updateAvailable, setUpdateAvailable] = useState(false)
+
+  useEffect(() => onAppUpdate(() => setUpdateAvailable(true)), [])
+
+  if (!updateAvailable) return null
+  return (
+    <div className="fl-update-banner" role="status">
+      <span>A new version of Folio has been deployed.</span>
+      <Button size="sm" variant="primary" icon="refresh" onClick={() => window.location.reload()}>
+        Reload
+      </Button>
+    </div>
+  )
 }
 
 function AppRoutes() {
   const baseRoutes: RouteDefinition[] = [
     { path: '/login', element: <LoginPage /> },
     { path: '/s/:token', element: <SharedDocPage /> },
+    // Intentionally outside RequireAuth so a broken client plugin can always be rescued at /plugins
+    { path: '/plugins', element: <PluginsPage /> },
     { path: '/', element: <RequireAuth><HomePage /></RequireAuth> },
     { path: '/spaces/:id', element: <RequireAuth><SpacePage /></RequireAuth> },
     { path: '/docs/:id', element: <RequireAuth><DocumentPage /></RequireAuth> },
     { path: '/ask', element: <RequireAuth><AskPage /></RequireAuth> },
     { path: '/settings', element: <RequireAuth><SettingsPage /></RequireAuth> },
-    { path: '/plugins', element: <RequireAuth><PluginsPage /></RequireAuth> },
     { path: '/admin/access', element: <RequireAuth><AccessPage /></RequireAuth> },
     { path: '/admin/org', element: <RequireAuth><OrgPage /></RequireAuth> },
     { path: '/admin/groups', element: <RequireAuth><GroupsPage /></RequireAuth> },
+    { path: '/admin/audit', element: <RequireAuth><AuditPage /></RequireAuth> },
   ]
 
   const routes = useHookValue('router.routes', baseRoutes, items => items)
@@ -64,8 +107,10 @@ export function App() {
       <SessionProvider>
         <WorkspaceProvider>
           <FolioAssistantProvider>
+            <UpdateBanner />
             <AppRoutes />
-            <Toaster className="fl-toaster" position="bottom-right" richColors />
+            <ConfirmHost />
+            <Toaster className="fl-toaster" position="bottom-right" closeButton />
           </FolioAssistantProvider>
         </WorkspaceProvider>
       </SessionProvider>

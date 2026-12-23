@@ -1,93 +1,166 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
+import { CHANGE_PASSWORD_PATH, PASSWORD_LOGIN_LIMITS } from '#shared/session.ts'
 import {
   TOKEN_RESOURCES,
   TOKENS_PATH,
   tokenPath,
+  tokenRegeneratePath,
   type CreatedTokenResponse,
   type TokenPermissions,
   type TokenSummary,
 } from '#shared/tokens.ts'
-import { api } from '../api.ts'
-import { ACCENTS, getStoredAccent, getStoredTheme, switchAccent, switchTheme, type AccentName, type ThemeMode } from '../lib/theme.ts'
-import { formatDateTime } from '../lib/utils.ts'
-import { Alert, Badge, Button, CopyButton, Field } from '../ui/index.ts'
+import { api, ApiError } from '../api.ts'
+import { useAskHost } from '../assistant/askHost.ts'
+import { useAiKeyStore } from '../assistant/keyStore.ts'
+import { ACCENTS, switchAccent, switchTheme, useAccent, useTheme } from '../lib/theme.ts'
+import { formatDateTime, formatRelativeTime } from '../lib/utils.ts'
+import { useSession } from '../session/SessionProvider.tsx'
+import { Alert, Badge, Button, confirm, CopyButton, Field, Modal } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
 export function SettingsPage() {
-  const [theme, setTheme] = useState<ThemeMode>(getStoredTheme)
-  const [accent, setAccent] = useState<AccentName>(getStoredAccent)
+  const { session, canGlobal } = useSession()
+  const askHost = useAskHost()
+  const { controller: aiKeyController, state: aiKeyState } = useAiKeyStore()
+  const theme = useTheme()
+  const accent = useAccent()
 
-  // AI BYOK config
-  const [aiUrl, setAiUrl] = useState('https://api.openai.com/v1')
-  const [aiKey, setAiKey] = useState('')
-  const [aiModel, setAiModel] = useState('gpt-4o-mini')
-  const [savingAi, setSavingAi] = useState(false)
+  const canUseAi = canGlobal('ai.use')
+  const canReadTokens = canGlobal('token.read')
+  const canWriteTokens = canGlobal('token.write')
 
-  // Personal Access Tokens
+  // Password change state
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [pwBusy, setPwBusy] = useState(false)
+  const [pwError, setPwError] = useState<string | null>(null)
+
+  // Personal Access Tokens state
   const [tokens, setTokens] = useState<TokenSummary[]>([])
+  const [tokenError, setTokenError] = useState<string | null>(null)
   const [tokenName, setTokenName] = useState('')
+  const [tokenDesc, setTokenDesc] = useState('')
+  const [tokenExpiry, setTokenExpiry] = useState<'7' | '30' | '90' | '365' | 'never'>('90')
   const [tokenPerms, setTokenPerms] = useState<TokenPermissions>({ docs: 'write', spaces: 'read', comments: 'write', versions: 'write' })
   const [createdSecret, setCreatedSecret] = useState<string | null>(null)
 
-  const loadAll = useCallback(async () => {
-    const [settings, tokRes] = await Promise.all([
-      api<{ aiConfig?: { apiUrl?: string; apiKey?: string; model?: string } | null }>('/api/settings').catch(() => null),
-      api<{ tokens: TokenSummary[] }>(TOKENS_PATH).catch(() => ({ tokens: [] })),
-    ])
-    if (settings?.aiConfig) {
-      if (settings.aiConfig.apiUrl) setAiUrl(settings.aiConfig.apiUrl)
-      if (settings.aiConfig.apiKey) setAiKey(settings.aiConfig.apiKey)
-      if (settings.aiConfig.model) setAiModel(settings.aiConfig.model)
-    }
-    setTokens(tokRes.tokens)
+  // Edit Token modal
+  const [editingToken, setEditingToken] = useState<TokenSummary | null>(null)
+  const [editTokenName, setEditTokenName] = useState('')
+  const [editTokenDesc, setEditTokenDesc] = useState('')
+  const [editTokenPerms, setEditTokenPerms] = useState<TokenPermissions>({})
+  const [editTokenError, setEditTokenError] = useState<string | null>(null)
+
+  useEffect(() => {
+    document.title = 'Settings — Folio'
   }, [])
 
   useEffect(() => {
-    let active = true
-    void Promise.resolve().then(() => { if (active) void loadAll() })
-    return () => { active = false }
-  }, [loadAll])
+    if (canUseAi) aiKeyController.start(true)
+  }, [aiKeyController, canUseAi])
 
-  const saveAiConfig = async () => {
-    setSavingAi(true)
+  const loadTokens = useCallback(async () => {
+    if (!canReadTokens) return
+    setTokenError(null)
     try {
-      await api('/api/settings', {
-        method: 'PATCH',
-        body: {
-          aiConfig: aiKey.trim()
-            ? { apiUrl: aiUrl.trim(), apiKey: aiKey.trim(), model: aiModel.trim() }
-            : null,
-        },
-      })
-      toast.success('AI provider settings saved')
+      const tokRes = await api<{ tokens: TokenSummary[] }>(TOKENS_PATH)
+      setTokens(tokRes.tokens)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to save AI settings')
+      setTokenError(err instanceof ApiError ? err.message : 'Could not load personal access tokens.')
+    }
+  }, [canReadTokens])
+
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => { if (active) void loadTokens() })
+    return () => { active = false }
+  }, [loadTokens])
+
+  const submitPasswordChange = async (e: FormEvent) => {
+    e.preventDefault()
+    setPwError(null)
+    if (newPassword.length < PASSWORD_LOGIN_LIMITS.passwordMin) {
+      setPwError(`New password must be at least ${PASSWORD_LOGIN_LIMITS.passwordMin} characters.`)
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError('New password and confirmation do not match.')
+      return
+    }
+    setPwBusy(true)
+    try {
+      await api(CHANGE_PASSWORD_PATH, {
+        method: 'POST',
+        body: { currentPassword, newPassword },
+      })
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+      toast.success('Password updated')
+    } catch (err) {
+      setPwError(err instanceof ApiError ? err.message : 'Failed to update password.')
     } finally {
-      setSavingAi(false)
+      setPwBusy(false)
     }
   }
 
   const createToken = async () => {
     if (!tokenName.trim()) return
+    if (Object.keys(tokenPerms).length === 0) {
+      setTokenError('Select at least one resource permission for the token.')
+      return
+    }
+    setTokenError(null)
     try {
       const res = await api<CreatedTokenResponse>(TOKENS_PATH, {
         method: 'POST',
-        body: { name: tokenName.trim(), permissions: tokenPerms, expiresInDays: 90 },
+        body: {
+          name: tokenName.trim(),
+          ...(tokenDesc.trim() && { description: tokenDesc.trim() }),
+          permissions: tokenPerms,
+          expiresInDays: tokenExpiry === 'never' ? null : Number(tokenExpiry),
+        },
       })
       setCreatedSecret(res.secret)
       setTokenName('')
+      setTokenDesc('')
       toast.success('Personal access token created')
-      await loadAll()
+      await loadTokens()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to create token')
+      setTokenError(err instanceof ApiError ? err.message : 'Failed to create token.')
+    }
+  }
+
+  const saveTokenEdit = async () => {
+    if (!editingToken || !editTokenName.trim()) return
+    if (Object.keys(editTokenPerms).length === 0) {
+      setEditTokenError('Select at least one resource permission.')
+      return
+    }
+    setEditTokenError(null)
+    try {
+      await api(tokenPath(editingToken.id), {
+        method: 'PATCH',
+        body: {
+          name: editTokenName.trim(),
+          description: editTokenDesc.trim() || null,
+          permissions: editTokenPerms,
+        },
+      })
+      setEditingToken(null)
+      toast.success('Token updated')
+      await loadTokens()
+    } catch (err) {
+      setEditTokenError(err instanceof ApiError ? err.message : 'Could not update token.')
     }
   }
 
   return (
     <AppFrame topbarLeft={<strong>Settings</strong>}>
       <div className="fl-page">
-        <div className="fl-page__inner" style={{ maxWidth: 820 }}>
+        <div className="fl-page__inner" style={{ maxWidth: 840 }}>
           {/* Appearance */}
           <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <h2>Appearance</h2>
@@ -97,7 +170,6 @@ export function SettingsPage() {
                   key={mode}
                   variant={theme === mode ? 'primary' : 'default'}
                   onClick={e => {
-                    setTheme(mode)
                     switchTheme(mode, { x: e.clientX, y: e.clientY })
                     void api('/api/settings', { method: 'PATCH', body: { theme: mode } }).catch(() => undefined)
                   }}
@@ -112,12 +184,12 @@ export function SettingsPage() {
                   key={item.id}
                   type="button"
                   className="fl-swatch"
+                  data-fl-accent={item.id}
                   title={item.label}
+                  aria-label={item.label}
                   aria-pressed={accent === item.id}
-                  style={{ background: item.color }}
-                  onClick={() => {
-                    setAccent(item.id)
-                    switchAccent(item.id)
+                  onClick={e => {
+                    switchAccent(item.id, { x: e.clientX, y: e.clientY })
                     void api('/api/settings', { method: 'PATCH', body: { accent: item.id } }).catch(() => undefined)
                   }}
                 />
@@ -125,119 +197,353 @@ export function SettingsPage() {
             </div>
           </section>
 
-          {/* AI Provider (BYOK) */}
-          <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div>
-              <h2>AI Assistant &amp; Copilot (BYOK)</h2>
-              <p className="fl-muted fl-small">
-                Configure any OpenAI-compatible endpoint (OpenAI, Ollama, LiteLLM, corporate gateway) for Ask AI &amp; Inline Copilot.
-              </p>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <Field label="OpenAI-compatible Base URL">
-                <input className="fl-input" value={aiUrl} onChange={e => setAiUrl(e.target.value)} placeholder="https://api.openai.com/v1" />
-              </Field>
-              <Field label="Model ID">
-                <input className="fl-input" value={aiModel} onChange={e => setAiModel(e.target.value)} placeholder="gpt-4o-mini" />
-              </Field>
-            </div>
-            <Field label="API Key">
-              <input className="fl-input" type="password" value={aiKey} onChange={e => setAiKey(e.target.value)} placeholder="sk-..." />
-            </Field>
-            <div>
-              <Button variant="primary" busy={savingAi} onClick={() => void saveAiConfig()}>Save AI Configuration</Button>
-            </div>
-          </section>
+          {/* Browser-Direct AI Connection */}
+          {canUseAi && (
+            <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+                <div>
+                  <h2>AI Assistant &amp; Inline Copilot</h2>
+                  <p className="fl-muted fl-small">
+                    Your browser connects directly to your configured OpenAI-compatible provider or gateway. Folio never proxies LLM calls.
+                  </p>
+                </div>
+                <Badge tone={aiKeyState.status === 'ready' ? 'success' : aiKeyState.status === 'failed' ? 'danger' : 'neutral'}>
+                  {aiKeyState.status === 'ready'
+                    ? 'Connected'
+                    : aiKeyState.status === 'loading'
+                      ? 'Checking…'
+                      : aiKeyState.status === 'failed'
+                        ? 'Needs attention'
+                        : 'Not configured'}
+                </Badge>
+              </div>
 
-          {/* Personal Access Tokens & MCP */}
-          <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div>
-              <h2>Personal Access Tokens &amp; MCP Server</h2>
-              <p className="fl-muted fl-small">
-                Generate scoped <code>flpat_</code> tokens for REST automation or connecting AI coding agents to Folio&apos;s MCP endpoint at <code>{window.location.origin}/mcp</code>.
-              </p>
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input className="fl-input" placeholder="Token label (e.g. Coding Agent MCP)" value={tokenName} onChange={e => setTokenName(e.target.value)} />
-              <Button variant="primary" icon="key" disabled={!tokenName.trim()} onClick={() => void createToken()}>Generate Token</Button>
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              {TOKEN_RESOURCES.map(res => (
-                <label key={res} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.8rem' }}>
-                  <span>{res}:</span>
-                  <select
-                    className="fl-select"
-                    style={{ height: 24, width: 'auto', fontSize: '0.76rem', padding: '0 6px' }}
-                    value={tokenPerms[res] ?? 'none'}
-                    onChange={e => {
-                      const val = e.target.value
-                      setTokenPerms(prev => {
-                        const next = { ...prev }
-                        if (val === 'none') delete next[res]
-                        else next[res] = val as 'read' | 'write'
-                        return next
+              {aiKeyState.status === 'ready' && (
+                <div className="fl-small" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div><strong>Endpoint:</strong> <code>{aiKeyState.key.baseUrl}</code></div>
+                  <div><strong>Model:</strong> <code>{aiKeyState.key.model}</code></div>
+                  <div className="fl-faint">Updated {formatRelativeTime(aiKeyState.key.updatedAt)}</div>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <Button variant="primary" icon="sparkles" onClick={() => askHost.openFloating({ page: 'settings' })}>
+                  {aiKeyState.status === 'ready' ? 'Manage AI Connection' : 'Connect AI Provider'}
+                </Button>
+                {aiKeyState.status === 'ready' && (
+                  <Button
+                    variant="danger"
+                    onClick={async () => {
+                      const ok = await confirm({
+                        title: 'Disconnect AI provider',
+                        message: 'Remove your saved AI API key from Folio?',
+                        confirmLabel: 'Disconnect',
+                        tone: 'danger',
                       })
+                      if (!ok) return
+                      await aiKeyController.remove()
+                      toast.success('AI provider disconnected')
                     }}
                   >
-                    <option value="none">None</option>
-                    <option value="read">Read</option>
-                    <option value="write">Write</option>
-                  </select>
-                </label>
-              ))}
-            </div>
+                    Disconnect
+                  </Button>
+                )}
+              </div>
+            </section>
+          )}
 
-            {createdSecret && (
-              <Alert tone="info">
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <strong>Copy your new token now (it will not be shown again):</strong>
-                  <code style={{ wordBreak: 'break-all' }}>{createdSecret}</code>
-                  <div><CopyButton value={createdSecret} label="Copy secret" /></div>
+          {/* Account Password */}
+          {session?.user && !session.impersonator && (
+            <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div>
+                <h2>Account Password</h2>
+                <p className="fl-muted fl-small">
+                  Update your local sign-in password. Accounts that sign in exclusively via SSO do not require a local password.
+                </p>
+              </div>
+              {pwError && <Alert tone="danger">{pwError}</Alert>}
+              <form onSubmit={submitPasswordChange} style={{ display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 420 }}>
+                <Field label="Current password">
+                  <input
+                    className="fl-input"
+                    type="password"
+                    autoComplete="current-password"
+                    value={currentPassword}
+                    onChange={e => setCurrentPassword(e.target.value)}
+                    required
+                  />
+                </Field>
+                <Field label="New password" hint={`At least ${PASSWORD_LOGIN_LIMITS.passwordMin} characters.`}>
+                  <input
+                    className="fl-input"
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={PASSWORD_LOGIN_LIMITS.passwordMin}
+                    value={newPassword}
+                    onChange={e => setNewPassword(e.target.value)}
+                    required
+                  />
+                </Field>
+                <Field label="Confirm new password">
+                  <input
+                    className="fl-input"
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={PASSWORD_LOGIN_LIMITS.passwordMin}
+                    value={confirmPassword}
+                    onChange={e => setConfirmPassword(e.target.value)}
+                    required
+                  />
+                </Field>
+                <div>
+                  <Button type="submit" variant="primary" busy={pwBusy}>Update Password</Button>
                 </div>
-              </Alert>
-            )}
+              </form>
+            </section>
+          )}
 
-            <div className="fl-table-wrap">
-              <table className="fl-table">
-                <thead>
-                  <tr><th>Name</th><th>Prefix</th><th>Scopes</th><th>Expires</th><th style={{ width: 80 }}>Action</th></tr>
-                </thead>
-                <tbody>
-                  {tokens.length === 0 ? (
-                    <tr><td colSpan={5} className="fl-muted">No personal access tokens issued.</td></tr>
-                  ) : (
-                    tokens.map(tok => (
-                      <tr key={tok.id}>
-                        <td><strong>{tok.name}</strong></td>
-                        <td><code>{tok.prefix}…</code></td>
-                        <td>
-                          {Object.entries(tok.permissions).map(([k, v]) => (
-                            <Badge key={k} tone="accent" className="fl-small">{k}:{v}</Badge>
-                          ))}
-                        </td>
-                        <td className="fl-small">{tok.expiresAt ? formatDateTime(tok.expiresAt) : 'Never'}</td>
-                        <td>
-                          <Button
-                            size="sm"
-                            variant="danger"
-                            onClick={async () => {
-                              await api(tokenPath(tok.id), { method: 'DELETE' })
-                              toast.success('Token revoked')
-                              await loadAll()
-                            }}
-                          >
-                            Revoke
-                          </Button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          {/* Personal Access Tokens & MCP */}
+          {canReadTokens && (
+            <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div>
+                <h2>Personal Access Tokens &amp; MCP Server</h2>
+                <p className="fl-muted fl-small">
+                  Generate scoped <code>flpat_</code> tokens for REST automation or connecting AI coding agents to Folio&apos;s MCP endpoint at <code>{window.location.origin}/mcp</code>.
+                </p>
+              </div>
+
+              {tokenError && <Alert tone="danger">{tokenError}</Alert>}
+
+              {canWriteTokens && (
+                <>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 130px auto', gap: 8, alignItems: 'end' }}>
+                    <Field label="Token label">
+                      <input
+                        className="fl-input"
+                        placeholder="e.g. Coding Agent MCP"
+                        value={tokenName}
+                        onChange={e => setTokenName(e.target.value)}
+                      />
+                    </Field>
+                    <Field label="Description (optional)">
+                      <input
+                        className="fl-input"
+                        placeholder="What uses this token?"
+                        value={tokenDesc}
+                        onChange={e => setTokenDesc(e.target.value)}
+                      />
+                    </Field>
+                    <Field label="Expires">
+                      <select
+                        className="fl-select"
+                        value={tokenExpiry}
+                        onChange={e => setTokenExpiry(e.target.value as typeof tokenExpiry)}
+                      >
+                        <option value="7">7 days</option>
+                        <option value="30">30 days</option>
+                        <option value="90">90 days</option>
+                        <option value="365">1 year</option>
+                        <option value="never">Never</option>
+                      </select>
+                    </Field>
+                    <Button variant="primary" icon="key" disabled={!tokenName.trim()} onClick={() => void createToken()}>
+                      Generate
+                    </Button>
+                  </div>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {TOKEN_RESOURCES.map(res => (
+                      <label key={res} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.8rem' }}>
+                        <span>{res}:</span>
+                        <select
+                          className="fl-select fl-select--sm"
+                          style={{ width: 'auto' }}
+                          value={tokenPerms[res] ?? 'none'}
+                          onChange={e => {
+                            const val = e.target.value
+                            setTokenPerms(prev => {
+                              const next = { ...prev }
+                              if (val === 'none') delete next[res]
+                              else next[res] = val as 'read' | 'write'
+                              return next
+                            })
+                          }}
+                        >
+                          <option value="none">None</option>
+                          <option value="read">Read</option>
+                          <option value="write">Write</option>
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {createdSecret && (
+                <Alert tone="info">
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <strong>Copy your token secret now (it will not be shown again):</strong>
+                    <code style={{ wordBreak: 'break-all' }}>{createdSecret}</code>
+                    <div><CopyButton value={createdSecret} label="Copy secret" /></div>
+                  </div>
+                </Alert>
+              )}
+
+              <div className="fl-table-wrap">
+                <table className="fl-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Prefix</th>
+                      <th>Scopes</th>
+                      <th>Last Used</th>
+                      <th>Expires</th>
+                      {canWriteTokens && <th style={{ width: 190 }}>Actions</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tokens.length === 0 ? (
+                      <tr><td colSpan={canWriteTokens ? 6 : 5} className="fl-muted">No personal access tokens issued.</td></tr>
+                    ) : (
+                      tokens.map(tok => (
+                        <tr key={tok.id}>
+                          <td>
+                            <strong>{tok.name}</strong>
+                            {tok.description && <div className="fl-faint" style={{ fontSize: '0.75rem' }}>{tok.description}</div>}
+                          </td>
+                          <td><code>{tok.prefix}…</code></td>
+                          <td>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                              {Object.entries(tok.permissions).map(([k, v]) => (
+                                <Badge key={k} tone="accent">{k}:{v}</Badge>
+                              ))}
+                            </div>
+                          </td>
+                          <td className="fl-small fl-muted">{tok.lastUsedAt ? formatRelativeTime(tok.lastUsedAt) : 'Never'}</td>
+                          <td className="fl-small">{tok.expiresAt ? formatDateTime(tok.expiresAt) : 'Never'}</td>
+                          {canWriteTokens && (
+                            <td>
+                              <div style={{ display: 'flex', gap: 4 }}>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => {
+                                    setEditingToken(tok)
+                                    setEditTokenName(tok.name)
+                                    setEditTokenDesc(tok.description ?? '')
+                                    setEditTokenPerms({ ...tok.permissions })
+                                    setEditTokenError(null)
+                                  }}
+                                >
+                                  Edit
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={async () => {
+                                    const ok = await confirm({
+                                      title: 'Regenerate token',
+                                      message: `Rotate secret for "${tok.name}"? Any integration using the old secret will stop working immediately.`,
+                                      confirmLabel: 'Regenerate',
+                                    })
+                                    if (!ok) return
+                                    try {
+                                      const res = await api<CreatedTokenResponse>(tokenRegeneratePath(tok.id), { method: 'POST' })
+                                      setCreatedSecret(res.secret)
+                                      toast.success('Token regenerated')
+                                      await loadTokens()
+                                    } catch (err) {
+                                      toast.error(err instanceof Error ? err.message : 'Could not regenerate token')
+                                    }
+                                  }}
+                                >
+                                  Rotate
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="danger"
+                                  onClick={async () => {
+                                    const ok = await confirm({
+                                      title: 'Revoke token',
+                                      message: `Permanently revoke personal access token "${tok.name}"?`,
+                                      confirmLabel: 'Revoke',
+                                      tone: 'danger',
+                                    })
+                                    if (!ok) return
+                                    try {
+                                      await api(tokenPath(tok.id), { method: 'DELETE' })
+                                      toast.success('Token revoked')
+                                      await loadTokens()
+                                    } catch (err) {
+                                      toast.error(err instanceof Error ? err.message : 'Revoke failed')
+                                    }
+                                  }}
+                                >
+                                  Revoke
+                                </Button>
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
         </div>
       </div>
+
+      <Modal
+        open={Boolean(editingToken)}
+        onClose={() => setEditingToken(null)}
+        title={editingToken ? `Edit Token: ${editingToken.name}` : 'Edit Token'}
+        footer={
+          <>
+            <Button onClick={() => setEditingToken(null)}>Cancel</Button>
+            <Button variant="primary" disabled={!editTokenName.trim()} onClick={() => void saveTokenEdit()}>
+              Save Changes
+            </Button>
+          </>
+        }
+      >
+        {editTokenError && <Alert tone="danger">{editTokenError}</Alert>}
+        <Field label="Token label">
+          <input className="fl-input" value={editTokenName} onChange={e => setEditTokenName(e.target.value)} />
+        </Field>
+        <Field label="Description">
+          <input className="fl-input" value={editTokenDesc} onChange={e => setEditTokenDesc(e.target.value)} />
+        </Field>
+        <div>
+          <div className="fl-field__label" style={{ marginBottom: 6 }}>Resource Scopes</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {TOKEN_RESOURCES.map(res => (
+              <label key={res} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.8rem' }}>
+                <span>{res}:</span>
+                <select
+                  className="fl-select fl-select--sm"
+                  style={{ width: 'auto' }}
+                  value={editTokenPerms[res] ?? 'none'}
+                  onChange={e => {
+                    const val = e.target.value
+                    setEditTokenPerms(prev => {
+                      const next = { ...prev }
+                      if (val === 'none') delete next[res]
+                      else next[res] = val as 'read' | 'write'
+                      return next
+                    })
+                  }}
+                >
+                  <option value="none">None</option>
+                  <option value="read">Read</option>
+                  <option value="write">Write</option>
+                </select>
+              </label>
+            ))}
+          </div>
+        </div>
+      </Modal>
     </AppFrame>
   )
 }

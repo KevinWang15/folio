@@ -1,5 +1,7 @@
 import { Component, createElement, useSyncExternalStore, type ReactNode } from 'react'
+import { toast } from 'sonner'
 import {
+  listHookKey,
   PLUGIN_SAFE_MODE_PARAM,
   PLUGINS_ACTIVE_STORAGE_KEY,
   type PluginHookName,
@@ -138,6 +140,11 @@ export function hasHooks(name: PluginHookName): boolean {
   return list !== undefined && list.length > 0
 }
 
+export function hasScopedHook(pluginId: string, name: PluginHookName): boolean {
+  const list = hooksByName.get(name)
+  return Boolean(list?.some(entry => entry.pluginId === pluginId))
+}
+
 export function registerPluginHook<K extends PluginHookName>(
   pluginId: string,
   order: number,
@@ -173,6 +180,25 @@ export function getRegisteredHooksForPlugin(pluginId: string): PluginHookName[] 
   return names
 }
 
+function dedupeListResult<T>(name: PluginHookName, result: T): T {
+  const keyField = listHookKey(name)
+  if (!keyField || !Array.isArray(result)) return result
+  const seen = new Set<unknown>()
+  const deduped: unknown[] = []
+  for (const item of result) {
+    if (item && typeof item === 'object' && keyField in item) {
+      const keyVal = (item as Record<string, unknown>)[keyField]
+      if (seen.has(keyVal)) {
+        console.warn(`[Folio Plugin] Duplicate list item key "${String(keyVal)}" dropped for hook "${name}".`)
+        continue
+      }
+      seen.add(keyVal)
+    }
+    deduped.push(item)
+  }
+  return deduped as T
+}
+
 export function runHook<
   K extends PluginHookName,
   TInput = Parameters<PluginHookMap[K]>[0],
@@ -198,7 +224,7 @@ export function runHook<
       return dispatch(index + 1, current)
     }
   }
-  return dispatch(0, input)
+  return dedupeListResult(name, dispatch(0, input))
 }
 
 export async function runAsyncHook<
@@ -226,7 +252,7 @@ export async function runAsyncHook<
       return dispatch(index + 1, current)
     }
   }
-  return dispatch(0, input)
+  return dedupeListResult(name, await dispatch(0, input))
 }
 
 class PluginRenderBoundary extends Component<
@@ -271,6 +297,31 @@ export function renderHook<K extends PluginHookName, TProps = Parameters<PluginH
   return dispatch(0, props)
 }
 
+export function renderScopedHook<K extends 'plugin.settings'>(
+  pluginId: string,
+  name: K,
+  props: Parameters<PluginHookMap[K]>[0],
+): ReactNode {
+  const list = hooksByName.get(name)?.filter(entry => entry.pluginId === pluginId)
+  if (!list || list.length === 0) return null
+  const entry = list[0]!
+  try {
+    const fn = entry.handler as unknown as (
+      arg: Parameters<PluginHookMap[K]>[0],
+      nextFn: (a: Parameters<PluginHookMap[K]>[0]) => ReactNode,
+      ctx: PluginContext,
+    ) => ReactNode
+    return createElement(
+      PluginRenderBoundary,
+      { key: `pl-scoped:${entry.pluginId}:${entry.id}`, pluginId: entry.pluginId, fallback: () => null },
+      fn(props, () => null, entry.ctx),
+    )
+  } catch (error) {
+    recordPluginError(entry.pluginId, error)
+    return null
+  }
+}
+
 export function useHookValue<K extends PluginHookName, TInput, TResult>(
   name: K,
   input: TInput,
@@ -279,6 +330,17 @@ export function useHookValue<K extends PluginHookName, TInput, TResult>(
   usePluginRegistryVersion()
   if (!hasHooks(name)) return base(input)
   return runHook(name, input, base)
+}
+
+/**
+ * Toast helper routed through the `notices.toast` plugin hook so plugins can intercept or augment notifications.
+ */
+export function notifyToast(message: string, tone: 'info' | 'success' | 'error' = 'info'): void {
+  runHook('notices.toast', { message, tone }, ({ message: msg, tone: t }) => {
+    if (t === 'success') toast.success(msg)
+    else if (t === 'error') toast.error(msg)
+    else toast.info(msg)
+  })
 }
 
 export function onPluginEvent(event: string, listener: (payload: unknown) => void): Dispose {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { Fragment, useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { createEditor, type CreateEditorOptions, type MarkdownEditor } from 'markora'
 import {
   Awareness,
@@ -12,7 +12,9 @@ import {
 import {
   createCommentsExtension,
   createCommentsPanel,
+  type CommentsPanelHandle,
   type OverlappingHighlightPolicy,
+  type SerializedCommentThread,
 } from 'markora/comments'
 import { createMentionsExtension, type MentionItem } from 'markora/mentions'
 import {
@@ -26,11 +28,13 @@ import 'markora/suggestions.css'
 import 'markora/mentions.css'
 import { toast } from 'sonner'
 import { PEOPLE_PATH, type PersonLookupItem } from '#shared/access.ts'
-import { docCommentsPath } from '#shared/documents.ts'
+import { docCommentsPath, type CommentThreadView } from '#shared/documents.ts'
 import { ATTACHMENTS_PATH, type UploadedAttachment } from '#shared/notifications.ts'
 import { applyPatch } from '#shared/textPatch.ts'
 import { api } from '../api.ts'
-import { hasHooks, runHook } from '../plugins/registry.ts'
+import { changedBlocks, revealChanged } from '../lib/reveal.ts'
+import { hasHooks, runHook, useHookValue } from '../plugins/registry.ts'
+import type { RenderItem } from '../plugins/types.ts'
 import { Button, Icon, IconButton } from '../ui/index.ts'
 import { InlineAICopilot } from './InlineAICopilot.tsx'
 
@@ -46,11 +50,86 @@ export interface FolioEditorHandle {
   getMarkdown(): string
   setMarkdown(markdown: string): void
   jumpToHeading(pos: number): void
+  focusComment(threadId: string): void
   applyAiPatch(patch: string, asSuggestion: boolean): boolean
   acceptAllSuggestions(): void
   rejectAllSuggestions(): void
   setOverlapPolicy(policy: OverlappingHighlightPolicy): void
   openInlineAi(): void
+  openFindBar(): void
+  flush(): void
+}
+
+interface ToolbarState {
+  bold: boolean
+  italic: boolean
+  strike: boolean
+  code: boolean
+  link: boolean
+  h1: boolean
+  h2: boolean
+  h3: boolean
+  bulletList: boolean
+  orderedList: boolean
+  taskList: boolean
+  blockquote: boolean
+  codeBlock: boolean
+  table: boolean
+  canUndo: boolean
+  canRedo: boolean
+}
+
+const EMPTY_TOOLBAR: ToolbarState = {
+  bold: false,
+  italic: false,
+  strike: false,
+  code: false,
+  link: false,
+  h1: false,
+  h2: false,
+  h3: false,
+  bulletList: false,
+  orderedList: false,
+  taskList: false,
+  blockquote: false,
+  codeBlock: false,
+  table: false,
+  canUndo: false,
+  canRedo: false,
+}
+
+function readToolbarState(editor: MarkdownEditor): ToolbarState {
+  const { isActive, can } = editor.state
+  return {
+    bold: isActive.mark('strong'),
+    italic: isActive.mark('em'),
+    strike: isActive.mark('strike'),
+    code: isActive.mark('code'),
+    link: isActive.mark('link'),
+    h1: isActive.heading(1),
+    h2: isActive.heading(2),
+    h3: isActive.heading(3),
+    bulletList: isActive.bulletList(),
+    orderedList: isActive.orderedList(),
+    taskList: isActive.taskList(),
+    blockquote: isActive.blockquote(),
+    codeBlock: isActive.codeBlock(),
+    table: isActive.table(),
+    canUndo: can.undo(),
+    canRedo: can.redo(),
+  }
+}
+
+function appendShareParams(url: string, shareToken?: string, sharePassword?: string): string {
+  if (!shareToken || !url.startsWith('/api/attachments/')) return url
+  try {
+    const parsed = new URL(url, window.location.origin)
+    parsed.searchParams.set('shareToken', shareToken)
+    if (sharePassword) parsed.searchParams.set('sharePassword', sharePassword)
+    return `${parsed.pathname}${parsed.search}`
+  } catch {
+    return url
+  }
 }
 
 export function FolioEditor({
@@ -74,6 +153,7 @@ export function FolioEditor({
   onHeadingsChange,
   onCountsChange,
   onEpochResync,
+  onRequestOpenComments,
 }: {
   ref?: Ref<FolioEditorHandle>
   documentId: string
@@ -95,10 +175,13 @@ export function FolioEditor({
   onHeadingsChange: (headings: OutlineHeading[]) => void
   onCountsChange: (counts: { openComments: number; suggestions: number }) => void
   onEpochResync: () => void
+  onRequestOpenComments?: () => void
 }) {
+  const frameRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<MarkdownEditor | null>(null)
   const commentsExtRef = useRef<ReturnType<typeof createCommentsExtension> | null>(null)
+  const commentsPanelRef = useRef<CommentsPanelHandle | null>(null)
   const suggestionsExtRef = useRef<ReturnType<typeof createSuggestionsExtension> | null>(null)
   const collabExtRef = useRef<ReturnType<typeof createCollabExtension> | null>(null)
 
@@ -107,6 +190,7 @@ export function FolioEditor({
   const onHeadingsRef = useRef(onHeadingsChange)
   const onCountsRef = useRef(onCountsChange)
   const onEpochResyncRef = useRef(onEpochResync)
+  const onOpenCommentsRef = useRef(onRequestOpenComments)
   const userRef = useRef(currentUser)
 
   useEffect(() => {
@@ -115,13 +199,21 @@ export function FolioEditor({
     onHeadingsRef.current = onHeadingsChange
     onCountsRef.current = onCountsChange
     onEpochResyncRef.current = onEpochResync
+    onOpenCommentsRef.current = onRequestOpenComments
     userRef.current = currentUser
   })
 
   const [rawSource, setRawSource] = useState(initialMarkdown)
+  const [toolbar, setToolbar] = useState<ToolbarState>(EMPTY_TOOLBAR)
   const [floatingRect, setFloatingRect] = useState<{ top: number; left: number; text: string; from: number; to: number } | null>(null)
   const [aiOpen, setAiOpen] = useState(false)
   const [aiSelection, setAiSelection] = useState<{ text: string; from: number; to: number }>({ text: '', from: 0, to: 0 })
+  const [uploadNotice, setUploadNotice] = useState<{ id: string; label: string; state: 'uploading' | 'failed'; error?: string } | null>(null)
+  const pluginToolbarActions = useHookValue('editor.toolbarActions', [] as RenderItem[], items => items)
+  const [findOpen, setFindOpen] = useState(false)
+  const [findQuery, setFindQuery] = useState('')
+  const [findMatches, setFindMatches] = useState<Array<{ from: number; to: number }>>([])
+  const [findIdx, setFindIdx] = useState(0)
 
   const extractOutline = useCallback((editor: MarkdownEditor) => {
     const list: OutlineHeading[] = []
@@ -151,6 +243,32 @@ export function FolioEditor({
     }
   }, [])
 
+  const updateFloatingPosition = useCallback((editor: MarkdownEditor) => {
+    const sel = editor.view.state.selection
+    if (sel.empty) {
+      setFloatingRect(null)
+      return
+    }
+    const text = editor.view.state.doc.textBetween(sel.from, sel.to, '\n').trim()
+    if (!text) {
+      setFloatingRect(null)
+      return
+    }
+    try {
+      const start = editor.view.coordsAtPos(sel.from)
+      const end = editor.view.coordsAtPos(sel.to)
+      const barWidth = 280
+      const barHeight = 38
+      const left = Math.max(12, Math.min(window.innerWidth - barWidth - 12, (start.left + end.right) / 2 - barWidth / 2))
+      // Flip below selection when too close to the top bar.
+      const aboveTop = start.top - barHeight - 8
+      const top = aboveTop >= 58 ? aboveTop : Math.min(window.innerHeight - barHeight - 12, end.bottom + 8)
+      setFloatingRect({ top, left, text, from: sel.from, to: sel.to })
+    } catch {
+      setFloatingRect(null)
+    }
+  }, [])
+
   // Mount Markora + Yjs Collab + Comments + Suggestions + Mentions once per document/epoch
   useEffect(() => {
     const el = hostRef.current
@@ -173,16 +291,27 @@ export function FolioEditor({
     })
 
     let commentSyncTimer: ReturnType<typeof setTimeout> | null = null
+    let commentsHydrated = false
+
     const comments = createCommentsExtension({
       currentUser: () => ({ id: userRef.current.id, name: userRef.current.name, color: userColor }),
       allowInReadOnly: canComment,
+      // Disable Markora's duplicate floating selection pill so Folio's unified toolbar never collides.
+      selectionAction: false,
       mentions: fetchMentions,
+      onHighlightClick: () => {
+        onOpenCommentsRef.current?.()
+      },
+      onRequestCreateComment: selection => {
+        onOpenCommentsRef.current?.()
+        requestAnimationFrame(() => commentsPanelRef.current?.openComposer(selection))
+      },
       onThreadsChange: threads => {
         const openCount = threads.filter(t => t.status === 'open').length
         const sugCount = editorRef.current?.extensions.get(suggestions).state.getSuggestions().length ?? 0
         onCountsRef.current({ openComments: openCount, suggestions: sugCount })
 
-        if (!canComment) return
+        if (!canComment || !commentsHydrated) return
         if (commentSyncTimer) clearTimeout(commentSyncTimer)
         commentSyncTimer = setTimeout(() => {
           const payload = threads.map(t => ({
@@ -198,7 +327,15 @@ export function FolioEditor({
               body: c.body,
             })),
           }))
-          void api(`${docCommentsPath(documentId)}/sync`, { method: 'PUT', body: { threads: payload } }).catch(() => undefined)
+          const qs = new URLSearchParams()
+          if (shareToken) qs.set('shareToken', shareToken)
+          const headers: Record<string, string> = {}
+          if (sharePassword) headers['X-Share-Password'] = sharePassword
+          void api(`${docCommentsPath(documentId)}/sync${qs.toString() ? `?${qs.toString()}` : ''}`, {
+            method: 'PUT',
+            headers,
+            body: { threads: payload },
+          }).catch(() => undefined)
         }, 900)
       },
     })
@@ -207,6 +344,8 @@ export function FolioEditor({
       initialMode: mode === 'suggesting' ? 'suggesting' : 'editing',
       currentUser: () => ({ id: userRef.current.id, name: userRef.current.name, color: userColor }),
       markdownMode: 'original',
+      // Only document editors (`canWrite`) get Accept/Reject popovers on suggestions.
+      popover: canWrite,
       onSuggestionsChange: list => {
         const openCount = editorRef.current?.extensions.get(comments).state.getThreads({ status: 'open' }).length ?? 0
         onCountsRef.current({ openComments: openCount, suggestions: list.length })
@@ -223,9 +362,15 @@ export function FolioEditor({
 
     const baseOptions: CreateEditorOptions = {
       element: el,
+      ariaLabel: documentTitle || 'Document editor',
       editable: mode !== 'viewing' && (canWrite || canSuggest),
       placeholder: 'Start writing Markdown, type "/" for commands or "/ai" for AI copilot…',
       callouts: true,
+      virtualization: true,
+      typing: {
+        autoPairs: ['parentheses', 'square-brackets', 'braces', 'double-quotes', 'inline-code'],
+        wrapSelection: true,
+      },
       slashCommands: {
         extraItems: [
           {
@@ -244,22 +389,37 @@ export function FolioEditor({
       },
       extensions: [collab, comments, suggestions, mentions],
       resources: {
+        links: { target: '_blank' },
+        resolveUrl: ({ url }) => appendShareParams(url, shareToken, sharePassword),
         assets: {
-          allowedMimeTypes: ['*/*'],
+          allowedMimeTypes: [
+            'image/*',
+            'video/mp4',
+            'video/webm',
+            'application/pdf',
+            'application/zip',
+            'application/json',
+            'text/plain',
+            'text/markdown',
+            'text/csv',
+          ],
           maxFileBytes: 25 * 1024 * 1024,
-          async upload({ file, signal }) {
-            const uploaded = await api<UploadedAttachment>(
-              `${ATTACHMENTS_PATH}?documentId=${encodeURIComponent(documentId)}`,
-              {
-                method: 'POST',
-                body: file,
-                headers: {
-                  'Content-Type': file.type || 'application/octet-stream',
-                  'X-Attachment-Filename': encodeURIComponent(file.name),
-                },
-                signal,
-              },
-            )
+          async upload({ file, signal, reportProgress }) {
+            reportProgress?.(0.2)
+            const qs = new URLSearchParams({ documentId })
+            if (shareToken) qs.set('shareToken', shareToken)
+            const headers: Record<string, string> = {
+              'Content-Type': file.type || 'application/octet-stream',
+              'X-Attachment-Filename': encodeURIComponent(file.name),
+            }
+            if (sharePassword) headers['X-Share-Password'] = sharePassword
+            const uploaded = await api<UploadedAttachment>(`${ATTACHMENTS_PATH}?${qs.toString()}`, {
+              method: 'POST',
+              body: file,
+              headers,
+              signal,
+            })
+            reportProgress?.(1)
             return uploaded.kind === 'image'
               ? { kind: 'image', url: uploaded.url, alt: uploaded.filename }
               : { kind: 'link', url: uploaded.url, label: uploaded.filename }
@@ -281,77 +441,177 @@ export function FolioEditor({
 
     const commentsSync = createYjsCommentsSync(doc, editor, comments)
 
-    // Connect authenticated Yjs WebSocket
+    // Hydrate persisted PostgreSQL comments once after initial Yjs sync so REST/MCP/post-restore comments aren't lost.
+    async function hydratePersistedComments() {
+      if (commentsHydrated || editor.isDestroyed) return
+      try {
+        const qs = new URLSearchParams()
+        if (shareToken) qs.set('shareToken', shareToken)
+        const headers: Record<string, string> = {}
+        if (sharePassword) headers['X-Share-Password'] = sharePassword
+        const res = await api<{ threads: CommentThreadView[] }>(
+          `${docCommentsPath(documentId)}${qs.toString() ? `?${qs.toString()}` : ''}`,
+          { headers },
+        )
+        if (editor.isDestroyed) return
+        const existingIds = new Set(editor.extensions.get(comments).state.getThreads({ status: 'all' }).map(t => t.id))
+        const missing: SerializedCommentThread[] = res.threads
+          .filter(t => !existingIds.has(t.id))
+          .map(t => {
+            const anchorObj = (t.anchor ?? {}) as { from?: number; to?: number; quote?: { text?: string; textBefore?: string; textAfter?: string } }
+            return {
+              id: t.id,
+              quote: {
+                text: anchorObj.quote?.text ?? t.quoteText,
+                textBefore: anchorObj.quote?.textBefore ?? '',
+                textAfter: anchorObj.quote?.textAfter ?? '',
+              },
+              from: typeof anchorObj.from === 'number' ? anchorObj.from : undefined,
+              to: typeof anchorObj.to === 'number' ? anchorObj.to : undefined,
+              color: t.color,
+              status: t.status,
+              comments: t.messages.map(m => ({
+                id: m.id,
+                author: { id: m.authorId ?? undefined, name: m.authorName, color: m.authorColor },
+                body: m.body,
+                createdAt: Date.parse(m.createdAt) || Date.now(),
+              })),
+              createdAt: Date.parse(t.createdAt) || Date.now(),
+              updatedAt: Date.parse(t.updatedAt) || Date.now(),
+            }
+          })
+        if (missing.length > 0) {
+          editor.extensions.get(comments).commands.loadThreads([
+            ...editor.extensions.get(comments).state.serializeThreads(),
+            ...missing,
+          ])
+        }
+      } catch {
+        // Non-fatal: Yjs room comments remain live
+      } finally {
+        commentsHydrated = true
+      }
+    }
+
+    // Connect authenticated Yjs WebSocket with terminal handling for 4001 (epoch resync) and 4003 (access revoked).
     const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const wsUrl = new URL(`${wsProto}//${window.location.host}/ws/docs/${encodeURIComponent(documentId)}`)
     if (shareToken) wsUrl.searchParams.set('shareToken', shareToken)
     if (sharePassword) wsUrl.searchParams.set('sharePassword', sharePassword)
 
+    let wsHandle: ReturnType<typeof createWebSocketSync> | null = null
     let seeded = false
+    let resyncing = false
+
+    const EpochAwareWebSocket = class extends globalThis.WebSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols)
+        this.addEventListener('close', event => {
+          if ((event.code === 4001 || event.code === 4003) && !resyncing) {
+            resyncing = true
+            // Destroy sync transport immediately so stale Y.Doc NEVER reconnects over a restored version!
+            wsHandle?.destroy()
+            if (event.code === 4001) {
+              toast.info('Document was updated — reloading latest version…')
+              onEpochResyncRef.current()
+            } else {
+              toast.error('Your access to this document changed.')
+              onEpochResyncRef.current()
+            }
+          }
+        })
+      }
+    }
+
     const ws = createWebSocketSync(doc, awareness, wsUrl.href, {
+      WebSocket: EpochAwareWebSocket as unknown as typeof WebSocket,
       onSynced(synced) {
-        if (synced && !seeded) {
+        if (synced && !seeded && !editor.isDestroyed) {
           seeded = true
           if (initialMarkdown) {
             editor.extensions.get(collab).commands.seedFromMarkdown(initialMarkdown, { force: false })
           }
           extractOutline(editor)
+          setToolbar(readToolbarState(editor))
+          void hydratePersistedComments()
         }
       },
       onStatusChange(status) {
-        if (status === 'disconnected') {
-          // If server evicted room after restore, reload cleanly when reconnecting
+        // Only seed offline fallback if WS explicitly fails/disconnects before first sync (no 900ms race timer!)
+        if (status === 'disconnected' && !seeded && !resyncing && !editor.isDestroyed) {
+          seeded = true
+          if (initialMarkdown) {
+            editor.extensions.get(collab).commands.seedFromMarkdown(initialMarkdown, { force: false })
+          }
+          extractOutline(editor)
+          setToolbar(readToolbarState(editor))
+          void hydratePersistedComments()
         }
       },
     })
+    wsHandle = ws
 
-    // Seed fallback if WS takes >900ms (e.g. offline preview)
-    const fallbackSeed = setTimeout(() => {
-      if (!seeded && !editor.isDestroyed) {
-        seeded = true
-        if (initialMarkdown) {
-          editor.extensions.get(collab).commands.seedFromMarkdown(initialMarkdown, { force: false })
-        }
-        extractOutline(editor)
-      }
-    }, 900)
+    // Flush Markora's quiet-debounce edits immediately when focus leaves the editor.
+    const onFocusOut = () => {
+      if (!editor.isDestroyed) editor.flushChange()
+    }
+    el.addEventListener('focusout', onFocusOut)
 
     const unsubUpdate = editor.subscribe('update', () => {
       extractOutline(editor)
+      setToolbar(readToolbarState(editor))
     })
 
     const unsubSel = editor.subscribe('selection', () => {
-      const sel = editor.view.state.selection
-      if (sel.empty || !editor.view.hasFocus()) {
-        setFloatingRect(null)
-        return
-      }
-      const text = editor.view.state.doc.textBetween(sel.from, sel.to, '\n').trim()
-      if (!text) {
-        setFloatingRect(null)
-        return
-      }
-      try {
-        const start = editor.view.coordsAtPos(sel.from)
-        const end = editor.view.coordsAtPos(sel.to)
-        const left = Math.max(16, Math.min(window.innerWidth - 320, (start.left + end.right) / 2 - 140))
-        const top = Math.max(58, start.top - 46)
-        setFloatingRect({ top, left, text, from: sel.from, to: sel.to })
-      } catch {
-        setFloatingRect(null)
+      setToolbar(readToolbarState(editor))
+      updateFloatingPosition(editor)
+    })
+
+    let blurTimer: ReturnType<typeof setTimeout> | null = null
+    const unsubBlur = editor.subscribe('blur', () => {
+      if (blurTimer) clearTimeout(blurTimer)
+      blurTimer = setTimeout(() => setFloatingRect(null), 160)
+    })
+
+    const unsubAsset = editor.subscribe('asset', event => {
+      const { upload } = event
+      if (upload.status === 'uploading') {
+        setUploadNotice({ id: upload.id, label: `Uploading ${upload.file.name || 'file'}…`, state: 'uploading' })
+      } else if (upload.status === 'failed' || upload.status === 'rejected') {
+        setUploadNotice({
+          id: upload.id,
+          label: `Upload failed: ${upload.file.name || 'file'}`,
+          state: 'failed',
+          error: upload.error?.message,
+        })
+      } else {
+        setUploadNotice(curr => (curr?.id === upload.id ? null : curr))
       }
     })
 
-    const unsubBlur = editor.subscribe('blur', () => {
-      setTimeout(() => setFloatingRect(null), 160)
+    const unsubError = editor.subscribe('error', err => {
+      const detail = err.error instanceof Error ? err.error.message : err.code
+      toast.error(detail || 'Editor error')
     })
+
+    const onScrollOrResize = () => {
+      if (!editor.isDestroyed) updateFloatingPosition(editor)
+    }
+    window.addEventListener('scroll', onScrollOrResize, true)
+    window.addEventListener('resize', onScrollOrResize)
 
     return () => {
-      clearTimeout(fallbackSeed)
       if (commentSyncTimer) clearTimeout(commentSyncTimer)
+      if (blurTimer) clearTimeout(blurTimer)
+      el.removeEventListener('focusout', onFocusOut)
+      window.removeEventListener('scroll', onScrollOrResize, true)
+      window.removeEventListener('resize', onScrollOrResize)
+      if (!editor.isDestroyed) editor.flushChange()
       unsubUpdate()
       unsubSel()
       unsubBlur()
+      unsubAsset()
+      unsubError()
       commentsSync.destroy()
       ws.destroy()
       editor.destroy()
@@ -359,11 +619,11 @@ export function FolioEditor({
       doc.destroy()
       editorRef.current = null
     }
-    // Remount editor cleanly only when switching documents or after a server-side version restore epoch bump.
+    // Remount cleanly only when switching documents or after a server-side epoch bump.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [documentId, yjsEpoch])
 
-  // Switch Editing / Suggesting / Viewing mode in-place without remounting Markora!
+  // Switch Editing / Suggesting / Viewing mode in-place
   useEffect(() => {
     const editor = editorRef.current
     const sug = suggestionsExtRef.current
@@ -371,10 +631,11 @@ export function FolioEditor({
     const editable = mode !== 'viewing' && (canWrite || (mode === 'suggesting' && canSuggest))
     editor.updateOptions({
       editable,
+      ariaLabel: documentTitle || 'Document editor',
       attributes: editable ? {} : { role: 'document', tabindex: '-1' },
     })
     editor.extensions.get(sug).commands.setMode(mode === 'suggesting' ? 'suggesting' : 'editing')
-  }, [mode, canWrite, canSuggest])
+  }, [mode, canWrite, canSuggest, documentTitle])
 
   // Update active collab user identity cleanly
   useEffect(() => {
@@ -388,7 +649,7 @@ export function FolioEditor({
     })
   }, [currentUser.id, currentUser.name, currentUser.username])
 
-  // Attach Markora's built-in Comments panel into the right-rail container when visible
+  // Keep Markora's Comments panel persistently mounted inside the rail container (toggled via hidden)
   useEffect(() => {
     const editor = editorRef.current
     const com = commentsExtRef.current
@@ -402,10 +663,14 @@ export function FolioEditor({
       richBody: true,
       formattingToolbar: true,
     })
-    return () => panel.destroy()
+    commentsPanelRef.current = panel
+    return () => {
+      commentsPanelRef.current = null
+      panel.destroy()
+    }
   }, [commentsContainer, documentId, yjsEpoch, currentUser.id, currentUser.name, currentUser.username, fetchMentions])
 
-  // Attach Markora's built-in Suggestions panel into the right-rail container when visible
+  // Keep Markora's Suggestions panel persistently mounted inside the rail container
   useEffect(() => {
     const editor = editorRef.current
     const sug = suggestionsExtRef.current
@@ -418,14 +683,67 @@ export function FolioEditor({
     return () => panel.destroy()
   }, [suggestionsContainer, documentId, yjsEpoch])
 
-  // Sync raw source textarea when toggling sourceMode
+  // Sync raw source textarea when toggling sourceMode (flushing pending visual edits first)
   useEffect(() => {
     const editor = editorRef.current
     if (!editor || editor.isDestroyed) return
     if (sourceMode) {
+      editor.flushChange()
       setRawSource(editor.getMarkdown())
     }
   }, [sourceMode])
+
+  // In-document Find (Ctrl/Cmd+F while inside document canvas)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'f') {
+        const active = document.activeElement
+        if (active && frameRef.current?.contains(active)) {
+          e.preventDefault()
+          setFindOpen(true)
+        }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const runInDocFind = useCallback((query: string) => {
+    setFindQuery(query)
+    const editor = editorRef.current
+    if (!editor || editor.isDestroyed || !query.trim()) {
+      setFindMatches([])
+      setFindIdx(0)
+      return
+    }
+    const needle = query.trim().toLowerCase()
+    const matches: Array<{ from: number; to: number }> = []
+    editor.view.state.doc.descendants((node, pos) => {
+      if (!node.isText || !node.text) return true
+      const lower = node.text.toLowerCase()
+      let idx = lower.indexOf(needle)
+      while (idx >= 0) {
+        matches.push({ from: pos + idx, to: pos + idx + needle.length })
+        idx = lower.indexOf(needle, idx + needle.length)
+      }
+      return true
+    })
+    setFindMatches(matches)
+    setFindIdx(0)
+    if (matches[0]) {
+      editor.focus({ anchor: matches[0].from, head: matches[0].to })
+    }
+  }, [])
+
+  const jumpFind = (delta: number) => {
+    if (findMatches.length === 0) return
+    const next = (findIdx + delta + findMatches.length) % findMatches.length
+    setFindIdx(next)
+    const match = findMatches[next]
+    if (match && editorRef.current && !editorRef.current.isDestroyed) {
+      editorRef.current.focus({ anchor: match.from, head: match.to })
+    }
+  }
 
   useImperativeHandle(ref, () => ({
     getMarkdown() {
@@ -435,9 +753,9 @@ export function FolioEditor({
       const editor = editorRef.current
       setRawSource(markdown)
       if (editor && !editor.isDestroyed) {
-        if (!editor.commands.reconcileMarkdown(markdown, { emitChange: true })) {
-          editor.commands.resetMarkdown(markdown, { emitChange: true })
-        }
+        const before = editor.getMarkdown()
+        editor.commands.reconcileMarkdown(markdown, { emitChange: true })
+        revealChanged(changedBlocks(editor, before), { overlayIn: frameRef.current ?? undefined })
       }
       onSaveRef.current(markdown)
     },
@@ -446,30 +764,57 @@ export function FolioEditor({
       if (!editor || editor.isDestroyed) return
       editor.focus({ anchor: pos + 1 })
       const dom = editor.view.nodeDOM(pos)
-      if (dom instanceof HTMLElement) {
-        dom.scrollIntoView({ behavior: 'smooth', block: 'center' })
-        dom.classList.remove('fl-revealed')
-        void dom.offsetWidth
-        dom.classList.add('fl-revealed')
+      if (dom instanceof Element) {
+        revealChanged([dom], { overlayIn: frameRef.current ?? undefined })
       }
+    },
+    focusComment(threadId: string) {
+      const editor = editorRef.current
+      const com = commentsExtRef.current
+      if (!editor || !com || editor.isDestroyed) return
+      editor.extensions.get(com).commands.setActiveThread(threadId)
+      editor.extensions.get(com).commands.scrollToThread(threadId)
     },
     applyAiPatch(patch: string, asSuggestion: boolean) {
       const editor = editorRef.current
       const sug = suggestionsExtRef.current
       if (!editor || editor.isDestroyed) return false
-      const current = editor.getMarkdown()
-      const applied = applyPatch(current, patch)
+      const before = editor.getMarkdown()
+      const applied = applyPatch(before, patch)
       if (!applied.ok) {
         toast.error(applied.error)
         return false
       }
       if (asSuggestion && sug) {
-        const endPos = editor.view.state.doc.content.size
-        editor.extensions.get(sug).commands.suggestReplace(1, Math.max(1, endPos - 1), applied.text)
-      } else {
-        if (!editor.commands.reconcileMarkdown(applied.text, { emitChange: true })) {
-          editor.commands.resetMarkdown(applied.text, { emitChange: true })
+        // Compute exact changed character span and map via Markora's source map for surgical tracked suggestions!
+        const map = editor.getMarkdownWithSourceMap()
+        const after = applied.text
+        let start = 0
+        while (start < before.length && start < after.length && before[start] === after[start]) start++
+        let end = 0
+        while (
+          end < before.length - start
+          && end < after.length - start
+          && before[before.length - 1 - end] === after[after.length - 1 - end]
+        ) {
+          end++
         }
+        const from = map.markdownOffsetToPos(Math.min(start, map.markdown.length))
+        const to = map.markdownOffsetToPos(Math.min(before.length - end, map.markdown.length))
+        const replacement = after.slice(start, after.length - end)
+        const sugCmds = editor.extensions.get(sug).commands
+        if (to > from && replacement.length > 0) {
+          sugCmds.suggestReplace(from, to, replacement)
+        } else if (to > from) {
+          sugCmds.suggestDelete(from, to)
+        } else if (replacement.length > 0) {
+          sugCmds.suggestInsert(replacement, { pos: from })
+        }
+        const dom = editor.view.nodeDOM(Math.max(0, from - 1))
+        if (dom instanceof Element) revealChanged([dom], { overlayIn: frameRef.current ?? undefined })
+      } else {
+        editor.commands.reconcileMarkdown(applied.text, { emitChange: true })
+        revealChanged(changedBlocks(editor, before), { overlayIn: frameRef.current ?? undefined })
         onSaveRef.current(applied.text)
       }
       return true
@@ -477,12 +822,12 @@ export function FolioEditor({
     acceptAllSuggestions() {
       const editor = editorRef.current
       const sug = suggestionsExtRef.current
-      if (editor && sug && !editor.isDestroyed) editor.extensions.get(sug).commands.acceptAll()
+      if (editor && sug && !editor.isDestroyed && canWrite) editor.extensions.get(sug).commands.acceptAll()
     },
     rejectAllSuggestions() {
       const editor = editorRef.current
       const sug = suggestionsExtRef.current
-      if (editor && sug && !editor.isDestroyed) editor.extensions.get(sug).commands.rejectAll()
+      if (editor && sug && !editor.isDestroyed && canWrite) editor.extensions.get(sug).commands.rejectAll()
     },
     setOverlapPolicy(policy: OverlappingHighlightPolicy) {
       const editor = editorRef.current
@@ -495,6 +840,14 @@ export function FolioEditor({
       const text = editor && sel && !sel.empty ? editor.view.state.doc.textBetween(sel.from, sel.to, '\n') : ''
       setAiSelection({ text, from: sel?.from ?? 0, to: sel?.to ?? 0 })
       setAiOpen(true)
+    },
+    openFindBar() {
+      setFindOpen(true)
+    },
+    flush() {
+      if (editorRef.current && !editorRef.current.isDestroyed) {
+        editorRef.current.flushChange()
+      }
     },
   }))
 
@@ -520,8 +873,115 @@ export function FolioEditor({
     editor.commands.pasteMarkdown(`\n\n${text}`)
   }
 
+  const promptInsertLink = () => {
+    const editor = editorRef.current
+    if (!editor || editor.isDestroyed) return
+    if (toolbar.link) {
+      editor.commands.removeLink()
+      return
+    }
+    const href = window.prompt('Enter link URL (https:// or /docs/...):', 'https://')
+    if (href && href.trim()) editor.commands.setLink(href.trim())
+  }
+
+  const triggerCreateComment = () => {
+    const editor = editorRef.current
+    const com = commentsExtRef.current
+    if (!editor || !com || editor.isDestroyed) return
+    const sel = editor.extensions.get(com).state.getSelection()
+    onOpenCommentsRef.current?.()
+    setFloatingRect(null)
+    if (sel) {
+      requestAnimationFrame(() => commentsPanelRef.current?.openComposer(sel))
+    } else {
+      editor.extensions.get(com).commands.createThread({ activate: true })
+    }
+  }
+
   return (
-    <>
+    <div ref={frameRef} className="fl-studio__editor-frame">
+      {canWrite && !sourceMode && mode !== 'viewing' && (
+        <div className="fl-editor-toolbar" role="toolbar" aria-label="Document formatting">
+          <IconButton icon="arrowLeft" label="Undo" size="sm" disabled={!toolbar.canUndo} onClick={() => editorRef.current?.commands.undo()} />
+          <IconButton icon="redo" label="Redo" size="sm" disabled={!toolbar.canRedo} onClick={() => editorRef.current?.commands.redo()} />
+          <span className="fl-editor-toolbar__sep" />
+          <button type="button" className={`fl-editor-toolbar__btn ${toolbar.h1 ? 'is-active' : ''}`} aria-pressed={toolbar.h1} onClick={() => editorRef.current?.commands.setHeading(1)}>H1</button>
+          <button type="button" className={`fl-editor-toolbar__btn ${toolbar.h2 ? 'is-active' : ''}`} aria-pressed={toolbar.h2} onClick={() => editorRef.current?.commands.setHeading(2)}>H2</button>
+          <button type="button" className={`fl-editor-toolbar__btn ${toolbar.h3 ? 'is-active' : ''}`} aria-pressed={toolbar.h3} onClick={() => editorRef.current?.commands.setHeading(3)}>H3</button>
+          <span className="fl-editor-toolbar__sep" />
+          <IconButton icon="bold" label="Bold" size="sm" aria-pressed={toolbar.bold} onClick={() => editorRef.current?.commands.toggleMark('strong')} />
+          <IconButton icon="italic" label="Italic" size="sm" aria-pressed={toolbar.italic} onClick={() => editorRef.current?.commands.toggleMark('em')} />
+          <IconButton icon="strike" label="Strikethrough" size="sm" aria-pressed={toolbar.strike} onClick={() => editorRef.current?.commands.toggleMark('strike')} />
+          <IconButton icon="code" label="Inline code" size="sm" aria-pressed={toolbar.code} onClick={() => editorRef.current?.commands.toggleMark('code')} />
+          <IconButton icon="link" label={toolbar.link ? 'Remove link' : 'Insert link'} size="sm" aria-pressed={toolbar.link} onClick={promptInsertLink} />
+          <span className="fl-editor-toolbar__sep" />
+          <button type="button" className={`fl-editor-toolbar__btn ${toolbar.bulletList ? 'is-active' : ''}`} aria-pressed={toolbar.bulletList} onClick={() => editorRef.current?.commands.toggleBulletList()} title="Bullet list">• List</button>
+          <button type="button" className={`fl-editor-toolbar__btn ${toolbar.orderedList ? 'is-active' : ''}`} aria-pressed={toolbar.orderedList} onClick={() => editorRef.current?.commands.toggleOrderedList()} title="Numbered list">1. List</button>
+          <button type="button" className={`fl-editor-toolbar__btn ${toolbar.taskList ? 'is-active' : ''}`} aria-pressed={toolbar.taskList} onClick={() => editorRef.current?.commands.toggleTaskList()} title="Task checklist">☑ Task</button>
+          <button type="button" className={`fl-editor-toolbar__btn ${toolbar.blockquote ? 'is-active' : ''}`} aria-pressed={toolbar.blockquote} onClick={() => editorRef.current?.commands.toggleBlockquote()} title="Quote">“ Quote</button>
+          <button type="button" className={`fl-editor-toolbar__btn ${toolbar.codeBlock ? 'is-active' : ''}`} aria-pressed={toolbar.codeBlock} onClick={() => editorRef.current?.commands.setCodeBlock()} title="Code block">{'</>'}</button>
+          <button
+            type="button"
+            className={`fl-editor-toolbar__btn ${toolbar.table ? 'is-active' : ''}`}
+            aria-pressed={toolbar.table}
+            onClick={() => editorRef.current?.commands.insertTable({ rows: 3, columns: 3 })}
+            title="Insert table"
+          >
+            Table
+          </button>
+          {toolbar.table && (
+            <>
+              <button type="button" className="fl-editor-toolbar__btn" onClick={() => editorRef.current?.commands.addTableRow('after')}>+Row</button>
+              <button type="button" className="fl-editor-toolbar__btn" onClick={() => editorRef.current?.commands.addTableColumn('after')}>+Col</button>
+              <button type="button" className="fl-editor-toolbar__btn" onClick={() => editorRef.current?.commands.deleteTable()}>Del Table</button>
+            </>
+          )}
+          <span className="fl-editor-toolbar__sep" />
+          <IconButton icon="search" label="Find in document (Ctrl/Cmd+F)" size="sm" aria-pressed={findOpen} onClick={() => setFindOpen(v => !v)} />
+          {pluginToolbarActions.map(item => <Fragment key={item.id}>{item.render()}</Fragment>)}
+        </div>
+      )}
+
+      {findOpen && !sourceMode && (
+        <div className="fl-find-bar" role="search" aria-label="Find in document">
+          <Icon name="search" size={14} />
+          <input
+            className="fl-input fl-input--sm"
+            autoFocus
+            placeholder="Find in document…"
+            value={findQuery}
+            onChange={e => runInDocFind(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                jumpFind(e.shiftKey ? -1 : 1)
+              } else if (e.key === 'Escape') {
+                setFindOpen(false)
+              }
+            }}
+          />
+          <span className="fl-muted fl-small">
+            {findMatches.length > 0 ? `${findIdx + 1} / ${findMatches.length}` : findQuery.trim() ? '0 matches' : ''}
+          </span>
+          <IconButton icon="chevronLeft" label="Previous match" size="sm" disabled={findMatches.length === 0} onClick={() => jumpFind(-1)} />
+          <IconButton icon="chevronRight" label="Next match" size="sm" disabled={findMatches.length === 0} onClick={() => jumpFind(1)} />
+          <IconButton icon="close" label="Close find bar" size="sm" onClick={() => setFindOpen(false)} />
+        </div>
+      )}
+
+      {uploadNotice && (
+        <div className="fl-upload-status" role="status">
+          {uploadNotice.state === 'uploading' ? <span className="fl-spinner" aria-hidden="true" /> : <Icon name="alert" size={14} />}
+          <span>{uploadNotice.label}{uploadNotice.error ? ` (${uploadNotice.error})` : ''}</span>
+          {uploadNotice.state === 'failed' && (
+            <>
+              <Button size="sm" onClick={() => editorRef.current?.assets.retry(uploadNotice.id)}>Retry</Button>
+              <Button size="sm" variant="ghost" onClick={() => { editorRef.current?.assets.cancel(uploadNotice.id); setUploadNotice(null) }}>Dismiss</Button>
+            </>
+          )}
+        </div>
+      )}
+
       <div style={{ display: sourceMode ? 'none' : 'block' }}>
         <div ref={hostRef} className="fl-studio__editor-host" />
       </div>
@@ -529,6 +989,8 @@ export function FolioEditor({
       {sourceMode && (
         <textarea
           className="fl-studio__source-area"
+          aria-label={`${documentTitle || 'Document'} Markdown source`}
+          spellCheck={false}
           value={rawSource}
           readOnly={!canWrite}
           onChange={e => {
@@ -536,9 +998,8 @@ export function FolioEditor({
             setRawSource(next)
             const editor = editorRef.current
             if (editor && !editor.isDestroyed) {
-              if (!editor.commands.reconcileMarkdown(next, { emitChange: false })) {
-                editor.commands.resetMarkdown(next, { emitChange: false })
-              }
+              // Never fall back to resetMarkdown() when reconcileMarkdown returns false (false = semantically unchanged).
+              editor.commands.reconcileMarkdown(next, { emitChange: false })
             }
             if (canWrite) onSaveRef.current(next)
           }}
@@ -548,16 +1009,18 @@ export function FolioEditor({
       {floatingRect && !sourceMode && (
         <div
           className="fl-floating-toolbar"
+          role="toolbar"
+          aria-label="Selection actions"
           style={{ top: floatingRect.top, left: floatingRect.left }}
           onMouseDown={e => e.preventDefault()}
           onPointerDown={e => e.preventDefault()}
         >
           {canWrite && (
             <>
-              <IconButton icon="bold" label="Bold" size="sm" onClick={() => editorRef.current?.commands.toggleMark('strong')} />
-              <IconButton icon="italic" label="Italic" size="sm" onClick={() => editorRef.current?.commands.toggleMark('em')} />
-              <IconButton icon="strike" label="Strikethrough" size="sm" onClick={() => editorRef.current?.commands.toggleMark('strike')} />
-              <IconButton icon="code" label="Inline code" size="sm" onClick={() => editorRef.current?.commands.toggleMark('code')} />
+              <IconButton icon="bold" label="Bold" size="sm" aria-pressed={toolbar.bold} onClick={() => editorRef.current?.commands.toggleMark('strong')} />
+              <IconButton icon="italic" label="Italic" size="sm" aria-pressed={toolbar.italic} onClick={() => editorRef.current?.commands.toggleMark('em')} />
+              <IconButton icon="strike" label="Strikethrough" size="sm" aria-pressed={toolbar.strike} onClick={() => editorRef.current?.commands.toggleMark('strike')} />
+              <IconButton icon="code" label="Inline code" size="sm" aria-pressed={toolbar.code} onClick={() => editorRef.current?.commands.toggleMark('code')} />
               <span className="fl-floating-toolbar__sep" />
             </>
           )}
@@ -566,12 +1029,7 @@ export function FolioEditor({
               icon="comment"
               label="Highlight & Comment"
               size="sm"
-              onClick={() => {
-                const editor = editorRef.current
-                const com = commentsExtRef.current
-                if (editor && com) editor.extensions.get(com).commands.createThread()
-                setFloatingRect(null)
-              }}
+              onClick={triggerCreateComment}
             />
           )}
           <Button
@@ -602,7 +1060,7 @@ export function FolioEditor({
       />
 
       <span style={{ display: 'none' }} data-epoch={yjsEpoch} />
-    </>
+    </div>
   )
 }
 

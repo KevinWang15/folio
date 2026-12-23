@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { docVersionsPath, type DocumentVersionSummary, type VersionDiffResponse } from '#shared/documents.ts'
+import {
+  docVersionsPath,
+  type DocumentVersionDetail,
+  type DocumentVersionSummary,
+  type VersionDiffResponse,
+} from '#shared/documents.ts'
 import { api } from '../api.ts'
 import { formatDateTime } from '../lib/utils.ts'
-import { Badge, Button, Field, Modal } from '../ui/index.ts'
+import { Alert, Badge, Button, Field, MarkdownText, Modal } from '../ui/index.ts'
 
 export function VersionHistoryDrawer({
   open,
@@ -11,6 +16,8 @@ export function VersionHistoryDrawer({
   documentId,
   currentMarkdown,
   currentTitle,
+  shareToken,
+  sharePassword,
   canWrite,
   canRestore,
   onRestored,
@@ -20,42 +27,77 @@ export function VersionHistoryDrawer({
   documentId: string
   currentMarkdown: string
   currentTitle: string
+  shareToken?: string
+  sharePassword?: string
   canWrite: boolean
   canRestore: boolean
   onRestored: () => void
 }) {
   const [versions, setVersions] = useState<DocumentVersionSummary[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [compareToId, setCompareToId] = useState<string>('')
   const [diff, setDiff] = useState<VersionDiffResponse | null>(null)
+  const [previewDoc, setPreviewDoc] = useState<DocumentVersionDetail | null>(null)
   const [showChanges, setShowChanges] = useState(true)
   const [label, setLabel] = useState('')
   const [description, setDescription] = useState('')
   const [saving, setSaving] = useState(false)
   const [restoring, setRestoring] = useState(false)
+  const [drawerError, setDrawerError] = useState<string | null>(null)
+
+  const shareHeaders = useCallback((): Record<string, string> => {
+    const h: Record<string, string> = {}
+    if (shareToken) h['X-Share-Token'] = shareToken
+    if (sharePassword) h['X-Share-Password'] = sharePassword
+    return h
+  }, [shareToken, sharePassword])
 
   const loadVersions = useCallback(async () => {
     if (!open) return
-    const res = await api<{ versions: DocumentVersionSummary[] }>(docVersionsPath(documentId))
-    setVersions(res.versions)
-    if (res.versions[0] && !selectedId) setSelectedId(res.versions[0].id)
-  }, [open, documentId, selectedId])
+    setDrawerError(null)
+    try {
+      const res = await api<{ versions: DocumentVersionSummary[] }>(docVersionsPath(documentId), {
+        headers: shareHeaders(),
+      })
+      setVersions(res.versions)
+      setSelectedId(prev => prev ?? res.versions[0]?.id ?? null)
+    } catch (err) {
+      setDrawerError(err instanceof Error ? err.message : 'Could not load version history.')
+    }
+  }, [open, documentId, shareHeaders])
 
   useEffect(() => {
+    if (!open) return
     let active = true
     void Promise.resolve().then(() => { if (active) void loadVersions() })
     return () => { active = false }
-  }, [loadVersions])
+  }, [open, loadVersions])
 
   useEffect(() => {
     if (!open || !selectedId) return
-    void api<VersionDiffResponse>(`${docVersionsPath(documentId)}/diff?from=${encodeURIComponent(selectedId)}`)
-      .then(setDiff)
-      .catch(() => setDiff(null))
-  }, [open, documentId, selectedId])
+    let active = true
+    if (showChanges) {
+      const qs = new URLSearchParams({ from: selectedId })
+      if (compareToId) qs.set('to', compareToId)
+      void api<VersionDiffResponse>(`${docVersionsPath(documentId)}/diff?${qs.toString()}`, {
+        headers: shareHeaders(),
+      })
+        .then(res => { if (active) setDiff(res) })
+        .catch(() => { if (active) setDiff(null) })
+    } else {
+      void api<DocumentVersionDetail>(`${docVersionsPath(documentId)}/${encodeURIComponent(selectedId)}`, {
+        headers: shareHeaders(),
+      })
+        .then(res => { if (active) setPreviewDoc(res) })
+        .catch(() => { if (active) setPreviewDoc(null) })
+    }
+    return () => { active = false }
+  }, [open, documentId, selectedId, compareToId, showChanges, shareHeaders])
 
   const saveNamed = async () => {
     if (!label.trim()) return
     setSaving(true)
+    setDrawerError(null)
     try {
       const created = await api<DocumentVersionSummary>(docVersionsPath(documentId), {
         method: 'POST',
@@ -64,10 +106,9 @@ export function VersionHistoryDrawer({
       setLabel('')
       setDescription('')
       setSelectedId(created.id)
-      toast.success(`Saved version "${created.label}"`)
       await loadVersions()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to save version')
+      setDrawerError(err instanceof Error ? err.message : 'Failed to save version')
     } finally {
       setSaving(false)
     }
@@ -76,22 +117,26 @@ export function VersionHistoryDrawer({
   const restoreSelected = async () => {
     if (!selectedId) return
     setRestoring(true)
+    setDrawerError(null)
     try {
       await api(`${docVersionsPath(documentId)}/${selectedId}/restore`, { method: 'POST' })
+      onClose()
       toast.success('Restored document version')
-      await loadVersions()
       onRestored()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to restore version')
+      setDrawerError(err instanceof Error ? err.message : 'Failed to restore version')
     } finally {
       setRestoring(false)
     }
   }
 
   const selectedVersion = versions.find(v => v.id === selectedId) ?? null
+  const compareTarget = versions.find(v => v.id === compareToId) ?? null
 
   return (
     <Modal open={open} onClose={onClose} title="Version History & Diff" variant="drawer">
+      {drawerError && <Alert tone="danger">{drawerError}</Alert>}
+
       {canWrite && (
         <div className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ fontSize: '0.84rem', fontWeight: 620 }}>Save Named Milestone</div>
@@ -118,14 +163,29 @@ export function VersionHistoryDrawer({
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <strong style={{ fontSize: '0.84rem' }}>Revisions ({versions.length})</strong>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.8rem' }}>
-            <input type="checkbox" checked={showChanges} onChange={e => setShowChanges(e.target.checked)} />
-            Show Changes vs Current
-          </label>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {showChanges && versions.length > 1 && (
+              <select
+                aria-label="Compare against version"
+                className="fl-select fl-select--sm"
+                value={compareToId}
+                onChange={e => setCompareToId(e.target.value)}
+              >
+                <option value="">vs Current draft</option>
+                {versions.filter(v => v.id !== selectedId).map(v => (
+                  <option key={v.id} value={v.id}>vs v{v.versionNumber}{v.label ? ` (${v.label})` : ''}</option>
+                ))}
+              </select>
+            )}
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.8rem' }}>
+              <input type="checkbox" checked={showChanges} onChange={e => setShowChanges(e.target.checked)} />
+              Diff
+            </label>
+          </div>
         </div>
-        <div style={{ maxHeight: 210, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ maxHeight: 200, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
           {versions.map(v => (
             <button
               key={v.id}
@@ -155,13 +215,21 @@ export function VersionHistoryDrawer({
         </div>
       </div>
 
-      {selectedVersion && diff && showChanges && (
+      {selectedVersion && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <strong style={{ fontSize: '0.83rem' }}>Diff: v{selectedVersion.versionNumber} → Current</strong>
-              <Badge tone="success">+{diff.additions}</Badge>
-              <Badge tone="danger">-{diff.deletions}</Badge>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: '0.83rem' }}>
+                {showChanges
+                  ? `Diff: v${selectedVersion.versionNumber} → ${compareTarget ? `v${compareTarget.versionNumber}` : 'Current'}`
+                  : `Snapshot preview: v${selectedVersion.versionNumber}`}
+              </strong>
+              {showChanges && diff && (
+                <>
+                  <Badge tone="success">+{diff.additions}</Badge>
+                  <Badge tone="danger">-{diff.deletions}</Badge>
+                </>
+              )}
             </div>
             {canRestore && (
               <Button size="sm" variant="primary" icon="refresh" busy={restoring} onClick={() => void restoreSelected()}>
@@ -169,23 +237,30 @@ export function VersionHistoryDrawer({
               </Button>
             )}
           </div>
-          <div className="fl-diff" style={{ maxHeight: 320 }}>
-            {diff.lines.length === 0 ? (
-              <div className="fl-muted fl-small" style={{ padding: 12 }}>No differences from current draft.</div>
-            ) : (
-              diff.lines.map((line, i) => (
-                <div
-                  key={i}
-                  className={`fl-diff__line ${line.type !== 'context' ? `fl-diff__line--${line.type}` : ''}`}
-                >
-                  <span className="fl-diff__ln">{line.oldLine ?? ''}</span>
-                  <span className="fl-diff__ln">{line.newLine ?? ''}</span>
-                  <span className="fl-diff__sigil">{line.type === 'added' ? '+' : line.type === 'removed' ? '-' : ' '}</span>
-                  <span>{line.content}</span>
-                </div>
-              ))
-            )}
-          </div>
+
+          {showChanges && diff ? (
+            <div className="fl-diff" style={{ maxHeight: 320 }}>
+              {diff.lines.length === 0 ? (
+                <div className="fl-muted fl-small" style={{ padding: 12 }}>No differences between these revisions.</div>
+              ) : (
+                diff.lines.map((line, i) => (
+                  <div
+                    key={i}
+                    className={`fl-diff__line ${line.type !== 'context' ? `fl-diff__line--${line.type}` : ''}`}
+                  >
+                    <span className="fl-diff__ln">{line.oldLine ?? ''}</span>
+                    <span className="fl-diff__ln">{line.newLine ?? ''}</span>
+                    <span className="fl-diff__sigil">{line.type === 'added' ? '+' : line.type === 'removed' ? '-' : ' '}</span>
+                    <span>{line.content}</span>
+                  </div>
+                ))
+              )}
+            </div>
+          ) : (
+            <div className="fl-card" style={{ maxHeight: 340, overflowY: 'auto' }}>
+              {previewDoc ? <MarkdownText content={previewDoc.markdown} /> : <span className="fl-muted fl-small">Loading preview…</span>}
+            </div>
+          )}
         </div>
       )}
     </Modal>

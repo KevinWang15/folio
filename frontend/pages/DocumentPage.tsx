@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import type { CollabPeer } from 'markora/collab'
 import type { OverlappingHighlightPolicy } from 'markora/comments'
 import { toast } from 'sonner'
@@ -7,6 +7,7 @@ import { docContentPath, docPath, FAVORITES_PATH, type DocumentDetail } from '#s
 import { api } from '../api.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
+import { hasHooks, renderHook } from '../plugins/registry.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { AvatarGroup, Badge, Button, FloatingMenu, Icon, IconButton, Segmented, SyncBadge, type MenuEntry } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
@@ -27,7 +28,9 @@ export function DocumentPage({
   sharePassword?: string
 } = {}) {
   const params = useParams<{ id: string }>()
+  const [searchParams] = useSearchParams()
   const docId = forcedDocId ?? params.id ?? ''
+  const targetCommentId = searchParams.get('comment')
   const navigate = useNavigate()
   const { session } = useSession()
   const { loadTree, setActiveDoc } = useWorkspace()
@@ -43,7 +46,7 @@ export function DocumentPage({
   const [mode, setMode] = useState<EditorMode>('editing')
   const [sourceMode, setSourceMode] = useState(false)
   const [wideCanvas, setWideCanvas] = useState(false)
-  const [rail, setRail] = useState<RightRail>('outline')
+  const [rail, setRail] = useState<RightRail>(targetCommentId ? 'comments' : 'outline')
   const [commentsEl, setCommentsEl] = useState<HTMLDivElement | null>(null)
   const [suggestionsEl, setSuggestionsEl] = useState<HTMLDivElement | null>(null)
   const [overlapPolicy, setOverlapPolicy] = useState<OverlappingHighlightPolicy>('allow')
@@ -56,34 +59,63 @@ export function DocumentPage({
   const [historyOpen, setHistoryOpen] = useState(false)
   const [moreAnchor, setMoreAnchor] = useState<{ x: number; y: number } | null>(null)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const loadAbortRef = useRef<AbortController | null>(null)
 
   const loadDocument = useCallback(async () => {
     if (!docId) return
+    loadAbortRef.current?.abort()
+    const abort = new AbortController()
+    loadAbortRef.current = abort
     setLoading(true)
     setError(null)
     try {
       const qs = new URLSearchParams()
       if (shareToken) qs.set('shareToken', shareToken)
-      if (sharePassword) qs.set('sharePassword', sharePassword)
+      const headers: Record<string, string> = {}
+      if (sharePassword) headers['X-Share-Password'] = sharePassword
       const query = qs.toString() ? `?${qs.toString()}` : ''
-      const data = await api<DocumentDetail>(`${docPath(docId)}${query}`)
+      const data = await api<DocumentDetail>(`${docPath(docId)}${query}`, { headers, signal: abort.signal })
+      if (abort.signal.aborted) return
       setDoc(data)
       setTitle(data.title)
       setLiveMarkdown(data.markdown)
       setCounts(c => ({ ...c, openComments: data.openCommentCount }))
       setMode(data.capabilities.canWrite ? 'editing' : data.capabilities.canSuggest ? 'suggesting' : 'viewing')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Document not found')
+      if (!abort.signal.aborted) {
+        setError(err instanceof Error ? err.message : 'Document not found')
+      }
     } finally {
-      setLoading(false)
+      if (!abort.signal.aborted) setLoading(false)
     }
   }, [docId, shareToken, sharePassword])
 
   useEffect(() => {
     let active = true
     void Promise.resolve().then(() => { if (active) void loadDocument() })
-    return () => { active = false }
+    return () => {
+      active = false
+      loadAbortRef.current?.abort()
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current)
+        saveTimerRef.current = null
+      }
+    }
   }, [loadDocument])
+
+  useEffect(() => {
+    document.title = `${title || doc?.title || 'Document'} · Folio`
+  }, [title, doc?.title])
+
+  // Honor `?comment=<id>` search deep link once loaded
+  useEffect(() => {
+    if (!targetCommentId || loading || !doc) return
+    const timer = setTimeout(() => {
+      setRail('comments')
+      editorRef.current?.focusComment(targetCommentId)
+    }, 350)
+    return () => clearTimeout(timer)
+  }, [targetCommentId, loading, doc])
 
   // Register live Markora document bridge for Ask AI / Build with AI client tools
   useEffect(() => {
@@ -105,7 +137,10 @@ export function DocumentPage({
       setTitle: (nextTitle: string) => {
         const trimmed = nextTitle.trim() || 'Untitled'
         setTitle(trimmed)
-        void api<DocumentDetail>(docPath(doc.id), { method: 'PATCH', body: { title: trimmed } })
+        const headers: Record<string, string> = {}
+        if (shareToken) headers['X-Share-Token'] = shareToken
+        if (sharePassword) headers['X-Share-Password'] = sharePassword
+        void api<DocumentDetail>(docPath(doc.id), { method: 'PATCH', headers, body: { title: trimmed } })
           .then(updated => {
             setDoc(updated)
             void loadTree(doc.spaceId)
@@ -119,7 +154,7 @@ export function DocumentPage({
       },
     })
     return () => setActiveDoc(null)
-  }, [doc, title, loadTree, setActiveDoc])
+  }, [doc, title, shareToken, sharePassword, loadTree, setActiveDoc])
 
   const docContextKey = pageKey('doc', docId)
   const outlineContextKey = pageKey('doc-outline', docId)
@@ -162,17 +197,19 @@ export function DocumentPage({
     setLiveMarkdown(markdown)
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
     setSyncState('saving')
+    const targetDocId = doc.id
     saveTimerRef.current = setTimeout(async () => {
+      saveTimerRef.current = null
       try {
         const headers: Record<string, string> = {}
         if (shareToken) headers['X-Share-Token'] = shareToken
         if (sharePassword) headers['X-Share-Password'] = sharePassword
-        const res = await api<{ updatedAt: string; wordCount: number }>(docContentPath(doc.id), {
+        const res = await api<{ updatedAt: string; wordCount: number }>(docContentPath(targetDocId), {
           method: 'PUT',
           headers,
-          body: { markdown, title },
+          body: { markdown, title, source: 'editor' },
         })
-        setDoc(prev => (prev ? { ...prev, markdown, wordCount: res.wordCount, updatedAt: res.updatedAt } : prev))
+        setDoc(prev => (prev && prev.id === targetDocId ? { ...prev, markdown, wordCount: res.wordCount, updatedAt: res.updatedAt } : prev))
         setSyncState('saved')
       } catch {
         setSyncState('error')
@@ -186,7 +223,10 @@ export function DocumentPage({
     if (next === doc.title) return
     setSyncState('saving')
     try {
-      const updated = await api<DocumentDetail>(docPath(doc.id), { method: 'PATCH', body: { title: next } })
+      const headers: Record<string, string> = {}
+      if (shareToken) headers['X-Share-Token'] = shareToken
+      if (sharePassword) headers['X-Share-Password'] = sharePassword
+      const updated = await api<DocumentDetail>(docPath(doc.id), { method: 'PATCH', headers, body: { title: next } })
       setDoc(updated)
       void loadTree(doc.spaceId)
       setSyncState('saved')
@@ -203,14 +243,23 @@ export function DocumentPage({
     toast.success(next ? 'Added to favorites' : 'Removed from favorites')
   }
 
+  const exportUrl = (format: 'md' | 'html') => {
+    if (!doc) return '#'
+    const qs = new URLSearchParams({ format })
+    if (shareToken) qs.set('shareToken', shareToken)
+    if (sharePassword) qs.set('sharePassword', sharePassword)
+    return `${docPath(doc.id)}/export?${qs.toString()}`
+  }
+
   const moreEntries: MenuEntry[] = doc
     ? [
         { kind: 'item', id: 'ai-inline', label: 'Inline AI Copilot (/ai)', icon: 'sparkles', onSelect: () => editorRef.current?.openInlineAi() },
+        { kind: 'item', id: 'find', label: 'Find in document (Ctrl/Cmd+F)', icon: 'search', onSelect: () => editorRef.current?.openFindBar() },
         { kind: 'item', id: 'wide', label: wideCanvas ? 'Standard page width' : 'Wide page width', icon: 'sidebar', onSelect: () => setWideCanvas(w => !w) },
         { kind: 'item', id: 'source', label: sourceMode ? 'Switch to Visual editor' : 'Switch to Markdown source', icon: 'code', onSelect: () => setSourceMode(s => !s) },
         { kind: 'sep', id: 's1' },
-        { kind: 'item', id: 'export-md', label: 'Export Markdown (.md)', icon: 'download', onSelect: () => window.open(`${docPath(doc.id)}/export?format=md${shareToken ? `&shareToken=${encodeURIComponent(shareToken)}` : ''}`, '_blank') },
-        { kind: 'item', id: 'export-html', label: 'Export HTML (.html)', icon: 'download', onSelect: () => window.open(`${docPath(doc.id)}/export?format=html${shareToken ? `&shareToken=${encodeURIComponent(shareToken)}` : ''}`, '_blank') },
+        { kind: 'item', id: 'export-md', label: 'Export Markdown (.md)', icon: 'download', onSelect: () => window.open(exportUrl('md'), '_blank', 'noopener') },
+        { kind: 'item', id: 'export-html', label: 'Export HTML (.html)', icon: 'download', onSelect: () => window.open(exportUrl('html'), '_blank', 'noopener') },
         ...(doc.capabilities.canDelete
           ? [
               { kind: 'sep' as const, id: 's2' },
@@ -307,7 +356,10 @@ export function DocumentPage({
         icon="more"
         label="More options"
         size="sm"
-        onClick={e => setMoreAnchor({ x: e.clientX, y: e.clientY + 10 })}
+        onClick={e => {
+          const rect = e.currentTarget.getBoundingClientRect()
+          setMoreAnchor({ x: rect.left, y: rect.bottom + 6 })
+        }}
       />
     </>
   ) : null
@@ -338,6 +390,7 @@ export function DocumentPage({
               <textarea
                 rows={1}
                 className="fl-studio__title-input"
+                aria-label="Document title"
                 value={title}
                 readOnly={!doc.capabilities.canWrite}
                 placeholder="Untitled document"
@@ -384,8 +437,8 @@ export function DocumentPage({
                 }}
                 mode={mode}
                 sourceMode={sourceMode}
-                commentsContainer={rail === 'comments' ? commentsEl : null}
-                suggestionsContainer={rail === 'suggestions' ? suggestionsEl : null}
+                commentsContainer={commentsEl}
+                suggestionsContainer={suggestionsEl}
                 canWrite={doc.capabilities.canWrite}
                 canComment={doc.capabilities.canComment}
                 canSuggest={doc.capabilities.canSuggest}
@@ -394,71 +447,73 @@ export function DocumentPage({
                 onHeadingsChange={setHeadings}
                 onCountsChange={setCounts}
                 onEpochResync={() => void loadDocument()}
+                onRequestOpenComments={() => setRail('comments')}
               />
             </div>
           </div>
 
-          {rail && (
-            <aside
-              className="fl-studio__rail"
-              {...(rail === 'outline' ? pageDataContext(`Outline of ${title || doc.title}`, outlineContextKey) : {})}
-            >
-              <div className="fl-studio__rail-head">
-                <span>
-                  {rail === 'outline'
-                    ? 'Outline'
-                    : rail === 'comments'
-                      ? `Comments (${counts.openComments})`
-                      : `Tracked Changes (${counts.suggestions})`}
-                </span>
-                <IconButton icon="close" label="Close panel" size="sm" onClick={() => setRail(null)} />
+          {/* Keep Comments & Suggestions panel mount nodes alive via hidden so active draft composers never discard! */}
+          <aside
+            className="fl-studio__rail"
+            hidden={!rail}
+            {...(rail === 'outline' ? pageDataContext(`Outline of ${title || doc.title}`, outlineContextKey) : {})}
+          >
+            <div className="fl-studio__rail-head">
+              <span>
+                {rail === 'outline'
+                  ? 'Outline'
+                  : rail === 'comments'
+                    ? `Comments (${counts.openComments})`
+                    : `Tracked Changes (${counts.suggestions})`}
+              </span>
+              <IconButton icon="close" label="Close panel" size="sm" onClick={() => setRail(null)} />
+            </div>
+
+            <div className="fl-studio__rail-body">
+              <div hidden={rail !== 'outline'}>
+                <OutlineList headings={headings} onJump={pos => editorRef.current?.jumpToHeading(pos)} />
               </div>
 
-              <div className="fl-studio__rail-body">
-                {rail === 'outline' && (
-                  <OutlineList headings={headings} onJump={pos => editorRef.current?.jumpToHeading(pos)} />
-                )}
-                {rail === 'comments' && (
-                  <>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span className="fl-faint" style={{ fontSize: '0.76rem' }}>Overlap:</span>
-                      <select
-                        className="fl-select"
-                        style={{ height: 26, fontSize: '0.78rem' }}
-                        value={overlapPolicy}
-                        onChange={e => {
-                          const p = e.target.value as OverlappingHighlightPolicy
-                          setOverlapPolicy(p)
-                          editorRef.current?.setOverlapPolicy(p)
-                        }}
-                      >
-                        <option value="allow">Allow overlapping</option>
-                        <option value="merge">Merge overlapping</option>
-                        <option value="deleteOverlappedHighlight">Replace existing</option>
-                        <option value="dontCreateNewHighlight">Block overlap</option>
-                      </select>
-                    </div>
-                    <div ref={setCommentsEl} />
-                  </>
-                )}
-                {rail === 'suggestions' && (
-                  <>
-                    {doc.capabilities.canWrite && counts.suggestions > 0 && (
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <Button size="sm" variant="primary" icon="check" onClick={() => editorRef.current?.acceptAllSuggestions()}>
-                          Accept all
-                        </Button>
-                        <Button size="sm" variant="danger" icon="close" onClick={() => editorRef.current?.rejectAllSuggestions()}>
-                          Reject all
-                        </Button>
-                      </div>
-                    )}
-                    <div ref={setSuggestionsEl} />
-                  </>
-                )}
+              <div hidden={rail !== 'comments'} style={{ display: rail === 'comments' ? 'flex' : 'none', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span className="fl-faint" style={{ fontSize: '0.76rem' }}>Overlap:</span>
+                  <select
+                    aria-label="Highlight overlap policy"
+                    className="fl-select fl-select--sm"
+                    value={overlapPolicy}
+                    onChange={e => {
+                      const p = e.target.value as OverlappingHighlightPolicy
+                      setOverlapPolicy(p)
+                      editorRef.current?.setOverlapPolicy(p)
+                    }}
+                  >
+                    <option value="allow">Allow overlapping</option>
+                    <option value="merge">Merge overlapping</option>
+                    <option value="deleteOverlappedHighlight">Replace existing</option>
+                    <option value="dontCreateNewHighlight">Block overlap</option>
+                  </select>
+                </div>
+                <div ref={setCommentsEl} />
               </div>
-            </aside>
-          )}
+
+              <div hidden={rail !== 'suggestions'} style={{ display: rail === 'suggestions' ? 'flex' : 'none', flexDirection: 'column', gap: 10 }}>
+                {doc.capabilities.canWrite && counts.suggestions > 0 && (
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <Button size="sm" variant="primary" icon="check" onClick={() => editorRef.current?.acceptAllSuggestions()}>
+                      Accept all
+                    </Button>
+                    <Button size="sm" variant="danger" icon="close" onClick={() => editorRef.current?.rejectAllSuggestions()}>
+                      Reject all
+                    </Button>
+                  </div>
+                )}
+                <div ref={setSuggestionsEl} />
+              </div>
+
+              {hasHooks('doc.sidebarPanels') &&
+                renderHook('doc.sidebarPanels', { documentId: doc.id, title: title || doc.title }, () => null)}
+            </div>
+          </aside>
         </div>
       )}
 
@@ -480,6 +535,8 @@ export function DocumentPage({
             documentId={doc.id}
             currentMarkdown={liveMarkdown || doc.markdown}
             currentTitle={title || doc.title}
+            shareToken={shareToken}
+            sharePassword={sharePassword}
             canWrite={doc.capabilities.canWrite}
             canRestore={doc.capabilities.canRestoreVersion}
             onRestored={() => void loadDocument()}

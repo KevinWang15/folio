@@ -15,11 +15,41 @@ export class ApiError extends Error {
   }
 }
 
+let sessionGeneration = 0
+let seenCommit: string | null = null
+const unauthorizedListeners = new Set<() => void>()
+const updateListeners = new Set<() => void>()
+
+/** Advances the session generation so any in-flight HTTP response from a prior user is dropped cleanly. */
+export function endSession(): void {
+  sessionGeneration += 1
+}
+
+export function onUnauthorized(listener: () => void): () => void {
+  unauthorizedListeners.add(listener)
+  return () => { unauthorizedListeners.delete(listener) }
+}
+
+export function onAppUpdate(listener: () => void): () => void {
+  updateListeners.add(listener)
+  return () => { updateListeners.delete(listener) }
+}
+
 export async function rawFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const exec = (req: { path: string; init: RequestInit }) =>
     fetch(req.path, { credentials: 'same-origin', ...req.init })
-  if (!hasHooks('request.intercept')) return exec({ path, init })
-  return runAsyncHook('request.intercept', { path, init }, exec)
+  const response = hasHooks('request.intercept')
+    ? await runAsyncHook('request.intercept', { path, init }, exec)
+    : await exec({ path, init })
+
+  const commit = response.headers.get('x-app-commit')
+  if (commit && commit !== 'local') {
+    if (seenCommit && seenCommit !== commit) {
+      for (const listener of updateListeners) listener()
+    }
+    seenCommit = commit
+  }
+  return response
 }
 
 export async function api<T>(
@@ -31,6 +61,7 @@ export async function api<T>(
     signal?: AbortSignal
   } = {},
 ): Promise<T> {
+  const startGen = sessionGeneration
   const headers: Record<string, string> = { ...options.headers }
   let body: BodyInit | undefined
   if (options.body !== undefined) {
@@ -47,8 +78,14 @@ export async function api<T>(
     body,
     signal: options.signal,
   })
+  if (startGen !== sessionGeneration) {
+    throw new DOMException('Session changed while request was in flight', 'AbortError')
+  }
   if (!response.ok) {
     const parsed = (await response.json().catch(() => ({}))) as Partial<ErrorAnswer>
+    if (response.status === 401 && parsed.code === 'signInRequired' && !path.startsWith('/api/session')) {
+      for (const listener of unauthorizedListeners) listener()
+    }
     throw new ApiError(response.status, parsed)
   }
   if (response.status === 204) return undefined as T

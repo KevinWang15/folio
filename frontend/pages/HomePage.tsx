@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import {
   DOCS_PATH,
@@ -11,33 +11,48 @@ import {
 } from '#shared/documents.ts'
 import { ORG_PATH, type OrgTreeView } from '#shared/access.ts'
 import { SPACES_PATH } from '#shared/spaces.ts'
-import { api } from '../api.ts'
-import { FOLIO_ASSISTANT_ID, openAssistant } from '../assistant/owner.ts'
+import { api, ApiError } from '../api.ts'
+import { useAskHost } from '../assistant/askHost.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Badge, Button, EmptyState, Field, Icon, IconButton, Modal } from '../ui/index.ts'
+import { Alert, Badge, Button, confirm, EmptyState, Field, Icon, IconButton, Modal, Tabs } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 
 type HomeTab = 'recent' | 'favorites' | 'shared' | 'trash'
+const VALID_TABS = new Set<HomeTab>(['recent', 'favorites', 'shared', 'trash'])
 
 export function HomePage() {
-  const { session, canAnyOrg } = useSession()
-  const { spaces, createDoc, refreshSpaces, setSearchOpen } = useWorkspace()
+  const { session, canAnyOrg, canGlobal } = useSession()
+  const { spaces, createDoc, refreshSpaces, loadTree, setSearchOpen } = useWorkspace()
+  const askHost = useAskHost()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
 
-  const [tab, setTab] = useState<HomeTab>('recent')
+  const rawTab = searchParams.get('tab') as HomeTab | null
+  const tab: HomeTab = rawTab && VALID_TABS.has(rawTab) ? rawTab : 'recent'
+
+  const setTab = (next: HomeTab) => {
+    setSearchParams(next === 'recent' ? {} : { tab: next }, { replace: true })
+  }
+
   const [docs, setDocs] = useState<DocumentSummary[]>([])
   const [templates, setTemplates] = useState<DocumentTemplateView[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   const [newSpaceOpen, setNewSpaceOpen] = useState(false)
+  const [spaceModalError, setSpaceModalError] = useState<string | null>(null)
   const [orgs, setOrgs] = useState<OrgTreeView | null>(null)
   const [spaceName, setSpaceName] = useState('')
   const [spaceDesc, setSpaceDesc] = useState('')
   const [spaceOrgId, setSpaceOrgId] = useState('')
   const importInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    document.title = 'Home & Drive — Folio'
+  }, [])
 
   const loadList = useCallback(async () => {
     if (!session?.user) {
@@ -46,6 +61,7 @@ export function HomePage() {
       return
     }
     setLoading(true)
+    setLoadError(null)
     try {
       const [docsRes, tplRes] = await Promise.all([
         api<{ documents: DocumentSummary[] }>(`${DOCS_PATH}?view=${tab}`),
@@ -53,8 +69,9 @@ export function HomePage() {
       ])
       setDocs(docsRes.documents)
       setTemplates(tplRes.templates)
-    } catch {
+    } catch (err) {
       setDocs([])
+      setLoadError(err instanceof ApiError ? err.message : 'Failed to load documents.')
     } finally {
       setLoading(false)
     }
@@ -114,6 +131,7 @@ export function HomePage() {
   }
 
   const openCreateSpace = async () => {
+    setSpaceModalError(null)
     setNewSpaceOpen(true)
     const tree = await api<OrgTreeView>(ORG_PATH).catch(() => null)
     setOrgs(tree)
@@ -122,6 +140,7 @@ export function HomePage() {
 
   const submitNewSpace = async () => {
     if (!spaceName.trim() || !spaceOrgId) return
+    setSpaceModalError(null)
     try {
       const sp = await api<{ id: string }>(SPACES_PATH, {
         method: 'POST',
@@ -134,7 +153,7 @@ export function HomePage() {
       toast.success('Created Wiki space')
       navigate(`/spaces/${sp.id}`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to create space')
+      setSpaceModalError(err instanceof Error ? err.message : 'Failed to create space')
     }
   }
 
@@ -177,8 +196,10 @@ export function HomePage() {
               </p>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              <Button icon="search" onClick={() => setSearchOpen(true)}>Search workspace (⌘K)</Button>
-              <Button variant="primary" icon="sparkles" onClick={() => openAssistant(FOLIO_ASSISTANT_ID)}>Ask AI</Button>
+              <Button icon="search" onClick={() => setSearchOpen(true)}>Search workspace</Button>
+              {canGlobal('ai.use') && (
+                <Button variant="primary" icon="sparkles" onClick={() => askHost.openFloating()}>Ask AI</Button>
+              )}
             </div>
           </div>
 
@@ -200,9 +221,11 @@ export function HomePage() {
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 12 }}>
                     {templates.slice(0, 4).map(tpl => (
-                      <div
+                      <button
                         key={tpl.id}
+                        type="button"
                         className="fl-card fl-card--interactive"
+                        style={{ textAlign: 'left', font: 'inherit', color: 'inherit' }}
                         onClick={() => void handleQuickCreate(tpl.id)}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
@@ -211,7 +234,7 @@ export function HomePage() {
                         </div>
                         <div style={{ fontWeight: 620, fontSize: '0.9rem' }}>{tpl.title}</div>
                         <p className="fl-muted fl-small" style={{ marginTop: 4 }}>{tpl.description}</p>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 </section>
@@ -219,25 +242,19 @@ export function HomePage() {
 
               {/* Documents Drive Table */}
               <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }} {...pageDataContext(`Home documents (${tab})`, docsKey)}>
-                <div className="fl-tabs">
-                  {([
-                    ['recent', 'Recent', 'clock'],
-                    ['favorites', 'Starred', 'star'],
-                    ['shared', 'Shared with Me', 'users'],
-                    ['trash', 'Trash', 'trash'],
-                  ] as const).map(([id, label, icon]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      className="fl-tabs__btn"
-                      aria-selected={tab === id}
-                      onClick={() => setTab(id)}
-                    >
-                      <Icon name={icon} size={14} />
-                      <span>{label}</span>
-                    </button>
-                  ))}
-                </div>
+                <Tabs<HomeTab>
+                  value={tab}
+                  onChange={setTab}
+                  ariaLabel="Document views"
+                  items={[
+                    { value: 'recent', label: 'Recent', icon: 'clock' },
+                    { value: 'favorites', label: 'Starred', icon: 'star' },
+                    { value: 'shared', label: 'Shared with Me', icon: 'users' },
+                    { value: 'trash', label: 'Trash', icon: 'trash' },
+                  ]}
+                />
+
+                {loadError && <Alert tone="danger">{loadError}</Alert>}
 
                 {loading ? (
                   <div style={{ padding: 32, textAlign: 'center' }}><span className="fl-spinner fl-spinner--lg" /></div>
@@ -262,32 +279,46 @@ export function HomePage() {
                       </thead>
                       <tbody>
                         {docs.map(doc => (
-                          <tr
-                            key={doc.id}
-                            style={{ cursor: tab === 'trash' ? 'default' : 'pointer' }}
-                            onClick={() => { if (tab !== 'trash') navigate(`/docs/${doc.id}`) }}
-                          >
+                          <tr key={doc.id}>
                             <td>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                                 <Icon name="file" size={15} />
                                 <div>
-                                  <div style={{ fontWeight: 560 }}>{doc.title}</div>
-                                  {doc.excerpt && <div className="fl-faint" style={{ fontSize: '0.76rem', maxWidth: 420, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{doc.excerpt}</div>}
+                                  {tab === 'trash' ? (
+                                    <div style={{ fontWeight: 560 }}>{doc.title}</div>
+                                  ) : (
+                                    <Link to={`/docs/${doc.id}`} style={{ fontWeight: 560, color: 'var(--fl-text)' }}>
+                                      {doc.title}
+                                    </Link>
+                                  )}
+                                  {doc.excerpt && (
+                                    <div className="fl-faint" style={{ fontSize: '0.76rem', maxWidth: 420, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                      {doc.excerpt}
+                                    </div>
+                                  )}
                                 </div>
                               </div>
                             </td>
-                            <td><Badge tone={doc.spaceKind === 'personal' ? 'neutral' : 'accent'}>{doc.spaceName}</Badge></td>
+                            <td>
+                              <Link to={`/spaces/${doc.spaceId}`} style={{ textDecoration: 'none' }}>
+                                <Badge tone={doc.spaceKind === 'personal' ? 'neutral' : 'accent'}>{doc.spaceName}</Badge>
+                              </Link>
+                            </td>
                             <td className="fl-small">{doc.ownerName}</td>
                             <td className="fl-small fl-muted">{formatRelativeTime(doc.updatedAt)}</td>
-                            <td onClick={e => e.stopPropagation()}>
+                            <td>
                               {tab === 'trash' ? (
                                 <div style={{ display: 'flex', gap: 4 }}>
                                   <Button
                                     size="sm"
                                     onClick={async () => {
-                                      await api(`${docPath(doc.id)}/restore`, { method: 'POST' })
-                                      toast.success('Document restored')
-                                      await loadList()
+                                      try {
+                                        await api(`${docPath(doc.id)}/restore`, { method: 'POST' })
+                                        toast.success('Document restored')
+                                        await Promise.all([loadList(), loadTree(doc.spaceId).catch(() => undefined)])
+                                      } catch (err) {
+                                        toast.error(err instanceof Error ? err.message : 'Restore failed')
+                                      }
                                     }}
                                   >
                                     Restore
@@ -298,9 +329,20 @@ export function HomePage() {
                                     size="sm"
                                     variant="danger"
                                     onClick={async () => {
-                                      await api(`${docPath(doc.id)}?purge=1`, { method: 'DELETE' })
-                                      toast.success('Permanently deleted')
-                                      await loadList()
+                                      const ok = await confirm({
+                                        title: 'Delete permanently',
+                                        message: `Permanently delete "${doc.title}" and all its version history? This cannot be undone.`,
+                                        confirmLabel: 'Delete permanently',
+                                        tone: 'danger',
+                                      })
+                                      if (!ok) return
+                                      try {
+                                        await api(`${docPath(doc.id)}?purge=1`, { method: 'DELETE' })
+                                        toast.success('Permanently deleted')
+                                        await Promise.all([loadList(), loadTree(doc.spaceId).catch(() => undefined)])
+                                      } catch (err) {
+                                        toast.error(err instanceof Error ? err.message : 'Delete failed')
+                                      }
                                     }}
                                   />
                                 </div>
@@ -311,8 +353,12 @@ export function HomePage() {
                                   size="sm"
                                   style={doc.isFavorite ? { color: 'var(--fl-warning)' } : undefined}
                                   onClick={async () => {
-                                    await api(`${FAVORITES_PATH}/doc/${doc.id}`, { method: doc.isFavorite ? 'DELETE' : 'PUT' })
-                                    await loadList()
+                                    try {
+                                      await api(`${FAVORITES_PATH}/doc/${doc.id}`, { method: doc.isFavorite ? 'DELETE' : 'PUT' })
+                                      await loadList()
+                                    } catch (err) {
+                                      toast.error(err instanceof Error ? err.message : 'Could not update star')
+                                    }
                                   }}
                                 />
                               )}
@@ -342,6 +388,7 @@ export function HomePage() {
           </>
         }
       >
+        {spaceModalError && <Alert tone="danger">{spaceModalError}</Alert>}
         <Field label="Space name">
           <input className="fl-input" placeholder="e.g. Security & Compliance" value={spaceName} onChange={e => setSpaceName(e.target.value)} />
         </Field>

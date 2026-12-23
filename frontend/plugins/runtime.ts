@@ -6,6 +6,7 @@ import {
   normalizePluginPath,
   PLUGIN_API_VERSION,
   PLUGIN_ENTRY_PATH,
+  PLUGINS_BROADCAST_CHANNEL,
   resolveRelativePluginPath,
   type DiscoveredHookFile,
   type PluginHookName,
@@ -51,6 +52,7 @@ interface LoadedPlugin {
   record: StoredPluginRecord
   ctx: PluginContext
   disposers: Dispose[]
+  abortController: AbortController
   buildModuleUrl: (path: string) => string
   addStyles: () => Promise<void>
 }
@@ -58,6 +60,7 @@ interface LoadedPlugin {
 const loadedPlugins = new Map<string, LoadedPlugin>()
 let replacementConflicts = new Map<string, ReplacementConflict[]>()
 let lifecycleQueue: Promise<unknown> = Promise.resolve()
+let crossTabChannel: BroadcastChannel | null = null
 
 function withLock<T>(fn: () => Promise<T>): Promise<T> {
   const next = lifecycleQueue.then(fn, fn)
@@ -73,6 +76,7 @@ const isJsModule = (path: string) => path.endsWith('.js') || path.endsWith('.mjs
 function createInstance(record: StoredPluginRecord, files: Map<string, ExtractedZipFile>): LoadedPlugin {
   const bridgeUrls = ensurePluginBridge()
   const disposers: Dispose[] = []
+  const abortController = new AbortController()
   const assetUrls = new Map<string, string>()
   const moduleUrls = new Map<string, string>()
   const resolving = new Set<string>()
@@ -167,6 +171,16 @@ function createInstance(record: StoredPluginRecord, files: Map<string, Extracted
       },
       emit: emitPluginEvent,
     },
+    ai: {
+      async status() {
+        const mod = await import('../ai/host.ts')
+        return mod.aiStatus()
+      },
+      async run(options) {
+        const mod = await import('../ai/host.ts')
+        return mod.runAi(options, abortController.signal)
+      },
+    },
     log: {
       debug: (...args) => console.debug(`[Plugin:${record.id}]`, ...args),
       info: (...args) => console.info(`[Plugin:${record.id}]`, ...args),
@@ -175,13 +189,14 @@ function createInstance(record: StoredPluginRecord, files: Map<string, Extracted
     },
   }
 
-  return { record, ctx, disposers, buildModuleUrl, addStyles }
+  return { record, ctx, disposers, abortController, buildModuleUrl, addStyles }
 }
 
 function deactivate(id: string): void {
   const loaded = loadedPlugins.get(id)
   if (!loaded) return
   loadedPlugins.delete(id)
+  loaded.abortController.abort()
   for (const dispose of [...loaded.disposers].reverse()) {
     try { dispose() } catch { /* ignore */ }
   }
@@ -214,6 +229,13 @@ async function activateRuntime(instance: LoadedPlugin): Promise<void> {
   }
   if (instance.ctx.assets.has(PLUGIN_ENTRY_PATH)) {
     const mod = await import(/* @vite-ignore */ instance.buildModuleUrl(PLUGIN_ENTRY_PATH)) as Record<string, unknown>
+    const stray = Object.keys(mod).filter(k => k !== 'activate' && k !== 'default')
+    if (stray.length > 0) {
+      throw new Error(`${PLUGIN_ENTRY_PATH} exports unsupported symbol(s): ${stray.join(', ')}.`)
+    }
+    if (mod.activate !== undefined && typeof mod.activate !== 'function') {
+      throw new Error(`${PLUGIN_ENTRY_PATH} "activate" export must be a function.`)
+    }
     if (typeof mod.activate === 'function') {
       const cleanup: unknown = await (mod.activate as (ctx: PluginContext) => unknown)(instance.ctx)
       if (typeof cleanup === 'function') instance.disposers.push(cleanup as Dispose)
@@ -276,7 +298,58 @@ async function activateStored(record: StoredPluginRecord, preloaded?: Map<string
   }
 }
 
+/**
+ * Reconciles running plugin instances against stored records and replacement conflicts:
+ * deactivates disabled/removed/conflicted plugins, and wakes up previously conflicted plugins
+ * whose conflict has now been resolved!
+ */
+async function settleRunningPlugins(
+  all: readonly StoredPluginRecord[],
+  preloaded?: { id: string; files: Map<string, ExtractedZipFile> },
+): Promise<void> {
+  replacementConflicts = findReplacementConflicts(all.filter(isRunnable))
+  const safeMode = getPluginHostSnapshot().safeMode
+  const byId = new Map(all.map(r => [r.id, r]))
+
+  for (const id of [...loadedPlugins.keys()]) {
+    const rec = byId.get(id)
+    const loaded = loadedPlugins.get(id)
+    if (!rec || safeMode || !isRunnable(rec) || replacementConflicts.has(id) || loaded?.record.updatedAt !== rec.updatedAt) {
+      deactivate(id)
+    }
+  }
+
+  if (safeMode) return
+
+  for (const rec of all) {
+    if (!isRunnable(rec) || replacementConflicts.has(rec.id)) continue
+    if (!loadedPlugins.has(rec.id)) {
+      const files = preloaded?.id === rec.id ? preloaded.files : undefined
+      await activateStored(rec, files)
+    }
+  }
+}
+
+function ensureCrossTabSync(): void {
+  if (crossTabChannel || typeof BroadcastChannel === 'undefined') return
+  try {
+    crossTabChannel = new BroadcastChannel(PLUGINS_BROADCAST_CHANNEL)
+    crossTabChannel.onmessage = () => {
+      void reconcilePluginsFromStorage()
+    }
+  } catch { /* ignore */ }
+}
+
+export function reconcilePluginsFromStorage(): Promise<PluginRuntimeEntry[]> {
+  return withLock(async () => {
+    const all = await listStoredPlugins()
+    await settleRunningPlugins(all)
+    return publishEntries(all)
+  })
+}
+
 export async function bootActivePlugins(loadStockCss: (decision: StockCssDecision) => Promise<void>): Promise<StockCssDecision> {
+  ensureCrossTabSync()
   const safeMode = isSafeModeUrl()
   const records = await listStoredPlugins()
   if (safeMode) {
@@ -324,6 +397,7 @@ export async function bootActivePlugins(loadStockCss: (decision: StockCssDecisio
 }
 
 export async function syncPluginList(): Promise<PluginRuntimeEntry[]> {
+  ensureCrossTabSync()
   const all = await listStoredPlugins()
   syncActivePluginsFlag(all, false)
   return publishEntries(all)
@@ -331,15 +405,15 @@ export async function syncPluginList(): Promise<PluginRuntimeEntry[]> {
 
 export function installAndActivatePluginZip(file: File | ArrayBuffer) {
   return withLock(async () => {
-    const { record, upgraded, files } = await installPluginZip(file)
+    const { record, previousRecord, upgraded, files } = await installPluginZip(file)
     const safeMode = getPluginHostSnapshot().safeMode
     clearPluginError(record.id)
     const all = await listStoredPlugins()
-    replacementConflicts = findReplacementConflicts(all.filter(isRunnable))
-    if (!safeMode && record.enabled) await activateStored(record, files)
-    if (record.hasBootHooks && !safeMode) setPluginHostMeta({ needsReload: true })
+    await settleRunningPlugins(all, { id: record.id, files })
+    const bootChanged = (record.hasBootHooks || previousRecord?.hasBootHooks) && !safeMode
+    if (bootChanged) setPluginHostMeta({ needsReload: true })
     await publishEntries(all)
-    return { record, upgraded, needsReload: record.hasBootHooks && !safeMode }
+    return { record, upgraded, needsReload: Boolean(bootChanged) }
   })
 }
 
@@ -348,13 +422,9 @@ export function togglePluginEnabled(id: string, enabled: boolean) {
     const updated = await setStoredPluginEnabled(id, enabled)
     if (!updated) return
     clearPluginError(id)
-    if (!enabled) deactivate(id)
     const all = await listStoredPlugins()
-    replacementConflicts = findReplacementConflicts(all.filter(isRunnable))
-    if (!getPluginHostSnapshot().safeMode && enabled && !replacementConflicts.has(id)) {
-      await activateStored(updated)
-    }
-    if (updated.hasBootHooks) setPluginHostMeta({ needsReload: true })
+    await settleRunningPlugins(all)
+    if (updated.hasBootHooks && !getPluginHostSnapshot().safeMode) setPluginHostMeta({ needsReload: true })
     await publishEntries(all)
   })
 }
@@ -363,11 +433,9 @@ export function reorderActivePlugins(orderedIds: readonly string[]) {
   return withLock(async () => {
     const all = await reorderStoredPlugins(orderedIds)
     for (const id of [...loadedPlugins.keys()]) deactivate(id)
-    replacementConflicts = findReplacementConflicts(all.filter(isRunnable))
-    if (!getPluginHostSnapshot().safeMode) {
-      for (const rec of all) {
-        if (isRunnable(rec) && !replacementConflicts.has(rec.id)) await activateStored(rec)
-      }
+    await settleRunningPlugins(all)
+    if (all.some(r => r.enabled && r.hasBootHooks) && !getPluginHostSnapshot().safeMode) {
+      setPluginHostMeta({ needsReload: true })
     }
     await publishEntries(all)
   })
@@ -380,18 +448,21 @@ export function uninstallPlugin(id: string) {
     clearPluginError(id)
     await uninstallStoredPlugin(id)
     const all = await listStoredPlugins()
-    replacementConflicts = findReplacementConflicts(all.filter(isRunnable))
-    if (existing?.hasBootHooks) setPluginHostMeta({ needsReload: true })
+    await settleRunningPlugins(all)
+    if (existing?.hasBootHooks && !getPluginHostSnapshot().safeMode) setPluginHostMeta({ needsReload: true })
     await publishEntries(all)
   })
 }
 
 export function disableAllPlugins() {
   return withLock(async () => {
+    const before = await listStoredPlugins()
+    const hadBoot = before.some(r => r.enabled && r.hasBootHooks)
     for (const id of [...loadedPlugins.keys()]) deactivate(id)
     clearAllPluginErrors()
     const all = await disableAllStoredPlugins()
     replacementConflicts = new Map()
+    if (hadBoot && !getPluginHostSnapshot().safeMode) setPluginHostMeta({ needsReload: true })
     await publishEntries(all)
   })
 }

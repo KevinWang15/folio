@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cx } from '../lib/utils.ts'
+import { floatingHost } from './floatingHost.ts'
 import { Icon, type IconName } from './Icon.tsx'
 import { IconButton } from './Primitives.tsx'
 
@@ -8,27 +9,34 @@ export function Modal({
   open,
   onClose,
   title,
+  ariaLabel,
   wide = false,
   variant = 'modal',
+  dismissOnBackdrop = true,
   footer,
   children,
 }: {
   open: boolean
   onClose: () => void
   title?: string
+  ariaLabel?: string
   wide?: boolean
   variant?: 'modal' | 'drawer' | 'search'
+  dismissOnBackdrop?: boolean
   footer?: ReactNode
   children: ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const dirtyRef = useRef(false)
+  const titleId = useId()
 
   useLayoutEffect(() => {
     const dialog = ref.current
     if (!dialog) return
-    if (open && !dialog.open) {
-      dialog.showModal()
-    } else if (!open && dialog.open) {
+    if (open) {
+      dirtyRef.current = false
+      if (!dialog.open) dialog.showModal()
+    } else if (dialog.open) {
       dialog.close()
     }
   }, [open])
@@ -38,6 +46,8 @@ export function Modal({
   return (
     <dialog
       ref={ref}
+      aria-labelledby={title ? titleId : undefined}
+      aria-label={!title ? (ariaLabel ?? (variant === 'search' ? 'Global search' : 'Dialog')) : undefined}
       className={cx(
         'fl-dialog',
         wide && 'fl-dialog--wide',
@@ -48,14 +58,19 @@ export function Modal({
         e.preventDefault()
         onClose()
       }}
-      onClick={e => {
-        if (e.target === ref.current) onClose()
+      onPointerDown={e => {
+        if (dismissOnBackdrop && e.target === ref.current && !dirtyRef.current) {
+          onClose()
+        }
+      }}
+      onInput={() => {
+        if (variant !== 'search') dirtyRef.current = true
       }}
     >
       <div className="fl-dialog__shell">
         {title && (
           <header className="fl-dialog__head">
-            <h2 className="fl-dialog__title">{title}</h2>
+            <h2 id={titleId} className="fl-dialog__title">{title}</h2>
             <IconButton icon="close" label="Close" size="sm" onClick={onClose} />
           </header>
         )}
@@ -71,48 +86,85 @@ export type MenuEntry =
   | { kind: 'sep'; id: string }
   | { kind: 'label'; id: string; label: string }
 
-export function FloatingMenu({
+function FloatingMenuBody({
   anchor,
   entries,
   onClose,
 }: {
-  anchor: { x: number; y: number } | null
+  anchor: { x: number; y: number; element?: Element | null }
   entries: readonly MenuEntry[]
   onClose: () => void
 }) {
   const menuRef = useRef<HTMLDivElement>(null)
 
+  useLayoutEffect(() => {
+    const el = menuRef.current
+    if (!el) return
+    const width = el.offsetWidth || 220
+    const height = el.offsetHeight || 240
+    const pad = 8
+    const left = Math.max(pad, Math.min(anchor.x, window.innerWidth - width - pad))
+    let top = anchor.y
+    if (top + height > window.innerHeight - pad) {
+      top = Math.max(pad, anchor.y - height)
+    }
+    el.style.left = `${left}px`
+    el.style.top = `${Math.max(pad, Math.min(top, window.innerHeight - height - pad))}px`
+  }, [anchor, entries.length])
+
   useEffect(() => {
-    if (!anchor) return
+    const menu = menuRef.current
+    const items = () =>
+      Array.from(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [])
+
+    items()[0]?.focus()
+
     const onPointerDown = (e: PointerEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) onClose()
+      if (menu && !menu.contains(e.target as Node)) onClose()
     }
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        onClose()
+        return
+      }
+      const list = items()
+      if (list.length === 0) return
+      const activeIdx = list.indexOf(document.activeElement as HTMLButtonElement)
+      if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        list[(activeIdx + 1 + list.length) % list.length]?.focus()
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        list[(activeIdx - 1 + list.length) % list.length]?.focus()
+      } else if (e.key === 'Home') {
+        e.preventDefault()
+        list[0]?.focus()
+      } else if (e.key === 'End') {
+        e.preventDefault()
+        list[list.length - 1]?.focus()
+      }
     }
+
     window.addEventListener('pointerdown', onPointerDown, true)
-    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keydown', onKeyDown, true)
     return () => {
       window.removeEventListener('pointerdown', onPointerDown, true)
-      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keydown', onKeyDown, true)
     }
-  }, [anchor, onClose])
-
-  if (!anchor) return null
-
-  const left = Math.min(anchor.x, window.innerWidth - 230)
-  const top = Math.min(anchor.y, window.innerHeight - 280)
+  }, [onClose])
 
   return createPortal(
     <div
       ref={menuRef}
       role="menu"
       className="fl-menu"
-      style={{ left: Math.max(8, left), top: Math.max(8, top) }}
+      style={{ left: Math.max(8, Math.min(anchor.x, window.innerWidth - 230)), top: Math.max(8, anchor.y) }}
     >
       {entries.map(entry => {
-        if (entry.kind === 'sep') return <div key={entry.id} className="fl-menu__sep" />
-        if (entry.kind === 'label') return <div key={entry.id} className="fl-menu__label">{entry.label}</div>
+        if (entry.kind === 'sep') return <div key={entry.id} role="separator" className="fl-menu__sep" />
+        if (entry.kind === 'label') return <div key={entry.id} role="presentation" className="fl-menu__label">{entry.label}</div>
         return (
           <button
             key={entry.id}
@@ -131,6 +183,19 @@ export function FloatingMenu({
         )
       })}
     </div>,
-    document.body,
+    floatingHost(anchor.element),
   )
+}
+
+export function FloatingMenu({
+  anchor,
+  entries,
+  onClose,
+}: {
+  anchor: { x: number; y: number; element?: Element | null } | null
+  entries: readonly MenuEntry[]
+  onClose: () => void
+}) {
+  if (!anchor) return null
+  return <FloatingMenuBody anchor={anchor} entries={entries} onClose={onClose} />
 }

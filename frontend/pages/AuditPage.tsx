@@ -1,0 +1,221 @@
+import { Fragment, useCallback, useEffect, useState } from 'react'
+import { AUDIT_PATH, type AuditEntryView, type AuditLogResponse } from '#shared/audit.ts'
+import { api, ApiError } from '../api.ts'
+import { formatDateTime, formatRelativeTime } from '../lib/utils.ts'
+import { useSession } from '../session/SessionProvider.tsx'
+import { Alert, Badge, Button, EmptyState } from '../ui/index.ts'
+import { AppFrame } from '../workspace/AppFrame.tsx'
+
+const ACTION_FILTERS = [
+  { value: '', label: 'All events' },
+  { value: 'auth.', label: 'Authentication & Impersonation' },
+  { value: 'user.', label: 'User Accounts & Admin' },
+  { value: 'rbac.', label: 'Roles, Groups & Bindings' },
+  { value: 'org.', label: 'Organization Hierarchy' },
+  { value: 'document.', label: 'Documents, Versions & Shares' },
+  { value: 'space.', label: 'Spaces' },
+  { value: 'token.', label: 'Personal Access Tokens' },
+  { value: 'settings.', label: 'Settings' },
+] as const
+
+function actionTone(action: string): 'neutral' | 'accent' | 'success' | 'warning' | 'danger' {
+  if (action.includes('fail') || action.includes('delete') || action.includes('revoke') || action.includes('purge')) return 'danger'
+  if (action.includes('impersonate') || action.includes('admin') || action.includes('restore')) return 'warning'
+  if (action.includes('create') || action.includes('login')) return 'success'
+  return 'accent'
+}
+
+export function AuditPage() {
+  const { canGlobal } = useSession()
+  const [entries, setEntries] = useState<AuditEntryView[]>([])
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
+  const [actionFilter, setActionFilter] = useState('')
+  const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const canReadAudit = canGlobal('audit.read')
+
+  useEffect(() => {
+    document.title = 'Audit Log — Folio'
+  }, [])
+
+  const loadEntries = useCallback(async (cursor?: string | null) => {
+    if (!canReadAudit) {
+      setLoading(false)
+      return
+    }
+    if (cursor) setLoadingMore(true)
+    else setLoading(true)
+    setError(null)
+    try {
+      const qs = new URLSearchParams({ limit: '50' })
+      if (actionFilter) qs.set('action', actionFilter)
+      if (cursor) qs.set('cursor', cursor)
+      const res = await api<AuditLogResponse>(`${AUDIT_PATH}?${qs.toString()}`)
+      setEntries(prev => (cursor ? [...prev, ...res.entries] : res.entries))
+      setNextCursor(res.nextCursor)
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to load audit log.')
+    } finally {
+      setLoading(false)
+      setLoadingMore(false)
+    }
+  }, [canReadAudit, actionFilter])
+
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => { if (active) void loadEntries(null) })
+    return () => { active = false }
+  }, [loadEntries])
+
+  return (
+    <AppFrame
+      topbarLeft={<strong>Audit Log</strong>}
+      topbarRight={
+        <Button size="sm" icon="refresh" onClick={() => void loadEntries(null)}>
+          Refresh
+        </Button>
+      }
+    >
+      <div className="fl-page">
+        <div className="fl-page__inner">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
+            <div>
+              <h1>Security &amp; Administration Audit Log</h1>
+              <p className="fl-muted fl-small">
+                Append-only record of authentication, impersonation, RBAC mutations, token lifecycle, share links, and destructive document actions.
+              </p>
+            </div>
+            <select
+              aria-label="Filter by event category"
+              className="fl-select"
+              style={{ width: 250 }}
+              value={actionFilter}
+              onChange={e => setActionFilter(e.target.value)}
+            >
+              {ACTION_FILTERS.map(f => (
+                <option key={f.value} value={f.value}>{f.label}</option>
+              ))}
+            </select>
+          </div>
+
+          {!canReadAudit ? (
+            <EmptyState icon="lock" title="Audit Log access denied" description="Requires global audit.read capability." />
+          ) : (
+            <>
+              {error && <Alert tone="danger">{error}</Alert>}
+
+              {loading ? (
+                <div style={{ padding: 32, textAlign: 'center' }}><span className="fl-spinner fl-spinner--lg" /></div>
+              ) : entries.length === 0 ? (
+                <EmptyState icon="history" title="No audit events found" description="Try clearing the category filter or perform an audited action." />
+              ) : (
+                <>
+                  <div className="fl-table-wrap">
+                    <table className="fl-table">
+                      <thead>
+                        <tr>
+                          <th>Time</th>
+                          <th>Action</th>
+                          <th>Actor</th>
+                          <th>Target</th>
+                          <th>IP</th>
+                          <th style={{ width: 90 }}>Details</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {entries.map(entry => {
+                          const hasPayload = entry.before !== null || entry.after !== null
+                          const expanded = expandedId === entry.id
+                          return (
+                            <Fragment key={entry.id}>
+                              <tr>
+                                <td className="fl-small fl-muted" title={formatDateTime(entry.createdAt)}>
+                                  {formatRelativeTime(entry.createdAt)}
+                                </td>
+                                <td>
+                                  <Badge tone={actionTone(entry.action)}>{entry.action}</Badge>
+                                </td>
+                                <td className="fl-small">
+                                  {entry.actor ? (
+                                    <span>
+                                      <strong>{entry.actor.name}</strong>{' '}
+                                      <span className="fl-faint">@{entry.actor.username}</span>
+                                    </span>
+                                  ) : (
+                                    <span className="fl-faint">{entry.actorType}</span>
+                                  )}
+                                  {entry.impersonator && (
+                                    <div className="fl-faint" style={{ fontSize: '0.73rem' }}>
+                                      impersonated by @{entry.impersonator.username}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="fl-small">
+                                  <span>{entry.targetType}</span>
+                                  {entry.targetId && (
+                                    <> <code style={{ fontSize: '0.74rem' }}>{entry.targetId.slice(0, 12)}</code></>
+                                  )}
+                                </td>
+                                <td className="fl-small fl-faint">{entry.ip ?? '—'}</td>
+                                <td>
+                                  {hasPayload && (
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      onClick={() => setExpandedId(expanded ? null : entry.id)}
+                                    >
+                                      {expanded ? 'Hide' : 'Diff'}
+                                    </Button>
+                                  )}
+                                </td>
+                              </tr>
+                              {expanded && hasPayload && (
+                                <tr key={`${entry.id}-detail`}>
+                                  <td colSpan={6} style={{ background: 'var(--fl-bg-subtle)' }}>
+                                    <div style={{ display: 'grid', gridTemplateColumns: entry.before !== null && entry.after !== null ? '1fr 1fr' : '1fr', gap: 12 }}>
+                                      {entry.before !== null && (
+                                        <div>
+                                          <div className="fl-faint" style={{ fontSize: '0.74rem', marginBottom: 4 }}>BEFORE</div>
+                                          <pre style={{ margin: 0, fontSize: '0.76rem', overflowX: 'auto' }}>
+                                            {JSON.stringify(entry.before, null, 2)}
+                                          </pre>
+                                        </div>
+                                      )}
+                                      {entry.after !== null && (
+                                        <div>
+                                          <div className="fl-faint" style={{ fontSize: '0.74rem', marginBottom: 4 }}>AFTER</div>
+                                          <pre style={{ margin: 0, fontSize: '0.76rem', overflowX: 'auto' }}>
+                                            {JSON.stringify(entry.after, null, 2)}
+                                          </pre>
+                                        </div>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </Fragment>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {nextCursor && (
+                    <div style={{ display: 'flex', justifyContent: 'center' }}>
+                      <Button busy={loadingMore} onClick={() => void loadEntries(nextCursor)}>
+                        Load older events
+                      </Button>
+                    </div>
+                  )}
+                </>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </AppFrame>
+  )
+}

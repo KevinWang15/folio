@@ -1,6 +1,10 @@
 // Theme bridge mapping every Markora --mdw-* CSS variable cleanly onto Folio --fl-* design tokens.
+// Applied at :root so the editor canvas, right-rail Comments/Suggestions panels, AND body-portaled
+// slash/mention/popover overlays all inherit live light/dark + accent tokens.
 @mixin markora-theme {
   --mdw-color-scheme: var(--fl-color-scheme);
+  --mdw-font-sans: var(--fl-font);
+  --mdw-font-mono: var(--fl-mono);
   --mdw-color-text: var(--fl-text);
   --mdw-color-muted: var(--fl-text-muted);
   --mdw-color-placeholder: var(--fl-text-faint);
@@ -15,9 +19,15 @@
   --mdw-color-accent-strong: var(--fl-accent-hover);
   --mdw-color-accent-soft: color-mix(in srgb, var(--fl-accent) 14%, transparent);
   --mdw-color-accent-softer: var(--fl-accent-soft);
+  --mdw-color-on-accent: var(--fl-on-accent);
   --mdw-color-focus: var(--fl-focus);
   --mdw-color-focus-soft: var(--fl-accent-soft);
+  --mdw-color-success: var(--fl-success);
+  --mdw-color-important: var(--fl-accent);
+  --mdw-color-warning: var(--fl-warning);
   --mdw-color-danger: var(--fl-danger);
+  --mdw-color-danger-soft: var(--fl-danger-soft);
+  --mdw-shadow-overlay: var(--fl-shadow-lg);
   --mdw-color-caret: var(--fl-text);
   --mdw-color-caret-contrast: var(--fl-bg-elevated);
   --mdw-color-selection: var(--fl-selection);
@@ -30,9 +40,10 @@
   --mdw-document-font-family: var(--fl-font);
   --mdw-document-font-size: 15.5px;
   --mdw-document-line-height: 1.75;
-  --mdw-font-mono: var(--fl-mono);
   --mdw-code-active-line-background: var(--fl-bg-hover);
   --mdw-image-status-background: var(--fl-bg-subtle);
+  --mdw-upload-overlay-bg: color-mix(in srgb, var(--fl-bg-elevated) 88%, transparent);
+  --mdw-upload-overlay-text: var(--fl-text);
   --mdw-syntax-comment: var(--fl-text-faint);
   --mdw-syntax-keyword: var(--fl-accent-text);
   --mdw-syntax-literal: var(--fl-warning);

@@ -3,14 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <title>Folio — Collaborative Docs & Knowledge Base</title>
     <script>
       (function () {
         try {
           var theme = localStorage.getItem('folio.theme');
+          var resolved = (theme === 'light' || theme === 'dark')
+            ? theme
+            : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
           if (theme === 'light' || theme === 'dark') {
             document.documentElement.setAttribute('data-fl-theme', theme);
           }
+          document.documentElement.setAttribute('data-mdw-theme', resolved);
           var accent = localStorage.getItem('folio.accent');
           if (accent && accent !== 'indigo') {
             document.documentElement.setAttribute('data-fl-accent', accent);

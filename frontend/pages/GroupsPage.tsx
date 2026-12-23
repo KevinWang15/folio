@@ -1,33 +1,42 @@
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { GROUPS_PATH, USERS_PATH, type GroupView, type ManagedUserView } from '#shared/access.ts'
-import { api } from '../api.ts'
+import { GROUPS_PATH, PEOPLE_PATH, type GroupView, type PersonLookupItem } from '#shared/access.ts'
+import { api, ApiError } from '../api.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Alert, Avatar, Badge, Button, EmptyState, Field, Modal } from '../ui/index.ts'
+import { Alert, Avatar, Badge, Button, confirm, EmptyState, Field, Modal } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
 export function GroupsPage() {
   const { canGlobal } = useSession()
   const [groups, setGroups] = useState<GroupView[]>([])
-  const [users, setUsers] = useState<ManagedUserView[]>([])
   const [error, setError] = useState<string | null>(null)
+
   const [createOpen, setCreateOpen] = useState(false)
+  const [createError, setCreateError] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [desc, setDesc] = useState('')
+
+  const [editingGroup, setEditingGroup] = useState<GroupView | null>(null)
+  const [editName, setEditName] = useState('')
+  const [editDesc, setEditDesc] = useState('')
+  const [editError, setEditError] = useState<string | null>(null)
+
   const [addingMemberGroup, setAddingMemberGroup] = useState<GroupView | null>(null)
-  const [selectedUserId, setSelectedUserId] = useState('')
+  const [memberQuery, setMemberQuery] = useState('')
+  const [candidates, setCandidates] = useState<PersonLookupItem[]>([])
+  const [selectedCandidate, setSelectedCandidate] = useState<PersonLookupItem | null>(null)
+  const [memberError, setMemberError] = useState<string | null>(null)
 
   const canWrite = canGlobal('group.write')
 
+  useEffect(() => {
+    document.title = 'Groups — Folio'
+  }, [])
+
   const load = useCallback(async () => {
     try {
-      const [gRes, uRes] = await Promise.all([
-        api<{ groups: GroupView[] }>(GROUPS_PATH),
-        api<{ users: ManagedUserView[] }>(USERS_PATH).catch(() => ({ users: [] })),
-      ])
+      const gRes = await api<{ groups: GroupView[] }>(GROUPS_PATH)
       setGroups(gRes.groups)
-      setUsers(uRes.users)
-      if (uRes.users[0]) setSelectedUserId(prev => prev || uRes.users[0]!.id)
       setError(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load groups')
@@ -40,12 +49,35 @@ export function GroupsPage() {
     return () => { active = false }
   }, [load])
 
+  // Query PEOPLE_PATH with excludeGroupId so delegated group managers (without global user.read) can pick members cleanly.
+  useEffect(() => {
+    if (!addingMemberGroup) return
+    const timer = setTimeout(() => {
+      const qs = new URLSearchParams({
+        q: memberQuery.trim(),
+        excludeGroupId: addingMemberGroup.id,
+      })
+      void api<{ items: PersonLookupItem[] }>(`${PEOPLE_PATH}?${qs.toString()}`)
+        .then(res => setCandidates(res.items.filter(item => item.kind === 'user')))
+        .catch(() => setCandidates([]))
+    }, 150)
+    return () => clearTimeout(timer)
+  }, [addingMemberGroup, memberQuery])
+
   return (
     <AppFrame
       topbarLeft={<strong>Groups</strong>}
       topbarRight={
         canWrite && (
-          <Button size="sm" variant="primary" icon="plus" onClick={() => setCreateOpen(true)}>
+          <Button
+            size="sm"
+            variant="primary"
+            icon="plus"
+            onClick={() => {
+              setCreateError(null)
+              setCreateOpen(true)
+            }}
+          >
             New Group
           </Button>
         )
@@ -67,7 +99,7 @@ export function GroupsPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {groups.map(group => (
                 <section key={group.id} className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <strong>{group.name}</strong>
@@ -76,23 +108,56 @@ export function GroupsPage() {
                       {group.description && <p className="fl-muted fl-small" style={{ marginTop: 4 }}>{group.description}</p>}
                     </div>
                     <div style={{ display: 'flex', gap: 6 }}>
-                      <Button size="sm" icon="plus" onClick={() => setAddingMemberGroup(group)}>Add Member</Button>
+                      <Button
+                        size="sm"
+                        icon="plus"
+                        onClick={() => {
+                          setAddingMemberGroup(group)
+                          setMemberQuery('')
+                          setCandidates([])
+                          setSelectedCandidate(null)
+                          setMemberError(null)
+                        }}
+                      >
+                        Add Member
+                      </Button>
                       {canWrite && (
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          onClick={async () => {
-                            try {
-                              await api(`${GROUPS_PATH}/${group.id}`, { method: 'DELETE' })
-                              toast.success(`Deleted ${group.name}`)
-                              await load()
-                            } catch (err) {
-                              toast.error(err instanceof Error ? err.message : 'Delete failed')
-                            }
-                          }}
-                        >
-                          Delete
-                        </Button>
+                        <>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              setEditingGroup(group)
+                              setEditName(group.name)
+                              setEditDesc(group.description)
+                              setEditError(null)
+                            }}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={async () => {
+                              const ok = await confirm({
+                                title: 'Delete group',
+                                message: `Delete group "${group.name}"? Groups referenced by active role bindings must have their bindings removed first.`,
+                                confirmLabel: 'Delete Group',
+                                tone: 'danger',
+                              })
+                              if (!ok) return
+                              try {
+                                await api(`${GROUPS_PATH}/${group.id}`, { method: 'DELETE' })
+                                toast.success(`Deleted ${group.name}`)
+                                await load()
+                              } catch (err) {
+                                toast.error(err instanceof Error ? err.message : 'Delete failed')
+                              }
+                            }}
+                          >
+                            Delete
+                          </Button>
+                        </>
                       )}
                     </div>
                   </div>
@@ -120,11 +185,16 @@ export function GroupsPage() {
                             type="button"
                             style={{ background: 'none', border: 0, cursor: 'pointer', color: 'var(--fl-text-muted)', fontSize: '0.75rem' }}
                             title={m.isManager ? 'Demote manager' : 'Promote to group manager'}
+                            aria-label={m.isManager ? `Demote ${m.name} from manager` : `Promote ${m.name} to manager`}
                             onClick={async () => {
-                              await api(`${GROUPS_PATH}/${group.id}/managers/${m.id}`, {
-                                method: m.isManager ? 'DELETE' : 'PUT',
-                              }).catch(err => toast.error(err instanceof Error ? err.message : 'Failed'))
-                              await load()
+                              try {
+                                await api(`${GROUPS_PATH}/${group.id}/managers/${m.id}`, {
+                                  method: m.isManager ? 'DELETE' : 'PUT',
+                                })
+                                await load()
+                              } catch (err) {
+                                toast.error(err instanceof Error ? err.message : 'Failed')
+                              }
                             }}
                           >
                             {m.isManager ? '↓' : '★'}
@@ -133,10 +203,21 @@ export function GroupsPage() {
                             type="button"
                             style={{ background: 'none', border: 0, cursor: 'pointer', color: 'var(--fl-danger)', fontSize: '0.8rem' }}
                             title="Remove member"
+                            aria-label={`Remove ${m.name} from ${group.name}`}
                             onClick={async () => {
-                              await api(`${GROUPS_PATH}/${group.id}/members/${m.id}`, { method: 'DELETE' })
-                                .catch(err => toast.error(err instanceof Error ? err.message : 'Failed'))
-                              await load()
+                              const ok = await confirm({
+                                title: 'Remove member',
+                                message: `Remove ${m.name} from "${group.name}"?`,
+                                confirmLabel: 'Remove',
+                                tone: 'danger',
+                              })
+                              if (!ok) return
+                              try {
+                                await api(`${GROUPS_PATH}/${group.id}/members/${m.id}`, { method: 'DELETE' })
+                                await load()
+                              } catch (err) {
+                                toast.error(err instanceof Error ? err.message : 'Failed')
+                              }
                             }}
                           >
                             ×
@@ -163,6 +244,7 @@ export function GroupsPage() {
               variant="primary"
               disabled={!name.trim()}
               onClick={async () => {
+                setCreateError(null)
                 try {
                   await api(GROUPS_PATH, { method: 'POST', body: { name: name.trim(), description: desc.trim() } })
                   setCreateOpen(false)
@@ -171,7 +253,7 @@ export function GroupsPage() {
                   toast.success('Group created')
                   await load()
                 } catch (err) {
-                  toast.error(err instanceof Error ? err.message : 'Create failed')
+                  setCreateError(err instanceof ApiError ? err.message : 'Create failed.')
                 }
               }}
             >
@@ -180,11 +262,52 @@ export function GroupsPage() {
           </>
         }
       >
+        {createError && <Alert tone="danger">{createError}</Alert>}
         <Field label="Group Name">
           <input className="fl-input" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Platform Architects" autoFocus />
         </Field>
         <Field label="Description">
           <input className="fl-input" value={desc} onChange={e => setDesc(e.target.value)} placeholder="Purpose of this group" />
+        </Field>
+      </Modal>
+
+      <Modal
+        open={Boolean(editingGroup)}
+        onClose={() => setEditingGroup(null)}
+        title={editingGroup ? `Edit Group: ${editingGroup.name}` : 'Edit Group'}
+        footer={
+          <>
+            <Button onClick={() => setEditingGroup(null)}>Cancel</Button>
+            <Button
+              variant="primary"
+              disabled={!editName.trim()}
+              onClick={async () => {
+                if (!editingGroup) return
+                setEditError(null)
+                try {
+                  await api(`${GROUPS_PATH}/${editingGroup.id}`, {
+                    method: 'PATCH',
+                    body: { name: editName.trim(), description: editDesc.trim() },
+                  })
+                  setEditingGroup(null)
+                  toast.success('Group updated')
+                  await load()
+                } catch (err) {
+                  setEditError(err instanceof ApiError ? err.message : 'Update failed.')
+                }
+              }}
+            >
+              Save Changes
+            </Button>
+          </>
+        }
+      >
+        {editError && <Alert tone="danger">{editError}</Alert>}
+        <Field label="Group Name">
+          <input className="fl-input" value={editName} onChange={e => setEditName(e.target.value)} autoFocus />
+        </Field>
+        <Field label="Description">
+          <input className="fl-input" value={editDesc} onChange={e => setEditDesc(e.target.value)} />
         </Field>
       </Modal>
 
@@ -197,16 +320,17 @@ export function GroupsPage() {
             <Button onClick={() => setAddingMemberGroup(null)}>Cancel</Button>
             <Button
               variant="primary"
-              disabled={!selectedUserId}
+              disabled={!selectedCandidate}
               onClick={async () => {
-                if (!addingMemberGroup) return
+                if (!addingMemberGroup || !selectedCandidate) return
+                setMemberError(null)
                 try {
-                  await api(`${GROUPS_PATH}/${addingMemberGroup.id}/members/${selectedUserId}`, { method: 'PUT' })
+                  await api(`${GROUPS_PATH}/${addingMemberGroup.id}/members/${selectedCandidate.id}`, { method: 'PUT' })
                   setAddingMemberGroup(null)
-                  toast.success('Member added')
+                  toast.success(`Added ${selectedCandidate.name}`)
                   await load()
                 } catch (err) {
-                  toast.error(err instanceof Error ? err.message : 'Failed to add member')
+                  setMemberError(err instanceof ApiError ? err.message : 'Failed to add member.')
                 }
               }}
             >
@@ -215,13 +339,39 @@ export function GroupsPage() {
           </>
         }
       >
-        <Field label="User">
-          <select className="fl-select" value={selectedUserId} onChange={e => setSelectedUserId(e.target.value)}>
-            {users.map(u => (
-              <option key={u.id} value={u.id}>{u.name} (@{u.username})</option>
-            ))}
-          </select>
+        {memberError && <Alert tone="danger">{memberError}</Alert>}
+        <Field label="Search person">
+          <input
+            className="fl-input"
+            placeholder="Filter by name or username…"
+            value={selectedCandidate ? `${selectedCandidate.name} (@${selectedCandidate.handle})` : memberQuery}
+            onChange={e => {
+              setSelectedCandidate(null)
+              setMemberQuery(e.target.value)
+            }}
+            autoFocus
+          />
         </Field>
+        {!selectedCandidate && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 220, overflowY: 'auto' }}>
+            {candidates.length === 0 ? (
+              <p className="fl-muted fl-small">No eligible users found.</p>
+            ) : (
+              candidates.map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="fl-menu__item"
+                  onClick={() => setSelectedCandidate(item)}
+                >
+                  <Avatar name={item.name} src={item.avatar} size={22} />
+                  <strong>{item.name}</strong>
+                  <span className="fl-faint fl-small">@{item.handle}</span>
+                </button>
+              ))
+            )}
+          </div>
+        )}
       </Modal>
     </AppFrame>
   )

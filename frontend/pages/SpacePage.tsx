@@ -1,25 +1,24 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import type { DocumentTreeNode } from '#shared/documents.ts'
 import { spacePath, type SpaceSummary } from '#shared/spaces.ts'
-import { api } from '../api.ts'
+import { api, ApiError } from '../api.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
-import { Badge, Button, EmptyState, Icon } from '../ui/index.ts'
+import { Alert, Badge, Button, confirm, EmptyState, Field, Icon, Modal } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 
-function FlatTreeList({ nodes, depth = 0, onOpen }: { nodes: readonly DocumentTreeNode[]; depth?: number; onOpen: (id: string) => void }) {
+function FlatTreeList({ nodes, depth = 0 }: { nodes: readonly DocumentTreeNode[]; depth?: number }) {
   return (
     <>
       {nodes.map(node => (
         <div key={node.id}>
-          <button
-            type="button"
+          <Link
+            to={`/docs/${node.id}`}
             className="fl-menu__item"
-            style={{ paddingLeft: 12 + depth * 20, justifyContent: 'space-between' }}
-            onClick={() => onOpen(node.id)}
+            style={{ paddingLeft: 12 + depth * 20, justifyContent: 'space-between', textDecoration: 'none' }}
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
               <Icon name={node.docType === 'folder' ? 'folder' : 'file'} size={15} />
@@ -27,8 +26,8 @@ function FlatTreeList({ nodes, depth = 0, onOpen }: { nodes: readonly DocumentTr
               {node.isPinned && <Badge tone="accent">Pinned</Badge>}
             </span>
             <span className="fl-faint fl-small">{formatRelativeTime(node.updatedAt)}</span>
-          </button>
-          {node.children.length > 0 && <FlatTreeList nodes={node.children} depth={depth + 1} onOpen={onOpen} />}
+          </Link>
+          {node.children.length > 0 && <FlatTreeList nodes={node.children} depth={depth + 1} />}
         </div>
       ))}
     </>
@@ -42,15 +41,24 @@ export function SpacePage() {
   const [space, setSpace] = useState<SpaceSummary | null>(null)
   const [tree, setTree] = useState<DocumentTreeNode[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const [editOpen, setEditOpen] = useState(false)
+  const [editName, setEditName] = useState('')
+  const [editDesc, setEditDesc] = useState('')
+  const [editError, setEditError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
+    setError(null)
     try {
       const [sp, t] = await Promise.all([api<SpaceSummary>(spacePath(id)), loadTree(id)])
       setSpace(sp)
       setTree(t)
-    } catch {
+    } catch (err) {
       setSpace(null)
+      setError(err instanceof ApiError ? err.message : 'Space not found or access denied.')
     } finally {
       setLoading(false)
     }
@@ -61,6 +69,10 @@ export function SpacePage() {
     void Promise.resolve().then(() => { if (active) void load() })
     return () => { active = false }
   }, [load])
+
+  useEffect(() => {
+    document.title = space ? `${space.name} — Folio` : 'Space — Folio'
+  }, [space])
 
   const spaceContextKey = pageKey('space', id)
   usePageData(
@@ -73,8 +85,31 @@ export function SpacePage() {
 
   const handleNewDoc = async () => {
     if (!space) return
-    const created = await createDoc({ spaceId: space.id, title: 'Untitled' })
-    navigate(`/docs/${created.id}`)
+    try {
+      const created = await createDoc({ spaceId: space.id, title: 'Untitled' })
+      navigate(`/docs/${created.id}`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to create document')
+    }
+  }
+
+  const submitEdit = async () => {
+    if (!space || !editName.trim()) return
+    setSaving(true)
+    setEditError(null)
+    try {
+      await api(spacePath(space.id), {
+        method: 'PATCH',
+        body: { name: editName.trim(), description: editDesc.trim() },
+      })
+      setEditOpen(false)
+      await Promise.all([load(), refreshSpaces()])
+      toast.success('Space updated')
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Failed to update space')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -93,12 +128,12 @@ export function SpacePage() {
           {loading ? (
             <div style={{ textAlign: 'center', padding: 40 }}><span className="fl-spinner fl-spinner--lg" /></div>
           ) : !space ? (
-            <EmptyState icon="alert" title="Space not found or access denied" />
+            <EmptyState icon="alert" title={error ?? 'Space not found or access denied'} />
           ) : (
             <>
-              <div className="fl-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16 }}>
+              <div className="fl-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
                 <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <Icon name={space.kind === 'personal' ? 'folder' : 'book'} size={22} style={{ color: 'var(--fl-accent)' }} />
                     <h1 style={{ fontSize: '1.5rem' }}>{space.name}</h1>
                     <Badge tone="accent">{space.orgPath.join(' / ')}</Badge>
@@ -107,20 +142,44 @@ export function SpacePage() {
                   <div className="fl-faint fl-small" style={{ marginTop: 8 }}>{space.docCount} documents</div>
                 </div>
                 {space.canWrite && space.kind === 'wiki' && (
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    icon="trash"
-                    onClick={async () => {
-                      if (!confirm(`Delete space "${space.name}" and all its documents?`)) return
-                      await api(spacePath(space.id), { method: 'DELETE' })
-                      await refreshSpaces()
-                      toast.success('Space deleted')
-                      navigate('/')
-                    }}
-                  >
-                    Delete Space
-                  </Button>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <Button
+                      size="sm"
+                      icon="edit"
+                      onClick={() => {
+                        setEditName(space.name)
+                        setEditDesc(space.description)
+                        setEditError(null)
+                        setEditOpen(true)
+                      }}
+                    >
+                      Edit Space
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      icon="trash"
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: 'Delete space',
+                          message: `Delete space "${space.name}" and all ${space.docCount} document(s) inside it? This action cannot be undone.`,
+                          confirmLabel: 'Delete Space',
+                          tone: 'danger',
+                        })
+                        if (!ok) return
+                        try {
+                          await api(spacePath(space.id), { method: 'DELETE' })
+                          await refreshSpaces()
+                          toast.success('Space deleted')
+                          navigate('/')
+                        } catch (err) {
+                          toast.error(err instanceof Error ? err.message : 'Could not delete space')
+                        }
+                      }}
+                    >
+                      Delete Space
+                    </Button>
+                  </div>
                 )}
               </div>
 
@@ -132,13 +191,35 @@ export function SpacePage() {
                     action={space.canCreateDoc ? <Button variant="primary" icon="plus" onClick={() => void handleNewDoc()}>Create First Page</Button> : undefined}
                   />
                 ) : (
-                  <FlatTreeList nodes={tree} onOpen={docId => navigate(`/docs/${docId}`)} />
+                  <FlatTreeList nodes={tree} />
                 )}
               </div>
             </>
           )}
         </div>
       </div>
+
+      <Modal
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        title="Edit Knowledge Space"
+        footer={
+          <>
+            <Button onClick={() => setEditOpen(false)}>Cancel</Button>
+            <Button variant="primary" busy={saving} disabled={!editName.trim()} onClick={() => void submitEdit()}>
+              Save Changes
+            </Button>
+          </>
+        }
+      >
+        {editError && <Alert tone="danger">{editError}</Alert>}
+        <Field label="Space name">
+          <input className="fl-input" value={editName} onChange={e => setEditName(e.target.value)} autoFocus />
+        </Field>
+        <Field label="Description">
+          <textarea className="fl-textarea" value={editDesc} onChange={e => setEditDesc(e.target.value)} />
+        </Field>
+      </Modal>
     </AppFrame>
   )
 }

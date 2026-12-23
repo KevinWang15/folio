@@ -1,4 +1,11 @@
 @use 'mixins';
+@use 'markora';
+
+// Propagate Folio's Markora tokens to :root so portaled rails, comments, suggestions,
+// and slash menus inherit light/dark/accent tokens cleanly even outside .fl-studio__editor-host.
+:root {
+  @include markora.markora-theme;
+}
 
 @layer fl-base {
   *, *::before, *::after { box-sizing: border-box; }
@@ -36,16 +43,32 @@
   :focus-visible { outline: 2px solid var(--fl-focus); outline-offset: 2px; border-radius: var(--fl-radius-xs); }
   ::selection { background: var(--fl-selection); }
 
-  * {
+  textarea, pre, .fl-scroll {
     scrollbar-width: thin;
-    scrollbar-color: transparent transparent;
-    &:hover, &:focus-within {
-      scrollbar-color: color-mix(in srgb, var(--fl-text-faint) 45%, transparent) transparent;
-    }
+    scrollbar-color: color-mix(in srgb, var(--fl-text-faint) 42%, transparent) transparent;
   }
 }
 
 [data-fl-theme] { color: var(--fl-text); }
+
+.fl-skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: var(--fl-layer-tooltip);
+  padding: 7px 12px;
+  border-radius: var(--fl-radius-sm);
+  background: var(--fl-accent);
+  color: var(--fl-on-accent);
+  font-size: 0.84rem;
+  font-weight: 600;
+  transform: translateY(-160%);
+  transition: transform 0.12s mixins.$ease-out;
+  &:focus {
+    transform: translateY(0);
+    text-decoration: none;
+  }
+}
 
 .fl-icon { flex-shrink: 0; }
 .fl-muted { color: var(--fl-text-muted); }
@@ -54,6 +77,72 @@
 .fl-num { font-variant-numeric: tabular-nums; }
 .fl-sr-only { @include mixins.sr-only; }
 .fl-truncate { @include mixins.truncate; }
+
+// Rendered markdown blocks (AI chat, inline AI preview, version preview)
+.fl-md {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  word-break: break-word;
+
+  &__p { margin: 0; line-height: 1.6; }
+  &__h1 { font-size: 1.25rem; font-weight: 700; margin-top: 6px; }
+  &__h2 { font-size: 1.08rem; font-weight: 680; margin-top: 6px; }
+  &__h3 { font-size: 0.96rem; font-weight: 640; margin-top: 4px; }
+  &__h4, &__h5, &__h6 { font-size: 0.9rem; font-weight: 620; margin-top: 4px; }
+
+  &__list {
+    margin: 0;
+    padding-left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  &__task {
+    list-style: none;
+    margin-left: -16px;
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    input { accent-color: var(--fl-accent); }
+  }
+
+  &__quote {
+    margin: 0;
+    padding: 4px 12px;
+    border-left: 3px solid var(--fl-accent);
+    background: var(--fl-bg-subtle);
+    border-radius: 0 var(--fl-radius-xs) var(--fl-radius-xs) 0;
+    color: var(--fl-text-muted);
+  }
+
+  &__hr { border: 0; border-top: 1px solid var(--fl-border); margin: 4px 0; }
+
+  &__code {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: var(--fl-radius-sm);
+    background: var(--fl-bg-subtle);
+    border: 1px solid var(--fl-border);
+    overflow-x: auto;
+    font-size: 0.8rem;
+    line-height: 1.5;
+    code { background: transparent; padding: 0; }
+  }
+
+  &__table-wrap { overflow-x: auto; }
+  &__table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.83rem;
+    th, td {
+      padding: 6px 10px;
+      border: 1px solid var(--fl-border);
+    }
+    th { background: var(--fl-bg-subtle); font-weight: 600; }
+  }
+}
 
 @keyframes fl-rise-in { from { opacity: 0; transform: translateY(6px); } }
 @keyframes fl-pop-in { from { opacity: 0; transform: scale(0.96); } }
@@ -81,6 +170,16 @@
   scroll-margin-top: 72px;
 }
 
+.fl-reveal-box {
+  position: fixed;
+  pointer-events: none;
+  z-index: var(--fl-layer-popover);
+  border-radius: var(--fl-radius-sm);
+  border: 2px solid color-mix(in srgb, var(--fl-accent) 75%, transparent);
+  background: color-mix(in srgb, var(--fl-accent) 12%, transparent);
+  animation: fl-revealed 2.4s ease-out forwards;
+}
+
 ::view-transition-old(root), ::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
@@ -89,4 +188,9 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .fl-spinner { animation: fl-spin 1.6s linear infinite !important; }
+  .fl-revealed {
+    outline: 2px solid color-mix(in srgb, var(--fl-accent) 70%, transparent);
+    outline-offset: 4px;
+    background-color: color-mix(in srgb, var(--fl-accent) 10%, transparent);
+  }
 }

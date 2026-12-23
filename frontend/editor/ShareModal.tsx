@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { BINDINGS_PATH, PEOPLE_PATH, ROLES_PATH, type BindingView, type PersonLookupItem, type RoleView } from '#shared/access.ts'
 import { docSharesPath, type CreatedShareLinkResponse, type ShareLinkRole, type ShareLinkScope, type ShareLinkView } from '#shared/documents.ts'
-import { api } from '../api.ts'
+import { api, ApiError } from '../api.ts'
 import { formatDateTime } from '../lib/utils.ts'
-import { Badge, Button, CopyButton, Field, Modal, QRCode } from '../ui/index.ts'
+import { Alert, Badge, Button, confirm, CopyButton, Field, Modal, QRCode, Tabs } from '../ui/index.ts'
 
 export function ShareModal({
   open,
@@ -36,10 +36,12 @@ export function ShareModal({
   const [newExpires, setNewExpires] = useState<string>('30')
   const [allowExport, setAllowExport] = useState(true)
   const [justCreated, setJustCreated] = useState<CreatedShareLinkResponse | null>(null)
+  const [modalError, setModalError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   const loadData = useCallback(async () => {
     if (!open) return
+    setModalError(null)
     if (canManageAccess) {
       const [bRes, rRes] = await Promise.all([
         api<{ bindings: BindingView[] }>(`${BINDINGS_PATH}?kind=document&targetId=${encodeURIComponent(documentId)}`).catch(() => ({ bindings: [] })),
@@ -48,19 +50,28 @@ export function ShareModal({
       setBindings(bRes.bindings)
       const filtered = rRes.roles.filter(r => r.scope === 'document')
       setDocRoles(filtered)
-      if (!selectedRoleId && filtered[0]) setSelectedRoleId(filtered[0].id)
+      setSelectedRoleId(prev => prev || filtered[0]?.id || '')
     }
     if (canShare) {
       const lRes = await api<{ links: ShareLinkView[] }>(docSharesPath(documentId)).catch(() => ({ links: [] }))
       setLinks(lRes.links)
     }
-  }, [open, canManageAccess, canShare, documentId, selectedRoleId])
+  }, [open, canManageAccess, canShare, documentId])
+
+  const handleClose = () => {
+    setJustCreated(null)
+    setModalError(null)
+    setPeopleQuery('')
+    setSelectedPerson(null)
+    onClose()
+  }
 
   useEffect(() => {
+    if (!open) return
     let active = true
     void Promise.resolve().then(() => { if (active) void loadData() })
     return () => { active = false }
-  }, [loadData])
+  }, [open, loadData])
 
   useEffect(() => {
     if (!open || !peopleQuery.trim()) return
@@ -72,9 +83,12 @@ export function ShareModal({
     return () => clearTimeout(t)
   }, [open, peopleQuery])
 
+  const visiblePeople = peopleQuery.trim() ? people : []
+
   const grantBinding = async () => {
     if (!selectedPerson || !selectedRoleId) return
     setBusy(true)
+    setModalError(null)
     try {
       await api(BINDINGS_PATH, {
         method: 'POST',
@@ -89,21 +103,27 @@ export function ShareModal({
       setPeopleQuery('')
       await loadData()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to grant access')
+      setModalError(err instanceof ApiError ? err.message : 'Failed to grant access.')
     } finally {
       setBusy(false)
     }
   }
 
   const createLink = async () => {
+    const trimmedPw = newPassword.trim()
+    if (trimmedPw && trimmedPw.length < 8) {
+      setModalError('Share link password must be at least 8 characters.')
+      return
+    }
     setBusy(true)
+    setModalError(null)
     try {
       const res = await api<CreatedShareLinkResponse>(docSharesPath(documentId), {
         method: 'POST',
         body: {
           role: newRole,
           accessScope: newScope,
-          password: newPassword.trim() || null,
+          password: trimmedPw || null,
           allowExport,
           expiresInDays: newExpires === 'never' ? null : Number(newExpires),
         },
@@ -113,22 +133,28 @@ export function ShareModal({
       toast.success('Share link created')
       await loadData()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to create share link')
+      setModalError(err instanceof ApiError ? err.message : 'Failed to create share link.')
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <Modal open={open} onClose={onClose} title={`Share "${documentTitle}"`} wide>
-      <div className="fl-tabs">
-        <button type="button" className="fl-tabs__btn" aria-selected={tab === 'people'} onClick={() => setTab('people')}>
-          People &amp; Groups (RBAC)
-        </button>
-        <button type="button" className="fl-tabs__btn" aria-selected={tab === 'links'} onClick={() => setTab('links')}>
-          Share Links ({links.length})
-        </button>
-      </div>
+    <Modal open={open} onClose={handleClose} title={`Share "${documentTitle}"`} wide>
+      <Tabs<'people' | 'links'>
+        value={tab}
+        onChange={next => {
+          setModalError(null)
+          setTab(next)
+        }}
+        ariaLabel="Share options"
+        items={[
+          { value: 'people', label: 'People & Groups (RBAC)' },
+          { value: 'links', label: 'Share Links', count: links.length },
+        ]}
+      />
+
+      {modalError && <Alert tone="danger">{modalError}</Alert>}
 
       {tab === 'people' ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -155,9 +181,9 @@ export function ShareModal({
                   Grant
                 </Button>
               </div>
-              {people.length > 0 && !selectedPerson && (
+              {visiblePeople.length > 0 && !selectedPerson && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 160, overflowY: 'auto' }}>
-                  {people.map(item => (
+                  {visiblePeople.map(item => (
                     <button
                       key={`${item.kind}-${item.id}`}
                       type="button"
@@ -182,13 +208,14 @@ export function ShareModal({
                 <tr>
                   <th>Subject</th>
                   <th>Role</th>
+                  <th>Source</th>
                   <th style={{ width: 90 }}>Action</th>
                 </tr>
               </thead>
               <tbody>
                 {bindings.length === 0 ? (
                   <tr>
-                    <td colSpan={3} className="fl-muted">No direct document overrides (inherits from Space &amp; Organization permissions).</td>
+                    <td colSpan={4} className="fl-muted">No bindings found for this document.</td>
                   </tr>
                 ) : (
                   bindings.map(b => (
@@ -201,15 +228,29 @@ export function ShareModal({
                             : `${b.subject.name} (@${b.subject.username})`}
                       </td>
                       <td><Badge tone="accent">{b.role.name}</Badge></td>
+                      <td className="fl-small">
+                        {b.inherited ? <Badge>Inherited · {b.scopeLabel}</Badge> : <Badge tone="success">Direct</Badge>}
+                      </td>
                       <td>
-                        {canManageAccess && (
+                        {canManageAccess && b.removable !== false && !b.inherited && (
                           <Button
                             size="sm"
                             variant="danger"
                             onClick={async () => {
-                              await api(`${BINDINGS_PATH}/${b.id}`, { method: 'DELETE' })
-                              toast.success('Binding removed')
-                              await loadData()
+                              const ok = await confirm({
+                                title: 'Remove access',
+                                message: `Remove ${b.role.name} binding from this document?`,
+                                confirmLabel: 'Remove',
+                                tone: 'danger',
+                              })
+                              if (!ok) return
+                              try {
+                                await api(`${BINDINGS_PATH}/${b.id}`, { method: 'DELETE' })
+                                toast.success('Binding removed')
+                                await loadData()
+                              } catch (err) {
+                                setModalError(err instanceof ApiError ? err.message : 'Failed to remove binding.')
+                              }
                             }}
                           >
                             Remove
@@ -252,7 +293,7 @@ export function ShareModal({
               </div>
               <div style={{ display: 'flex', gap: 12, alignItems: 'end', flexWrap: 'wrap' }}>
                 <div style={{ flex: 1, minWidth: 180 }}>
-                  <Field label="Optional password">
+                  <Field label="Optional password" hint="Minimum 8 characters if set.">
                     <input
                       className="fl-input"
                       type="password"
@@ -314,9 +355,20 @@ export function ShareModal({
                             size="sm"
                             variant="danger"
                             onClick={async () => {
-                              await api(`${docSharesPath(documentId)}/${link.id}`, { method: 'DELETE' })
-                              toast.success('Share link revoked')
-                              await loadData()
+                              const ok = await confirm({
+                                title: 'Revoke share link',
+                                message: `Revoke share link ${link.tokenPreview}? Active viewers on this link will be disconnected immediately.`,
+                                confirmLabel: 'Revoke',
+                                tone: 'danger',
+                              })
+                              if (!ok) return
+                              try {
+                                await api(`${docSharesPath(documentId)}/${link.id}`, { method: 'DELETE' })
+                                toast.success('Share link revoked')
+                                await loadData()
+                              } catch (err) {
+                                setModalError(err instanceof ApiError ? err.message : 'Failed to revoke share link.')
+                              }
                             }}
                           >
                             Revoke

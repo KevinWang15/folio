@@ -10,6 +10,7 @@ interface WorkspaceContextValue {
   spaces: SpaceSummary[]
   treesBySpace: Record<string, DocumentTreeNode[]>
   notifications: NotificationsResponse
+  workspaceError: string | null
   searchOpen: boolean
   setSearchOpen: (open: boolean) => void
   activeDoc: ActiveDocumentBridge | null
@@ -24,9 +25,11 @@ const WorkspaceContext = createContext<WorkspaceContextValue | null>(null)
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const { session } = useSession()
+  const userId = session?.user?.id ?? null
   const [spaces, setSpaces] = useState<SpaceSummary[]>([])
   const [treesBySpace, setTreesBySpace] = useState<Record<string, DocumentTreeNode[]>>({})
   const [notifications, setNotifications] = useState<NotificationsResponse>({ unreadCount: 0, notifications: [] })
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [activeDoc, setActiveDoc] = useState<ActiveDocumentBridge | null>(null)
 
@@ -34,8 +37,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     try {
       const res = await api<{ spaces: SpaceSummary[] }>(SPACES_PATH)
       setSpaces(res.spaces)
+      setWorkspaceError(null)
       return res.spaces
-    } catch {
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        setWorkspaceError(err instanceof Error ? err.message : 'Failed to load workspace spaces.')
+      }
       return []
     }
   }, [])
@@ -47,14 +54,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const refreshNotifications = useCallback(async () => {
-    if (!session?.user) {
+    if (!userId) {
       setNotifications({ unreadCount: 0, notifications: [] })
       return
     }
     try {
       setNotifications(await api<NotificationsResponse>(NOTIFICATIONS_PATH))
     } catch { /* ignore */ }
-  }, [session?.user])
+  }, [userId])
 
   const createDoc = useCallback(async (req: CreateDocumentRequest) => {
     const created = await api<DocumentDetail>(DOCS_PATH, { method: 'POST', body: req })
@@ -62,11 +69,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return created
   }, [loadTree])
 
+  // Wipe and reload all workspace state whenever the signed-in user identity changes.
   useEffect(() => {
-    if (!session?.user) return
     let active = true
     void Promise.resolve().then(() => {
       if (!active) return
+      setSpaces([])
+      setTreesBySpace({})
+      setNotifications({ unreadCount: 0, notifications: [] })
+      setWorkspaceError(null)
+      if (!userId) return
       void refreshSpaces().then(list => {
         if (!active) return
         for (const sp of list.slice(0, 6)) void loadTree(sp.id).catch(() => undefined)
@@ -74,7 +86,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       void refreshNotifications()
     })
     return () => { active = false }
-  }, [session?.user, refreshSpaces, loadTree, refreshNotifications])
+  }, [userId, refreshSpaces, loadTree, refreshNotifications])
+
+  // Refresh notifications when window regains focus.
+  useEffect(() => {
+    if (!userId) return
+    const onFocus = () => void refreshNotifications()
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [userId, refreshNotifications])
 
   // Global Cmd+K / Ctrl+K shortcut for hybrid search
   useEffect(() => {
@@ -88,14 +108,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  const visibleSpaces = useMemo(() => (session?.user ? spaces : []), [session?.user, spaces])
-  const visibleTrees = useMemo(() => (session?.user ? treesBySpace : {}), [session?.user, treesBySpace])
+  const visibleSpaces = useMemo(() => (userId ? spaces : []), [userId, spaces])
+  const visibleTrees = useMemo(() => (userId ? treesBySpace : {}), [userId, treesBySpace])
 
   const value = useMemo(
     () => ({
       spaces: visibleSpaces,
       treesBySpace: visibleTrees,
       notifications,
+      workspaceError,
       searchOpen,
       setSearchOpen,
       activeDoc,
@@ -105,7 +126,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       createDoc,
       refreshNotifications,
     }),
-    [visibleSpaces, visibleTrees, notifications, searchOpen, activeDoc, refreshSpaces, loadTree, createDoc, refreshNotifications],
+    [visibleSpaces, visibleTrees, notifications, workspaceError, searchOpen, activeDoc, refreshSpaces, loadTree, createDoc, refreshNotifications],
   )
 
   return <WorkspaceContext value={value}>{children}</WorkspaceContext>
