@@ -1,0 +1,14 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1
+
+RUN pip install --no-cache-dir numpy==2.2.4 onnxruntime==1.21.0 tokenizers==0.21.1
+
+WORKDIR /app
+COPY server.py /app/server.py
+
+EXPOSE 8080
+CMD ["python3", "/app/server.py"]

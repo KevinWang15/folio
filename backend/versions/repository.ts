@@ -1,0 +1,268 @@
+import { diffLines } from 'diff'
+import type { DocumentVersionDetail, DocumentVersionSummary, VersionDiffLine, VersionDiffResponse } from '#shared/documents.ts'
+import { countWords } from '#shared/markdown.ts'
+import type { Database } from '../db.ts'
+import { transaction } from '../db.ts'
+import { ApiProblem } from '../errors.ts'
+import { authorize } from '../access/authorize.ts'
+import { loadReader } from '../access/load.ts'
+import { onDocument } from '../access/policy.ts'
+import type { DocumentRepository } from '../documents/repository.ts'
+
+export interface VersionRepository {
+  list(userId: string | null, documentId: string): Promise<DocumentVersionSummary[]>
+  get(userId: string | null, documentId: string, versionId: string): Promise<DocumentVersionDetail>
+  createNamed(userId: string, documentId: string, input: { label: string; description?: string; markdown?: string; title?: string }): Promise<DocumentVersionSummary>
+  diff(userId: string | null, documentId: string, fromId: string | null, toId: string | null): Promise<VersionDiffResponse>
+  restore(userId: string, documentId: string, versionId: string): Promise<{ restoredVersion: DocumentVersionSummary; yjsEpoch: number }>
+}
+
+export function createVersionRepository(
+  db: Database,
+  docs: DocumentRepository,
+  hooks: { onRestored?: (docId: string) => void } = {},
+): VersionRepository {
+  async function loadDoc(documentId: string) {
+    const { rows: [doc] } = await db.query<{
+      id: string
+      spaceId: string
+      orgNodeId: string | null
+      ownerId: string
+      title: string
+      markdown: string
+      yjsState: Buffer | null
+    }>(
+      `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId",
+              d.owner_id AS "ownerId", d.title, d.markdown, d.yjs_state AS "yjsState"
+         FROM documents d
+         JOIN spaces sp ON sp.id = d.space_id
+        WHERE d.id = $1 AND d.trashed_at IS NULL`,
+      [documentId],
+    )
+    if (!doc) throw new ApiProblem('documentNotFound')
+    return doc
+  }
+
+  return {
+    async list(userId, documentId) {
+      const reader = await loadReader(db, userId)
+      const doc = await loadDoc(documentId)
+      authorize(reader, 'doc.read', onDocument(doc), { ownerId: doc.ownerId })
+      const { rows } = await db.query<{
+        id: string
+        documentId: string
+        versionNumber: number
+        title: string
+        label: string | null
+        description: string | null
+        isNamed: boolean
+        changeSummary: string | null
+        wordCount: number
+        createdBy: string | null
+        createdByName: string | null
+        createdAt: Date
+      }>(
+        `SELECT v.id, v.document_id AS "documentId", v.version_number AS "versionNumber",
+                v.title, v.label, v.description, v.is_named AS "isNamed",
+                v.change_summary AS "changeSummary", v.word_count AS "wordCount",
+                v.created_by AS "createdBy", u.name AS "createdByName", v.created_at AS "createdAt"
+           FROM document_versions v
+           LEFT JOIN users u ON u.id = v.created_by
+          WHERE v.document_id = $1
+          ORDER BY v.version_number DESC
+          LIMIT 200`,
+        [documentId],
+      )
+      return rows.map(r => ({
+        ...r,
+        createdByName: r.createdByName ?? 'System',
+        createdAt: r.createdAt.toISOString(),
+      }))
+    },
+
+    async get(userId, documentId, versionId) {
+      const reader = await loadReader(db, userId)
+      const doc = await loadDoc(documentId)
+      authorize(reader, 'doc.read', onDocument(doc), { ownerId: doc.ownerId })
+      const { rows: [r] } = await db.query<{
+        id: string
+        documentId: string
+        versionNumber: number
+        title: string
+        markdown: string
+        label: string | null
+        description: string | null
+        isNamed: boolean
+        changeSummary: string | null
+        wordCount: number
+        createdBy: string | null
+        createdByName: string | null
+        createdAt: Date
+      }>(
+        `SELECT v.id, v.document_id AS "documentId", v.version_number AS "versionNumber",
+                v.title, v.markdown, v.label, v.description, v.is_named AS "isNamed",
+                v.change_summary AS "changeSummary", v.word_count AS "wordCount",
+                v.created_by AS "createdBy", u.name AS "createdByName", v.created_at AS "createdAt"
+           FROM document_versions v
+           LEFT JOIN users u ON u.id = v.created_by
+          WHERE v.id = $1 AND v.document_id = $2`,
+        [versionId, documentId],
+      )
+      if (!r) throw new ApiProblem('versionNotFound')
+      return {
+        ...r,
+        createdByName: r.createdByName ?? 'System',
+        createdAt: r.createdAt.toISOString(),
+      }
+    },
+
+    async createNamed(userId, documentId, input) {
+      const reader = await loadReader(db, userId)
+      const doc = await loadDoc(documentId)
+      authorize(reader, 'doc.write', onDocument(doc), { ownerId: doc.ownerId })
+
+      const title = input.title?.trim() || doc.title
+      const markdown = input.markdown ?? doc.markdown
+      const words = countWords(markdown)
+
+      return transaction(db, async client => {
+        const { rows: [latest] } = await client.query<{ maxNum: number }>(
+          'SELECT COALESCE(MAX(version_number), 0) AS "maxNum" FROM document_versions WHERE document_id = $1',
+          [documentId],
+        )
+        const nextNum = latest.maxNum + 1
+        const { rows: [inserted] } = await client.query<{ id: string; createdAt: Date }>(
+          `INSERT INTO document_versions (document_id, version_number, title, markdown, yjs_state, label, description, is_named, change_summary, word_count, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8, $9, $10)
+           RETURNING id, created_at AS "createdAt"`,
+          [
+            documentId,
+            nextNum,
+            title,
+            markdown,
+            doc.yjsState,
+            input.label.trim(),
+            input.description?.trim() || null,
+            `Named version: ${input.label.trim()}`,
+            words,
+            userId,
+          ],
+        )
+        const { rows: [author] } = await client.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [userId])
+        return {
+          id: inserted.id,
+          documentId,
+          versionNumber: nextNum,
+          title,
+          label: input.label.trim(),
+          description: input.description?.trim() || null,
+          isNamed: true,
+          changeSummary: `Named version: ${input.label.trim()}`,
+          wordCount: words,
+          createdBy: userId,
+          createdByName: author?.name ?? 'User',
+          createdAt: inserted.createdAt.toISOString(),
+        }
+      })
+    },
+
+    async diff(userId, documentId, fromId, toId) {
+      const reader = await loadReader(db, userId)
+      const doc = await loadDoc(documentId)
+      authorize(reader, 'doc.read', onDocument(doc), { ownerId: doc.ownerId })
+
+      const fromVer = fromId ? await this.get(userId, documentId, fromId) : null
+      const toVer = toId ? await this.get(userId, documentId, toId) : null
+
+      const oldText = fromVer?.markdown ?? ''
+      const newText = toVer ? toVer.markdown : doc.markdown
+
+      const parts = diffLines(oldText, newText)
+      const lines: VersionDiffLine[] = []
+      let oldLine = 1
+      let newLine = 1
+      let additions = 0
+      let deletions = 0
+
+      for (const part of parts) {
+        const rawLines = part.value.replace(/\r\n/g, '\n').split('\n')
+        if (rawLines.at(-1) === '') rawLines.pop()
+        for (const content of rawLines) {
+          if (part.added) {
+            additions += 1
+            lines.push({ type: 'added', content, oldLine: null, newLine: newLine++ })
+          } else if (part.removed) {
+            deletions += 1
+            lines.push({ type: 'removed', content, oldLine: oldLine++, newLine: null })
+          } else {
+            lines.push({ type: 'context', content, oldLine: oldLine++, newLine: newLine++ })
+          }
+        }
+      }
+
+      return {
+        fromVersion: fromVer,
+        toVersion: toVer ?? { versionNumber: 0, title: doc.title, label: 'Current draft' },
+        additions,
+        deletions,
+        lines,
+      }
+    },
+
+    async restore(userId, documentId, versionId) {
+      const reader = await loadReader(db, userId)
+      const doc = await loadDoc(documentId)
+      authorize(reader, 'doc.version.restore', onDocument(doc), { ownerId: doc.ownerId })
+
+      const target = await this.get(userId, documentId, versionId)
+      const words = countWords(target.markdown)
+
+      const restoredVersion = await transaction(db, async client => {
+        const { rows: [latest] } = await client.query<{ maxNum: number }>(
+          'SELECT COALESCE(MAX(version_number), 0) AS "maxNum" FROM document_versions WHERE document_id = $1',
+          [documentId],
+        )
+        const nextNum = latest.maxNum + 1
+        const summary = `Restored from v${target.versionNumber}${target.label ? ` (${target.label})` : ''}`
+
+        await client.query(
+          `UPDATE documents
+              SET title = $2,
+                  markdown = $3,
+                  word_count = $4,
+                  yjs_state = NULL,
+                  updated_by = $5,
+                  updated_at = now()
+            WHERE id = $1`,
+          [documentId, target.title, target.markdown, words, userId],
+        )
+
+        const { rows: [inserted] } = await client.query<{ id: string; createdAt: Date }>(
+          `INSERT INTO document_versions (document_id, version_number, title, markdown, change_summary, word_count, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           RETURNING id, created_at AS "createdAt"`,
+          [documentId, nextNum, target.title, target.markdown, summary, words, userId],
+        )
+        const { rows: [author] } = await client.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [userId])
+        return {
+          id: inserted.id,
+          documentId,
+          versionNumber: nextNum,
+          title: target.title,
+          label: null,
+          description: null,
+          isNamed: false,
+          changeSummary: summary,
+          wordCount: words,
+          createdBy: userId,
+          createdByName: author?.name ?? 'User',
+          createdAt: inserted.createdAt.toISOString(),
+        }
+      })
+
+      const yjsEpoch = await docs.bumpEpoch(documentId)
+      hooks.onRestored?.(documentId)
+      return { restoredVersion, yjsEpoch }
+    },
+  }
+}
