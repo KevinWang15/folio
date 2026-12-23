@@ -1,8 +1,11 @@
 import { Fragment, type ReactNode } from 'react'
 import { Lexer, type Token, type Tokens } from 'marked'
-import { safeHref } from '../lib/utils.ts'
+import { safeHref } from '../lib/safeHref.ts'
 
-/** Safe, zero-dangerouslySetInnerHTML React Markdown renderer for AI answers and previews. */
+/**
+ * Safe, zero-dangerouslySetInnerHTML React Markdown renderer supporting GFM tables,
+ * task checklists, ordered list start offsets, escape unescaping, and verified URLs.
+ */
 function renderInline(tokens: Token[] | undefined): ReactNode {
   if (!tokens) return null
   return tokens.map((tok, i) => {
@@ -12,6 +15,8 @@ function renderInline(tokens: Token[] | undefined): ReactNode {
         const t = tok as Tokens.Text
         return <Fragment key={key}>{t.tokens ? renderInline(t.tokens) : t.text}</Fragment>
       }
+      case 'escape':
+        return <Fragment key={key}>{(tok as Tokens.Escape).text}</Fragment>
       case 'strong':
         return <strong key={key}>{renderInline((tok as Tokens.Strong).tokens)}</strong>
       case 'em':
@@ -26,14 +31,21 @@ function renderInline(tokens: Token[] | undefined): ReactNode {
         const link = tok as Tokens.Link
         const href = safeHref(link.href)
         if (!href) return <Fragment key={key}>{renderInline(link.tokens)}</Fragment>
+        const external = href.startsWith('http://') || href.startsWith('https://')
         return (
-          <a key={key} href={href} target="_blank" rel="noopener noreferrer">
+          <a key={key} href={href} {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
             {renderInline(link.tokens)}
           </a>
         )
       }
+      case 'image': {
+        const img = tok as Tokens.Image
+        const src = safeHref(img.href)
+        if (!src) return <Fragment key={key}>{img.text || ''}</Fragment>
+        return <img key={key} src={src} alt={img.text || ''} className="fl-md__img" />
+      }
       default:
-        return <Fragment key={key}>{'raw' in tok ? String(tok.raw) : ''}</Fragment>
+        return <Fragment key={key}>{'text' in tok && typeof tok.text === 'string' ? tok.text : 'raw' in tok ? String(tok.raw) : ''}</Fragment>
     }
   })
 }
@@ -47,53 +59,72 @@ function renderBlocks(tokens: Token[]): ReactNode {
       case 'heading': {
         const h = tok as Tokens.Heading
         const content = renderInline(h.tokens)
-        if (h.depth === 1) return <h3 key={key} style={{ margin: '10px 0 4px' }}>{content}</h3>
-        if (h.depth === 2) return <h4 key={key} style={{ margin: '8px 0 4px' }}>{content}</h4>
-        return <strong key={key} style={{ display: 'block', margin: '6px 0 2px' }}>{content}</strong>
+        if (h.depth === 1) return <h3 key={key} className="fl-md__h1">{content}</h3>
+        if (h.depth === 2) return <h4 key={key} className="fl-md__h2">{content}</h4>
+        return <strong key={key} className="fl-md__h3">{content}</strong>
       }
       case 'paragraph':
-        return <p key={key} style={{ margin: '6px 0' }}>{renderInline((tok as Tokens.Paragraph).tokens)}</p>
+        return <p key={key} className="fl-md__p">{renderInline((tok as Tokens.Paragraph).tokens)}</p>
       case 'code': {
         const c = tok as Tokens.Code
         return (
-          <pre key={key} style={{ margin: '8px 0', padding: '10px 12px', borderRadius: 8, background: 'var(--fl-bg-subtle)', overflowX: 'auto' }}>
+          <pre key={key} className="fl-md__pre">
             <code>{c.text}</code>
           </pre>
         )
       }
       case 'blockquote':
         return (
-          <blockquote
-            key={key}
-            style={{ margin: '8px 0', paddingLeft: 12, borderLeft: '3px solid var(--fl-accent)', color: 'var(--fl-text-muted)' }}
-          >
+          <blockquote key={key} className="fl-md__quote">
             {renderBlocks((tok as Tokens.Blockquote).tokens)}
           </blockquote>
         )
       case 'list': {
         const list = tok as Tokens.List
-        const Tag = list.ordered ? 'ol' : 'ul'
+        const hasTasks = list.items.some(item => item.task)
+        if (list.ordered) {
+          return (
+            <ol key={key} className="fl-md__list" start={typeof list.start === 'number' && list.start !== 1 ? list.start : undefined}>
+              {list.items.map((item, j) => (
+                <li key={j} className="fl-md__li">{renderBlocks(item.tokens)}</li>
+              ))}
+            </ol>
+          )
+        }
         return (
-          <Tag key={key} style={{ margin: '6px 0', paddingLeft: 20 }}>
+          <ul key={key} className={hasTasks ? 'fl-md__list fl-md__list--tasks' : 'fl-md__list'}>
             {list.items.map((item, j) => (
-              <li key={j} style={{ margin: '3px 0' }}>
-                {renderBlocks(item.tokens)}
+              <li key={j} className={item.task ? 'fl-md__li fl-md__task' : 'fl-md__li'}>
+                {item.task && <input type="checkbox" checked={Boolean(item.checked)} readOnly tabIndex={-1} aria-hidden="true" />}
+                <span>{renderBlocks(item.tokens)}</span>
               </li>
             ))}
-          </Tag>
+          </ul>
         )
       }
       case 'table': {
         const tbl = tok as Tokens.Table
         return (
-          <div key={key} className="fl-table-wrap" style={{ margin: '8px 0' }}>
+          <div key={key} className="fl-table-wrap fl-md__table">
             <table className="fl-table">
               <thead>
-                <tr>{tbl.header.map((cell, c) => <th key={c}>{renderInline(cell.tokens)}</th>)}</tr>
+                <tr>
+                  {tbl.header.map((cell, c) => (
+                    <th key={c} style={tbl.align[c] ? { textAlign: tbl.align[c]! } : undefined}>
+                      {renderInline(cell.tokens)}
+                    </th>
+                  ))}
+                </tr>
               </thead>
               <tbody>
                 {tbl.rows.map((row, r) => (
-                  <tr key={r}>{row.map((cell, c) => <td key={c}>{renderInline(cell.tokens)}</td>)}</tr>
+                  <tr key={r}>
+                    {row.map((cell, c) => (
+                      <td key={c} style={tbl.align[c] ? { textAlign: tbl.align[c]! } : undefined}>
+                        {renderInline(cell.tokens)}
+                      </td>
+                    ))}
+                  </tr>
                 ))}
               </tbody>
             </table>
@@ -101,18 +132,22 @@ function renderBlocks(tokens: Token[]): ReactNode {
         )
       }
       case 'hr':
-        return <hr key={key} style={{ border: 0, borderTop: '1px solid var(--fl-border)', margin: '10px 0' }} />
+        return <hr key={key} className="fl-md__hr" />
+      case 'html': {
+        const h = tok as Tokens.HTML
+        return <p key={key} className="fl-md__p">{h.text}</p>
+      }
       case 'text': {
         const t = tok as Tokens.Text
         return <span key={key}>{t.tokens ? renderInline(t.tokens) : t.text}</span>
       }
       default:
-        return null
+        return 'raw' in tok ? <p key={key} className="fl-md__p">{String(tok.raw)}</p> : null
     }
   })
 }
 
 export function MarkdownText({ content }: { content: string }) {
   const tokens = Lexer.lex(content || '', { gfm: true })
-  return <div>{renderBlocks(tokens)}</div>
+  return <div className="fl-md">{renderBlocks(tokens)}</div>
 }

@@ -1,14 +1,23 @@
-import { useEffect } from 'react'
-import { EmbeddedAssistantView } from '../assistant/FolioAssistant.tsx'
-import { closeAssistant, FOLIO_ASSISTANT_ID } from '../assistant/owner.ts'
-import { Icon } from '../ui/index.ts'
+import { useEffect, useRef } from 'react'
+import { useAskHost } from '../assistant/askHost.ts'
+import { useSession } from '../session/SessionProvider.tsx'
+import { EmptyState, Icon } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
 export function AskPage() {
-  // Close the floating overlay while viewing the full-page embedded assistant so they never duplicate.
+  const { session } = useSession()
+  const { acquireEmbeddedSlot } = useAskHost()
+  const slotRef = useRef<HTMLDivElement>(null)
+  const canUseAi = Boolean(session?.abilities.global.includes('ai.use'))
+
   useEffect(() => {
-    closeAssistant(FOLIO_ASSISTANT_ID)
+    document.title = 'Ask AI · Folio'
   }, [])
+
+  useEffect(() => {
+    if (!canUseAi || !slotRef.current) return
+    return acquireEmbeddedSlot(slotRef.current)
+  }, [canUseAi, acquireEmbeddedSlot])
 
   return (
     <AppFrame
@@ -19,7 +28,17 @@ export function AskPage() {
         </div>
       }
     >
-      <EmbeddedAssistantView />
+      {canUseAi ? (
+        <div ref={slotRef} style={{ height: '100%', display: 'flex', flexDirection: 'column' }} />
+      ) : (
+        <div className="fl-page">
+          <EmptyState
+            icon="lock"
+            title="AI assistant is not enabled for your account"
+            description="Ask an administrator to grant the ai.use capability to use Folio AI."
+          />
+        </div>
+      )}
     </AppFrame>
   )
 }

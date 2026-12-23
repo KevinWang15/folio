@@ -1,24 +1,41 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useAskAI, type ProviderValues } from '@kevinwang15/byok-ai'
+import { useSession } from '../session/SessionProvider.tsx'
 import { Button, Icon, IconButton } from '../ui/index.ts'
 import { useAssistant } from './config.ts'
-import type { AssistantProvider } from './providers.ts'
+import { endpointOf, findModel, formatKeyProblem, type AssistantProvider } from './gateway.ts'
+import { useAiKeyStore } from './keyStore.ts'
 
 /**
- * In-panel model provider selector and BYOK configuration. One connection serves both the
- * floating Ask AI / Build with AI panel and Folio's Inline `/ai` Copilot.
+ * Browser-direct model setup with live endpoint/key/model probing (`findModel`) and
+ * cross-device server key persistence (`/api/ai/keys`, never proxying LLM requests).
  */
 export function Setup() {
   const { providers } = useAssistant()
+  const { session } = useSession()
   const { connection, connect, disconnect, setPage, busy, text } = useAskAI()
+  const { controller, state: keyState } = useAiKeyStore()
+  const canPersistKey = Boolean(session?.user && session.abilities.global.includes('ai.use'))
+
   const connected = providers.find(provider => provider.id === connection?.provider.id)
-  const [selected, setSelected] = useState<AssistantProvider | undefined>(connected)
-  const [values, setValues] = useState<ProviderValues>(connection?.values ?? {})
+  const [selected, setSelected] = useState<AssistantProvider | undefined>(connected ?? (providers.length === 1 ? providers[0] : undefined))
+  const [values, setValues] = useState<ProviderValues>(() => {
+    if (connection?.values) return { ...connection.values }
+    if (keyState.status === 'ready') {
+      return { baseURL: keyState.key.baseUrl, apiKey: keyState.key.apiKey, model: keyState.key.model ?? '' }
+    }
+    return { ...(providers.length === 1 ? providers[0]?.defaultValues : undefined) }
+  })
   const [revealed, setRevealed] = useState<Record<string, boolean>>({})
-  const [error, setError] = useState('')
+  const [checking, setChecking] = useState(false)
+  const [error, setError] = useState<{ message: string; detail?: string } | null>(null)
+  const probeAbort = useRef<AbortController | null>(null)
   const id = useId()
 
+  useEffect(() => () => probeAbort.current?.abort(), [])
+
   const choose = (provider?: AssistantProvider) => {
+    probeAbort.current?.abort()
     setSelected(provider)
     setValues(
       provider && provider.id === connection?.provider.id
@@ -26,89 +43,155 @@ export function Setup() {
         : { ...provider?.defaultValues },
     )
     setRevealed({})
-    setError('')
+    setError(null)
   }
 
-  const Form = selected?.Form
   const destination = selected?.destination(values)
+
+  const handleSubmit = async (skipProbe = false) => {
+    if (!selected) return
+    setError(null)
+    const validation = selected.validate?.(values)
+    if (validation) {
+      setError({ message: validation })
+      return
+    }
+
+    const baseUrl = selected.baseUrlOf(values)
+    const apiKey = (values.apiKey ?? '').trim()
+    let resolvedModel = (values.model ?? '').trim()
+
+    if (!skipProbe || !resolvedModel) {
+      probeAbort.current?.abort()
+      const abort = new AbortController()
+      probeAbort.current = abort
+      setChecking(true)
+      try {
+        const preferred = resolvedModel ? [resolvedModel] : []
+        const probed = await findModel({ baseUrl, apiKey, preferredModels: preferred, signal: abort.signal })
+        if (abort.signal.aborted) return
+        if ('problem' in probed) {
+          const host = endpointOf(baseUrl)?.host ?? baseUrl
+          setError({ message: formatKeyProblem(probed, host), detail: probed.detail })
+          return
+        }
+        resolvedModel = probed.model
+      } finally {
+        setChecking(false)
+      }
+    }
+
+    const finalValues: ProviderValues = { ...values, baseURL: baseUrl, apiKey, model: resolvedModel }
+    const problem = connect(selected, finalValues)
+    if (problem) {
+      setError({ message: text.connectProblem(problem) })
+      return
+    }
+    if (canPersistKey) {
+      try {
+        await controller.save({ providerId: selected.id, baseUrl, apiKey, model: resolvedModel })
+      } catch {
+        // Browser connection already active; server sync is best-effort if network flickered.
+      }
+    }
+    setPage('chat')
+  }
+
+  const handleDisconnect = async () => {
+    probeAbort.current?.abort()
+    disconnect()
+    if (canPersistKey) {
+      await controller.remove().catch(() => undefined)
+    }
+  }
 
   return (
     <section className="fl-ai-setup" aria-labelledby={`${id}-title`}>
       <h3 id={`${id}-title`}>{selected ? selected.name : 'Choose a model provider'}</h3>
       <p className="fl-ai-setup-intro">
-        Folio AI runs directly in your browser with full document tools, virtual JS workspace, image input, and page element picking — always bounded by your RBAC permissions.
+        Folio AI connects directly from your browser with full document tools, virtual JS workspace, image input, and page element picking — bounded by your RBAC permissions.
       </p>
+
+      {keyState.status === 'loading' && !connection && (
+        <p className="fl-muted fl-small">Loading your saved AI connection…</p>
+      )}
 
       {selected ? (
         <form
           onSubmit={event => {
             event.preventDefault()
-            const problem = connect(selected, values)
-            setError(problem ? text.connectProblem(problem) : '')
+            void handleSubmit(false)
           }}
         >
           <p className="fl-muted fl-small">{selected.description}</p>
-          <fieldset disabled={busy} className="fl-ai-fields">
+          <fieldset disabled={busy || checking} className="fl-ai-fields">
             <legend className="fl-sr-only">{selected.name} settings</legend>
-            {Form ? (
-              <Form values={values} onChange={setValues} />
-            ) : (
-              selected.fields?.map(field => {
-                const inputId = `${id}-${field.name}`
-                const secret = field.type === 'password'
-                return (
-                  <div key={field.name} className="fl-field">
-                    <label htmlFor={inputId} className="fl-field__label">
-                      {field.label}
-                      {!field.required && <span className="fl-muted"> (optional)</span>}
-                    </label>
-                    <span className="fl-ai-input">
-                      <input
-                        id={inputId}
-                        className="fl-ai-input__bare"
-                        autoComplete="off"
-                        spellCheck={false}
-                        required={field.required}
-                        placeholder={field.placeholder}
-                        type={secret && revealed[field.name] ? 'text' : field.type ?? 'text'}
-                        value={values[field.name] ?? ''}
-                        onChange={e => setValues({ ...values, [field.name]: e.target.value })}
+            {selected.fields?.map(field => {
+              const inputId = `${id}-${field.name}`
+              const secret = field.type === 'password'
+              return (
+                <div key={field.name} className="fl-field">
+                  <label htmlFor={inputId} className="fl-field__label">
+                    {field.label}
+                    {!field.required && <span className="fl-muted"> (optional)</span>}
+                  </label>
+                  <span className="fl-ai-input">
+                    <input
+                      id={inputId}
+                      className="fl-ai-input__bare"
+                      autoComplete="off"
+                      spellCheck={false}
+                      required={field.required}
+                      placeholder={field.placeholder}
+                      type={secret && revealed[field.name] ? 'text' : field.type ?? 'text'}
+                      value={values[field.name] ?? ''}
+                      onChange={e => setValues({ ...values, [field.name]: e.target.value })}
+                    />
+                    {secret && (
+                      <IconButton
+                        icon={revealed[field.name] ? 'eyeOff' : 'eye'}
+                        size="sm"
+                        aria-pressed={Boolean(revealed[field.name])}
+                        label={`${revealed[field.name] ? 'Hide' : 'Show'} ${field.label.toLowerCase()}`}
+                        onClick={() => setRevealed({ ...revealed, [field.name]: !revealed[field.name] })}
                       />
-                      {secret && (
-                        <IconButton
-                          icon={revealed[field.name] ? 'eyeOff' : 'eye'}
-                          size="sm"
-                          aria-pressed={Boolean(revealed[field.name])}
-                          label={`${revealed[field.name] ? 'Hide' : 'Show'} ${field.label.toLowerCase()}`}
-                          onClick={() => setRevealed({ ...revealed, [field.name]: !revealed[field.name] })}
-                        />
-                      )}
-                    </span>
-                  </div>
-                )
-              })
-            )}
+                    )}
+                  </span>
+                </div>
+              )
+            })}
           </fieldset>
 
-          {error && <p className="fl-ai-error" role="alert">{error}</p>}
+          {error && (
+            <div className="fl-ai-error" role="alert">
+              <p>{error.message}</p>
+              {error.detail && <p className="fl-mono fl-small" style={{ marginTop: 4, opacity: 0.85 }}>{error.detail}</p>}
+            </div>
+          )}
 
           <div className="fl-ai-note">
             <Icon name="lock" size={14} />
             <p>
-              {destination ? (
-                <>Your key stays in this browser (or server session). Questions and the authorized document data you ask about are sent to <strong>{destination}</strong>.</>
-              ) : (
-                <>Your conversations stay local and nothing leaves your browser.</>
-              )}
+              Model requests stream directly from your browser to <strong>{destination ?? 'the configured endpoint'}</strong> — Folio never proxies your prompts.
+              {canPersistKey ? ' Your key is saved to your account so you stay connected across sessions.' : ' Your key stays in this browser.'}
             </p>
           </div>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <Button disabled={busy} onClick={() => choose()}>Other providers</Button>
-            {connection && <Button disabled={busy} onClick={() => setPage('chat')}>Cancel</Button>}
-            <Button type="submit" variant="primary" disabled={busy}>
-              {connection ? 'Save' : 'Connect'}
+            {providers.length > 1 && <Button disabled={busy || checking} onClick={() => choose()}>Other providers</Button>}
+            {connection && (
+              <Button disabled={busy} onClick={() => { probeAbort.current?.abort(); setPage('chat') }}>
+                Cancel
+              </Button>
+            )}
+            <Button type="submit" variant="primary" busy={checking} disabled={busy}>
+              {checking ? 'Testing connection…' : connection ? 'Verify & Save' : 'Verify & Connect'}
             </Button>
+            {error && (values.model ?? '').trim() && (
+              <Button size="sm" disabled={busy || checking} onClick={() => void handleSubmit(true)}>
+                Save without probing
+              </Button>
+            )}
           </div>
         </form>
       ) : (
@@ -135,9 +218,9 @@ export function Setup() {
       {connection && (
         <div className="fl-ai-disconnect">
           <p>
-            <strong>Connected to {connection.provider.name}.</strong> Disconnecting clears the saved key while keeping your conversation history.
+            <strong>Connected to {connection.provider.name}.</strong> Disconnecting removes the saved key while keeping your conversation history.
           </p>
-          <Button disabled={busy} onClick={disconnect}>Disconnect</Button>
+          <Button disabled={busy || checking} onClick={() => void handleDisconnect()}>Disconnect</Button>
         </div>
       )}
     </section>

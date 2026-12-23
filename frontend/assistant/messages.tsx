@@ -63,7 +63,7 @@ function ToolCall({ toolName, args, argsText, result, isError, status }: ToolCal
   return (
     <details className="fl-ai-tool">
       <summary className="fl-ai-tool-row">
-        {icon ? <Icon name={icon} size={14} /> : <span className="fl-spinner" />}
+        {icon ? <Icon name={icon} size={14} /> : <span className="fl-spinner" aria-hidden="true" />}
         <span className="fl-ai-tool-name">{toolLabel(toolName, config.tools)}</span>
         {summary && <span className="fl-ai-tool-args">{summary}</span>}
         <span className="fl-ai-tool-state">{label}</span>
@@ -104,7 +104,7 @@ function ToolsSummary({ indices, active }: { indices: readonly number[]; active:
   return (
     <>
       {active ? (
-        <span className="fl-spinner" />
+        <span className="fl-spinner" aria-hidden="true" />
       ) : (
         <Icon name={entries.every(entry => entry.state === 'done') ? 'check' : 'alert'} size={14} />
       )}
@@ -161,7 +161,7 @@ export function AssistantMessage() {
             case 'indicator':
               return (
                 <div className="fl-ai-working" role="status">
-                  <span className="fl-spinner" />
+                  <span className="fl-spinner" aria-hidden="true" />
                   <span>Thinking…</span>
                 </div>
               )

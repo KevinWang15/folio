@@ -1,7 +1,7 @@
 import { createContext, useContext, type MouseEvent } from 'react'
 import type { ToolSet } from 'ai'
 import type { AnswerTrace, McpServerConfig, PageReaders } from '@kevinwang15/byok-ai'
-import type { AssistantProvider } from './providers.ts'
+import type { AssistantProvider } from './gateway.ts'
 
 export interface PageTool {
   tool: ToolSet[string]

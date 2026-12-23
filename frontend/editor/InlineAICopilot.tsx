@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react'
-import { streamText } from 'ai'
-import { useAskAI } from '@kevinwang15/byok-ai'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { AI_INLINE_PATH, type InlineAiAction, type InlineAiStreamEvent } from '#shared/ai.ts'
-import { rawFetch } from '../api.ts'
-import { FOLIO_ASSISTANT_ID, openAssistant } from '../assistant/owner.ts'
+import type { InlineAiAction } from '#shared/ai.ts'
+import { runAi } from '../ai/host.ts'
+import type { AiRun } from '../ai/run.ts'
+import { useAskHost } from '../assistant/askHost.ts'
+import { loadSavedConnection } from '../assistant/keyStore.ts'
+import { useSession } from '../session/SessionProvider.tsx'
 import { Alert, Button, CopyButton, MarkdownText, Modal } from '../ui/index.ts'
 
 const QUICK_ACTIONS: readonly { id: InlineAiAction; label: string; instruction: string }[] = [
@@ -23,7 +24,6 @@ const QUICK_ACTIONS: readonly { id: InlineAiAction; label: string; instruction: 
 export function InlineAICopilot({
   open,
   onClose,
-  documentId,
   documentTitle,
   selectedText,
   surroundingText,
@@ -33,7 +33,7 @@ export function InlineAICopilot({
 }: {
   open: boolean
   onClose: () => void
-  documentId: string
+  documentId?: string
   documentTitle: string
   selectedText: string
   surroundingText: string
@@ -41,95 +41,86 @@ export function InlineAICopilot({
   canWrite: boolean
   onApply: (text: string, mode: 'suggest' | 'replace' | 'insert') => void
 }) {
-  const { connection, setPage } = useAskAI()
+  const { session } = useSession()
+  const { openFloating } = useAskHost()
   const [customPrompt, setCustomPrompt] = useState('')
   const [output, setOutput] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [streaming, setStreaming] = useState(false)
+  const runRef = useRef<AiRun | null>(null)
   const abortRef = useRef<AbortController | null>(null)
+
+  const username = session?.user?.username ?? null
+  const hasSavedModel = Boolean(loadSavedConnection(username)?.values?.model)
+
+  useEffect(() => {
+    if (!open) {
+      abortRef.current?.abort()
+      runRef.current?.cancel()
+    }
+  }, [open])
+
+  const stopGeneration = () => {
+    abortRef.current?.abort()
+    runRef.current?.cancel()
+    setStreaming(false)
+  }
 
   const runAction = async (action: InlineAiAction, promptText?: string) => {
     abortRef.current?.abort()
+    runRef.current?.cancel()
     const controller = new AbortController()
     abortRef.current = controller
     setStreaming(true)
     setError(null)
     setOutput('')
 
+    const instruction = QUICK_ACTIONS.find(a => a.id === action)?.instruction
+      ?? 'Follow the user instruction carefully and return clean Markdown.'
+    const userParts = [
+      documentTitle ? `Document title: ${documentTitle}` : '',
+      promptText ? `User instruction: ${promptText}` : '',
+      selectedText ? `Selected text:\n"""\n${selectedText.slice(0, 12_000)}\n"""` : '',
+      surroundingText ? `Surrounding document context:\n"""\n${surroundingText.slice(0, 10_000)}\n"""` : '',
+    ].filter(Boolean)
+
     try {
-      // Prefer the user's active `@kevinwang15/byok-ai` model directly in the browser so one key serves everything!
-      if (connection) {
-        const model = connection.provider.createModel(connection.values)
-        const instruction = QUICK_ACTIONS.find(a => a.id === action)?.instruction
-          ?? 'Follow the user instruction carefully and return clean Markdown.'
-        const userParts = [
-          documentTitle ? `Document title: ${documentTitle}` : '',
-          promptText ? `User instruction: ${promptText}` : '',
-          selectedText ? `Selected text:\n"""\n${selectedText.slice(0, 12_000)}\n"""` : '',
-          surroundingText ? `Surrounding document context:\n"""\n${surroundingText.slice(0, 10_000)}\n"""` : '',
-        ].filter(Boolean)
-
-        const result = streamText({
-          model,
-          system: `You are Folio's inline Markdown writing copilot. ${instruction} Never wrap the entire response in an outer markdown code fence.`,
+      const run = await runAi(
+        {
+          instructions: `You are Folio's inline Markdown writing copilot. ${instruction} Never wrap the entire response in an outer markdown code fence.`,
           prompt: userParts.join('\n\n') || 'Generate helpful Markdown content.',
-          abortSignal: controller.signal,
-        })
+          maxSteps: 1,
+          maxToolCalls: 0,
+          maxOutputTokens: 3000,
+        },
+        controller.signal,
+      )
+      runRef.current = run
 
-        let acc = ''
-        for await (const delta of result.textStream) {
-          acc += delta
+      let acc = ''
+      for await (const ev of run.events) {
+        if (ev.type === 'text-delta') {
+          acc += ev.text
           setOutput(acc)
         }
-        return
       }
-
-      // Fallback to server-side `/api/ai/inline` if the user configured server AI or Settings -> AI
-      const response = await rawFetch(AI_INLINE_PATH, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action,
-          documentId,
-          documentTitle,
-          selectedText: selectedText || undefined,
-          surroundingText: surroundingText.slice(0, 6000),
-          customPrompt: promptText || undefined,
-        }),
-        signal: controller.signal,
-      })
-
-      if (!response.ok || !response.body) {
-        const body = (await response.json().catch(() => ({}))) as { error?: string }
-        throw new Error(body.error ?? `AI request failed (${response.status})`)
-      }
-
-      const reader = response.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
-      let acc = ''
-
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n\n')
-        buffer = lines.pop() ?? ''
-        for (const chunk of lines) {
-          const line = chunk.trim()
-          if (!line.startsWith('data:')) continue
-          const ev = JSON.parse(line.slice(5).trim()) as InlineAiStreamEvent
-          if (ev.type === 'text-delta') {
-            acc += ev.text
-            setOutput(acc)
-          } else if (ev.type === 'error') {
-            setError(ev.error)
-          }
-        }
+      const final = await run.result
+      if (final.status === 'unavailable') {
+        setError(
+          final.reason === 'noKey'
+            ? 'Connect a model in Ask AI Setup first to use Inline Copilot.'
+            : final.reason === 'notAllowed'
+              ? 'Your account does not have the ai.use capability.'
+              : 'Please sign in to use Inline Copilot.',
+        )
+      } else if (final.status === 'failed') {
+        setError(final.error ?? 'Inline AI request failed.')
+      } else if (final.text && !acc) {
+        setOutput(final.text)
       }
     } catch (err) {
       if (!controller.signal.aborted) {
-        setError(err instanceof Error ? err.message : 'Inline AI request failed')
+        setError(err instanceof Error ? err.message : 'Inline AI request failed.')
       }
     } finally {
       setStreaming(false)
@@ -137,18 +128,17 @@ export function InlineAICopilot({
   }
 
   return (
-    <Modal open={open} onClose={() => { abortRef.current?.abort(); onClose() }} title="Inline AI Writing Copilot" wide>
-      {!connection && (
+    <Modal open={open} onClose={() => { stopGeneration(); onClose() }} title="Inline AI Writing Copilot" wide>
+      {!hasSavedModel && (
         <Alert tone="info">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-            <span>Connect a BYOK or workspace model in Folio AI once to power both Ask AI and Inline Copilot.</span>
+            <span>Connect a model once in Folio AI Setup to power Ask AI, Inline Copilot, and plugins directly from your browser.</span>
             <Button
               size="sm"
               variant="primary"
               onClick={() => {
                 onClose()
-                setPage('settings')
-                openAssistant(FOLIO_ASSISTANT_ID)
+                openFloating({ page: 'settings' })
               }}
             >
               Connect Model
@@ -189,21 +179,26 @@ export function InlineAICopilot({
             }
           }}
         />
-        <Button
-          variant="primary"
-          icon="sparkles"
-          busy={streaming}
-          disabled={!customPrompt.trim()}
-          onClick={() => void runAction('custom', customPrompt.trim())}
-        >
-          Generate
-        </Button>
+        {streaming ? (
+          <Button variant="danger" icon="close" onClick={stopGeneration}>
+            Stop
+          </Button>
+        ) : (
+          <Button
+            variant="primary"
+            icon="sparkles"
+            disabled={!customPrompt.trim()}
+            onClick={() => void runAction('custom', customPrompt.trim())}
+          >
+            Generate
+          </Button>
+        )}
       </div>
 
       {error && <Alert tone="danger">{error}</Alert>}
 
       {(streaming || output) && (
-        <div className="fl-card" style={{ maxHeight: 300, overflowY: 'auto' }}>
+        <div className="fl-card" style={{ maxHeight: 320, overflowY: 'auto' }}>
           {streaming && !output ? (
             <span className="fl-shimmer">Generating response…</span>
           ) : (
