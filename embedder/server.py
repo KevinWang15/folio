@@ -142,6 +142,9 @@ def main() -> None:
                 self._send_json(413, {"error": {"message": "Request body size out of bounds"}})
                 return
             raw = self.rfile.read(length)
+            if len(raw) != length:
+                self._send_json(400, {"error": {"message": "Truncated request body"}})
+                return
             try:
                 body = json.loads(raw.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError):
