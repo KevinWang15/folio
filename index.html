@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Folio — Collaborative Docs & Knowledge Base</title>
+    <script>
+      (function () {
+        try {
+          var theme = localStorage.getItem('folio.theme');
+          if (theme === 'light' || theme === 'dark') {
+            document.documentElement.setAttribute('data-fl-theme', theme);
+          }
+          var accent = localStorage.getItem('folio.accent');
+          if (accent && accent !== 'indigo') {
+            document.documentElement.setAttribute('data-fl-accent', accent);
+          }
+        } catch (_e) {
+          // Storage disabled
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/frontend/main.tsx"></script>
+  </body>
+</html>

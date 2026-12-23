@@ -1,0 +1,59 @@
+name: folio
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-folio}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-folio}
+      POSTGRES_DB: ${POSTGRES_DB:-folio}
+    ports:
+      - 127.0.0.1:${POSTGRES_PORT:-5433}:5432
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.37
+    environment:
+      MEILI_ENV: development
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-folio-development-master-key}
+      MEILI_NO_ANALYTICS: 'true'
+    ports:
+      - 127.0.0.1:${MEILI_PORT:-7701}:7700
+    volumes:
+      - meilisearch:/meili_data
+    healthcheck:
+      test: [CMD, curl, -sf, http://127.0.0.1:7700/health]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  embedder:
+    build: ./embedder
+    profiles: [embeddings]
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8080
+      MODEL_DIR: /models
+      MODEL_FILE: ${EMBEDDER_MODEL_FILE:-model_int8.onnx}
+      MODEL_NAME: ${EMBEDDER_MODEL_NAME:-bge-m3-int8}
+      POOLING: ${EMBEDDER_POOLING:-cls}
+      ORT_THREADS: ${EMBEDDER_ORT_THREADS:-1}
+    ports:
+      - 127.0.0.1:${EMBEDDER_PORT:-8081}:8080
+    volumes:
+      - ${EMBEDDER_MODEL_DIR:-./.models}:/models:ro
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  postgres:
+  meilisearch:
