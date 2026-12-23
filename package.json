@@ -4,9 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "imports": {
-    "#/*": "./*",
-    "#shared/*": "./shared/*",
-    "#consts/*": "./shared/*"
+    "#shared/*": "./shared/*"
   },
   "scripts": {
     "dev": "concurrently --kill-others --names api,web,oidc \"npm:dev:server\" \"npm:dev:client\" \"npm:dev:oidc\"",

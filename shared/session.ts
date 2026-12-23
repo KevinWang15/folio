@@ -36,7 +36,6 @@ export interface Session {
   user: (User & { id: string }) | null
   abilities: Abilities
   oidcEnabled: boolean
-  aiConfigured: boolean
   managesGroups?: boolean
   permissions?: TokenPermissions
   impersonator?: { id: string; name: string; username: string }

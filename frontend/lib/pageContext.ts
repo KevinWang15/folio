@@ -12,7 +12,7 @@ export const CONTEXT_ATTRIBUTES = {
 
 const { description: DESCRIPTION, data: DATA, source: SOURCE } = CONTEXT_ATTRIBUTES
 
-export interface PageContextAttributes {
+interface PageContextAttributes {
   [DESCRIPTION]: string
   [DATA]?: string
   [SOURCE]?: string
@@ -34,17 +34,13 @@ export function pageContext(description: string, source?: PageSource): PageConte
     : { [DESCRIPTION]: description, [SOURCE]: JSON.stringify(source) }
 }
 
-export function pageContextText(description: string, text: string): PageContextAttributes {
-  return { [DESCRIPTION]: description, [DATA]: text }
-}
-
 export const PAGE_DATA_READER = 'page-data'
 const pageDataSource = (key: string): PageSource => ({ reader: PAGE_DATA_READER, args: key })
 
 export const pageDataContext = (description: string, key: string): PageContextAttributes =>
   pageContext(description, pageDataSource(key))
 
-export type PageDataBuild = () => unknown | Promise<unknown>
+type PageDataBuild = () => unknown | Promise<unknown>
 const offered = new Map<string, PageDataBuild>()
 
 /** Registers a live structured data producer for a mounted UI region under `key`. */

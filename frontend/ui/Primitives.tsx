@@ -11,7 +11,6 @@ import {
   type ReactNode,
 } from 'react'
 import { avatarColor, copyToClipboard, cx, initials } from '../lib/utils.ts'
-import { FieldContext } from './fieldContext.ts'
 import { Icon, type IconName } from './Icon.tsx'
 
 export interface ButtonProps extends ComponentPropsWithRef<'button'> {
@@ -321,26 +320,6 @@ export function Tabs<T extends string>({
   )
 }
 
-export function Skeleton({
-  width = '100%',
-  height = 14,
-  radius = 'var(--fl-radius-xs)',
-  className,
-}: {
-  width?: number | string
-  height?: number | string
-  radius?: number | string
-  className?: string
-}) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cx('fl-skeleton', className)}
-      style={{ width, height, borderRadius: radius }}
-    />
-  )
-}
-
 export function EmptyState({
   icon = 'file',
   title,
@@ -408,13 +387,11 @@ export function Field({
   }
 
   return (
-    <FieldContext.Provider value={{ id: controlId, describedBy, invalid: Boolean(error) }}>
-      <div className="fl-field">
-        <label className="fl-field__label" htmlFor={controlId}>{label}</label>
-        {enhancedChild}
-        {hint && <span id={hintId} className="fl-field__hint">{hint}</span>}
-        {error && <span id={errorId} className="fl-field__error" role="alert">{error}</span>}
-      </div>
-    </FieldContext.Provider>
+    <div className="fl-field">
+      <label className="fl-field__label" htmlFor={controlId}>{label}</label>
+      {enhancedChild}
+      {hint && <span id={hintId} className="fl-field__hint">{hint}</span>}
+      {error && <span id={errorId} className="fl-field__error" role="alert">{error}</span>}
+    </div>
   )
 }

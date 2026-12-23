@@ -2,8 +2,6 @@ import { byName, CONTEXT_ATTRIBUTES, type PageSource } from './pageContext.ts'
 
 export const PAGE_PARTS_READER = 'page-parts'
 
-export const pagePartsSource = (): PageSource => ({ reader: PAGE_PARTS_READER })
-
 interface ReadContext {
   element: Element
   mcp: (name: string, params?: Record<string, unknown>) => Promise<unknown>

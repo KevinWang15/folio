@@ -186,7 +186,7 @@ function spacePlaceClause(v: SpaceVisibility): string | null {
   return parts.length === 1 ? parts[0] : `(${parts.join(' OR ')})`
 }
 
-export function documentMeiliFilter(access: SearchAccess, spaceId?: string): string | null {
+function documentMeiliFilter(access: SearchAccess, spaceId?: string): string | null {
   if (!access.allowDocs) return null
   const place = docPlaceClause(access.docs)
   if (!place) return null
@@ -194,14 +194,14 @@ export function documentMeiliFilter(access: SearchAccess, spaceId?: string): str
   return `(docType = "document" AND trashed = false AND ${place}${extra})`
 }
 
-export function spaceMeiliFilter(access: SearchAccess): string | null {
+function spaceMeiliFilter(access: SearchAccess): string | null {
   if (!access.allowSpaces) return null
   const place = spacePlaceClause(access.spaces)
   if (!place) return null
   return `(docType = "space" AND ${place})`
 }
 
-export function commentMeiliFilter(access: SearchAccess, spaceId?: string): string | null {
+function commentMeiliFilter(access: SearchAccess, spaceId?: string): string | null {
   if (!access.allowComments) return null
   const place = docPlaceClause(access.docs)
   if (!place) return null
@@ -209,7 +209,7 @@ export function commentMeiliFilter(access: SearchAccess, spaceId?: string): stri
   return `(docType = "comment" AND trashed = false AND ${place}${extra})`
 }
 
-export function orgMeiliFilter(access: SearchAccess): string | null {
+function orgMeiliFilter(access: SearchAccess): string | null {
   if (!access.allowOrgs || access.orgs.length === 0) return null
   return `(docType = "org" AND ${inClause('entityId', access.orgs)})`
 }

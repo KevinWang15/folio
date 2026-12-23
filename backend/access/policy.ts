@@ -122,7 +122,7 @@ function covers(tree: OrgTree, place: Place, target: Target): boolean {
   }
 }
 
-export function conditionHolds(
+function conditionHolds(
   principal: Principal,
   condition: PermissionCondition,
   resource?: ResourceContext,
@@ -145,7 +145,7 @@ function permissionMatches(
     && permission.conditions.every(cond => conditionHolds(principal, cond, resource))
 }
 
-export function grantingBindings(
+function grantingBindings(
   tree: OrgTree,
   principal: Principal,
   capability: Capability,

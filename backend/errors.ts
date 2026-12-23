@@ -49,6 +49,5 @@ function defaultMessageFor(code: ErrorCode, detail?: string): string {
     case 'tooManySignInAttempts': return 'Too many failed sign-in attempts. Please try again later.'
     case 'internal': return 'Something went wrong.'
     case 'searchUnavailable': return 'Search service is currently unavailable.'
-    case 'aiUnavailable': return detail ?? 'AI provider is not configured or unavailable.'
   }
 }

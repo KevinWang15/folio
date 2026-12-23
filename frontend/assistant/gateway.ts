@@ -33,7 +33,7 @@ export function endpointOf(raw: string | undefined): URL | null {
   }
 }
 
-export function validateEndpointUrl(raw: string | undefined): string | undefined {
+function validateEndpointUrl(raw: string | undefined): string | undefined {
   const url = endpointOf(raw)
   if (!url) return 'Enter a valid API base URL.'
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname))) {
@@ -170,7 +170,7 @@ export async function findModel({
 }
 
 /** Browser-direct custom OpenAI-compatible BYOK provider (OpenAI, OpenRouter, LiteLLM, Ollama, vLLM, etc.). */
-export const compatibleProvider: AssistantProvider = {
+const compatibleProvider: AssistantProvider = {
   id: 'compatible',
   name: 'OpenAI-Compatible Endpoint (BYOK)',
   description: 'Connect directly from your browser to OpenAI, OpenRouter, LiteLLM, Ollama, or any OpenAI-compatible API.',
@@ -190,7 +190,7 @@ export const compatibleProvider: AssistantProvider = {
 }
 
 /** Optional workspace LLM gateway preset (configured via public `AI_GATEWAY_URL`, zero server proxy). */
-export function createGatewayProvider(gateway: AiGatewayPublicConfig): AssistantProvider {
+function createGatewayProvider(gateway: AiGatewayPublicConfig): AssistantProvider {
   const host = endpointOf(gateway.url)?.host ?? gateway.url
   return {
     id: 'workspace-gateway',

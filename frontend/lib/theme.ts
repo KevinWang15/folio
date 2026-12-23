@@ -19,7 +19,7 @@ const ACCENT_KEY = 'folio.accent'
 const listeners = new Set<() => void>()
 const notify = () => { for (const fn of listeners) fn() }
 
-export function getStoredTheme(): ThemeMode {
+function getStoredTheme(): ThemeMode {
   try {
     const v = localStorage.getItem(THEME_KEY)
     if (v === 'light' || v === 'dark' || v === 'system') return v
@@ -27,7 +27,7 @@ export function getStoredTheme(): ThemeMode {
   return 'system'
 }
 
-export function getStoredAccent(): AccentName {
+function getStoredAccent(): AccentName {
   try {
     const v = localStorage.getItem(ACCENT_KEY) as AccentName | null
     if (v && ACCENTS.some(a => a.id === v)) return v

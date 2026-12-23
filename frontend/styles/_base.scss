@@ -43,7 +43,7 @@
   :focus-visible { outline: 2px solid var(--fl-focus); outline-offset: 2px; border-radius: var(--fl-radius-xs); }
   ::selection { background: var(--fl-selection); }
 
-  textarea, pre, .fl-scroll {
+  textarea, pre {
     scrollbar-width: thin;
     scrollbar-color: color-mix(in srgb, var(--fl-text-faint) 42%, transparent) transparent;
   }
@@ -74,7 +74,6 @@
 .fl-muted { color: var(--fl-text-muted); }
 .fl-faint { color: var(--fl-text-faint); }
 .fl-small { font-size: 0.84rem; }
-.fl-num { font-variant-numeric: tabular-nums; }
 .fl-sr-only { @include mixins.sr-only; }
 .fl-truncate { @include mixins.truncate; }
 .fl-shrink-0 { flex-shrink: 0; }
@@ -91,7 +90,6 @@
   &__h1 { font-size: 1.25rem; font-weight: 700; margin-top: 6px; }
   &__h2 { font-size: 1.08rem; font-weight: 680; margin-top: 6px; }
   &__h3 { font-size: 0.96rem; font-weight: 640; margin-top: 4px; }
-  &__h4, &__h5, &__h6 { font-size: 0.9rem; font-weight: 620; margin-top: 4px; }
 
   &__list {
     margin: 0;
@@ -121,7 +119,7 @@
 
   &__hr { border: 0; border-top: 1px solid var(--fl-border); margin: 4px 0; }
 
-  &__code {
+  &__pre {
     margin: 0;
     padding: 10px 12px;
     border-radius: var(--fl-radius-sm);
@@ -133,20 +131,15 @@
     code { background: transparent; padding: 0; }
   }
 
-  &__table-wrap { overflow-x: auto; }
-  &__table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 0.83rem;
-    th, td {
-      padding: 6px 10px;
-      border: 1px solid var(--fl-border);
-    }
-    th { background: var(--fl-bg-subtle); font-weight: 600; }
+  &__img {
+    max-width: 100%;
+    height: auto;
+    border-radius: var(--fl-radius-sm);
   }
+
+  &__table { margin: 2px 0; }
 }
 
-@keyframes fl-rise-in { from { opacity: 0; transform: translateY(6px); } }
 @keyframes fl-pop-in { from { opacity: 0; transform: scale(0.96); } }
 @keyframes fl-fade-in { from { opacity: 0; } }
 @keyframes fl-spin { to { transform: rotate(360deg); } }

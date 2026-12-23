@@ -1,5 +1,4 @@
 export * from './Icon.tsx'
-export * from './fieldContext.ts'
 export * from './Primitives.tsx'
 export * from './floatingHost.ts'
 export * from './Overlays.tsx'

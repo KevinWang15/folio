@@ -27,7 +27,6 @@ export const ERROR_CODES = {
   tooManySignInAttempts: 429,
   internal: 500,
   searchUnavailable: 503,
-  aiUnavailable: 503,
 } as const
 
 export type ErrorCode = keyof typeof ERROR_CODES

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { InlineAiAction } from '#shared/ai.ts'
-import { runAi } from '../ai/host.ts'
 import type { AiRun } from '../ai/run.ts'
 import { useAskHost } from '../assistant/askHost.ts'
 import { loadSavedConnection } from '../assistant/keyStore.ts'
@@ -33,7 +32,6 @@ export function InlineAICopilot({
 }: {
   open: boolean
   onClose: () => void
-  documentId?: string
   documentTitle: string
   selectedText: string
   surroundingText: string
@@ -85,6 +83,7 @@ export function InlineAICopilot({
     ].filter(Boolean)
 
     try {
+      const { runAi } = await import('../ai/host.ts')
       const run = await runAi(
         {
           instructions: `You are Folio's inline Markdown writing copilot. ${instruction} Never wrap the entire response in an outer markdown code fence.`,

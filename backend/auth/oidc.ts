@@ -46,7 +46,7 @@ function titleCaseWord(word: string): string {
   return first ? first.toLocaleUpperCase('en-US') + rest.join('').toLocaleLowerCase('en-US') : ''
 }
 
-export function deriveNameFromUsername(username: string): { name: string; givenName: string | null } {
+function deriveNameFromUsername(username: string): { name: string; givenName: string | null } {
   const trimmed = username.trim()
   const local = (trimmed.split('\\').at(-1) ?? trimmed).split('@', 1)[0]?.trim() ?? ''
   const parts = local.split(/[-._\s]+/).filter(Boolean)

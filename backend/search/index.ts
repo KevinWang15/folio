@@ -23,7 +23,7 @@ import type { Database } from '../db.ts'
 import type { IndexedDocumentRecord } from '../documents/repository.ts'
 import type { Embedder } from './embeddings.ts'
 
-export class SearchUnavailableError extends Error {
+class SearchUnavailableError extends Error {
   constructor(cause: unknown) {
     super('Search service is unavailable', { cause })
   }
@@ -647,5 +647,3 @@ export function createFallbackSearch(db?: Database): FolioSearch {
     async removeOrgs() {},
   }
 }
-
-export const createNullSearch = createFallbackSearch

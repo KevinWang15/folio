@@ -7,7 +7,6 @@ export type InlineAiAction =
   | 'longer'
   | 'translate-en'
   | 'translate-zh'
-  | 'translate-ja'
   | 'continue'
   | 'outline'
   | 'custom'

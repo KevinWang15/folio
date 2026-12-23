@@ -67,7 +67,6 @@ export function authRoutes(
     authn,
     access,
     prefix,
-    aiConfigured,
     onUserSessionsRevoked,
   }: {
     db: Database
@@ -78,7 +77,6 @@ export function authRoutes(
     authn: Authentication
     access: Access
     prefix: string
-    aiConfigured: boolean
     onUserSessionsRevoked?: (userId: string) => void
   },
 ) {
@@ -90,14 +88,13 @@ export function authRoutes(
   async function sessionOf(caller: Awaited<ReturnType<Authentication['caller']>>): Promise<Session> {
     const abilities = abilitiesOf((await access.reader(caller?.user.id ?? null)).principal)
     if (!caller) {
-      return { user: null, abilities, oidcEnabled: signIn !== null, aiConfigured }
+      return { user: null, abilities, oidcEnabled: signIn !== null }
     }
     const { id, name, username, email, givenName, avatar } = caller.user
     const base: Session = {
       user: { id, name, username, email: email ?? null, givenName, ...(avatar && { avatar }) },
       abilities,
       oidcEnabled: signIn !== null,
-      aiConfigured,
       managesGroups: await access.managesGroups(id),
     }
     if (caller.via === 'token') return { ...base, permissions: caller.permissions }
@@ -310,7 +307,6 @@ export function authRoutes(
       user: null,
       abilities: abilitiesOf((await access.reader(null)).principal),
       oidcEnabled: signIn !== null,
-      aiConfigured,
     }
   })
 }

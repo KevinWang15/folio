@@ -8,7 +8,7 @@
  * Code always checks capabilities via the single evaluator (`backend/access/policy.ts`), never role names.
  */
 
-export const CAPABILITIES = {
+const CAPABILITIES = {
   // Global administration
   'user.read': 'global',
   'user.write': 'global',
@@ -79,14 +79,12 @@ export const isCapability = (value: string): value is Capability => Object.hasOw
 export const scopeOf = (capability: Capability): CapabilityScope => CAPABILITIES[capability]
 export const isGlobalCapability = (capability: Capability): capability is GlobalCapability => scopeOf(capability) === 'global'
 export const isOrganizationCapability = (capability: Capability): capability is OrganizationCapability => scopeOf(capability) === 'organization'
-export const isSpaceCapability = (capability: Capability): capability is SpaceCapability => scopeOf(capability) === 'space'
-export const isDocumentCapability = (capability: Capability): capability is DocumentCapability => scopeOf(capability) === 'document'
 
 export const ofScope = (scope: CapabilityScope): Capability[] =>
   ALL_CAPABILITIES.filter(capability => scopeOf(capability) === scope)
 
 /** Code-defined conditions restricting a permission inside a role. */
-export const CONDITIONS = {
+const CONDITIONS = {
   ownerIsPrincipal: {
     capabilities: [
       'space.read',
@@ -122,9 +120,9 @@ export interface Permission {
   conditions: PermissionCondition[]
 }
 
-export const isConditionType = (value: string): value is ConditionType => Object.hasOwn(CONDITIONS, value)
+const isConditionType = (value: string): value is ConditionType => Object.hasOwn(CONDITIONS, value)
 
-export function conditionAllowedOn(type: ConditionType, capability: Capability): boolean {
+function conditionAllowedOn(type: ConditionType, capability: Capability): boolean {
   return (CONDITIONS[type].capabilities as readonly Capability[]).includes(capability)
 }
 
@@ -219,8 +217,6 @@ export const SYSTEM_ROLES = {
 } satisfies Record<string, { description: string; permissions: Permission[] }>
 
 export type SystemRole = keyof typeof SYSTEM_ROLES
-
-export const isSystemRole = (name: string): name is SystemRole => Object.hasOwn(SYSTEM_ROLES, name)
 
 export const ORG_REACHES = ['self', 'descendants', 'ancestors'] as const
 export type OrgReach = (typeof ORG_REACHES)[number]

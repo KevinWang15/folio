@@ -12,54 +12,10 @@ export function createDatabase(connectionString: string): Database {
   return new pg.Pool({ connectionString, max: 16 })
 }
 
-export class Undone<T> {
-  readonly result: T
-  constructor(result: T) {
-    this.result = result
-  }
-}
-
-const afterCommit = new WeakMap<Client, (() => void)[]>()
-
-export function onCommit(client: Client, callback: () => void): void {
-  const queue = afterCommit.get(client)
-  if (queue) queue.push(callback)
-  else callback()
-}
-
-export async function transaction<T>(db: Database, work: (client: pg.PoolClient) => Promise<T | Undone<T>>): Promise<T> {
+export async function transaction<T>(db: Database, work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
   const client = await db.connect()
-  const callbacks: (() => void)[] = []
-  afterCommit.set(client, callbacks)
   try {
     await client.query('BEGIN')
-    const result = await work(client)
-    if (result instanceof Undone) {
-      await client.query('ROLLBACK')
-      return result.result
-    }
-    await client.query('COMMIT')
-    for (const callback of callbacks) {
-      try {
-        callback()
-      } catch {
-        // Post-commit hooks must never fail a committed transaction.
-      }
-    }
-    return result
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => undefined)
-    throw error
-  } finally {
-    afterCommit.delete(client)
-    client.release()
-  }
-}
-
-export async function readSnapshot<T>(db: Database, work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
-  const client = await db.connect()
-  try {
-    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
     const result = await work(client)
     await client.query('COMMIT')
     return result

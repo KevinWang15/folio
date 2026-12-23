@@ -47,13 +47,3 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     return false
   }
 }
-
-export function safeHref(url: string): string | undefined {
-  try {
-    const parsed = new URL(url, window.location.origin)
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'mailto:') {
-      return parsed.href
-    }
-  } catch { /* ignore */ }
-  return undefined
-}

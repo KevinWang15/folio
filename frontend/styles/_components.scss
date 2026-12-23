@@ -119,13 +119,6 @@
   }
 }
 
-.fl-skeleton {
-  display: inline-block;
-  background: linear-gradient(90deg, var(--fl-bg-subtle) 25%, var(--fl-bg-hover) 50%, var(--fl-bg-subtle) 75%);
-  background-size: 200% 100%;
-  animation: fl-shimmer 1.6s linear infinite;
-}
-
 .fl-textarea {
   height: auto;
   min-height: 76px;

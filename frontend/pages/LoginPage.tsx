@@ -2,20 +2,16 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { SIGN_IN_PATH, SIGN_IN_PROBLEM_PARAM } from '#shared/session.ts'
 import { ApiError } from '../api.ts'
+import { sameSitePath } from '../lib/safeHref.ts'
 import { resolveTheme, switchTheme, useTheme } from '../lib/theme.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { Alert, Button, Field, FolioMark, IconButton } from '../ui/index.ts'
-
-function sameSitePath(raw: string | null): string {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return '/'
-  return raw
-}
 
 export function LoginPage() {
   const { session, signInPassword } = useSession()
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const returnTo = sameSitePath(params.get('returnTo'))
+  const returnTo = sameSitePath(params.get('returnTo') ?? '') ?? '/'
   const problem = params.get(SIGN_IN_PROBLEM_PARAM)
   const theme = useTheme()
   const resolvedTheme = resolveTheme(theme)

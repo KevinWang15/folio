@@ -45,9 +45,9 @@ import {
 } from './policy.ts'
 import { ADMINISTRATOR, BINDING_COLUMNS, bindingValues, bindSystemRole } from './roles.ts'
 
-export const ACCESS_LOCK = 901_234_567
+const ACCESS_LOCK = 901_234_567
 
-export async function withAccessLock<T>(db: Database, work: (client: Client) => Promise<T>): Promise<T> {
+async function withAccessLock<T>(db: Database, work: (client: Client) => Promise<T>): Promise<T> {
   return transaction(db, async client => {
     await client.query('SELECT pg_advisory_xact_lock($1)', [ACCESS_LOCK])
     return work(client)

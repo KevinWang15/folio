@@ -22,9 +22,6 @@ export type AttachmentKind = 'image' | 'video' | 'file' | 'avatar'
 
 export const ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024
 export const ATTACHMENT_IMAGE_MAX_BYTES = 10 * 1024 * 1024
-export const ATTACHMENT_MAX_FILES = 10
-export const ATTACHMENT_IMAGE_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,image/avif'
-export const ATTACHMENT_VIDEO_ACCEPT = 'video/mp4,video/webm'
 
 export interface UploadedAttachment {
   id: string

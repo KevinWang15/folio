@@ -33,6 +33,7 @@ import { ATTACHMENTS_PATH, type UploadedAttachment } from '#shared/notifications
 import { applyPatch } from '#shared/textPatch.ts'
 import { api } from '../api.ts'
 import { changedBlocks, revealChanged } from '../lib/reveal.ts'
+import { cx } from '../lib/utils.ts'
 import { hasHooks, runHook, useHookValue } from '../plugins/registry.ts'
 import type { RenderItem } from '../plugins/types.ts'
 import { Button, Icon, IconButton } from '../ui/index.ts'
@@ -970,7 +971,7 @@ export function FolioEditor({
       )}
 
       {uploadNotice && (
-        <div className="fl-upload-status" role="status">
+        <div className={cx('fl-upload-status', uploadNotice.state === 'failed' && 'fl-upload-status--failed')} role="status">
           {uploadNotice.state === 'uploading' ? <span className="fl-spinner" aria-hidden="true" /> : <Icon name="alert" size={14} />}
           <span>{uploadNotice.label}{uploadNotice.error ? ` (${uploadNotice.error})` : ''}</span>
           {uploadNotice.state === 'failed' && (
@@ -1050,7 +1051,6 @@ export function FolioEditor({
       <InlineAICopilot
         open={aiOpen}
         onClose={() => setAiOpen(false)}
-        documentId={documentId}
         documentTitle={documentTitle}
         selectedText={aiSelection.text}
         surroundingText={rawSource}
@@ -1058,8 +1058,6 @@ export function FolioEditor({
         canWrite={canWrite}
         onApply={applyInlineAi}
       />
-
-      <span style={{ display: 'none' }} data-epoch={yjsEpoch} />
     </div>
   )
 }

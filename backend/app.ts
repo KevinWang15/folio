@@ -334,7 +334,6 @@ export async function createApp(options: {
       authn,
       access,
       prefix,
-      aiConfigured: Boolean(config.aiGateway),
       onUserSessionsRevoked: userId => collab.evictUser(userId, 'Signed out'),
     })
     tokenRoutes(scope, { db, tokens, authn, access })

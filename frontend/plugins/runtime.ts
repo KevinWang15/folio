@@ -340,7 +340,7 @@ function ensureCrossTabSync(): void {
   } catch { /* ignore */ }
 }
 
-export function reconcilePluginsFromStorage(): Promise<PluginRuntimeEntry[]> {
+function reconcilePluginsFromStorage(): Promise<PluginRuntimeEntry[]> {
   return withLock(async () => {
     const all = await listStoredPlugins()
     await settleRunningPlugins(all)

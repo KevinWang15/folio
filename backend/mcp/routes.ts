@@ -5,7 +5,7 @@ import { bearerChallenge, type Authentication } from '../auth/authentication.ts'
 import { ApiProblem } from '../errors.ts'
 import { ApiFailure, createMcpServer, type ApiCaller } from './server.ts'
 
-export const MCP_PATH = '/mcp'
+const MCP_PATH = '/mcp'
 
 function toWebRequest(request: FastifyRequest, origin: string): Request {
   const headers = new Headers()

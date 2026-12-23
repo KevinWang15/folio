@@ -19,7 +19,7 @@ let activeListener: ConfirmListener | null = null
 const queue: PendingConfirm[] = []
 let current: PendingConfirm | null = null
 
-export function pumpConfirmQueue() {
+function pumpConfirmQueue() {
   if (current || queue.length === 0) return
   current = queue.shift() ?? null
   activeListener?.(current)

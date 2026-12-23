@@ -1,6 +1,5 @@
 import { createContext, useContext, type MouseEvent } from 'react'
 import type { ToolSet } from 'ai'
-import type { AnswerTrace, McpServerConfig, PageReaders } from '@kevinwang15/byok-ai'
 import type { AssistantProvider } from './gateway.ts'
 
 export interface PageTool {
@@ -11,7 +10,7 @@ export interface PageTool {
 
 export type PageTools = Readonly<Record<string, PageTool>>
 
-export interface ChatCopy {
+interface ChatCopy {
   heading: string
   intro: string
   placeholder: string
@@ -26,12 +25,10 @@ export interface AssistantConfig {
   subtitle?: string
   systemPrompt: string
   providers?: AssistantProvider[]
-  mcpServers?: McpServerConfig[]
   tools?: PageTools
   workspace?: boolean
   images?: boolean
   addFromPage?: boolean
-  pageReaders?: PageReaders
   maxSteps?: number
   maxOutputTokens?: number
   maxToolCalls?: number
@@ -39,7 +36,6 @@ export interface AssistantConfig {
   isPage?: (path: string) => boolean
   basePath?: string
   onOpenLink?: (href: string, event: MouseEvent<HTMLElement>) => void
-  onAnswer?: (trace: AnswerTrace) => void
 }
 
 interface AssistantContextValue {

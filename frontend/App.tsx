@@ -1,8 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
 import { Toaster } from 'sonner'
 import { onAppUpdate } from './api.ts'
-import { FolioAssistantProvider } from './assistant/FolioAssistant.tsx'
+import { AskHostProvider } from './assistant/AskHost.tsx'
 import { AccessPage } from './pages/AccessPage.tsx'
 import { AskPage } from './pages/AskPage.tsx'
 import { AuditPage } from './pages/AuditPage.tsx'
@@ -11,7 +11,6 @@ import { GroupsPage } from './pages/GroupsPage.tsx'
 import { HomePage } from './pages/HomePage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { OrgPage } from './pages/OrgPage.tsx'
-import { PluginsPage } from './pages/PluginsPage.tsx'
 import { SettingsPage } from './pages/SettingsPage.tsx'
 import { SharedDocPage } from './pages/SharedDocPage.tsx'
 import { SpacePage } from './pages/SpacePage.tsx'
@@ -20,6 +19,18 @@ import type { RouteDefinition } from './plugins/types.ts'
 import { SessionProvider, useSession } from './session/SessionProvider.tsx'
 import { Alert, Button, ConfirmHost } from './ui/index.ts'
 import { WorkspaceProvider } from './workspace/WorkspaceProvider.tsx'
+
+const PluginsPage = lazy(() =>
+  import('./pages/PluginsPage.tsx').then(mod => ({ default: mod.PluginsPage })),
+)
+
+function RouteFallback() {
+  return (
+    <div style={{ display: 'grid', placeItems: 'center', minHeight: '100dvh' }}>
+      <span className="fl-spinner fl-spinner--lg" aria-label="Loading page" />
+    </div>
+  )
+}
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { loading, loadError, session, refresh } = useSession()
@@ -77,7 +88,7 @@ function AppRoutes() {
     { path: '/login', element: <LoginPage /> },
     { path: '/s/:token', element: <SharedDocPage /> },
     // Intentionally outside RequireAuth so a broken client plugin can always be rescued at /plugins
-    { path: '/plugins', element: <PluginsPage /> },
+    { path: '/plugins', element: <Suspense fallback={<RouteFallback />}><PluginsPage /></Suspense> },
     { path: '/', element: <RequireAuth><HomePage /></RequireAuth> },
     { path: '/spaces/:id', element: <RequireAuth><SpacePage /></RequireAuth> },
     { path: '/docs/:id', element: <RequireAuth><DocumentPage /></RequireAuth> },
@@ -106,12 +117,12 @@ export function App() {
     <BrowserRouter>
       <SessionProvider>
         <WorkspaceProvider>
-          <FolioAssistantProvider>
+          <AskHostProvider>
             <UpdateBanner />
             <AppRoutes />
             <ConfirmHost />
             <Toaster className="fl-toaster" position="bottom-right" closeButton />
-          </FolioAssistantProvider>
+          </AskHostProvider>
         </WorkspaceProvider>
       </SessionProvider>
     </BrowserRouter>
