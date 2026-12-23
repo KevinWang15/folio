@@ -1,0 +1,51 @@
+import { ERROR_CODES, type ErrorCode } from '#shared/errors.ts'
+
+export class ApiProblem extends Error {
+  readonly code: ErrorCode
+  readonly status: number
+  readonly detail?: string
+  readonly headers?: Record<string, string>
+
+  constructor(
+    code: ErrorCode,
+    options: { message?: string; detail?: string; headers?: Record<string, string> } = {},
+  ) {
+    super(options.message ?? defaultMessageFor(code, options.detail))
+    this.name = 'ApiProblem'
+    this.code = code
+    this.status = ERROR_CODES[code]
+    this.detail = options.detail
+    this.headers = options.headers
+  }
+}
+
+function defaultMessageFor(code: ErrorCode, detail?: string): string {
+  switch (code) {
+    case 'signInRequired': return 'Please sign in to continue.'
+    case 'invalidCredentials': return 'Invalid username or password.'
+    case 'tokenInvalid': return 'The access token is not valid.'
+    case 'tokenExpired': return 'The access token has expired.'
+    case 'sharePasswordRequired': return 'This share link requires a password.'
+    case 'sharePasswordInvalid': return 'Incorrect share link password.'
+    case 'forbidden': return detail ?? 'You do not have permission to perform this action.'
+    case 'missingCapability': return detail ?? 'You lack the required capability for this action.'
+    case 'missingPermission': return detail ? `Access token is missing the ${detail} scope.` : 'Access token lacks permission.'
+    case 'sessionRequired': return 'This action requires an interactive browser session.'
+    case 'notFound': return detail ?? 'Resource not found.'
+    case 'personNotFound': return 'User account not found.'
+    case 'spaceNotFound': return 'Space not found.'
+    case 'documentNotFound': return 'Document not found.'
+    case 'versionNotFound': return 'Document version not found.'
+    case 'shareNotFound': return 'Share link not found or expired.'
+    case 'attachmentNotFound': return 'Attachment not found.'
+    case 'conflict': return detail ?? 'Operation conflicts with existing state.'
+    case 'duplicateName': return detail ?? 'An item with this name already exists.'
+    case 'invalidInput': return detail ?? 'Invalid request parameters.'
+    case 'cycleDetected': return detail ?? 'Cannot move an item inside itself or its descendants.'
+    case 'payloadTooLarge': return 'Request payload exceeds the allowed size limit.'
+    case 'unsupportedMediaType': return detail ?? 'Unsupported file or content type.'
+    case 'tooManySignInAttempts': return 'Too many failed sign-in attempts. Please try again later.'
+    case 'searchUnavailable': return 'Search service is currently unavailable.'
+    case 'aiUnavailable': return detail ?? 'AI provider is not configured or unavailable.'
+  }
+}
