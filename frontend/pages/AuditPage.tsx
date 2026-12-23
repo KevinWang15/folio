@@ -122,7 +122,7 @@ export function AuditPage() {
                           <th>Actor</th>
                           <th>Target</th>
                           <th>IP</th>
-                          <th style={{ width: 90 }}>Details</th>
+                          <th className="fl-table__actions" style={{ width: 90 }}>Details</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -160,7 +160,7 @@ export function AuditPage() {
                                   )}
                                 </td>
                                 <td className="fl-small fl-faint">{entry.ip ?? '—'}</td>
-                                <td>
+                                <td className="fl-table__actions">
                                   {hasPayload && (
                                     <Button
                                       size="sm"

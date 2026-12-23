@@ -108,8 +108,7 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
           aria-activedescendant={activeDescendant}
           aria-autocomplete="list"
           aria-label="Search documents, spaces, and comments"
-          className="fl-input"
-          style={{ border: 0, boxShadow: 'none', padding: 0, height: 28, fontSize: '0.98rem' }}
+          className="fl-input fl-search-input"
           placeholder="Search documents, spaces, comments across English & Chinese…"
           value={query}
           onChange={e => {
@@ -211,7 +210,7 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
                 <strong style={{ fontSize: '0.9rem', color: 'var(--fl-text)' }}>
                   <HighlightRuns runs={hit.titleHighlight} />
                 </strong>
-                {hit.spaceName && <Badge>{hit.spaceName}</Badge>}
+                {hit.spaceName && hit.kind !== 'space' && <Badge>{hit.spaceName}</Badge>}
                 {hit.semanticMatch && <Badge tone="accent">Semantic</Badge>}
                 {hit.updatedAt && (
                   <span className="fl-faint" style={{ marginLeft: 'auto', fontSize: '0.75rem' }}>

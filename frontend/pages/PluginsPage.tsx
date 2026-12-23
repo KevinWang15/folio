@@ -127,18 +127,7 @@ export function PluginsPage() {
 
           <button
             type="button"
-            className="fl-card"
-            style={{
-              width: '100%',
-              borderStyle: 'dashed',
-              borderColor: dragging ? 'var(--fl-accent)' : 'var(--fl-border-strong)',
-              background: dragging ? 'var(--fl-accent-soft)' : 'var(--fl-bg-subtle)',
-              textAlign: 'center',
-              padding: '28px 20px',
-              cursor: 'pointer',
-              font: 'inherit',
-              color: 'inherit',
-            }}
+            className={`fl-dropzone${dragging ? ' is-dragging' : ''}`}
             onDragOver={e => { e.preventDefault(); setDragging(true) }}
             onDragLeave={() => setDragging(false)}
             onDrop={e => {

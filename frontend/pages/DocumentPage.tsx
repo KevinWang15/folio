@@ -9,7 +9,7 @@ import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
 import { hasHooks, renderHook } from '../plugins/registry.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { AvatarGroup, Badge, Button, FloatingMenu, Icon, IconButton, Segmented, SyncBadge, type MenuEntry } from '../ui/index.ts'
+import { AvatarGroup, Badge, Button, confirm, FloatingMenu, Icon, IconButton, Segmented, SyncBadge, type MenuEntry } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 import { FolioEditor, OutlineList, type EditorMode, type FolioEditorHandle, type OutlineHeading } from '../editor/FolioEditor.tsx'
@@ -46,7 +46,9 @@ export function DocumentPage({
   const [mode, setMode] = useState<EditorMode>('editing')
   const [sourceMode, setSourceMode] = useState(false)
   const [wideCanvas, setWideCanvas] = useState(false)
-  const [rail, setRail] = useState<RightRail>(targetCommentId ? 'comments' : 'outline')
+  const [rail, setRail] = useState<RightRail>(() =>
+    targetCommentId ? 'comments' : (typeof window !== 'undefined' && window.innerWidth <= 1024 ? null : 'outline'),
+  )
   const [commentsEl, setCommentsEl] = useState<HTMLDivElement | null>(null)
   const [suggestionsEl, setSuggestionsEl] = useState<HTMLDivElement | null>(null)
   const [overlapPolicy, setOverlapPolicy] = useState<OverlappingHighlightPolicy>('allow')
@@ -255,6 +257,8 @@ export function DocumentPage({
     ? [
         { kind: 'item', id: 'ai-inline', label: 'Inline AI Copilot (/ai)', icon: 'sparkles', onSelect: () => editorRef.current?.openInlineAi() },
         { kind: 'item', id: 'find', label: 'Find in document (Ctrl/Cmd+F)', icon: 'search', onSelect: () => editorRef.current?.openFindBar() },
+        { kind: 'item', id: 'outline', label: rail === 'outline' ? 'Hide outline' : 'Show outline', icon: 'outline', onSelect: () => setRail(r => (r === 'outline' ? null : 'outline')) },
+        { kind: 'item', id: 'history', label: 'Version history', icon: 'history', onSelect: () => setHistoryOpen(true) },
         { kind: 'item', id: 'wide', label: wideCanvas ? 'Standard page width' : 'Wide page width', icon: 'sidebar', onSelect: () => setWideCanvas(w => !w) },
         { kind: 'item', id: 'source', label: sourceMode ? 'Switch to Visual editor' : 'Switch to Markdown source', icon: 'code', onSelect: () => setSourceMode(s => !s) },
         { kind: 'sep', id: 's1' },
@@ -270,6 +274,13 @@ export function DocumentPage({
                 icon: 'trash' as const,
                 danger: true,
                 onSelect: async () => {
+                  const ok = await confirm({
+                    title: 'Move to Trash',
+                    message: `Move "${doc.title}" (and any nested subpages) to Trash?`,
+                    confirmLabel: 'Move to Trash',
+                    tone: 'danger',
+                  })
+                  if (!ok) return
                   await api(docPath(doc.id), { method: 'DELETE' })
                   await loadTree(doc.spaceId)
                   toast.success('Moved to Trash')
@@ -283,25 +294,28 @@ export function DocumentPage({
 
   const topbarLeft = doc ? (
     <div className="fl-breadcrumbs">
-      <Link to={`/spaces/${doc.spaceId}`}>{doc.spaceName}</Link>
-      {doc.breadcrumbs.map(b => (
-        <span key={b.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-          <span>/</span>
-          <Link to={`/docs/${b.id}`}>{b.title}</Link>
-        </span>
-      ))}
-      <span>/</span>
+      <span className="fl-breadcrumbs__ancestors" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+        <Link to={`/spaces/${doc.spaceId}`}>{doc.spaceName}</Link>
+        {doc.breadcrumbs.map(b => (
+          <span key={b.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <span>/</span>
+            <Link to={`/docs/${b.id}`}>{b.title}</Link>
+          </span>
+        ))}
+        <span>/</span>
+      </span>
       <span className="fl-breadcrumbs__current">{title || doc.title}</span>
       {session?.user && (
         <IconButton
           icon="star"
           label={doc.isFavorite ? 'Unstar' : 'Star document'}
           size="sm"
+          className="fl-hide-mobile"
           onClick={() => void toggleFavorite()}
           style={doc.isFavorite ? { color: 'var(--fl-warning)' } : undefined}
         />
       )}
-      <SyncBadge state={syncState} />
+      <span className="fl-hide-mobile"><SyncBadge state={syncState} /></span>
     </div>
   ) : (
     <span className="fl-muted fl-small">Loading document…</span>
@@ -310,48 +324,63 @@ export function DocumentPage({
   const topbarRight = doc ? (
     <>
       {peers.length > 0 && (
-        <AvatarGroup
-          people={peers.map(p => ({ id: String(p.clientId), name: p.user.name, color: p.user.color, avatar: p.user.avatar }))}
-          size={24}
+        <span className="fl-hide-tablet">
+          <AvatarGroup
+            people={peers.map(p => ({ id: String(p.clientId), name: p.user.name, color: p.user.color, avatar: p.user.avatar }))}
+            size={24}
+          />
+        </span>
+      )}
+      <span className="fl-hide-mobile">
+        <Segmented<EditorMode>
+          ariaLabel="Document mode"
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: 'editing', label: 'Edit', icon: 'edit', disabled: !doc.capabilities.canWrite },
+            { value: 'suggesting', label: 'Suggest', icon: 'suggest', disabled: !doc.capabilities.canSuggest },
+            { value: 'viewing', label: 'View', icon: 'eye' },
+          ]}
         />
-      )}
-      <Segmented<EditorMode>
-        ariaLabel="Document mode"
-        value={mode}
-        onChange={setMode}
-        options={[
-          { value: 'editing', label: 'Edit', icon: 'edit', disabled: !doc.capabilities.canWrite },
-          { value: 'suggesting', label: 'Suggest', icon: 'suggest', disabled: !doc.capabilities.canSuggest },
-          { value: 'viewing', label: 'View', icon: 'eye' },
-        ]}
-      />
+      </span>
       {(doc.capabilities.canShare || doc.capabilities.canManageAccess) && (
-        <Button size="sm" variant="primary" icon="share" onClick={() => setShareOpen(true)}>
-          Share
-        </Button>
+        <>
+          <span className="fl-topbar__sep" />
+          <Button size="sm" variant="primary" icon="share" aria-label="Share document" onClick={() => setShareOpen(true)}>
+            <span className="fl-hide-mobile">Share</span>
+          </Button>
+        </>
       )}
+      <span className="fl-topbar__sep" />
       <IconButton
         icon="outline"
         label="Document outline"
         size="sm"
+        className="fl-hide-mobile"
         aria-pressed={rail === 'outline'}
         onClick={() => setRail(r => (r === 'outline' ? null : 'outline'))}
       />
-      <IconButton
-        icon="comment"
-        label={`Comments (${counts.openComments})`}
-        size="sm"
-        aria-pressed={rail === 'comments'}
-        onClick={() => setRail(r => (r === 'comments' ? null : 'comments'))}
-      />
-      <IconButton
-        icon="suggest"
-        label={`Tracked changes (${counts.suggestions})`}
-        size="sm"
-        aria-pressed={rail === 'suggestions'}
-        onClick={() => setRail(r => (r === 'suggestions' ? null : 'suggestions'))}
-      />
-      <IconButton icon="history" label="Version history" size="sm" onClick={() => setHistoryOpen(true)} />
+      <span className="fl-icon-badge">
+        <IconButton
+          icon="comment"
+          label={`Comments (${counts.openComments})`}
+          size="sm"
+          aria-pressed={rail === 'comments'}
+          onClick={() => setRail(r => (r === 'comments' ? null : 'comments'))}
+        />
+        {counts.openComments > 0 && <span className="fl-icon-badge__count">{counts.openComments}</span>}
+      </span>
+      <span className="fl-icon-badge fl-hide-mobile">
+        <IconButton
+          icon="suggest"
+          label={`Tracked changes (${counts.suggestions})`}
+          size="sm"
+          aria-pressed={rail === 'suggestions'}
+          onClick={() => setRail(r => (r === 'suggestions' ? null : 'suggestions'))}
+        />
+        {counts.suggestions > 0 && <span className="fl-icon-badge__count">{counts.suggestions}</span>}
+      </span>
+      <IconButton icon="history" label="Version history" size="sm" className="fl-hide-mobile" onClick={() => setHistoryOpen(true)} />
       <IconButton
         icon="more"
         label="More options"
@@ -361,6 +390,7 @@ export function DocumentPage({
           setMoreAnchor({ x: rect.left, y: rect.bottom + 6 })
         }}
       />
+      <span className="fl-topbar__sep" />
     </>
   ) : null
 

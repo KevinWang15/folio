@@ -518,7 +518,7 @@ export function AccessPage() {
                     <th>Auth &amp; Sessions</th>
                     <th>Role</th>
                     <th>Last Active</th>
-                    <th style={{ width: 280 }}>Actions</th>
+                    <th className="fl-table__actions" style={{ width: 280 }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -551,8 +551,8 @@ export function AccessPage() {
                       <td className="fl-small fl-muted">
                         {user.lastActiveAt ? formatRelativeTime(user.lastActiveAt) : 'Never'}
                       </td>
-                      <td>
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <td className="fl-table__actions">
+                        <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                           {canWriteUsers && (
                             <Button size="sm" variant="ghost" onClick={() => openEditUser(user)}>
                               Edit
@@ -624,7 +624,7 @@ export function AccessPage() {
                       </Badge>
                     ))}
                   </div>
-                  <div className="fl-faint" style={{ fontSize: '0.76rem' }}>
+                  <div className="fl-faint" style={{ fontSize: '0.76rem', marginTop: 'auto', paddingTop: 8, borderTop: '1px solid var(--fl-border)' }}>
                     {role.bindingCount} active binding(s)
                   </div>
                 </div>
@@ -641,7 +641,7 @@ export function AccessPage() {
                       <th>Subject</th>
                       <th>Role</th>
                       <th>Scope</th>
-                      <th style={{ width: 90 }}>Action</th>
+                      <th className="fl-table__actions" style={{ width: 90 }}>Action</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -664,7 +664,7 @@ export function AccessPage() {
                           {b.scopeLabel}
                           {b.inherited && <> <Badge>Inherited</Badge></>}
                         </td>
-                        <td>
+                        <td className="fl-table__actions">
                           {b.removable !== false && (
                             <Button
                               size="sm"
@@ -705,7 +705,7 @@ export function AccessPage() {
                 </p>
               </div>
               {expError && <Alert tone="danger">{expError}</Alert>}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div className="fl-grid-2">
                 <Field label="Principal">
                   <select className="fl-select" value={expUserId} onChange={e => setExpUserId(e.target.value)}>
                     <option value="">Anonymous (Unauthenticated)</option>

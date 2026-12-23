@@ -206,8 +206,10 @@
   flex-shrink: 0;
   z-index: var(--fl-layer-topbar);
 
-  &__left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+  &__left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; overflow: hidden; }
   &__right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  &__title { font-size: 0.94rem; font-weight: 640; @include mixins.truncate; }
+  &__sep { width: 1px; height: 18px; background: var(--fl-border); margin: 0 2px; flex-shrink: 0; }
 }
 
 .fl-breadcrumbs {
@@ -358,6 +360,12 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+
+    // Avoid duplicate header titles inside Markora panels (rail-head already displays them)
+    .mdw-comments-panel__title,
+    .mdw-suggestions-panel__title-row {
+      display: none;
+    }
   }
 }
 
@@ -447,21 +455,26 @@
 .fl-editor-toolbar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
   gap: 2px;
-  padding: 5px 6px;
+  padding: 4px 6px;
   border-radius: var(--fl-radius-sm);
   border: 1px solid var(--fl-border);
-  background: var(--fl-bg-subtle);
+  background: color-mix(in srgb, var(--fl-bg-subtle) 88%, transparent);
+  backdrop-filter: blur(8px);
   position: sticky;
   top: 0;
   z-index: var(--fl-layer-sticky);
 
   &__sep {
     width: 1px;
-    height: 18px;
+    height: 16px;
     background: var(--fl-border);
     margin: 0 4px;
+    flex-shrink: 0;
   }
 
   &__btn {
@@ -477,6 +490,8 @@
     font: inherit;
     font-size: 0.78rem;
     font-weight: 560;
+    white-space: nowrap;
+    flex-shrink: 0;
     cursor: pointer;
     &:hover { background: var(--fl-bg-hover); color: var(--fl-text); }
     &.is-active, &[aria-pressed='true'] { background: var(--fl-accent-soft); color: var(--fl-accent-text); }
@@ -486,13 +501,56 @@
 .fl-find-bar {
   display: flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 6px;
   padding: 6px 10px;
   border-radius: var(--fl-radius-sm);
   border: 1px solid var(--fl-border);
   background: var(--fl-bg-elevated);
   box-shadow: var(--fl-shadow);
-  flex-wrap: wrap;
+
+  .fl-input {
+    width: auto;
+    flex: 1;
+    min-width: 120px;
+  }
+}
+
+// Template cards, responsive form grids, and org hierarchy lines
+.fl-template-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  height: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+
+.fl-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.fl-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.fl-grid-pat {
+  display: grid;
+  grid-template-columns: 1fr 1fr 130px auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.fl-org-children {
+  margin-left: 14px;
+  padding-left: 16px;
+  border-left: 1px solid var(--fl-border);
 }
 
 .fl-upload-status {
@@ -569,8 +627,20 @@
     display: inline-flex;
   }
 
+  .fl-hide-tablet {
+    display: none !important;
+  }
+
   .fl-resize-handle {
     display: none;
+  }
+
+  .fl-topbar__right {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    &::-webkit-scrollbar { display: none; }
   }
 
   .fl-sidebar {
@@ -614,12 +684,33 @@
     z-index: var(--fl-layer-popover);
     box-shadow: var(--fl-shadow-lg);
   }
+
+  .fl-grid-pat {
+    grid-template-columns: 1fr;
+  }
 }
 
-@media (max-width: 620px) {
+@media (max-width: 640px) {
+  .fl-hide-mobile {
+    display: none !important;
+  }
+
+  .fl-breadcrumbs__ancestors {
+    display: none !important;
+  }
+
   .fl-topbar {
     padding: 0 10px;
     gap: 6px;
+  }
+
+  .fl-topbar__sep {
+    display: none;
+  }
+
+  .fl-grid-2,
+  .fl-grid-3 {
+    grid-template-columns: 1fr;
   }
 
   .fl-studio__title-input {

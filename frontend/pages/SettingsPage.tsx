@@ -200,14 +200,17 @@ export function SettingsPage() {
           {/* Browser-Direct AI Connection */}
           {canUseAi && (
             <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
-                <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
                   <h2>AI Assistant &amp; Inline Copilot</h2>
-                  <p className="fl-muted fl-small">
+                  <p className="fl-muted fl-small" style={{ marginTop: 2 }}>
                     Your browser connects directly to your configured OpenAI-compatible provider or gateway. Folio never proxies LLM calls.
                   </p>
                 </div>
-                <Badge tone={aiKeyState.status === 'ready' ? 'success' : aiKeyState.status === 'failed' ? 'danger' : 'neutral'}>
+                <Badge
+                  className="fl-shrink-0"
+                  tone={aiKeyState.status === 'ready' ? 'success' : aiKeyState.status === 'failed' ? 'danger' : 'neutral'}
+                >
                   {aiKeyState.status === 'ready'
                     ? 'Connected'
                     : aiKeyState.status === 'loading'
@@ -316,7 +319,7 @@ export function SettingsPage() {
 
               {canWriteTokens && (
                 <>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 130px auto', gap: 8, alignItems: 'end' }}>
+                  <div className="fl-grid-pat">
                     <Field label="Token label">
                       <input
                         className="fl-input"
@@ -398,7 +401,7 @@ export function SettingsPage() {
                       <th>Scopes</th>
                       <th>Last Used</th>
                       <th>Expires</th>
-                      {canWriteTokens && <th style={{ width: 190 }}>Actions</th>}
+                      {canWriteTokens && <th className="fl-table__actions" style={{ width: 190 }}>Actions</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -422,8 +425,8 @@ export function SettingsPage() {
                           <td className="fl-small fl-muted">{tok.lastUsedAt ? formatRelativeTime(tok.lastUsedAt) : 'Never'}</td>
                           <td className="fl-small">{tok.expiresAt ? formatDateTime(tok.expiresAt) : 'Never'}</td>
                           {canWriteTokens && (
-                            <td>
-                              <div style={{ display: 'flex', gap: 4 }}>
+                            <td className="fl-table__actions">
+                              <div style={{ display: 'inline-flex', gap: 4 }}>
                                 <Button
                                   size="sm"
                                   variant="ghost"

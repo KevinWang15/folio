@@ -11,6 +11,7 @@ export function Modal({
   title,
   ariaLabel,
   wide = false,
+  narrowDrawer = false,
   variant = 'modal',
   dismissOnBackdrop = true,
   footer,
@@ -21,6 +22,7 @@ export function Modal({
   title?: string
   ariaLabel?: string
   wide?: boolean
+  narrowDrawer?: boolean
   variant?: 'modal' | 'drawer' | 'search'
   dismissOnBackdrop?: boolean
   footer?: ReactNode
@@ -52,6 +54,7 @@ export function Modal({
         'fl-dialog',
         wide && 'fl-dialog--wide',
         variant === 'drawer' && 'fl-dialog--drawer',
+        variant === 'drawer' && narrowDrawer && 'fl-dialog--drawer-sm',
         variant === 'search' && 'fl-dialog--search',
       )}
       onCancel={e => {

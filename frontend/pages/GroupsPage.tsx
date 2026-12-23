@@ -183,7 +183,7 @@ export function GroupsPage() {
                           {m.isManager && <Badge tone="warning">Manager</Badge>}
                           <button
                             type="button"
-                            style={{ background: 'none', border: 0, cursor: 'pointer', color: 'var(--fl-text-muted)', fontSize: '0.75rem' }}
+                            className="fl-pill-action"
                             title={m.isManager ? 'Demote manager' : 'Promote to group manager'}
                             aria-label={m.isManager ? `Demote ${m.name} from manager` : `Promote ${m.name} to manager`}
                             onClick={async () => {
@@ -201,7 +201,7 @@ export function GroupsPage() {
                           </button>
                           <button
                             type="button"
-                            style={{ background: 'none', border: 0, cursor: 'pointer', color: 'var(--fl-danger)', fontSize: '0.8rem' }}
+                            className="fl-pill-action fl-pill-action--danger"
                             title="Remove member"
                             aria-label={`Remove ${m.name} from ${group.name}`}
                             onClick={async () => {

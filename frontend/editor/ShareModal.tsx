@@ -209,7 +209,7 @@ export function ShareModal({
                   <th>Subject</th>
                   <th>Role</th>
                   <th>Source</th>
-                  <th style={{ width: 90 }}>Action</th>
+                  <th className="fl-table__actions" style={{ width: 90 }}>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -231,7 +231,7 @@ export function ShareModal({
                       <td className="fl-small">
                         {b.inherited ? <Badge>Inherited · {b.scopeLabel}</Badge> : <Badge tone="success">Direct</Badge>}
                       </td>
-                      <td>
+                      <td className="fl-table__actions">
                         {canManageAccess && b.removable !== false && !b.inherited && (
                           <Button
                             size="sm"
@@ -267,8 +267,8 @@ export function ShareModal({
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {canShare && (
-            <div className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+            <div className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="fl-grid-3">
                 <Field label="Permission">
                   <select className="fl-select" value={newRole} onChange={e => setNewRole(e.target.value as ShareLinkRole)}>
                     <option value="viewer">Can view</option>
@@ -291,21 +291,19 @@ export function ShareModal({
                   </select>
                 </Field>
               </div>
-              <div style={{ display: 'flex', gap: 12, alignItems: 'end', flexWrap: 'wrap' }}>
-                <div style={{ flex: 1, minWidth: 180 }}>
-                  <Field label="Optional password" hint="Minimum 8 characters if set.">
-                    <input
-                      className="fl-input"
-                      type="password"
-                      placeholder="Leave empty for no password"
-                      value={newPassword}
-                      onChange={e => setNewPassword(e.target.value)}
-                    />
-                  </Field>
-                </div>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 31, fontSize: '0.84rem' }}>
+              <Field label="Optional password" hint="Minimum 8 characters if set.">
+                <input
+                  className="fl-input"
+                  type="password"
+                  placeholder="Leave empty for no password"
+                  value={newPassword}
+                  onChange={e => setNewPassword(e.target.value)}
+                />
+              </Field>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.84rem', cursor: 'pointer' }}>
                   <input type="checkbox" checked={allowExport} onChange={e => setAllowExport(e.target.checked)} />
-                  Allow export
+                  Allow Markdown / HTML export
                 </label>
                 <Button variant="primary" icon="link" busy={busy} onClick={() => void createLink()}>
                   Create link
@@ -333,7 +331,7 @@ export function ShareModal({
                   <th>Access</th>
                   <th>Protection</th>
                   <th>Expires</th>
-                  <th style={{ width: 90 }}>Action</th>
+                  <th className="fl-table__actions" style={{ width: 90 }}>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -349,7 +347,7 @@ export function ShareModal({
                       </td>
                       <td>{link.hasPassword ? <Badge tone="warning">Password</Badge> : <span className="fl-faint">None</span>}</td>
                       <td className="fl-small">{link.expiresAt ? formatDateTime(link.expiresAt) : 'Never'}</td>
-                      <td>
+                      <td className="fl-table__actions">
                         {canShare && (
                           <Button
                             size="sm"

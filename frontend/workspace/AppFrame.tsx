@@ -12,7 +12,7 @@ import type { RenderItem, SidebarNavItem } from '../plugins/types.ts'
 import { GlobalSearchDialog } from '../search/GlobalSearchDialog.tsx'
 import { ImpersonationBanner } from '../session/ImpersonationBanner.tsx'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Avatar, Badge, Button, confirm, FloatingMenu, FolioMark, Icon, IconButton, Modal, type MenuEntry } from '../ui/index.ts'
+import { Avatar, Badge, Button, confirm, EmptyState, FloatingMenu, FolioMark, Icon, IconButton, Modal, type MenuEntry } from '../ui/index.ts'
 import { useWorkspace } from './WorkspaceProvider.tsx'
 
 const IS_APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
@@ -318,10 +318,10 @@ export function AppFrame({
           {!collapsed && <span>Folio</span>}
         </Link>
         <IconButton
-          icon="sidebar"
-          label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          icon={mobileNavOpen ? 'close' : 'sidebar'}
+          label={mobileNavOpen ? 'Close navigation menu' : collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           size="sm"
-          onClick={toggleCollapsed}
+          onClick={() => (mobileNavOpen ? setMobileNavOpen(false) : toggleCollapsed())}
         />
       </div>
 
@@ -499,10 +499,11 @@ export function AppFrame({
             size="sm"
             variant={askHost.floatingOpen ? 'primary' : 'ghost'}
             icon="sparkles"
+            aria-label="Ask AI"
             aria-expanded={askHost.floatingOpen}
             onClick={() => askHost.toggleFloating()}
           >
-            Ask AI
+            <span className="fl-hide-mobile">Ask AI</span>
           </Button>
         )}
         <IconButton icon="sun" label="Appearance" size="sm" onClick={() => setAppearanceOpen(true)} />
@@ -580,7 +581,7 @@ export function AppFrame({
         <GlobalSearchDialog {...props} />
       ))}
 
-      <Modal open={notifOpen} onClose={() => setNotifOpen(false)} title="Notifications" variant="drawer">
+      <Modal open={notifOpen} onClose={() => setNotifOpen(false)} title="Notifications" variant="drawer" narrowDrawer>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <Badge tone={notifications.unreadCount > 0 ? 'accent' : 'neutral'}>
             {notifications.unreadCount} unread
@@ -599,7 +600,11 @@ export function AppFrame({
           )}
         </div>
         {notifications.notifications.length === 0 ? (
-          <p className="fl-muted fl-small">You are all caught up.</p>
+          <EmptyState
+            icon="bell"
+            title="You're all caught up"
+            description="Mentions, comments, and document shares will appear here."
+          />
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {notifications.notifications.map(n => (

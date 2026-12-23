@@ -93,6 +93,32 @@
   font-size: 0.8rem;
 }
 
+.fl-select {
+  appearance: none;
+  padding-right: 28px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%237d8596' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 12px 12px;
+  &.fl-select--sm {
+    padding-right: 24px;
+    background-position: right 6px center;
+  }
+}
+
+.fl-search-input {
+  border: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+  height: 28px;
+  font-size: 0.98rem;
+  &:focus, &:focus-visible {
+    outline: none;
+    box-shadow: none !important;
+  }
+}
+
 .fl-skeleton {
   display: inline-block;
   background: linear-gradient(90deg, var(--fl-bg-subtle) 25%, var(--fl-bg-hover) 50%, var(--fl-bg-subtle) 75%);
@@ -217,6 +243,9 @@
   align-items: center;
   gap: 2px;
   border-bottom: 1px solid var(--fl-border);
+  overflow-x: auto;
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
 
   &__btn {
     position: relative;
@@ -230,6 +259,8 @@
     font: inherit;
     font-size: 0.86rem;
     font-weight: 500;
+    white-space: nowrap;
+    flex-shrink: 0;
     cursor: pointer;
     transition: color 0.14s;
     &:hover { color: var(--fl-text); }
@@ -252,6 +283,7 @@
 .fl-segmented {
   display: inline-flex;
   align-items: center;
+  height: var(--fl-control-sm);
   padding: 2px;
   border-radius: var(--fl-radius-sm);
   background: var(--fl-bg-subtle);
@@ -261,16 +293,16 @@
   &__btn {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    height: 24px;
-    padding: 0 9px;
+    gap: 4px;
+    height: 20px;
+    padding: 0 8px;
     border: 0;
     border-radius: var(--fl-radius-xs);
     background: transparent;
     color: var(--fl-text-muted);
     font: inherit;
-    font-size: 0.8rem;
-    font-weight: 520;
+    font-size: 0.78rem;
+    font-weight: 540;
     cursor: pointer;
     transition: background 0.14s, color 0.14s, box-shadow 0.14s;
     &:hover:not([aria-checked='true']):not([aria-pressed='true']) { color: var(--fl-text); }
@@ -352,6 +384,67 @@
   }
   tbody tr:last-child td { border-bottom: 0; }
   tbody tr:hover { background: var(--fl-bg-hover); }
+  &__actions { text-align: right !important; white-space: nowrap; }
+}
+
+.fl-pill-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--fl-text-muted);
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+  &:hover { background: var(--fl-bg-hover); color: var(--fl-text); }
+  &--danger { color: var(--fl-danger); &:hover { background: var(--fl-danger-soft); color: var(--fl-danger); } }
+}
+
+.fl-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 28px 20px;
+  border-radius: var(--fl-radius-lg);
+  border: 1.5px dashed var(--fl-border-strong);
+  background: var(--fl-bg-subtle);
+  color: var(--fl-text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s mixins.$ease-out, background 0.15s mixins.$ease-out;
+  &:hover, &.is-dragging {
+    border-color: var(--fl-accent);
+    background: var(--fl-accent-soft);
+  }
+}
+
+.fl-icon-badge {
+  position: relative;
+  display: inline-flex;
+  &__count {
+    position: absolute;
+    top: -3px;
+    right: -4px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    border-radius: var(--fl-radius-pill);
+    background: var(--fl-accent);
+    color: var(--fl-on-accent);
+    font-size: 0.65rem;
+    font-weight: 700;
+    line-height: 15px;
+    text-align: center;
+    pointer-events: none;
+  }
 }
 
 // Modals & Drawers (native <dialog> in top layer)
@@ -386,6 +479,7 @@
     border-right: 0;
     border-top: 0;
     border-bottom: 0;
+    &-sm { width: min(420px, 95vw); }
   }
 
   &__shell { display: flex; flex-direction: column; max-height: inherit; height: 100%; }

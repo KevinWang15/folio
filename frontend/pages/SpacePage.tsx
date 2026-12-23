@@ -114,7 +114,7 @@ export function SpacePage() {
 
   return (
     <AppFrame
-      topbarLeft={<strong>{space?.name ?? 'Space'}</strong>}
+      topbarLeft={<span className="fl-topbar__title">{space?.name ?? 'Space'}</span>}
       topbarRight={
         space?.canCreateDoc ? (
           <Button size="sm" variant="primary" icon="plus" onClick={() => void handleNewDoc()}>

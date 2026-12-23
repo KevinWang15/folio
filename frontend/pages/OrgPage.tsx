@@ -91,7 +91,7 @@ export function OrgPage() {
     const canEditNode = canWriteAny && branch.node.writable !== false
     const isHighlighted = highlightNodeId === branch.node.id
     return (
-      <div key={branch.node.id} id={`org-node-${branch.node.id}`} style={{ marginLeft: depth * 22, marginTop: 8 }}>
+      <div key={branch.node.id} id={`org-node-${branch.node.id}`} style={{ marginTop: depth === 0 ? 0 : 8 }}>
         <div
           className={`fl-card${isHighlighted ? ' fl-revealed' : ''}`}
           style={{
@@ -100,6 +100,7 @@ export function OrgPage() {
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 12,
+            flexWrap: 'wrap',
             borderColor: isHighlighted ? 'var(--fl-accent)' : undefined,
           }}
         >
@@ -181,7 +182,11 @@ export function OrgPage() {
             </div>
           )}
         </div>
-        {branch.children.map(child => renderBranch(child, depth + 1))}
+        {branch.children.length > 0 && (
+          <div className="fl-org-children">
+            {branch.children.map(child => renderBranch(child, depth + 1))}
+          </div>
+        )}
       </div>
     )
   }

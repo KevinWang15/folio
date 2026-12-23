@@ -77,6 +77,8 @@
 .fl-num { font-variant-numeric: tabular-nums; }
 .fl-sr-only { @include mixins.sr-only; }
 .fl-truncate { @include mixins.truncate; }
+.fl-shrink-0 { flex-shrink: 0; }
+[hidden] { display: none !important; }
 
 // Rendered markdown blocks (AI chat, inline AI preview, version preview)
 .fl-md {

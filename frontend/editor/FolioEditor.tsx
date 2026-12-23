@@ -902,7 +902,7 @@ export function FolioEditor({
     <div ref={frameRef} className="fl-studio__editor-frame">
       {canWrite && !sourceMode && mode !== 'viewing' && (
         <div className="fl-editor-toolbar" role="toolbar" aria-label="Document formatting">
-          <IconButton icon="arrowLeft" label="Undo" size="sm" disabled={!toolbar.canUndo} onClick={() => editorRef.current?.commands.undo()} />
+          <IconButton icon="undo" label="Undo" size="sm" disabled={!toolbar.canUndo} onClick={() => editorRef.current?.commands.undo()} />
           <IconButton icon="redo" label="Redo" size="sm" disabled={!toolbar.canRedo} onClick={() => editorRef.current?.commands.redo()} />
           <span className="fl-editor-toolbar__sep" />
           <button type="button" className={`fl-editor-toolbar__btn ${toolbar.h1 ? 'is-active' : ''}`} aria-pressed={toolbar.h1} onClick={() => editorRef.current?.commands.setHeading(1)}>H1</button>
@@ -1006,7 +1006,7 @@ export function FolioEditor({
         />
       )}
 
-      {floatingRect && !sourceMode && (
+      {floatingRect && !sourceMode && !findOpen && (
         <div
           className="fl-floating-toolbar"
           role="toolbar"

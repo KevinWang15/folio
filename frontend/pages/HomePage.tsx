@@ -159,13 +159,13 @@ export function HomePage() {
 
   return (
     <AppFrame
-      topbarLeft={<strong style={{ fontSize: '0.94rem' }}>Home &amp; Drive</strong>}
+      topbarLeft={<span className="fl-topbar__title">Home &amp; Drive</span>}
       topbarRight={
         session?.user ? (
           <>
-            <Button size="sm" icon="upload" onClick={() => importInputRef.current?.click()}>Import .md</Button>
+            <Button size="sm" icon="upload" className="fl-hide-mobile" onClick={() => importInputRef.current?.click()}>Import .md</Button>
             {canAnyOrg('space.create') && (
-              <Button size="sm" icon="book" onClick={() => void openCreateSpace()}>New Space</Button>
+              <Button size="sm" icon="book" className="fl-hide-mobile" onClick={() => void openCreateSpace()}>New Space</Button>
             )}
             <Button size="sm" variant="primary" icon="plus" onClick={() => void handleQuickCreate()}>New Doc</Button>
           </>
@@ -224,8 +224,7 @@ export function HomePage() {
                       <button
                         key={tpl.id}
                         type="button"
-                        className="fl-card fl-card--interactive"
-                        style={{ textAlign: 'left', font: 'inherit', color: 'inherit' }}
+                        className="fl-card fl-card--interactive fl-template-card"
                         onClick={() => void handleQuickCreate(tpl.id)}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
@@ -274,7 +273,7 @@ export function HomePage() {
                           <th>Space</th>
                           <th>Owner</th>
                           <th>Updated</th>
-                          <th style={{ width: 120 }}>Actions</th>
+                          <th className="fl-table__actions" style={{ width: 120 }}>Actions</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -306,9 +305,9 @@ export function HomePage() {
                             </td>
                             <td className="fl-small">{doc.ownerName}</td>
                             <td className="fl-small fl-muted">{formatRelativeTime(doc.updatedAt)}</td>
-                            <td>
+                            <td className="fl-table__actions">
                               {tab === 'trash' ? (
-                                <div style={{ display: 'flex', gap: 4 }}>
+                                <div style={{ display: 'inline-flex', gap: 4 }}>
                                   <Button
                                     size="sm"
                                     onClick={async () => {
