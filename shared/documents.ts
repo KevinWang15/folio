@@ -1,0 +1,207 @@
+export type DocumentType = 'doc' | 'folder'
+
+export interface DocumentCapabilities {
+  canRead: boolean
+  canComment: boolean
+  canSuggest: boolean
+  canWrite: boolean
+  canDelete: boolean
+  canShare: boolean
+  canRestoreVersion: boolean
+  canManageAccess: boolean
+}
+
+export interface DocumentTreeNode {
+  id: string
+  spaceId: string
+  parentId: string | null
+  sortOrder: number
+  title: string
+  icon: string | null
+  docType: DocumentType
+  isPinned: boolean
+  updatedAt: string
+  children: DocumentTreeNode[]
+}
+
+export interface DocumentSummary {
+  id: string
+  spaceId: string
+  spaceName: string
+  spaceKind: 'wiki' | 'personal'
+  parentId: string | null
+  title: string
+  icon: string | null
+  docType: DocumentType
+  excerpt: string
+  wordCount: number
+  isPinned: boolean
+  isFavorite: boolean
+  ownerId: string
+  ownerName: string
+  updatedByName: string
+  trashedAt: string | null
+  createdAt: string
+  updatedAt: string
+  lastViewedAt?: string
+}
+
+export interface DocumentBreadcrumb {
+  id: string
+  title: string
+  icon: string | null
+}
+
+export interface DocumentDetail extends DocumentSummary {
+  coverUrl: string | null
+  markdown: string
+  yjsEpoch: number
+  breadcrumbs: DocumentBreadcrumb[]
+  capabilities: DocumentCapabilities
+  openCommentCount: number
+  versionCount: number
+}
+
+export interface CreateDocumentRequest {
+  spaceId: string
+  parentId?: string | null
+  title?: string
+  icon?: string | null
+  docType?: DocumentType
+  markdown?: string
+  templateId?: string
+}
+
+export interface UpdateDocumentMetaRequest {
+  title?: string
+  icon?: string | null
+  coverUrl?: string | null
+  isPinned?: boolean
+}
+
+export interface MoveDocumentRequest {
+  targetSpaceId?: string
+  targetParentId: string | null
+  sortOrder?: number
+}
+
+export interface SaveDocumentContentRequest {
+  markdown: string
+  title?: string
+  changeSummary?: string
+  createSnapshot?: boolean
+}
+
+export interface DocumentVersionSummary {
+  id: string
+  documentId: string
+  versionNumber: number
+  title: string
+  label: string | null
+  description: string | null
+  isNamed: boolean
+  changeSummary: string | null
+  wordCount: number
+  createdBy: string | null
+  createdByName: string
+  createdAt: string
+}
+
+export interface DocumentVersionDetail extends DocumentVersionSummary {
+  markdown: string
+}
+
+export interface VersionDiffLine {
+  type: 'context' | 'added' | 'removed'
+  content: string
+  oldLine: number | null
+  newLine: number | null
+}
+
+export interface VersionDiffResponse {
+  fromVersion: DocumentVersionSummary | null
+  toVersion: DocumentVersionSummary | { versionNumber: 0; title: string; label: string }
+  additions: number
+  deletions: number
+  lines: VersionDiffLine[]
+}
+
+export interface CommentMessageView {
+  id: string
+  threadId: string
+  authorId: string | null
+  authorName: string
+  authorColor?: string
+  body: string
+  mentions: string[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CommentThreadView {
+  id: string
+  documentId: string
+  quoteText: string
+  anchor: Record<string, unknown> | null
+  color: string
+  status: 'open' | 'resolved'
+  createdBy: string | null
+  createdByName: string
+  createdAt: string
+  updatedAt: string
+  messages: CommentMessageView[]
+}
+
+export type ShareLinkRole = 'viewer' | 'commenter' | 'editor'
+export type ShareLinkScope = 'anyone' | 'signed_in'
+
+export interface ShareLinkView {
+  id: string
+  documentId: string | null
+  spaceId: string | null
+  tokenPreview: string
+  role: ShareLinkRole
+  accessScope: ShareLinkScope
+  hasPassword: boolean
+  allowExport: boolean
+  expiresAt: string | null
+  revokedAt: string | null
+  createdByName: string
+  createdAt: string
+}
+
+export interface CreateShareLinkRequest {
+  role: ShareLinkRole
+  accessScope: ShareLinkScope
+  password?: string | null
+  allowExport?: boolean
+  expiresInDays?: number | null
+}
+
+export interface CreatedShareLinkResponse {
+  link: ShareLinkView
+  token: string
+  url: string
+}
+
+export interface DocumentTemplateView {
+  id: string
+  spaceId: string | null
+  title: string
+  description: string
+  category: string
+  icon: string
+  markdown: string
+  isSystem: boolean
+  createdAt: string
+}
+
+export const DOCS_PATH = '/api/docs'
+export const docPath = (id: string) => `${DOCS_PATH}/${encodeURIComponent(id)}`
+export const docContentPath = (id: string) => `${docPath(id)}/content`
+export const docVersionsPath = (id: string) => `${docPath(id)}/versions`
+export const docCommentsPath = (id: string) => `${docPath(id)}/comments`
+export const docSharesPath = (id: string) => `${docPath(id)}/shares`
+export const TEMPLATES_PATH = '/api/templates'
+export const FAVORITES_PATH = '/api/favorites'
+export const SHARES_RESOLVE_PATH = '/api/shares'
