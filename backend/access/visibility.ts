@@ -45,15 +45,15 @@ export function spaceVisibilityOf({ tree, principal }: Reader): SpaceVisibility 
   }
 }
 
-export function docVisibilityOf({ tree, principal }: Reader): DocVisibility {
+export function docVisibilityOf({ tree, principal }: Reader, capability: 'doc.read' | 'doc.delete' = 'doc.read'): DocVisibility {
   return {
     userId: principal.userId,
-    orgNodes: [...grantedOrgNodes(tree, principal, 'doc.read')],
-    spaces: [...grantedSpaces(principal, 'doc.read')],
-    documents: [...grantedDocuments(principal, 'doc.read')],
-    ownOrgNodes: [...grantedOwnOrgNodes(tree, principal, 'doc.read')],
-    ownSpaces: [...grantedOwnSpaces(principal, 'doc.read')],
-    ownDocuments: [...grantedOwnDocuments(principal, 'doc.read')],
+    orgNodes: [...grantedOrgNodes(tree, principal, capability)],
+    spaces: [...grantedSpaces(principal, capability)],
+    documents: [...grantedDocuments(principal, capability)],
+    ownOrgNodes: [...grantedOwnOrgNodes(tree, principal, capability)],
+    ownSpaces: [...grantedOwnSpaces(principal, capability)],
+    ownDocuments: [...grantedOwnDocuments(principal, capability)],
   }
 }
 
@@ -134,7 +134,7 @@ export function searchAccessOf(reader: Reader, tokenPermissions?: TokenPermissio
     orgs,
     allowDocs: tokenAllows('docs:read') && hasDocs,
     allowSpaces: tokenAllows('spaces:read') && hasSpaces,
-    allowComments: tokenAllows('docs:read') && hasDocs,
+    allowComments: tokenAllows('comments:read') && hasDocs,
     allowOrgs: tokenAllows('access:read') && orgs.length > 0,
   }
 }

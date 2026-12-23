@@ -13,7 +13,7 @@ import {
 import { SPACES_PATH } from '#shared/spaces.ts'
 import { marked } from 'marked'
 import { actorFromRequest } from '../audit.ts'
-import type { Authentication } from '../auth/authentication.ts'
+import { cookieNames, cookieOptions, type Authentication } from '../auth/authentication.ts'
 import { ApiProblem } from '../errors.ts'
 import { escapeHtml, sanitizeExportHtml } from '../lib/sanitizeHtml.ts'
 import { filled, nullableText, nullableUuid, optionalText, uuid } from '../schemas.ts'
@@ -27,13 +27,18 @@ export function documentRoutes(
     shares,
     authn,
     site,
+    secure,
   }: {
     docs: DocumentRepository
     shares: ShareRepository
     authn: Authentication
     site: string
+    secure: boolean
   },
 ) {
+  const { shareUnlock: SHARE_UNLOCK_COOKIE } = cookieNames(secure)
+  const shareCookieOpts = cookieOptions(secure)
+
   async function auditActor(request: Parameters<Authentication['caller']>[0], userId: string | null) {
     const caller = await authn.caller(request)
     const impId = caller?.via === 'session' ? caller.impersonator?.id : undefined
@@ -52,9 +57,10 @@ export function documentRoutes(
 
   // Home views: recent, favorites, shared, trash, all
   app.get<{ Querystring: { view?: string } }>(DOCS_PATH, async request => {
-    const user = await authn.require(request, 'docs:read')
     const raw = request.query.view ?? 'recent'
     const view = (raw === 'favorites' || raw === 'shared' || raw === 'trash' || raw === 'all') ? raw : 'recent'
+    const user = await authn.require(request, 'docs:read')
+    if (view === 'favorites') await authn.require(request, 'favorites:read')
     return { documents: await docs.listHome(user.id, view) }
   })
 
@@ -95,7 +101,12 @@ export function documentRoutes(
       const shareToken = request.query.shareToken ?? (request.headers['x-share-token'] as string | undefined)
       const sharePassword = request.query.sharePassword ?? (request.headers['x-share-password'] as string | undefined)
       const share = shareToken
-        ? await shares.resolve(shareToken, { signedIn: user !== null, password: sharePassword, clientIp: request.ip })
+        ? await shares.resolve(shareToken, {
+            signedIn: user !== null,
+            password: sharePassword,
+            unlockCookie: request.cookies[SHARE_UNLOCK_COOKIE],
+            clientIp: request.ip,
+          })
         : null
       const doc = await docs.get(user?.id ?? null, request.params.id, share)
       if (user) void docs.recordView(user.id, doc.id).catch(() => undefined)
@@ -127,7 +138,12 @@ export function documentRoutes(
       const shareToken = request.query.shareToken ?? (request.headers['x-share-token'] as string | undefined)
       const sharePassword = request.headers['x-share-password'] as string | undefined
       const share = shareToken
-        ? await shares.resolve(shareToken, { signedIn: user !== null, password: sharePassword, clientIp: request.ip })
+        ? await shares.resolve(shareToken, {
+            signedIn: user !== null,
+            password: sharePassword,
+            unlockCookie: request.cookies[SHARE_UNLOCK_COOKIE],
+            clientIp: request.ip,
+          })
         : null
       if (!user && !share) throw new ApiProblem('signInRequired')
       return docs.updateMeta(user?.id ?? null, request.params.id, request.body, share, await auditActor(request, user?.id ?? null))
@@ -151,6 +167,7 @@ export function documentRoutes(
             changeSummary: optionalText(240),
             createSnapshot: { type: 'boolean' },
             source: { type: 'string', enum: ['editor', 'api'] },
+            yjsEpoch: { type: 'integer', minimum: 1 },
           },
         },
       },
@@ -160,7 +177,12 @@ export function documentRoutes(
       const shareToken = request.query.shareToken ?? (request.headers['x-share-token'] as string | undefined)
       const sharePassword = request.headers['x-share-password'] as string | undefined
       const share = shareToken
-        ? await shares.resolve(shareToken, { signedIn: user !== null, password: sharePassword, clientIp: request.ip })
+        ? await shares.resolve(shareToken, {
+            signedIn: user !== null,
+            password: sharePassword,
+            unlockCookie: request.cookies[SHARE_UNLOCK_COOKIE],
+            clientIp: request.ip,
+          })
         : null
       if (!user && !share) throw new ApiProblem('signInRequired')
       return docs.saveContent(user?.id ?? null, request.params.id, request.body, share)
@@ -235,7 +257,12 @@ export function documentRoutes(
       const shareToken = request.query.shareToken ?? (request.headers['x-share-token'] as string | undefined)
       const sharePassword = request.query.sharePassword ?? (request.headers['x-share-password'] as string | undefined)
       const share = shareToken
-        ? await shares.resolve(shareToken, { signedIn: user !== null, password: sharePassword, clientIp: request.ip })
+        ? await shares.resolve(shareToken, {
+            signedIn: user !== null,
+            password: sharePassword,
+            unlockCookie: request.cookies[SHARE_UNLOCK_COOKIE],
+            clientIp: request.ip,
+          })
         : null
       if (share && !share.allowExport) throw new ApiProblem('forbidden', { detail: 'Export is disabled for this share link.' })
       const doc = await docs.get(user?.id ?? null, request.params.id, share)
@@ -247,7 +274,7 @@ export function documentRoutes(
         const safeTitle = escapeHtml(doc.title)
         const html = `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>${safeTitle}</title>
+<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https: http: data:;"><title>${safeTitle}</title>
 <style>body{max-width:780px;margin:40px auto;padding:0 24px;font-family:system-ui,-apple-system,sans-serif;line-height:1.7;color:#18181b}pre{background:#f4f4f5;padding:14px;border-radius:8px;overflow:auto}code{font-family:ui-monospace,monospace}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d4d4d8;padding:8px 12px;text-align:left}blockquote{border-left:3px solid #6366f1;margin:16px 0;padding:4px 16px;color:#52525b}</style>
 </head>
 <body><h1>${safeTitle}</h1>${rendered}</body>
@@ -293,6 +320,7 @@ export function documentRoutes(
   app.post<{ Body: { title: string; description?: string; category?: string; icon?: string; markdown: string; spaceId?: string | null } }>(
     TEMPLATES_PATH,
     {
+      bodyLimit: 1024 * 1024,
       schema: {
         body: {
           type: 'object',
@@ -321,7 +349,7 @@ export function documentRoutes(
     { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
     async (request, reply) => {
       reply.header('Cache-Control', 'no-store')
-      const user = await authn.require(request, 'shares:write')
+      const user = await authn.require(request, 'shares:read')
       return { links: await shares.listForDocument(user.id, request.params.id) }
     },
   )
@@ -379,11 +407,16 @@ export function documentRoutes(
       const grant = await shares.resolve(request.params.token, {
         signedIn: user !== null,
         password: request.body?.password,
+        unlockCookie: request.cookies[SHARE_UNLOCK_COOKIE],
         clientIp: request.ip,
       })
       if (!grant.documentId) throw new ApiProblem('shareNotFound')
       const doc = await docs.get(user?.id ?? null, grant.documentId, grant)
-      return { grant, document: doc }
+      if (grant.unlockProof) {
+        reply.setCookie(SHARE_UNLOCK_COOKIE, grant.unlockProof, { ...shareCookieOpts, maxAge: 12 * 60 * 60 })
+      }
+      const { unlockProof: _omit, ...publicGrant } = grant
+      return { grant: publicGrant, document: doc }
     },
   )
 }

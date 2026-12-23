@@ -17,7 +17,7 @@ export async function provisionAccount(client: Client, userId: string, username:
   await bindSystemRole(client, subject, 'SpaceViewer', { kind: 'organization', nodeId: 'root', reach: 'self' })
   await bindSystemRole(client, subject, 'DocViewer', { kind: 'organization', nodeId: 'root', reach: 'self' })
 
-  const slug = `personal-${userId.slice(0, 8)}`
+  const slug = `personal-${userId}`
   const { rows: [space] } = await client.query<{ id: string }>(
     `INSERT INTO spaces (slug, name, description, icon, kind, owner_id, created_by)
      VALUES ($1, 'My Space', $2, 'folder', 'personal', $3, $3)

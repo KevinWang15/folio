@@ -77,7 +77,8 @@ function isOriginAllowed(request: FastifyRequest, siteOrigin: string): boolean {
   if (!origin) return false
   if (origin === siteOrigin) return true
   try {
-    return new URL(origin).host === request.headers.host
+    const parsed = new URL(origin)
+    return request.headers.host !== undefined && parsed.origin === `${request.protocol}://${request.headers.host}`
   } catch {
     return false
   }
@@ -125,7 +126,8 @@ export async function createApp(options: {
   })
   const signIn = config.auth
     ? createOidcSignIn(config.auth, {
-        plainHttp: plainHttpOidc || (process.env.NODE_ENV !== 'production' && config.auth.issuer.protocol === 'http:'),
+        plainHttp: plainHttpOidc
+          || (config.auth.issuer.protocol === 'http:' && (process.env.NODE_ENV !== 'production' || process.env.ALLOW_INSECURE_OIDC === 'true')),
       })
     : null
 
@@ -152,6 +154,8 @@ export async function createApp(options: {
     shares,
     site: config.site,
     basePath: prefix,
+    secure: secureCookies,
+    trustProxy: Boolean(config.trustProxy),
     onError: (err, msg) => app.log.error(err, msg),
   })
   collabRef = collab
@@ -159,22 +163,35 @@ export async function createApp(options: {
   const notifications = createNotificationRepository(db)
 
   const docs = createDocumentRepository(db, {
+    attachmentsDir: config.attachmentsDir,
     onDocsChanged: event => {
       void syncRef?.syncDocs(event)
     },
     onDocEpochBumped: docId => {
       collab.evictRoom(docId, 'Document updated — resyncing')
     },
+    onDocsEvicted: (docIds, reason) => {
+      for (const id of docIds) collab.evictRoom(id, reason)
+    },
   })
 
-  const spaces = createSpaceRepository(db, (spaceId, opts) => {
-    void syncRef?.syncSpace(spaceId, opts)
-  })
+  const spaces = createSpaceRepository(
+    db,
+    (spaceId, opts) => {
+      void syncRef?.syncSpace(spaceId, opts)
+    },
+    {
+      attachmentsDir: config.attachmentsDir,
+      onDocsEvicted: (docIds, reason) => {
+        for (const id of docIds) collab.evictRoom(id, reason)
+      },
+    },
+  )
 
   const versions = createVersionRepository(db, {
     onRestored: docId => {
       collab.evictRoom(docId, 'Document restored — resyncing')
-      void syncRef?.syncDocs({ docIds: [docId] })
+      void syncRef?.syncDocs({ docIds: [docId], includeComments: true })
     },
   })
 
@@ -208,16 +225,17 @@ export async function createApp(options: {
     return payload
   })
 
-  // Fail-fast Bearer token validation + Origin CSRF protection on cookie-authenticated state-changing `/api/*` requests.
+  // Fail-fast Bearer token validation + Origin/Sec-Fetch-Site/Referer CSRF protection on cookie-authenticated state-changing `/api/*` and `/mcp` requests.
   app.addHook('onRequest', async request => {
     if (request.headers.authorization !== undefined) {
       await authn.caller(request)
       return
     }
     const rawPath = (request.url.split('?', 1)[0] ?? '').slice(prefix.length)
+    const csrfProtected = rawPath.startsWith('/api/') || rawPath === '/mcp'
     if (
       STATE_CHANGING.has(request.method)
-      && rawPath.startsWith('/api/')
+      && csrfProtected
       && request.cookies[sessionCookieName] !== undefined
       && request.headers.origin !== undefined
       && !isOriginAllowed(request, siteOrigin)
@@ -226,7 +244,7 @@ export async function createApp(options: {
     }
     if (
       STATE_CHANGING.has(request.method)
-      && rawPath.startsWith('/api/')
+      && csrfProtected
       && request.cookies[sessionCookieName] !== undefined
       && request.headers['sec-fetch-site'] === 'cross-site'
     ) {
@@ -234,7 +252,7 @@ export async function createApp(options: {
     }
     if (
       STATE_CHANGING.has(request.method)
-      && rawPath.startsWith('/api/')
+      && csrfProtected
       && request.cookies[sessionCookieName] !== undefined
       && request.headers.origin === undefined
       && request.headers.referer !== undefined
@@ -242,7 +260,8 @@ export async function createApp(options: {
       let refOk: boolean
       try {
         const refUrl = new URL(request.headers.referer)
-        refOk = refUrl.origin === siteOrigin || refUrl.host === request.headers.host
+        refOk = refUrl.origin === siteOrigin
+          || (request.headers.host !== undefined && refUrl.origin === `${request.protocol}://${request.headers.host}`)
       } catch {
         refOk = false
       }
@@ -263,10 +282,10 @@ export async function createApp(options: {
       } satisfies ErrorAnswer)
     }
     const fastifyErr = error as { statusCode?: number; validation?: unknown; message?: string }
-    if (fastifyErr.validation) {
+    if (fastifyErr.validation || fastifyErr.statusCode === 400) {
       return reply.status(400).send({
         code: 'invalidInput',
-        error: fastifyErr.message ?? 'Validation error.',
+        error: fastifyErr.message ?? 'Invalid request body.',
       } satisfies ErrorAnswer)
     }
     if (fastifyErr.statusCode === 413) {
@@ -309,12 +328,18 @@ export async function createApp(options: {
       reply.header('Cache-Control', 'no-store')
       const now = Date.now()
       if (readyCache && now - readyCache.checkedAt < 5_000) {
-        return reply.status(readyCache.ok ? 200 : 503).send({ status: readyCache.ok ? 'ready' : 'unavailable' })
+        return reply.status(readyCache.ok ? 200 : 503).send(
+          readyCache.ok ? { status: 'ready', commit } : { status: 'unavailable' },
+        )
       }
+      let timer: ReturnType<typeof setTimeout> | undefined
       try {
         await Promise.race([
           db.query('SELECT 1'),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('DB readiness timeout')), 2_000)),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('DB readiness timeout')), 2_000)
+            timer.unref()
+          }),
         ])
         readyCache = { ok: true, checkedAt: now }
         return { status: 'ready', commit }
@@ -322,6 +347,8 @@ export async function createApp(options: {
         readyCache = { ok: false, checkedAt: now }
         scope.log.warn(err, 'Readiness check failed')
         return reply.status(503).send({ status: 'unavailable' })
+      } finally {
+        if (timer) clearTimeout(timer)
       }
     })
 
@@ -340,15 +367,15 @@ export async function createApp(options: {
     accessRoutes(scope, { service: accessService, authn })
     auditRoutes(scope, { db, authn, access })
     spaceRoutes(scope, { spaces, authn })
-    documentRoutes(scope, { docs, shares, authn, site: config.site })
-    versionRoutes(scope, { versions, shares, authn })
-    commentRoutes(scope, { comments, shares, authn })
-    attachmentRoutes(scope, { db, authn, shares, attachmentsDir: config.attachmentsDir })
+    documentRoutes(scope, { docs, shares, authn, site: config.site, secure: secureCookies })
+    versionRoutes(scope, { versions, shares, authn, secure: secureCookies })
+    commentRoutes(scope, { comments, shares, authn, secure: secureCookies })
+    attachmentRoutes(scope, { db, authn, shares, attachmentsDir: config.attachmentsDir, secure: secureCookies })
     notificationRoutes(scope, { notifications, authn })
     searchRoutes(scope, { db, search, authn, access, reindexAll })
     settingsRoutes(scope, { db, authn, access })
     aiRoutes(scope, { db, aiGateway: config.aiGateway, authn, access })
-    mcpRoutes(scope, { site: config.site, version: commit, authn })
+    mcpRoutes(scope, { site: config.site, prefix, version: commit, authn })
 
     // Production static assets + SPA history fallback
     if (frontendRoot && existsSync(frontendRoot) && html) {
@@ -385,6 +412,10 @@ export async function createApp(options: {
         reply.header('Cache-Control', 'no-cache')
         return reply.type('text/html; charset=utf-8').send(html)
       })
+    } else {
+      scope.setNotFoundHandler((_request, reply) =>
+        reply.status(404).send({ code: 'notFound', error: 'Not found' } satisfies ErrorAnswer),
+      )
     }
   }, { prefix })
 

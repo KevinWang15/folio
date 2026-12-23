@@ -92,6 +92,8 @@ export interface SaveDocumentContentRequest {
   createSnapshot?: boolean
   /** `'editor'` when saving from a live collaborative Markora session; external REST/MCP writes omit this so server resets stale Yjs state. */
   source?: 'editor' | 'api'
+  /** Client's current `yjsEpoch` when `source === 'editor'`; rejects stale post-restore autosaves with 409. */
+  yjsEpoch?: number
 }
 
 export interface DocumentVersionSummary {

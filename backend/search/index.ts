@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { Meilisearch, type Hit, type RecordAny, type Settings } from 'meilisearch'
-import { markdownText } from '#shared/markdown.ts'
+import { markdownParagraphText, markdownText } from '#shared/markdown.ts'
 import {
   SEARCH_LIMIT_DEFAULT,
   type HighlightedText,
@@ -248,7 +248,7 @@ const toDocumentRecord = (d: IndexedDocumentRecord): SearchRecord => ({
   trashed: d.trashed,
   title: d.title,
   headings: d.headings,
-  body: markdownText(d.markdown).slice(0, 40_000),
+  body: markdownParagraphText(d.markdown).slice(0, 40_000),
   authors: [d.ownerName],
   spaceName: d.spaceName,
   updatedAt: d.updatedAt,
@@ -282,7 +282,7 @@ const toCommentRecord = (c: IndexedCommentRecord): SearchRecord => ({
   trashed: c.trashed,
   title: c.documentTitle,
   headings: c.quoteText ? [c.quoteText] : [],
-  body: [c.quoteText, ...c.bodies.map(markdownText)].filter(Boolean).join('\n'),
+  body: [c.quoteText, ...c.bodies.map(markdownText)].filter(Boolean).join('\n\n'),
   authors: c.authors,
   spaceName: c.spaceName,
   documentTitle: c.documentTitle,
@@ -348,7 +348,7 @@ export function createFolioSearch(options: {
   const client = new Meilisearch({ host: options.url, apiKey: options.apiKey })
   const live = options.index
   const embedder = options.embedder
-  let activeDimensions: number | null = null
+  let activeDimensions: number | null = embedder?.configuredDimensions ?? null
   const index = () => client.index<SearchRecord>(live)
 
   function settingsFor(dimensions: number | null): Settings {
@@ -462,18 +462,18 @@ export function createFolioSearch(options: {
         ...orgs.map(toOrgRecord),
       ]
       let indexed = records
+      let nextDimensions: number | null = null
       if (embedder) {
         if (records.length > 0) {
           const { records: enriched, detectedDims } = await attachVectors(records)
-          activeDimensions = detectedDims ?? (await embedder.dimensions())
-          if (activeDimensions !== null) indexed = enriched
+          nextDimensions = detectedDims ?? (await embedder.dimensions())
+          if (nextDimensions !== null) indexed = enriched
         } else {
-          activeDimensions = await embedder.dimensions()
+          nextDimensions = await embedder.dimensions()
         }
-      } else {
-        activeDimensions = null
       }
-      await rebuild(client, live, settingsFor(activeDimensions), indexed)
+      await rebuild(client, live, settingsFor(nextDimensions), indexed)
+      activeDimensions = nextDimensions
     },
 
     async putDocuments(docs) {
@@ -543,6 +543,10 @@ export function createFallbackSearch(db?: Database): FolioSearch {
       const escaped = text.replace(/[%_\\]/g, '\\$&')
       const pattern = `%${escaped}%`
       const hits: SearchHit[] = []
+      const mixed = !opts?.type
+      const docLimit = mixed ? Math.max(4, Math.ceil(limit * 0.6)) : limit
+      const commentLimit = mixed ? Math.max(2, Math.ceil(limit * 0.2)) : limit
+      const spaceLimit = mixed ? Math.max(2, Math.ceil(limit * 0.15)) : limit
 
       if ((!opts?.type || opts.type === 'document') && access.allowDocs) {
         const { rows } = await db.query<{
@@ -562,7 +566,7 @@ export function createFallbackSearch(db?: Database): FolioSearch {
               AND ${docSeenWhere(3, 'd', 'sp')}
             ORDER BY (d.title ILIKE $1 ESCAPE '\\') DESC, d.updated_at DESC
             LIMIT $${3 + docSeenParams(access.docs).length}`,
-          [pattern, opts?.spaceId ?? null, ...docSeenParams(access.docs), limit],
+          [pattern, opts?.spaceId ?? null, ...docSeenParams(access.docs), docLimit],
         )
         for (const r of rows) {
           const plain = markdownText(r.markdown).slice(0, 200)
@@ -582,6 +586,59 @@ export function createFallbackSearch(db?: Database): FolioSearch {
         }
       }
 
+      if ((!opts?.type || opts.type === 'comment') && access.allowComments && hits.length < limit) {
+        const { rows } = await db.query<{
+          id: string
+          documentId: string
+          documentTitle: string
+          spaceId: string
+          spaceName: string
+          quoteText: string
+          body: string
+          updatedAt: Date
+        }>(
+          `SELECT c.id, c.document_id AS "documentId", d.title AS "documentTitle",
+                  d.space_id AS "spaceId", sp.name AS "spaceName",
+                  c.quote_text AS "quoteText",
+                  COALESCE(string_agg(m.body, ' ' ORDER BY m.created_at), '') AS body,
+                  c.updated_at AS "updatedAt"
+             FROM document_comments c
+             JOIN documents d ON d.id = c.document_id AND d.trashed_at IS NULL
+             JOIN spaces sp ON sp.id = d.space_id AND sp.archived_at IS NULL
+             LEFT JOIN document_comment_messages m ON m.thread_id = c.id
+            WHERE ($2::uuid IS NULL OR d.space_id = $2)
+              AND ${docSeenWhere(3, 'd', 'sp')}
+              AND (
+                c.quote_text ILIKE $1 ESCAPE '\\'
+                OR EXISTS (
+                  SELECT 1 FROM document_comment_messages mm
+                   WHERE mm.thread_id = c.id AND mm.body ILIKE $1 ESCAPE '\\'
+                )
+              )
+            GROUP BY c.id, d.id, sp.id
+            ORDER BY c.updated_at DESC
+            LIMIT $${3 + docSeenParams(access.docs).length}`,
+          [pattern, opts?.spaceId ?? null, ...docSeenParams(access.docs), Math.min(commentLimit, limit - hits.length)],
+        )
+        for (const r of rows) {
+          const snippet = [r.quoteText, markdownText(r.body)].filter(Boolean).join(' — ').slice(0, 200)
+          hits.push({
+            kind: 'comment',
+            id: r.id,
+            title: r.documentTitle,
+            titleHighlight: highlightPlain(r.documentTitle, text),
+            snippet: highlightPlain(snippet, text),
+            spaceId: r.spaceId,
+            spaceName: r.spaceName,
+            documentId: r.documentId,
+            documentTitle: r.documentTitle,
+            updatedAt: r.updatedAt.toISOString(),
+            semanticMatch: false,
+            url: `/docs/${r.documentId}?comment=${encodeURIComponent(r.id)}`,
+          })
+        }
+      }
+
       if ((!opts?.type || opts.type === 'space') && !opts?.spaceId && access.allowSpaces && hits.length < limit) {
         const { rows } = await db.query<{
           id: string
@@ -596,7 +653,7 @@ export function createFallbackSearch(db?: Database): FolioSearch {
               AND ${spaceSeenWhere(2, 'sp')}
             ORDER BY sp.name ASC
             LIMIT $${2 + spaceSeenParams(access.spaces).length}`,
-          [pattern, ...spaceSeenParams(access.spaces), limit - hits.length],
+          [pattern, ...spaceSeenParams(access.spaces), Math.min(spaceLimit, limit - hits.length)],
         )
         for (const r of rows) {
           hits.push({

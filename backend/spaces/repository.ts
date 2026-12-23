@@ -1,3 +1,6 @@
+import { randomBytes } from 'node:crypto'
+import { unlink } from 'node:fs/promises'
+import { join } from 'node:path'
 import { slugify } from '#shared/ids.ts'
 import type { CreateSpaceRequest, SpaceSummary, UpdateSpaceRequest } from '#shared/spaces.ts'
 import { writeAudit, type AuditActor } from '../audit.ts'
@@ -23,6 +26,7 @@ export interface SpaceRepository {
 export function createSpaceRepository(
   db: Database,
   onChanged?: (spaceId: string, options?: { deleted?: boolean; cascade?: boolean }) => void,
+  hooks: { attachmentsDir?: string; onDocsEvicted?: (docIds: string[], reason: string) => void } = {},
 ): SpaceRepository {
   async function loadSpaces(userId: string | null, singleId?: string): Promise<SpaceSummary[]> {
     const reader = await loadReader(db, userId)
@@ -108,7 +112,7 @@ export function createSpaceRepository(
       if (existing) return this.get(userId, existing.id)
       const createdId = await transaction(db, async client => {
         const { rows: [user] } = await client.query<{ username: string }>('SELECT username FROM users WHERE id = $1', [userId])
-        const slug = `personal-${userId.slice(0, 8)}`
+        const slug = `personal-${userId}`
         const { rows: [sp] } = await client.query<{ id: string }>(
           `INSERT INTO spaces (slug, name, description, icon, kind, owner_id, created_by)
            VALUES ($1, 'My Space', $2, 'folder', 'personal', $3, $3)
@@ -120,6 +124,7 @@ export function createSpaceRepository(
         await bindSystemRole(client, { type: 'user', id: userId }, 'DocManager', { kind: 'space', spaceId: sp.id })
         return sp.id
       })
+      onChanged?.(createdId, { deleted: false, cascade: false })
       return this.get(userId, createdId)
     },
 
@@ -128,19 +133,30 @@ export function createSpaceRepository(
         const reader = await loadReader(client, userId)
         if (!reader.tree.has(req.orgNodeId)) throw new ApiProblem('notFound', { detail: 'Organization node not found.' })
         authorize(reader, 'space.create', atOrg(req.orgNodeId))
-        const baseSlug = req.slug?.trim() ? slugify(req.slug) : slugify(req.name)
-        let slug = baseSlug
-        for (let attempt = 1; attempt <= 20; attempt++) {
-          const check = await client.query('SELECT 1 FROM spaces WHERE slug = $1', [slug])
-          if (check.rows.length === 0) break
-          slug = `${baseSlug}-${attempt}`
+        const rawBase = req.slug?.trim() ? slugify(req.slug) : slugify(req.name)
+        const baseSlug = rawBase.startsWith('personal-') ? `wiki-${rawBase}` : rawBase
+        let sp: { id: string } | undefined
+        for (let attempt = 0; attempt < 8; attempt++) {
+          const candidate = attempt === 0
+            ? baseSlug
+            : `${baseSlug.slice(0, 52)}-${randomBytes(3).toString('hex')}`
+          await client.query('SAVEPOINT space_slug')
+          try {
+            const res = await client.query<{ id: string }>(
+              `INSERT INTO spaces (slug, name, description, icon, kind, org_node_id, created_by)
+               VALUES ($1, $2, $3, $4, 'wiki', $5, $6)
+               RETURNING id`,
+              [candidate, req.name.trim(), (req.description ?? '').trim(), req.icon?.trim() || 'book-open', req.orgNodeId, userId],
+            )
+            await client.query('RELEASE SAVEPOINT space_slug')
+            sp = res.rows[0]
+            break
+          } catch (err: unknown) {
+            await client.query('ROLLBACK TO SAVEPOINT space_slug')
+            if ((err as { code?: string })?.code !== '23505') throw err
+          }
         }
-        const { rows: [sp] } = await client.query<{ id: string }>(
-          `INSERT INTO spaces (slug, name, description, icon, kind, org_node_id, created_by)
-           VALUES ($1, $2, $3, $4, 'wiki', $5, $6)
-           RETURNING id`,
-          [slug, req.name.trim(), (req.description ?? '').trim(), req.icon?.trim() || 'book-open', req.orgNodeId, userId],
-        )
+        if (!sp) throw new ApiProblem('conflict', { detail: 'Could not allocate a unique space slug.' })
         await bindSystemRole(client, { type: 'user', id: userId }, 'SpaceAdmin', { kind: 'space', spaceId: sp.id })
         await bindSystemRole(client, { type: 'user', id: userId }, 'DocManager', { kind: 'space', spaceId: sp.id })
         await writeAudit(client, auditActor ?? { type: 'user', userId }, {
@@ -188,7 +204,7 @@ export function createSpaceRepository(
     },
 
     async remove(userId, spaceId, auditActor) {
-      await transaction(db, async client => {
+      const { docIds, storageKeys } = await transaction(db, async client => {
         const reader = await loadReader(client, userId)
         const { rows: [existing] } = await client.query<{ id: string; name: string; kind: string; orgNodeId: string | null; ownerId: string | null }>(
           'SELECT id, name, kind, org_node_id AS "orgNodeId", owner_id AS "ownerId" FROM spaces WHERE id = $1',
@@ -197,6 +213,18 @@ export function createSpaceRepository(
         if (!existing) throw new ApiProblem('spaceNotFound')
         if (existing.kind === 'personal') throw new ApiProblem('forbidden', { detail: 'Personal space cannot be deleted.' })
         authorize(reader, 'space.delete', onSpace(existing), { ownerId: existing.ownerId })
+        const docsRes = await client.query<{ id: string }>('SELECT id FROM documents WHERE space_id = $1', [spaceId])
+        const docIds = docsRes.rows.map(r => r.id)
+        const filesRes = docIds.length > 0
+          ? await client.query<{ storageKey: string }>(
+              'SELECT storage_key AS "storageKey" FROM attachments WHERE document_id = ANY($1::uuid[])',
+              [docIds],
+            )
+          : { rows: [] as Array<{ storageKey: string }> }
+        await client.query("DELETE FROM user_favorites WHERE target_kind = 'space' AND target_id = $1", [spaceId])
+        if (docIds.length > 0) {
+          await client.query("DELETE FROM user_favorites WHERE target_kind = 'doc' AND target_id = ANY($1::uuid[])", [docIds])
+        }
         await client.query('DELETE FROM spaces WHERE id = $1', [spaceId])
         await writeAudit(client, auditActor ?? { type: 'user', userId }, {
           action: 'space.delete',
@@ -204,7 +232,14 @@ export function createSpaceRepository(
           targetId: spaceId,
           before: { name: existing.name, orgNodeId: existing.orgNodeId },
         })
+        return { docIds, storageKeys: filesRes.rows.map(r => r.storageKey) }
       })
+      if (docIds.length > 0) hooks.onDocsEvicted?.(docIds, 'Space deleted')
+      if (hooks.attachmentsDir) {
+        for (const key of storageKeys) {
+          await unlink(join(hooks.attachmentsDir, key)).catch(() => undefined)
+        }
+      }
       onChanged?.(spaceId, { deleted: true })
     },
 

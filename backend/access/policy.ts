@@ -69,7 +69,7 @@ export interface Principal {
   bindings: readonly EffectiveBinding[]
 }
 
-const SHARE_ROLE_MAP = {
+export const SHARE_ROLE_MAP = {
   viewer: { name: 'DocViewer', permissions: SYSTEM_ROLES.DocViewer.permissions },
   commenter: { name: 'DocCommenter', permissions: SYSTEM_ROLES.DocCommenter.permissions },
   editor: { name: 'DocEditor', permissions: SYSTEM_ROLES.DocEditor.permissions },
@@ -345,6 +345,24 @@ export function isFullAdministrator(tree: OrgTree, principal: Principal): boolea
     && can(tree, principal, 'role.write', GLOBAL)
     && can(tree, principal, 'global-binding.write', GLOBAL)
     && bindingAuthorityProblem(tree, principal, { kind: 'organization', nodeId: tree.root.id, reach: 'descendants' }) === undefined
+}
+
+const PRIVILEGED_GLOBAL_CAPS: readonly Capability[] = [
+  'user.write',
+  'role.write',
+  'global-binding.write',
+  'user.impersonate',
+]
+
+/**
+ * True when an account holds full admin or delegated administrative capabilities
+ * (user/role/binding write, impersonation, or org-binding write). Delegated admins
+ * cannot impersonate, reset passwords on, revoke sessions of, or delete such accounts.
+ */
+export function isPrivilegedAccount(tree: OrgTree, principal: Principal): boolean {
+  if (isFullAdministrator(tree, principal)) return true
+  if (PRIVILEGED_GLOBAL_CAPS.some(cap => can(tree, principal, cap, GLOBAL))) return true
+  return grantedOrgNodes(tree, principal, 'org-binding.write').size > 0
 }
 
 export function bindingScope(place: Place): BindingScope {

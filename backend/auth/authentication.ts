@@ -12,7 +12,11 @@ export interface SignedInUser extends User {
 
 export function cookieNames(secure: boolean) {
   const prefix = secure ? '__Host-' : ''
-  return { session: `${prefix}folio_session`, signIn: `${prefix}folio_sign_in` }
+  return {
+    session: `${prefix}folio_session`,
+    signIn: `${prefix}folio_sign_in`,
+    shareUnlock: `${prefix}folio_share_unlock`,
+  }
 }
 
 export function cookieOptions(secure: boolean) {
@@ -53,7 +57,11 @@ function parseCookieHeader(header: string | undefined, name: string): string | u
     const eq = part.indexOf('=')
     if (eq < 0) continue
     if (part.slice(0, eq).trim() === name) {
-      return decodeURIComponent(part.slice(eq + 1).trim())
+      try {
+        return decodeURIComponent(part.slice(eq + 1).trim())
+      } catch {
+        return undefined
+      }
     }
   }
   return undefined

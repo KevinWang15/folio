@@ -5,6 +5,7 @@ export interface Embedder {
   readonly semanticRatio: number
   readonly minSimilarity: number
   readonly distribution: { mean: number; sigma: number }
+  readonly configuredDimensions: number | null
   dimensions(): Promise<number | null>
   embedDocuments(texts: readonly string[]): Promise<(number[] | null)[]>
   embedQuery(query: string): Promise<number[] | null>
@@ -79,10 +80,13 @@ export function createEmbedder(
     if (!rows || rows.length !== inputs.length) {
       throw new Error(`Embeddings response returned ${rows?.length ?? 0} vectors for ${inputs.length} inputs`)
     }
-    const vectors = new Array<number[]>(inputs.length)
+    const vectors = new Array<number[] | undefined>(inputs.length).fill(undefined)
     for (let i = 0; i < rows.length; i++) {
       const item = rows[i]
       const slot = typeof item.index === 'number' ? item.index : i
+      if (!Number.isInteger(slot) || slot < 0 || slot >= inputs.length || vectors[slot] !== undefined) {
+        throw new Error(`Invalid or duplicate embedding slot ${String(slot)}`)
+      }
       const embedding = item.embedding
       if (!isValidVector(embedding)) throw new Error(`Invalid embedding vector at slot ${slot}`)
       if (detectedDimensions !== null && embedding.length !== detectedDimensions) {
@@ -92,13 +96,14 @@ export function createEmbedder(
       vectors[slot] = embedding
     }
     if (vectors.some(v => v === undefined)) throw new Error('Embeddings response had missing vector indices')
-    return vectors
+    return vectors as number[][]
   }
 
   return {
     semanticRatio: config.semanticRatio,
     minSimilarity: config.minSimilarity,
     distribution: config.distribution,
+    configuredDimensions: config.dimensions ?? null,
 
     async dimensions() {
       if (detectedDimensions !== null) return detectedDimensions

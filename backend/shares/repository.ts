@@ -1,11 +1,11 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { CreatedShareLinkResponse, CreateShareLinkRequest, ShareLinkRole, ShareLinkScope, ShareLinkView } from '#shared/documents.ts'
 import type { Database } from '../db.ts'
 import { writeAudit, type AuditActor } from '../audit.ts'
 import { ApiProblem } from '../errors.ts'
 import { authorize } from '../access/authorize.ts'
 import { loadReader } from '../access/load.ts'
-import { can, onDocument } from '../access/policy.ts'
+import { onDocument, SHARE_ROLE_MAP } from '../access/policy.ts'
 import { createPasswordRateLimiter, hashPassword, verifyPassword } from '../auth/password.ts'
 
 export interface ResolvedShareGrant {
@@ -14,17 +14,39 @@ export interface ResolvedShareGrant {
   spaceId: string | null
   role: ShareLinkRole
   allowExport: boolean
+  /** Signed proof suitable for setting in an HttpOnly share-unlock cookie (avoiding password in URLs & repeated scrypt). */
+  unlockProof?: string
+}
+
+export interface ShareResolveOptions {
+  signedIn: boolean
+  password?: string
+  unlockCookie?: string
+  clientIp?: string
 }
 
 export interface ShareRepository {
   listForDocument(userId: string, documentId: string): Promise<ShareLinkView[]>
   createForDocument(userId: string, documentId: string, req: CreateShareLinkRequest, site: string, auditActor?: AuditActor): Promise<CreatedShareLinkResponse>
   revoke(userId: string, documentId: string, shareId: string, auditActor?: AuditActor): Promise<void>
-  resolve(token: string, options: { signedIn: boolean; password?: string; clientIp?: string }): Promise<ResolvedShareGrant>
-  resolveOptional(token: string | undefined, options: { signedIn: boolean; password?: string; clientIp?: string }): Promise<ResolvedShareGrant | null>
+  resolve(token: string, options: ShareResolveOptions): Promise<ResolvedShareGrant>
+  resolveOptional(token: string | undefined, options: ShareResolveOptions): Promise<ResolvedShareGrant | null>
 }
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest()
+
+function signShareUnlock(shareId: string, passwordHash: string): string {
+  const mac = createHmac('sha256', passwordHash).update(`folio-share-unlock:${shareId}`).digest('base64url')
+  return `${shareId}.${mac}`
+}
+
+function verifyShareUnlock(cookieVal: string | undefined, shareId: string, passwordHash: string): boolean {
+  if (!cookieVal) return false
+  const expected = signShareUnlock(shareId, passwordHash)
+  const a = Buffer.from(cookieVal)
+  const b = Buffer.from(expected)
+  return a.length === b.length && timingSafeEqual(a, b)
+}
 
 export function createShareRepository(
   db: Database,
@@ -97,23 +119,18 @@ export function createShareRepository(
       const ctx = { ownerId: doc.ownerId }
       authorize(reader, 'doc.share', target, ctx)
 
-      // Capability ceiling: a user can never mint a share link with stronger capabilities than they hold.
-      if (req.role === 'editor') {
-        authorize(reader, 'doc.write', target, ctx)
-      } else if (req.role === 'commenter') {
-        const mayComment =
-          can(reader.tree, reader.principal, 'doc.comment', target, ctx)
-          || can(reader.tree, reader.principal, 'doc.suggest', target, ctx)
-        if (!mayComment) {
-          throw new ApiProblem('missingCapability', { detail: 'Creating a commenter share link requires doc.comment or doc.suggest.' })
-        }
-      } else {
-        authorize(reader, 'doc.read', target, ctx)
+      // Capability ceiling: caller must hold EVERY capability that SHARE_ROLE_MAP[req.role] grants.
+      for (const perm of SHARE_ROLE_MAP[req.role].permissions) {
+        authorize(reader, perm.capability, target, ctx)
       }
 
-      const rawPassword = req.password?.trim()
-      if (rawPassword && rawPassword.length < 8) {
-        throw new ApiProblem('invalidInput', { detail: 'Share link password must be at least 8 characters.' })
+      let rawPassword: string | null = null
+      if (req.password !== undefined && req.password !== null && req.password !== '') {
+        const trimmed = req.password.trim()
+        if (trimmed.length < 8) {
+          throw new ApiProblem('invalidInput', { detail: 'Share link password must be at least 8 non-whitespace characters.' })
+        }
+        rawPassword = trimmed
       }
       const token = randomBytes(24).toString('base64url')
       const tokenPreview = `${token.slice(0, 6)}…${token.slice(-4)}`
@@ -173,7 +190,7 @@ export function createShareRepository(
       hooks.onShareRevoked?.(shareId)
     },
 
-    async resolve(token, { signedIn, password, clientIp = 'unknown' }) {
+    async resolve(token, { signedIn, password, unlockCookie, clientIp = 'unknown' }) {
       const digest = hashToken(token)
       const { rows: [row] } = await db.query<{
         id: string
@@ -199,16 +216,22 @@ export function createShareRepository(
       if (row.accessScope === 'signed_in' && !signedIn) {
         throw new ApiProblem('signInRequired')
       }
+      let unlockProof: string | undefined
       if (row.passwordHash) {
-        if (!password) throw new ApiProblem('sharePasswordRequired')
-        const limitKey = `share:${row.id}`
-        passwordLimiter.check(clientIp, limitKey)
-        const ok = await verifyPassword(password, row.passwordHash)
-        if (!ok) {
-          passwordLimiter.recordFailure(clientIp, limitKey)
-          throw new ApiProblem('sharePasswordInvalid')
+        if (verifyShareUnlock(unlockCookie, row.id, row.passwordHash)) {
+          unlockProof = unlockCookie
+        } else {
+          if (!password) throw new ApiProblem('sharePasswordRequired')
+          const limitKey = `share:${row.id}`
+          passwordLimiter.check(clientIp, limitKey)
+          const ok = await verifyPassword(password, row.passwordHash)
+          if (!ok) {
+            passwordLimiter.recordFailure(clientIp, limitKey)
+            throw new ApiProblem('sharePasswordInvalid')
+          }
+          passwordLimiter.recordSuccess(limitKey)
+          unlockProof = signShareUnlock(row.id, row.passwordHash)
         }
-        passwordLimiter.recordSuccess(limitKey)
       }
       return {
         id: row.id,
@@ -216,6 +239,7 @@ export function createShareRepository(
         spaceId: row.spaceId,
         role: row.role,
         allowExport: row.allowExport,
+        ...(unlockProof && { unlockProof }),
       }
     },
 

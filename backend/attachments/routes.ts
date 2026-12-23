@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
+import { createReadStream } from 'node:fs'
+import { mkdir, stat, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
+import { isUuid } from '#shared/ids.ts'
 import {
   ATTACHMENT_IMAGE_MAX_BYTES,
   ATTACHMENT_MAX_BYTES,
@@ -11,11 +13,12 @@ import {
   type UploadedAttachment,
 } from '#shared/notifications.ts'
 import type { Database } from '../db.ts'
+import { transaction } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import { authorize } from '../access/authorize.ts'
 import { loadReader, withShareGrant } from '../access/load.ts'
 import { can, canWriteAnyDocument, GLOBAL, onDocument } from '../access/policy.ts'
-import type { Authentication } from '../auth/authentication.ts'
+import { cookieNames, type Authentication, type SignedInUser } from '../auth/authentication.ts'
 import { uuid } from '../schemas.ts'
 import type { ShareRepository } from '../shares/repository.ts'
 
@@ -60,64 +63,86 @@ function safeDecodeFilename(raw: string): string {
   return decoded.replace(/[/\\?%*:|"<>]/g, '_').slice(0, 200) || 'upload.bin'
 }
 
+function parseByteRange(header: string, totalSize: number): { start: number; end: number } | 'unsatisfiable' | null {
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim())
+  if (!match || totalSize <= 0) return null
+  const [, rawStart, rawEnd] = match
+  if (!rawStart && !rawEnd) return 'unsatisfiable'
+  let start: number
+  let end: number
+  if (!rawStart) {
+    const suffix = Number(rawEnd)
+    if (!Number.isInteger(suffix) || suffix <= 0) return 'unsatisfiable'
+    start = Math.max(0, totalSize - suffix)
+    end = totalSize - 1
+  } else {
+    start = Number(rawStart)
+    end = rawEnd ? Math.min(totalSize - 1, Number(rawEnd)) : totalSize - 1
+  }
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start >= totalSize || end < start) {
+    return 'unsatisfiable'
+  }
+  return { start, end }
+}
+
+interface AuthorizedUpload {
+  user: SignedInUser | null
+  requestedKind?: AttachmentKind
+  documentId: string | null
+  ownerIdForRecord: string | null
+}
+
 export function attachmentRoutes(
   app: FastifyInstance,
-  { db, authn, shares, attachmentsDir }: { db: Database; authn: Authentication; shares: ShareRepository; attachmentsDir: string },
+  {
+    db,
+    authn,
+    shares,
+    attachmentsDir,
+    secure,
+  }: {
+    db: Database
+    authn: Authentication
+    shares: ShareRepository
+    attachmentsDir: string
+    secure: boolean
+  },
 ) {
+  const { shareUnlock: SHARE_UNLOCK_COOKIE } = cookieNames(secure)
+  const authorizedUploads = new WeakMap<FastifyRequest, AuthorizedUpload>()
+
   // Encapsulate binary content-type parsers so they ONLY apply to POST /api/attachments
   // and never override Fastify's built-in `application/json` parser on sibling API routes.
   app.register(async uploadScope => {
-    const parseBinary = (_request: unknown, payload: Buffer, done: (err: Error | null, body?: Buffer) => void) =>
-      done(null, payload)
-    uploadScope.addContentTypeParser(/^image\/.+$/, { parseAs: 'buffer', bodyLimit: ATTACHMENT_MAX_BYTES }, parseBinary)
-    uploadScope.addContentTypeParser(/^video\/.+$/, { parseAs: 'buffer', bodyLimit: ATTACHMENT_MAX_BYTES }, parseBinary)
-    uploadScope.addContentTypeParser(
-      [
-        'application/pdf',
-        'application/octet-stream',
-        'application/zip',
-        'application/json',
-        'text/plain',
-        'text/markdown',
-        'text/csv',
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-      ],
-      { parseAs: 'buffer', bodyLimit: ATTACHMENT_MAX_BYTES },
-      parseBinary,
-    )
+    // Authenticate & authorize BEFORE buffering up to 25 MB of binary request body in RAM.
+    uploadScope.addHook('preParsing', async request => {
+      const q = (request.query ?? {}) as { kind?: string; documentId?: string; shareToken?: string; sharePassword?: string }
+      const requestedKind = q.kind as AttachmentKind | undefined
+      if (requestedKind !== undefined && !['image', 'video', 'file', 'avatar'].includes(requestedKind)) {
+        throw new ApiProblem('invalidInput', { detail: 'Invalid attachment kind.' })
+      }
+      const documentId = q.documentId ?? null
+      if (documentId !== null && !isUuid(documentId)) {
+        throw new ApiProblem('invalidInput', { detail: 'Invalid documentId.' })
+      }
+      if (requestedKind === 'avatar' && documentId !== null) {
+        throw new ApiProblem('invalidInput', { detail: 'Avatar uploads cannot be bound to a document.' })
+      }
 
-    uploadScope.post<{ Querystring: { kind?: AttachmentKind; documentId?: string; shareToken?: string; sharePassword?: string } }>(
-    ATTACHMENTS_PATH,
-    {
-      bodyLimit: ATTACHMENT_MAX_BYTES,
-      schema: {
-        querystring: {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            kind: { type: 'string', enum: ['image', 'video', 'file', 'avatar'] },
-            documentId: uuid,
-            shareToken: { type: 'string', maxLength: 120 },
-            sharePassword: { type: 'string', maxLength: 128 },
-          },
-        },
-      },
-    },
-    async (request, reply): Promise<UploadedAttachment> => {
       const user = await authn.reader(request, 'attachments:write')
-      const requestedKind = request.query.kind
-      const documentId = request.query.documentId ?? null
-      const shareToken = request.query.shareToken ?? (request.headers['x-share-token'] as string | undefined)
-      const sharePassword = request.query.sharePassword ?? (request.headers['x-share-password'] as string | undefined)
-      const share = await shares.resolveOptional(shareToken, { signedIn: user !== null, password: sharePassword, clientIp: request.ip })
+      const shareToken = q.shareToken ?? (request.headers['x-share-token'] as string | undefined)
+      const sharePassword = q.sharePassword ?? (request.headers['x-share-password'] as string | undefined)
+      const share = await shares.resolveOptional(shareToken, {
+        signedIn: user !== null,
+        password: sharePassword,
+        unlockCookie: request.cookies[SHARE_UNLOCK_COOKIE],
+        clientIp: request.ip,
+      })
 
       if (!user && !share) throw new ApiProblem('signInRequired')
       const reader = await loadReader(db, user?.id ?? null)
 
       let ownerIdForRecord: string | null = user?.id ?? null
-      // Strict RBAC authorization before touching disk or database
       if (requestedKind === 'avatar') {
         if (!user) throw new ApiProblem('signInRequired')
         authorize(reader, 'setting.write')
@@ -140,63 +165,132 @@ export function attachmentRoutes(
         }
       }
 
-      const body = request.body
-      if (!Buffer.isBuffer(body) || body.byteLength === 0) {
-        throw new ApiProblem('invalidInput', { detail: 'Empty attachment body.' })
-      }
-      const rawContentType = String(request.headers['content-type'] ?? 'application/octet-stream').split(';')[0].trim().toLowerCase()
-      const mimeType = detectMagicMime(body, rawContentType)
-      const kind: AttachmentKind =
-        requestedKind === 'avatar'
-          ? 'avatar'
-          : SAFE_IMAGE_MIMES.has(mimeType)
-            ? 'image'
-            : SAFE_VIDEO_MIMES.has(mimeType)
-              ? 'video'
-              : 'file'
+      authorizedUploads.set(request, { user, requestedKind, documentId, ownerIdForRecord })
+    })
 
-      if ((kind === 'image' || kind === 'avatar') && body.byteLength > ATTACHMENT_IMAGE_MAX_BYTES) {
-        throw new ApiProblem('payloadTooLarge')
-      }
-      if (kind === 'avatar' && !SAFE_IMAGE_MIMES.has(mimeType)) {
-        throw new ApiProblem('unsupportedMediaType', { detail: 'Avatar must be PNG, JPEG, WebP, GIF, or AVIF.' })
-      }
+    const parseBinary = (_request: unknown, payload: Buffer, done: (err: Error | null, body?: Buffer) => void) =>
+      done(null, payload)
+    uploadScope.addContentTypeParser(/^image\/.+$/, { parseAs: 'buffer', bodyLimit: ATTACHMENT_MAX_BYTES }, parseBinary)
+    uploadScope.addContentTypeParser(/^video\/.+$/, { parseAs: 'buffer', bodyLimit: ATTACHMENT_MAX_BYTES }, parseBinary)
+    uploadScope.addContentTypeParser(
+      [
+        'application/pdf',
+        'application/octet-stream',
+        'application/zip',
+        'application/json',
+        'text/plain',
+        'text/markdown',
+        'text/csv',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      ],
+      { parseAs: 'buffer', bodyLimit: ATTACHMENT_MAX_BYTES },
+      parseBinary,
+    )
 
-      const filename = safeDecodeFilename(String(request.headers['x-attachment-filename'] ?? 'upload.bin'))
-      const id = randomUUID()
-      const storageKey = `${id.slice(0, 2)}/${id}`
-      const sha256 = createHash('sha256').update(body).digest('hex')
+    uploadScope.post<{ Querystring: { kind?: AttachmentKind; documentId?: string; shareToken?: string; sharePassword?: string } }>(
+      ATTACHMENTS_PATH,
+      {
+        bodyLimit: ATTACHMENT_MAX_BYTES,
+        schema: {
+          querystring: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              kind: { type: 'string', enum: ['image', 'video', 'file', 'avatar'] },
+              documentId: uuid,
+              shareToken: { type: 'string', maxLength: 120 },
+              sharePassword: { type: 'string', maxLength: 128 },
+            },
+          },
+        },
+      },
+      async (request, reply): Promise<UploadedAttachment> => {
+        const authCtx = authorizedUploads.get(request)
+        if (!authCtx) throw new ApiProblem('signInRequired')
+        const { user, requestedKind, documentId, ownerIdForRecord } = authCtx
 
-      const dir = join(attachmentsDir, id.slice(0, 2))
-      const fullPath = join(attachmentsDir, storageKey)
-      await mkdir(dir, { recursive: true })
-      await writeFile(fullPath, body)
-
-      try {
-        await db.query(
-          `INSERT INTO attachments (id, owner_id, document_id, kind, filename, mime_type, size_bytes, storage_key, sha256)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-          [id, ownerIdForRecord, documentId, kind, filename, mimeType, body.byteLength, storageKey, sha256],
-        )
-
-        if (kind === 'avatar' && user) {
-          await db.query('UPDATE users SET avatar_id = $2 WHERE id = $1', [user.id, id])
+        const body = request.body
+        if (!Buffer.isBuffer(body) || body.byteLength === 0) {
+          throw new ApiProblem('invalidInput', { detail: 'Empty attachment body.' })
         }
-      } catch (err) {
-        await unlink(fullPath).catch(() => undefined)
-        throw err
-      }
+        const rawContentType = String(request.headers['content-type'] ?? 'application/octet-stream').split(';')[0].trim().toLowerCase()
+        const mimeType = detectMagicMime(body, rawContentType)
+        const kind: AttachmentKind =
+          requestedKind === 'avatar'
+            ? 'avatar'
+            : SAFE_IMAGE_MIMES.has(mimeType)
+              ? 'image'
+              : SAFE_VIDEO_MIMES.has(mimeType)
+                ? 'video'
+                : 'file'
 
-      const result: UploadedAttachment = {
-        id,
-        kind,
-        filename,
-        mimeType,
-        sizeBytes: body.byteLength,
-        url: attachmentUrl(id),
-      }
-      return reply.status(201).send(result)
-    },
+        if ((kind === 'image' || kind === 'avatar') && body.byteLength > ATTACHMENT_IMAGE_MAX_BYTES) {
+          throw new ApiProblem('payloadTooLarge')
+        }
+        if (kind === 'avatar' && !SAFE_IMAGE_MIMES.has(mimeType)) {
+          throw new ApiProblem('unsupportedMediaType', { detail: 'Avatar must be PNG, JPEG, WebP, GIF, or AVIF.' })
+        }
+
+        const filename = safeDecodeFilename(String(request.headers['x-attachment-filename'] ?? 'upload.bin'))
+        const id = randomUUID()
+        const storageKey = `${id.slice(0, 2)}/${id}`
+        const sha256 = createHash('sha256').update(body).digest('hex')
+
+        const dir = join(attachmentsDir, id.slice(0, 2))
+        const fullPath = join(attachmentsDir, storageKey)
+        await mkdir(dir, { recursive: true })
+        await writeFile(fullPath, body)
+
+        let supersededAvatarKey: string | null = null
+        try {
+          await transaction(db, async client => {
+            if (kind === 'avatar' && user) {
+              const prev = await client.query<{ id: string; storageKey: string }>(
+                `SELECT a.id, a.storage_key AS "storageKey"
+                   FROM users u
+                   JOIN attachments a ON a.id = u.avatar_id
+                  WHERE u.id = $1`,
+                [user.id],
+              )
+              await client.query(
+                `INSERT INTO attachments (id, owner_id, document_id, kind, filename, mime_type, size_bytes, storage_key, sha256)
+                 VALUES ($1, $2, NULL, 'avatar', $3, $4, $5, $6, $7)`,
+                [id, ownerIdForRecord, filename, mimeType, body.byteLength, storageKey, sha256],
+              )
+              await client.query('UPDATE users SET avatar_id = $2 WHERE id = $1', [user.id, id])
+              if (prev.rows[0]) {
+                await client.query('DELETE FROM attachments WHERE id = $1', [prev.rows[0].id])
+                supersededAvatarKey = prev.rows[0].storageKey
+              }
+            } else {
+              await client.query(
+                `INSERT INTO attachments (id, owner_id, document_id, kind, filename, mime_type, size_bytes, storage_key, sha256)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+                [id, ownerIdForRecord, documentId, kind, filename, mimeType, body.byteLength, storageKey, sha256],
+              )
+            }
+          })
+        } catch (err) {
+          await unlink(fullPath).catch(() => undefined)
+          throw err
+        }
+
+        if (supersededAvatarKey) {
+          await unlink(join(attachmentsDir, supersededAvatarKey)).catch(() => undefined)
+        }
+
+        const result: UploadedAttachment = {
+          id,
+          kind,
+          filename,
+          mimeType,
+          sizeBytes: body.byteLength,
+          url: attachmentUrl(id),
+        }
+        return reply.status(201).send(result)
+      },
     )
   })
 
@@ -204,7 +298,7 @@ export function attachmentRoutes(
     `${ATTACHMENTS_PATH}/:id`,
     { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
     async (request, reply) => {
-      const user = await authn.reader(request, 'docs:read')
+      const user = await authn.reader(request, 'attachments:read')
       const reader = await loadReader(db, user?.id ?? null)
 
       const { rows: [row] } = await db.query<{
@@ -234,7 +328,12 @@ export function attachmentRoutes(
         if (!row.docSpaceId || !row.docOwnerId) throw new ApiProblem('attachmentNotFound')
         const shareToken = request.query.shareToken ?? (request.headers['x-share-token'] as string | undefined)
         const sharePassword = request.query.sharePassword ?? (request.headers['x-share-password'] as string | undefined)
-        const share = await shares.resolveOptional(shareToken, { signedIn: user !== null, password: sharePassword, clientIp: request.ip })
+        const share = await shares.resolveOptional(shareToken, {
+          signedIn: user !== null,
+          password: sharePassword,
+          unlockCookie: request.cookies[SHARE_UNLOCK_COOKIE],
+          clientIp: request.ip,
+        })
         const docTarget = { id: row.documentId, spaceId: row.docSpaceId, orgNodeId: row.docOrgNodeId }
         const effective = withShareGrant(reader, share, docTarget)
         if (!can(effective.tree, effective.principal, 'doc.read', onDocument(docTarget), { ownerId: row.docOwnerId })) {
@@ -252,20 +351,39 @@ export function attachmentRoutes(
         }
       }
 
-      let data: Buffer
+      const fullPath = join(attachmentsDir, row.storageKey)
+      let fileSize: number
       try {
-        data = await readFile(join(attachmentsDir, row.storageKey))
+        fileSize = (await stat(fullPath)).size
       } catch {
         throw new ApiProblem('attachmentNotFound')
       }
+
       reply.header('X-Content-Type-Options', 'nosniff')
       reply.header('Content-Security-Policy', "default-src 'none'; img-src 'self'; media-src 'self'; sandbox")
       reply.header('Cache-Control', 'private, max-age=3600')
+      reply.header('Accept-Ranges', 'bytes')
       const disposition = request.query.download === '1' || (!SAFE_IMAGE_MIMES.has(row.mimeType) && !SAFE_VIDEO_MIMES.has(row.mimeType))
         ? 'attachment'
         : 'inline'
       reply.header('Content-Disposition', `${disposition}; filename*=UTF-8''${encodeURIComponent(row.filename)}`)
-      return reply.type(row.mimeType).send(data)
+
+      const rangeHeader = request.headers.range
+      if (typeof rangeHeader === 'string' && fileSize > 0) {
+        const parsed = parseByteRange(rangeHeader, fileSize)
+        if (parsed === 'unsatisfiable') {
+          reply.header('Content-Range', `bytes */${fileSize}`)
+          return reply.status(416).send()
+        }
+        if (parsed) {
+          reply.header('Content-Range', `bytes ${parsed.start}-${parsed.end}/${fileSize}`)
+          reply.header('Content-Length', String(parsed.end - parsed.start + 1))
+          return reply.status(206).type(row.mimeType).send(createReadStream(fullPath, { start: parsed.start, end: parsed.end }))
+        }
+      }
+
+      reply.header('Content-Length', String(fileSize))
+      return reply.type(row.mimeType).send(createReadStream(fullPath))
     },
   )
 }

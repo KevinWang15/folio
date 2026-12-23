@@ -15,7 +15,13 @@ import type { FolioSearch } from './index.ts'
  * Defense-in-depth PostgreSQL hydration of candidate search hits:
  * drops any hit whose underlying row was deleted, trashed, moved, or had RBAC revoked since indexing.
  */
-async function hydrateAndVerifyHits(db: Database, reader: Reader, hits: readonly SearchHit[], limit: number): Promise<SearchHit[]> {
+async function hydrateAndVerifyHits(
+  db: Database,
+  reader: Reader,
+  hits: readonly SearchHit[],
+  limit: number,
+  spaceIdFilter?: string,
+): Promise<SearchHit[]> {
   if (hits.length === 0) return []
 
   const docIds = [...new Set(hits.filter(h => h.kind === 'document' || h.kind === 'comment').map(h => h.documentId ?? h.id))]
@@ -58,6 +64,7 @@ async function hydrateAndVerifyHits(db: Database, reader: Reader, hits: readonly
     if (hit.kind === 'document') {
       const live = liveDocs.get(hit.id)
       if (!live) continue
+      if (spaceIdFilter && live.spaceId !== spaceIdFilter) continue
       if (!can(reader.tree, reader.principal, 'doc.read', onDocument(live), { ownerId: live.ownerId })) continue
       verified.push({ ...hit, title: live.title, spaceId: live.spaceId, spaceName: live.spaceName })
     } else if (hit.kind === 'comment') {
@@ -65,6 +72,7 @@ async function hydrateAndVerifyHits(db: Database, reader: Reader, hits: readonly
       if (!liveComment) continue
       const liveDoc = liveDocs.get(liveComment.documentId)
       if (!liveDoc) continue
+      if (spaceIdFilter && liveDoc.spaceId !== spaceIdFilter) continue
       if (!can(reader.tree, reader.principal, 'doc.read', onDocument(liveDoc), { ownerId: liveDoc.ownerId })) continue
       verified.push({ ...hit, documentId: liveDoc.id, documentTitle: liveDoc.title, spaceId: liveDoc.spaceId, spaceName: liveDoc.spaceName })
     } else if (hit.kind === 'space') {
@@ -127,7 +135,7 @@ export function searchRoutes(
           spaceId: request.query.spaceId,
           limit: parsedLimit,
         })
-        const verifiedHits = await hydrateAndVerifyHits(db, reader, raw.hits, parsedLimit)
+        const verifiedHits = await hydrateAndVerifyHits(db, reader, raw.hits, parsedLimit, request.query.spaceId)
         return { ...raw, hits: verifiedHits }
       } catch (error) {
         request.log.warn(error, 'Search query failed')

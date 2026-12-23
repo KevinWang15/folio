@@ -3,6 +3,7 @@ import type { Database } from '../db.ts'
 import { authorize } from '../access/authorize.ts'
 import { loadPrincipal, loadReader, loadTree } from '../access/load.ts'
 import { can, onDocument } from '../access/policy.ts'
+import { docSeenParams, docSeenWhere, docVisibilityOf } from '../access/visibility.ts'
 
 export interface NotificationRepository {
   notify(input: {
@@ -83,57 +84,54 @@ export function createNotificationRepository(db: Database): NotificationReposito
     async list(userId) {
       const reader = await loadReader(db, userId)
       authorize(reader, 'notification.read')
-      const { rows } = await db.query<{
-        id: string
-        kind: NotificationKind
-        actorName: string
-        documentId: string | null
-        documentTitle: string | null
-        docSpaceId: string | null
-        docOrgNodeId: string | null
-        docOwnerId: string | null
-        message: string
-        readAt: Date | null
-        createdAt: Date
-      }>(
-        `SELECT n.id, n.kind, n.actor_name AS "actorName", n.document_id AS "documentId",
-                d.title AS "documentTitle", d.space_id AS "docSpaceId", sp.org_node_id AS "docOrgNodeId", d.owner_id AS "docOwnerId",
-                n.message, n.read_at AS "readAt", n.created_at AS "createdAt"
-           FROM notifications n
-           LEFT JOIN documents d ON d.id = n.document_id AND d.trashed_at IS NULL
-           LEFT JOIN spaces sp ON sp.id = d.space_id
-          WHERE n.user_id = $1
-          ORDER BY n.created_at DESC
-          LIMIT 50`,
-        [userId],
-      )
-      // Live RBAC check on read: hide notifications for trashed/deleted or revoked documents immediately.
-      const visible: NotificationView[] = []
-      for (const row of rows) {
-        if (row.documentId) {
-          if (!row.docSpaceId) continue
-          const allowed = can(
-            reader.tree,
-            reader.principal,
-            'doc.read',
-            onDocument({ id: row.documentId, spaceId: row.docSpaceId, orgNodeId: row.docOrgNodeId }),
-            { ownerId: row.docOwnerId },
-          )
-          if (!allowed) continue
-        }
-        visible.push({
-          id: row.id,
-          kind: row.kind,
-          actorName: row.actorName,
-          documentId: row.documentId,
-          documentTitle: row.documentTitle,
-          message: row.message,
-          readAt: row.readAt?.toISOString() ?? null,
-          createdAt: row.createdAt.toISOString(),
-        })
-      }
+      const vis = docVisibilityOf(reader)
+      const visibilityPredicate = `(n.document_id IS NULL OR (d.id IS NOT NULL AND sp.archived_at IS NULL AND ${docSeenWhere(2, 'd', 'sp')}))`
+      const params = [userId, ...docSeenParams(vis)]
+
+      const [rowsRes, unreadRes] = await Promise.all([
+        db.query<{
+          id: string
+          kind: NotificationKind
+          actorName: string
+          documentId: string | null
+          documentTitle: string | null
+          message: string
+          readAt: Date | null
+          createdAt: Date
+        }>(
+          `SELECT n.id, n.kind, n.actor_name AS "actorName", n.document_id AS "documentId",
+                  d.title AS "documentTitle", n.message, n.read_at AS "readAt", n.created_at AS "createdAt"
+             FROM notifications n
+             LEFT JOIN documents d ON d.id = n.document_id AND d.trashed_at IS NULL
+             LEFT JOIN spaces sp ON sp.id = d.space_id
+            WHERE n.user_id = $1 AND ${visibilityPredicate}
+            ORDER BY n.created_at DESC
+            LIMIT 50`,
+          params,
+        ),
+        db.query<{ count: string }>(
+          `SELECT count(*)::text AS count
+             FROM notifications n
+             LEFT JOIN documents d ON d.id = n.document_id AND d.trashed_at IS NULL
+             LEFT JOIN spaces sp ON sp.id = d.space_id
+            WHERE n.user_id = $1 AND n.read_at IS NULL AND ${visibilityPredicate}`,
+          params,
+        ),
+      ])
+
+      const visible: NotificationView[] = rowsRes.rows.map(row => ({
+        id: row.id,
+        kind: row.kind,
+        actorName: row.actorName,
+        documentId: row.documentId,
+        documentTitle: row.documentTitle,
+        message: row.message,
+        readAt: row.readAt?.toISOString() ?? null,
+        createdAt: row.createdAt.toISOString(),
+      }))
+
       return {
-        unreadCount: visible.filter(n => n.readAt === null).length,
+        unreadCount: Number(unreadRes.rows[0]?.count ?? 0),
         notifications: visible,
       }
     },

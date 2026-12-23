@@ -1,3 +1,5 @@
+import { unlink } from 'node:fs/promises'
+import { join } from 'node:path'
 import {
   type CreateDocumentRequest,
   type DocumentBreadcrumb,
@@ -152,8 +154,10 @@ function toSummary(row: RawDocRow): DocumentSummary {
 export function createDocumentRepository(
   db: Database,
   hooks: {
+    attachmentsDir?: string
     onDocsChanged?: (event: DocumentChangeEvent) => void
     onDocEpochBumped?: (docId: string, epoch: number) => void
+    onDocsEvicted?: (docIds: string[], reason: string) => void
   } = {},
 ): DocumentRepository {
   async function loadDocRow(userId: string | null, docId: string, includeTrashed = false, client: Client = db): Promise<RawDocRow | undefined> {
@@ -179,24 +183,45 @@ export function createDocumentRepository(
     return row
   }
 
-  /** Single recursive CTE query instead of N sequential SELECTs. */
-  async function buildBreadcrumbs(spaceId: string, parentId: string | null): Promise<DocumentBreadcrumb[]> {
+  /** Single recursive CTE query filtered through policy.ts so private ancestor titles never leak. */
+  async function buildBreadcrumbs(
+    reader: Awaited<ReturnType<typeof loadReader>>,
+    spaceId: string,
+    parentId: string | null,
+    share: ResolvedShareGrant | null = null,
+  ): Promise<DocumentBreadcrumb[]> {
     if (!parentId) return []
-    const { rows } = await db.query<{ id: string; title: string; icon: string | null; depth: number }>(
+    const { rows } = await db.query<{
+      id: string
+      title: string
+      icon: string | null
+      spaceId: string
+      orgNodeId: string | null
+      ownerId: string
+      depth: number
+    }>(
       `WITH RECURSIVE anc AS (
-         SELECT id, parent_id, title, icon, 1 AS depth, ARRAY[id] AS seen
+         SELECT id, parent_id, title, icon, space_id, owner_id, 1 AS depth, ARRAY[id] AS seen
            FROM documents
           WHERE id = $1 AND space_id = $2 AND trashed_at IS NULL
          UNION ALL
-         SELECT d.id, d.parent_id, d.title, d.icon, a.depth + 1, a.seen || d.id
+         SELECT d.id, d.parent_id, d.title, d.icon, d.space_id, d.owner_id, a.depth + 1, a.seen || d.id
            FROM documents d
            JOIN anc a ON d.id = a.parent_id
           WHERE d.space_id = $2 AND d.trashed_at IS NULL AND a.depth < 20 AND NOT (d.id = ANY(a.seen))
        )
-       SELECT id, title, icon, depth FROM anc ORDER BY depth DESC`,
+       SELECT a.id, a.title, a.icon, a.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", a.owner_id AS "ownerId", a.depth
+         FROM anc a
+         JOIN spaces sp ON sp.id = a.space_id
+        ORDER BY a.depth DESC`,
       [parentId, spaceId],
     )
-    return rows.map(r => ({ id: r.id, title: r.title, icon: r.icon }))
+    return rows
+      .filter(r => {
+        const effective = withShareGrant(reader, share, r)
+        return can(effective.tree, effective.principal, 'doc.read', onDocument(r), { ownerId: r.ownerId })
+      })
+      .map(r => ({ id: r.id, title: r.title, icon: r.icon }))
   }
 
   async function maybeCreateVersionSnapshotLocked(
@@ -289,7 +314,8 @@ export function createDocumentRepository(
     async listHome(userId, view) {
       const reader = await loadReader(db, userId)
       if (view === 'favorites') authorize(reader, 'favorite.read')
-      const vis = docVisibilityOf(reader)
+      // Trash exposes deleted doc metadata only to callers with `doc.delete` (never read-only viewers).
+      const vis = docVisibilityOf(reader, view === 'trash' ? 'doc.delete' : 'doc.read')
       const accessWhere = docSeenWhere(2, 'd', 'sp')
 
       let extraWhere = 'AND d.trashed_at IS NULL'
@@ -345,7 +371,7 @@ export function createDocumentRepository(
       if (!caps.canRead) throw new ApiProblem('documentNotFound')
 
       const [breadcrumbs, countsRes] = await Promise.all([
-        buildBreadcrumbs(row.spaceId, row.parentId),
+        buildBreadcrumbs(reader, row.spaceId, row.parentId, share),
         db.query<{ comments: string; versions: string }>(
           `SELECT
              (SELECT count(*)::text FROM document_comments WHERE document_id = $1 AND status = 'open') AS comments,
@@ -406,11 +432,17 @@ export function createDocumentRepository(
           }
         }
         if (req.parentId) {
-          const { rows: [parent] } = await client.query<{ spaceId: string }>(
-            'SELECT space_id AS "spaceId" FROM documents WHERE id = $1 AND trashed_at IS NULL',
+          const { rows: [parent] } = await client.query<{ id: string; spaceId: string; orgNodeId: string | null; ownerId: string }>(
+            `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
+               FROM documents d
+               JOIN spaces sp ON sp.id = d.space_id
+              WHERE d.id = $1 AND d.trashed_at IS NULL`,
             [req.parentId],
           )
-          if (!parent || parent.spaceId !== req.spaceId) {
+          if (!parent || !can(reader.tree, reader.principal, 'doc.read', onDocument(parent), { ownerId: parent.ownerId })) {
+            throw new ApiProblem('documentNotFound')
+          }
+          if (parent.spaceId !== req.spaceId) {
             throw new ApiProblem('invalidInput', { detail: 'Parent document must belong to the same space.' })
           }
         }
@@ -470,15 +502,13 @@ export function createDocumentRepository(
           userId,
         ],
       )
-      if (userId) {
-        await writeAudit(db, auditActor ?? { type: 'user', userId }, {
-          action: 'document.update',
-          targetType: 'Document',
-          targetId: docId,
-          before: { title: row.title, isPinned: row.isPinned },
-          after: { title: req.title !== undefined ? (req.title.trim() || 'Untitled') : row.title, isPinned: req.isPinned ?? row.isPinned },
-        })
-      }
+      await writeAudit(db, auditActor ?? (userId ? { type: 'user', userId } : { type: 'anonymous' }), {
+        action: 'document.update',
+        targetType: 'Document',
+        targetId: docId,
+        before: { title: row.title, isPinned: row.isPinned },
+        after: { title: req.title !== undefined ? (req.title.trim() || 'Untitled') : row.title, isPinned: req.isPinned ?? row.isPinned },
+      })
       hooks.onDocsChanged?.({ docIds: [docId], includeComments: req.title !== undefined })
       return this.get(userId, docId, share)
     },
@@ -497,8 +527,12 @@ export function createDocumentRepository(
         if (!row) throw new ApiProblem('documentNotFound')
         const effective = withShareGrant(reader, share, row)
         authorize(effective, 'doc.write', onDocument(row), { ownerId: row.ownerId })
+        if (!isExternalApiWrite && req.yjsEpoch !== undefined && req.yjsEpoch !== row.yjsEpoch) {
+          throw new ApiProblem('conflict', { detail: 'Document was updated elsewhere; reload before saving.' })
+        }
 
         const nextTitle = req.title !== undefined ? (req.title.trim() || 'Untitled') : row.title
+        const titleChanged = nextTitle !== row.title
         const words = countWords(req.markdown)
         const { rows: [updated] } = await client.query<{ updatedAt: Date; yjsEpoch: number }>(
           `UPDATE documents
@@ -530,24 +564,36 @@ export function createDocumentRepository(
           wordCount: words,
           versionCreated,
           yjsEpoch: updated.yjsEpoch,
+          titleChanged,
         }
       })
 
       if (isExternalApiWrite) {
         hooks.onDocEpochBumped?.(docId, result.yjsEpoch)
       }
-      hooks.onDocsChanged?.({ docIds: [docId] })
-      return result
+      hooks.onDocsChanged?.({ docIds: [docId], includeComments: result.titleChanged })
+      return {
+        updatedAt: result.updatedAt,
+        wordCount: result.wordCount,
+        versionCreated: result.versionCreated,
+        yjsEpoch: result.yjsEpoch,
+      }
     },
 
     async move(userId, docId, req, auditActor) {
-      const movedIds = await transaction(db, async client => {
+      const { movedIds, crossSpace } = await transaction(db, async client => {
         const reader = await loadReader(client, userId)
         const row = await loadDocRow(userId, docId, false, client)
         if (!row) throw new ApiProblem('documentNotFound')
         authorize(reader, 'doc.write', onDocument(row), { ownerId: row.ownerId })
 
         const targetSpaceId = req.targetSpaceId ?? row.spaceId
+        // Serialize tree mutations per space (ordered deterministically across two spaces to avoid deadlocks).
+        const lockSpaces = [...new Set([row.spaceId, targetSpaceId])].sort()
+        for (const sid of lockSpaces) {
+          await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`doc-tree:${sid}`])
+        }
+
         if (targetSpaceId !== row.spaceId) {
           const { rows: [destSpace] } = await client.query<{ id: string; orgNodeId: string | null; ownerId: string | null }>(
             'SELECT id, org_node_id AS "orgNodeId", owner_id AS "ownerId" FROM spaces WHERE id = $1 AND archived_at IS NULL',
@@ -559,20 +605,34 @@ export function createDocumentRepository(
 
         if (req.targetParentId) {
           if (req.targetParentId === docId) throw new ApiProblem('cycleDetected')
-          let cursor: string | null = req.targetParentId
-          for (let depth = 0; depth < 64 && cursor; depth++) {
-            if (cursor === docId) throw new ApiProblem('cycleDetected')
-            const ancRes: { rows: Array<{ parentId: string | null; spaceId: string }> } = await client.query<{ parentId: string | null; spaceId: string }>(
-              'SELECT parent_id AS "parentId", space_id AS "spaceId" FROM documents WHERE id = $1 AND trashed_at IS NULL',
-              [cursor],
-            )
-            const anc = ancRes.rows[0]
-            if (!anc) throw new ApiProblem('documentNotFound')
-            if (depth === 0 && anc.spaceId !== targetSpaceId) {
-              throw new ApiProblem('invalidInput', { detail: 'Target parent must be in the target space.' })
-            }
-            cursor = anc.parentId
+          const { rows: [parent] } = await client.query<{ id: string; spaceId: string; orgNodeId: string | null; ownerId: string }>(
+            `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
+               FROM documents d
+               JOIN spaces sp ON sp.id = d.space_id
+              WHERE d.id = $1 AND d.trashed_at IS NULL`,
+            [req.targetParentId],
+          )
+          if (!parent || !can(reader.tree, reader.principal, 'doc.read', onDocument(parent), { ownerId: parent.ownerId })) {
+            throw new ApiProblem('documentNotFound')
           }
+          if (parent.spaceId !== targetSpaceId) {
+            throw new ApiProblem('invalidInput', { detail: 'Target parent must be in the target space.' })
+          }
+          const { rows: [cycle] } = await client.query<{ found: boolean }>(
+            `WITH RECURSIVE anc AS (
+               SELECT id, parent_id, ARRAY[id] AS seen
+                 FROM documents
+                WHERE id = $1 AND trashed_at IS NULL
+               UNION ALL
+               SELECT d.id, d.parent_id, a.seen || d.id
+                 FROM documents d
+                 JOIN anc a ON d.id = a.parent_id
+                WHERE d.trashed_at IS NULL AND NOT (d.id = ANY(a.seen))
+             )
+             SELECT EXISTS (SELECT 1 FROM anc WHERE id = $2) AS found`,
+            [req.targetParentId, docId],
+          )
+          if (cycle?.found) throw new ApiProblem('cycleDetected')
         }
 
         const affected: string[] = [docId]
@@ -580,9 +640,9 @@ export function createDocumentRepository(
           // Verify caller has `doc.write` on every descendant before moving subtree across spaces.
           const { rows: descendants } = await client.query<{ id: string; spaceId: string; orgNodeId: string | null; ownerId: string }>(
             `WITH RECURSIVE sub AS (
-               SELECT id FROM documents WHERE parent_id = $1
+               SELECT id, ARRAY[id] AS seen FROM documents WHERE parent_id = $1
                UNION ALL
-               SELECT d.id FROM documents d JOIN sub s ON d.parent_id = s.id
+               SELECT d.id, s.seen || d.id FROM documents d JOIN sub s ON d.parent_id = s.id WHERE NOT (d.id = ANY(s.seen))
              )
              SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
                FROM documents d
@@ -620,20 +680,22 @@ export function createDocumentRepository(
           before: { spaceId: row.spaceId, parentId: row.parentId },
           after: { spaceId: targetSpaceId, parentId: req.targetParentId, movedCount: affected.length },
         })
-        return affected
+        return { movedIds: affected, crossSpace: targetSpaceId !== row.spaceId }
       })
+      if (crossSpace) hooks.onDocsEvicted?.(movedIds, 'Document moved to another space')
       hooks.onDocsChanged?.({ docIds: movedIds, includeComments: true })
       return this.get(userId, docId)
     },
 
     async duplicate(userId, docId, auditActor) {
       const source = await this.get(userId, docId)
+      const copyTitle = `${source.title.slice(0, 233).trimEnd()} (Copy)`
       return this.create(
         userId,
         {
           spaceId: source.spaceId,
           parentId: source.parentId,
-          title: `${source.title} (Copy)`,
+          title: copyTitle,
           icon: source.icon,
           docType: source.docType,
           markdown: source.markdown,
@@ -648,13 +710,14 @@ export function createDocumentRepository(
         const row = await loadDocRow(userId, docId, false, client)
         if (!row) throw new ApiProblem('documentNotFound')
         authorize(reader, 'doc.delete', onDocument(row), { ownerId: row.ownerId })
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`doc-tree:${row.spaceId}`])
 
-        // Trash the document together with its untrashed subtree so children are never orphaned to root.
+        // Trash the document atomically with its untrashed subtree so no children are orphaned under a trashed parent.
         const { rows: descendants } = await client.query<{ id: string; spaceId: string; orgNodeId: string | null; ownerId: string }>(
           `WITH RECURSIVE sub AS (
-             SELECT id FROM documents WHERE parent_id = $1 AND trashed_at IS NULL
+             SELECT id, ARRAY[id] AS seen FROM documents WHERE parent_id = $1 AND trashed_at IS NULL
              UNION ALL
-             SELECT d.id FROM documents d JOIN sub s ON d.parent_id = s.id WHERE d.trashed_at IS NULL
+             SELECT d.id, s.seen || d.id FROM documents d JOIN sub s ON d.parent_id = s.id WHERE d.trashed_at IS NULL AND NOT (d.id = ANY(s.seen))
            )
            SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
              FROM documents d
@@ -664,9 +727,8 @@ export function createDocumentRepository(
         )
         const ids = [docId]
         for (const child of descendants) {
-          if (can(reader.tree, reader.principal, 'doc.delete', onDocument(child), { ownerId: child.ownerId })) {
-            ids.push(child.id)
-          }
+          authorize(reader, 'doc.delete', onDocument(child), { ownerId: child.ownerId })
+          ids.push(child.id)
         }
         await client.query(
           'UPDATE documents SET trashed_at = now(), trashed_by = $2, updated_at = now() WHERE id = ANY($1::uuid[])',
@@ -680,6 +742,7 @@ export function createDocumentRepository(
         })
         return ids
       })
+      hooks.onDocsEvicted?.(trashedIds, 'Document moved to trash')
       hooks.onDocsChanged?.({ docIds: trashedIds, deleted: true })
     },
 
@@ -714,11 +777,16 @@ export function createDocumentRepository(
     },
 
     async purge(userId, docId, auditActor) {
-      await transaction(db, async client => {
+      const storageKeys = await transaction(db, async client => {
         const reader = await loadReader(client, userId)
         const row = await loadDocRow(userId, docId, true, client)
         if (!row) throw new ApiProblem('documentNotFound')
         authorize(reader, 'doc.delete', onDocument(row), { ownerId: row.ownerId })
+        const filesRes = await client.query<{ storageKey: string }>(
+          'SELECT storage_key AS "storageKey" FROM attachments WHERE document_id = $1',
+          [docId],
+        )
+        await client.query("DELETE FROM user_favorites WHERE target_kind = 'doc' AND target_id = $1", [docId])
         await client.query('DELETE FROM documents WHERE id = $1', [docId])
         await writeAudit(client, auditActor ?? { type: 'user', userId }, {
           action: 'document.purge',
@@ -726,7 +794,14 @@ export function createDocumentRepository(
           targetId: docId,
           before: { title: row.title, spaceId: row.spaceId },
         })
+        return filesRes.rows.map(r => r.storageKey)
       })
+      hooks.onDocsEvicted?.([docId], 'Document permanently deleted')
+      if (hooks.attachmentsDir) {
+        for (const key of storageKeys) {
+          await unlink(join(hooks.attachmentsDir, key)).catch(() => undefined)
+        }
+      }
       hooks.onDocsChanged?.({ docIds: [docId], deleted: true })
     },
 
@@ -804,6 +879,14 @@ export function createDocumentRepository(
     async createTemplate(userId, input) {
       const reader = await loadReader(db, userId)
       authorize(reader, 'template.write')
+      if (input.spaceId) {
+        const { rows: [space] } = await db.query<{ id: string; orgNodeId: string | null; ownerId: string | null }>(
+          'SELECT id, org_node_id AS "orgNodeId", owner_id AS "ownerId" FROM spaces WHERE id = $1 AND archived_at IS NULL',
+          [input.spaceId],
+        )
+        if (!space) throw new ApiProblem('spaceNotFound')
+        authorize(reader, 'space.write', onSpace(space), { ownerId: space.ownerId })
+      }
       const { rows: [row] } = await db.query<{ id: string; createdAt: Date }>(
         `INSERT INTO document_templates (space_id, title, description, category, icon, markdown, is_system, created_by)
          VALUES ($1, $2, $3, $4, $5, $6, false, $7)
@@ -896,7 +979,8 @@ export function createDocumentRepository(
                 d.trashed_at AS "trashedAt", d.updated_at AS "updatedAt"
            FROM documents d
            JOIN spaces sp ON sp.id = d.space_id
-           JOIN users u ON u.id = d.owner_id`,
+           JOIN users u ON u.id = d.owner_id
+          WHERE d.trashed_at IS NULL AND sp.archived_at IS NULL`,
       )
       return rows.map(r => ({
         id: r.id,
@@ -932,7 +1016,7 @@ export function createDocumentRepository(
            FROM documents d
            JOIN spaces sp ON sp.id = d.space_id
            JOIN users u ON u.id = d.owner_id
-          WHERE d.space_id = $1`,
+          WHERE d.space_id = $1 AND d.trashed_at IS NULL AND sp.archived_at IS NULL`,
         [spaceId],
       )
       return rows.map(r => ({

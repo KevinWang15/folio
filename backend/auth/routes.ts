@@ -17,7 +17,7 @@ import type { Database } from '../db.ts'
 import { actorFromRequest, writeAudit } from '../audit.ts'
 import type { Access } from '../access/access.ts'
 import { authorize } from '../access/authorize.ts'
-import { abilitiesOf } from '../access/policy.ts'
+import { abilitiesOf, isFullAdministrator, isPrivilegedAccount } from '../access/policy.ts'
 import { ApiProblem } from '../errors.ts'
 import { filled, uuid } from '../schemas.ts'
 import type { Accounts } from './accounts.ts'
@@ -30,8 +30,12 @@ const SITE = new URL('http://folio.invalid')
 
 function sitePath(value: string): string | undefined {
   if (!value.startsWith('/')) return undefined
-  const url = new URL(value, SITE)
-  return url.origin === SITE.origin ? `${url.pathname}${url.search}` : undefined
+  try {
+    const url = new URL(value, SITE)
+    return url.origin === SITE.origin ? `${url.pathname}${url.search}` : undefined
+  } catch {
+    return undefined
+  }
 }
 
 function readPending(value: string | undefined): (PendingSignIn & { returnTo: string }) | undefined {
@@ -107,6 +111,7 @@ export function authRoutes(
     SIGN_IN_PATH,
     { schema: { querystring: { type: 'object', additionalProperties: false, properties: { returnTo: { type: 'string', maxLength: 2048 } } } } },
     async (request, reply) => {
+      reply.header('Cache-Control', 'no-store')
       const returnTo = sitePath(request.query.returnTo ?? '/')
       if (returnTo === undefined) throw new ApiProblem('invalidInput', { detail: 'returnTo must be a path on this site.' })
       if (!signIn) return reply.redirect(page(`/login?returnTo=${encodeURIComponent(returnTo)}`))
@@ -123,6 +128,7 @@ export function authRoutes(
   )
 
   app.get(CALLBACK_PATH, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
     const pending = readPending(request.cookies[SIGN_IN_COOKIE])
     reply.clearCookie(SIGN_IN_COOKIE, cookie)
     if (!pending || !signIn) {
@@ -220,11 +226,25 @@ export function authRoutes(
       if (caller.impersonator) {
         throw new ApiProblem('forbidden', { detail: 'Cannot change password while impersonating another user.' })
       }
+      const clientIp = request.ip || 'unknown'
+      const rateKey = `pwchange:${caller.user.id}`
+      limiter.check(clientIp, rateKey)
       const valid = await accounts.verifyUserPassword(caller.user.id, request.body.currentPassword)
-      if (!valid) throw new ApiProblem('invalidCredentials', { detail: 'Current password is incorrect.' })
+      if (!valid) {
+        limiter.recordFailure(clientIp, rateKey)
+        await writeAudit(db, actorFromRequest(request, caller.user.id), {
+          action: 'auth.login_fail',
+          targetType: 'User',
+          targetId: caller.user.id,
+          after: { reason: 'password_change_invalid_current' },
+        })
+        throw new ApiProblem('invalidCredentials', { detail: 'Current password is incorrect.' })
+      }
+      limiter.recordSuccess(rateKey)
       await accounts.setPassword({ userId: caller.user.id, username: caller.user.username, password: request.body.newPassword })
       const currentToken = authn.sessionToken(request)
       await accounts.revokeUserSessions(caller.user.id, { exceptToken: currentToken })
+      onUserSessionsRevoked?.(caller.user.id)
       await writeAudit(db, actorFromRequest(request, caller.user.id), {
         action: 'auth.password_change',
         targetType: 'User',
@@ -246,7 +266,8 @@ export function authRoutes(
       reply.header('Cache-Control', 'no-store')
       const caller = await authn.requireSession(request)
       const me = caller.impersonator ?? caller.user
-      authorize(await access.reader(me.id), 'user.impersonate')
+      const actorReader = await access.reader(me.id)
+      authorize(actorReader, 'user.impersonate')
       const token = authn.sessionToken(request)!
       if (request.body.userId === me.id) {
         await accounts.stopActing(token)
@@ -258,6 +279,13 @@ export function authRoutes(
           })
         }
         return sessionOf({ via: 'session', user: me })
+      }
+      // Delegated `user.impersonate` holders cannot impersonate Full Admins or privileged admin accounts.
+      if (!isFullAdministrator(actorReader.tree, actorReader.principal)) {
+        const targetReader = await access.reader(request.body.userId)
+        if (isPrivilegedAccount(targetReader.tree, targetReader.principal)) {
+          throw new ApiProblem('forbidden', { detail: 'Only full administrators may impersonate privileged accounts.' })
+        }
       }
       const acting = await accounts.actAs(token, request.body.userId)
       if (!acting) throw new ApiProblem('personNotFound')
@@ -295,7 +323,7 @@ export function authRoutes(
     if (token) await accounts.endSession(token)
     if (caller?.via === 'session') {
       const realId = caller.impersonator?.id ?? caller.user.id
-      onUserSessionsRevoked?.(caller.user.id)
+      onUserSessionsRevoked?.(realId)
       await writeAudit(db, actorFromRequest(request, realId), {
         action: 'auth.logout',
         targetType: 'User',

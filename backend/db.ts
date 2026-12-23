@@ -8,22 +8,30 @@ pg.types.setTypeParser(pg.types.builtins.DATE, value => value)
 export type Database = pg.Pool
 export type Client = Pick<Database, 'query'>
 
-export function createDatabase(connectionString: string): Database {
-  return new pg.Pool({ connectionString, max: 16 })
+export function createDatabase(connectionString: string, onError?: (err: Error) => void): Database {
+  const pool = new pg.Pool({ connectionString, max: 16 })
+  pool.on('error', err => {
+    if (onError) onError(err)
+    else console.error('PostgreSQL pool idle client error:', err)
+  })
+  return pool
 }
 
 export async function transaction<T>(db: Database, work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
   const client = await db.connect()
+  let rollbackFailed = false
   try {
     await client.query('BEGIN')
     const result = await work(client)
     await client.query('COMMIT')
     return result
   } catch (error) {
-    await client.query('ROLLBACK').catch(() => undefined)
+    await client.query('ROLLBACK').catch(() => {
+      rollbackFailed = true
+    })
     throw error
   } finally {
-    client.release()
+    client.release(rollbackFailed ? true : undefined)
   }
 }
 

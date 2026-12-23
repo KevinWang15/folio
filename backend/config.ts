@@ -200,9 +200,12 @@ export function readConfig(): Config {
     throw new Error(`AUTH_REDIRECT_URI pathname must be ${basePath}${CALLBACK_PATH}`)
   }
 
+  const rawSite = process.env.SITE_URL?.trim()
   const site = auth
     ? `${auth.redirectUri.origin}${basePath}`
-    : (process.env.SITE_URL?.trim().replace(/\/+$/, '') || `http://127.0.0.1:${port}${basePath}`)
+    : rawSite
+      ? `${parseUrl('SITE_URL', rawSite).origin}${basePath}`
+      : `http://127.0.0.1:${port}${basePath}`
 
   const attachmentsDir = resolve(process.env.ATTACHMENTS_DIR?.trim() || './.data/attachments')
 

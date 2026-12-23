@@ -5,7 +5,7 @@ import { transaction } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import { authorize } from '../access/authorize.ts'
 import { loadReader, withShareGrant } from '../access/load.ts'
-import { onDocument } from '../access/policy.ts'
+import { can, onDocument } from '../access/policy.ts'
 import type { NotificationRepository } from '../notifications/repository.ts'
 import type { ResolvedShareGrant } from '../shares/repository.ts'
 
@@ -183,8 +183,8 @@ export function createCommentRepository(
               COALESCE(array_agg(DISTINCT m.author_name) FILTER (WHERE m.author_name IS NOT NULL), '{}') AS authors,
               c.updated_at AS "updatedAt"
          FROM document_comments c
-         JOIN documents d ON d.id = c.document_id
-         JOIN spaces sp ON sp.id = d.space_id
+         JOIN documents d ON d.id = c.document_id AND d.trashed_at IS NULL
+         JOIN spaces sp ON sp.id = d.space_id AND sp.archived_at IS NULL
          LEFT JOIN document_comment_messages m ON m.thread_id = c.id
         ${documentId ? 'WHERE c.document_id = $1' : ''}
         GROUP BY c.id, d.id, sp.id`,
@@ -215,12 +215,22 @@ export function createCommentRepository(
     },
 
     async syncFromEditor(userId, actorName, documentId, threads, share = null) {
+      const totalMessages = threads.reduce((sum, t) => sum + t.messages.length, 0)
+      if (totalMessages > 500) {
+        throw new ApiProblem('invalidInput', { detail: 'Too many comment messages in a single sync payload.' })
+      }
       const doc = await loadDoc(documentId)
       const reader = withShareGrant(await loadReader(db, userId), share, doc)
-      authorize(reader, 'doc.comment', onDocument(doc), { ownerId: doc.ownerId })
+      const target = onDocument(doc)
+      const ctx = { ownerId: doc.ownerId }
+      authorize(reader, 'doc.comment', target, ctx)
+      const canWrite = can(reader.tree, reader.principal, 'doc.write', target, ctx)
 
       const newMentions: Array<{ handles: string[]; snippet: string }> = []
       await transaction(db, async client => {
+        // Serialize concurrent comment syncs / replies per document.
+        await client.query('SELECT id FROM documents WHERE id = $1 AND trashed_at IS NULL FOR UPDATE', [documentId])
+
         const existingMsgs = await client.query<{ id: string }>(
           'SELECT m.id FROM document_comment_messages m JOIN document_comments c ON c.id = m.thread_id WHERE c.document_id = $1',
           [documentId],
@@ -252,17 +262,20 @@ export function createCommentRepository(
           }
         }
 
-        // Only prune threads that were editor-anchored (preserve REST/MCP comments created without editor anchor).
-        if (incomingThreadIds.length === 0) {
-          await client.query(
-            'DELETE FROM document_comments WHERE document_id = $1 AND anchor IS NOT NULL',
-            [documentId],
-          )
-        } else {
-          await client.query(
-            'DELETE FROM document_comments WHERE document_id = $1 AND anchor IS NOT NULL AND NOT (id = ANY($2::text[]))',
-            [documentId, incomingThreadIds],
-          )
+        // Only prune anchored threads created by the current authenticated caller so an editor sync
+        // never silently wipes commenter threads or REST-created comments from other users.
+        if (userId) {
+          if (incomingThreadIds.length === 0) {
+            await client.query(
+              'DELETE FROM document_comments WHERE document_id = $1 AND anchor IS NOT NULL AND created_by = $2',
+              [documentId, userId],
+            )
+          } else {
+            await client.query(
+              'DELETE FROM document_comments WHERE document_id = $1 AND anchor IS NOT NULL AND created_by = $2 AND NOT (id = ANY($3::text[]))',
+              [documentId, userId, incomingThreadIds],
+            )
+          }
         }
 
         for (const t of threads) {
@@ -270,35 +283,39 @@ export function createCommentRepository(
             `INSERT INTO document_comments (id, document_id, quote_text, anchor, color, status, created_by, updated_at)
              VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, now())
              ON CONFLICT (id) DO UPDATE
-               SET quote_text = excluded.quote_text,
+               SET quote_text = CASE WHEN $8::boolean OR document_comments.created_by = $7 THEN excluded.quote_text ELSE document_comments.quote_text END,
                    anchor = COALESCE(excluded.anchor, document_comments.anchor),
-                   color = excluded.color,
+                   color = CASE WHEN $8::boolean OR document_comments.created_by = $7 THEN excluded.color ELSE document_comments.color END,
                    status = excluded.status,
                    updated_at = now()
              WHERE document_comments.document_id = $2`,
-            [t.id, documentId, t.quoteText ?? '', t.anchor ? JSON.stringify(t.anchor) : null, t.color ?? 'yellow', t.status ?? 'open', userId],
+            [t.id, documentId, t.quoteText ?? '', t.anchor ? JSON.stringify(t.anchor) : null, t.color ?? 'yellow', t.status ?? 'open', userId, canWrite],
           )
 
-          const keepMsgIds = t.messages.map(m => m.id)
-          if (keepMsgIds.length === 0) {
-            await client.query(
-              `DELETE FROM document_comment_messages m
-                USING document_comments c
-                WHERE m.thread_id = c.id AND c.id = $1 AND c.document_id = $2`,
-              [t.id, documentId],
-            )
-          } else {
-            await client.query(
-              `DELETE FROM document_comment_messages m
-                USING document_comments c
-                WHERE m.thread_id = c.id AND c.id = $1 AND c.document_id = $2 AND NOT (m.id = ANY($3::text[]))`,
-              [t.id, documentId, keepMsgIds],
-            )
+          // Only prune missing messages authored by the caller (preserves concurrent replies from other users).
+          if (userId) {
+            const keepMsgIds = t.messages.map(m => m.id)
+            if (keepMsgIds.length === 0) {
+              await client.query(
+                `DELETE FROM document_comment_messages m
+                  USING document_comments c
+                  WHERE m.thread_id = c.id AND c.id = $1 AND c.document_id = $2 AND m.author_id = $3`,
+                [t.id, documentId, userId],
+              )
+            } else {
+              await client.query(
+                `DELETE FROM document_comment_messages m
+                  USING document_comments c
+                  WHERE m.thread_id = c.id AND c.id = $1 AND c.document_id = $2 AND m.author_id = $3 AND NOT (m.id = ANY($4::text[]))`,
+                [t.id, documentId, userId, keepMsgIds],
+              )
+            }
           }
 
           for (const m of t.messages) {
             const handles = extractMentionHandles(m.body)
-            const msgAuthorId = m.authorName && m.authorName !== actorName ? null : userId
+            // Always derive author_id & author_name server-side for newly inserted messages (prevents spoofing),
+            // and restrict edits of existing messages to the original author or document writers.
             await client.query(
               `INSERT INTO document_comment_messages (id, thread_id, author_id, author_name, author_color, body, mentions, updated_at)
                VALUES ($1, $2, $3, $4, $5, $6, $7::text[], now())
@@ -306,19 +323,24 @@ export function createCommentRepository(
                  SET body = excluded.body,
                      mentions = excluded.mentions,
                      updated_at = now()
-               WHERE document_comment_messages.thread_id = $2`,
-              [m.id, t.id, msgAuthorId, m.authorName || actorName, m.authorColor ?? null, m.body, handles],
+               WHERE document_comment_messages.thread_id = $2
+                 AND ($8::boolean OR (document_comment_messages.author_id IS NOT NULL AND document_comment_messages.author_id = $3))`,
+              [m.id, t.id, userId, actorName, m.authorColor ?? null, m.body, handles, canWrite],
             )
-            if (!knownMsgIds.has(m.id) && handles.length > 0) {
-              newMentions.push({ handles, snippet: m.body })
+            if (!knownMsgIds.has(m.id) && handles.length > 0 && newMentions.length < 20) {
+              newMentions.push({ handles: handles.slice(0, 10), snippet: m.body })
             }
           }
         }
       })
 
+      const seenHandles = new Set<string>()
       for (const item of newMentions) {
+        const fresh = item.handles.filter(h => !seenHandles.has(h))
+        for (const h of fresh) seenHandles.add(h)
+        if (fresh.length === 0 || seenHandles.size > 20) continue
         await notifications.notifyMentions({
-          handles: item.handles,
+          handles: fresh,
           actorId: userId,
           actorName,
           documentId,
@@ -422,9 +444,25 @@ export function createCommentRepository(
     async deleteThread(userId, documentId, threadId, share = null) {
       const doc = await loadDoc(documentId)
       const reader = withShareGrant(await loadReader(db, userId), share, doc)
-      authorize(reader, 'doc.comment', onDocument(doc), { ownerId: doc.ownerId })
-      const { rowCount } = await db.query('DELETE FROM document_comments WHERE id = $1 AND document_id = $2', [threadId, documentId])
-      if (!rowCount) throw new ApiProblem('notFound', { detail: 'Comment thread not found.' })
+      const target = onDocument(doc)
+      const ctx = { ownerId: doc.ownerId }
+      authorize(reader, 'doc.comment', target, ctx)
+
+      const { rows: [thread] } = await db.query<{ createdBy: string | null }>(
+        'SELECT created_by AS "createdBy" FROM document_comments WHERE id = $1 AND document_id = $2',
+        [threadId, documentId],
+      )
+      if (!thread) throw new ApiProblem('notFound', { detail: 'Comment thread not found.' })
+
+      const isOwner = userId !== null && thread.createdBy === userId
+      const canModerate =
+        can(reader.tree, reader.principal, 'doc.write', target, ctx)
+        || can(reader.tree, reader.principal, 'doc.delete', target, ctx)
+      if (!isOwner && !canModerate) {
+        throw new ApiProblem('forbidden', { detail: 'Only the thread author or document editors may delete this thread.' })
+      }
+
+      await db.query('DELETE FROM document_comments WHERE id = $1 AND document_id = $2', [threadId, documentId])
       hooks.onCommentsChanged?.(documentId)
     },
 

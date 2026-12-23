@@ -10,7 +10,7 @@ import { isUuid } from '#shared/ids.ts'
 import type { Database } from '../db.ts'
 import { loadReader, withShareGrant } from '../access/load.ts'
 import { can, onDocument } from '../access/policy.ts'
-import type { Authentication } from '../auth/authentication.ts'
+import { cookieNames, type Authentication } from '../auth/authentication.ts'
 import type { ShareRepository } from '../shares/repository.ts'
 
 const MSG_SYNC = 0
@@ -76,21 +76,43 @@ function abortUpgrade(socket: Duplex, statusCode: number, statusText: string): v
   )
 }
 
-function isOriginAllowed(req: IncomingMessage, siteOrigin: string | undefined): boolean {
+function isOriginAllowed(req: IncomingMessage, siteOrigin: string | undefined, secure: boolean): boolean {
   const origin = req.headers.origin
   // Non-browser WS clients (e.g. integration tests / CLI) omit Origin; browsers always send Origin.
   if (!origin) return true
   if (siteOrigin && origin === siteOrigin) return true
   try {
     const parsed = new URL(origin)
-    return parsed.host === req.headers.host
+    const proto = secure ? 'https:' : 'http:'
+    return req.headers.host !== undefined && parsed.protocol === proto && parsed.host === req.headers.host
   } catch {
     return false
   }
 }
 
-function clientIpOf(req: IncomingMessage): string {
+function clientIpOf(req: IncomingMessage, trustProxy: boolean): string {
+  if (trustProxy) {
+    const fwd = req.headers['x-forwarded-for']
+    const first = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(',')[0]?.trim()
+    if (first) return first
+  }
   return req.socket.remoteAddress ?? 'unknown'
+}
+
+function readCookieValue(header: string | undefined, name: string): string | undefined {
+  if (!header) return undefined
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=')
+    if (eq < 0) continue
+    if (part.slice(0, eq).trim() === name) {
+      try {
+        return decodeURIComponent(part.slice(eq + 1).trim())
+      } catch {
+        return undefined
+      }
+    }
+  }
+  return undefined
 }
 
 function encodeSyncStep1(doc: Y.Doc): Uint8Array {
@@ -162,6 +184,8 @@ export function createCollabHub({
   shares,
   site,
   basePath = '',
+  secure = false,
+  trustProxy = false,
   onError,
 }: {
   db: Database
@@ -169,29 +193,36 @@ export function createCollabHub({
   shares: ShareRepository
   site?: string
   basePath?: string
+  secure?: boolean
+  trustProxy?: boolean
   onError?: (err: unknown, message: string) => void
 }): CollabHub {
   const siteOrigin = site ? new URL(site).origin : undefined
+  const { shareUnlock: SHARE_UNLOCK_COOKIE } = cookieNames(secure)
 
   interface Room {
     docId: string
+    epoch: number
     doc: Y.Doc
     awareness: awarenessProtocol.Awareness
     clients: Map<WebSocket, { controlledIds: Set<number>; auth: ClientAuth; ip: string }>
     ownerByClientId: Map<number, WebSocket>
     dirty: boolean
     revision: number
-    persisting: boolean
+    persistInFlight: Promise<void> | null
     approxBytes: number
     saveTimer: ReturnType<typeof setTimeout> | null
     idleTimer: ReturnType<typeof setTimeout> | null
     destroyed: boolean
+    armIdleTimer(): void
     persistNow(): Promise<void>
+    drainAndPersist(): Promise<void>
     destroy(closeCode?: number, reason?: string): void
   }
 
   const rooms = new Map<string, Room>()
   const loadingRooms = new Map<string, Promise<Room>>()
+  const roomEvictGen = new Map<string, number>()
   const connectionsByIp = new Map<string, number>()
   const socketMeta = new WeakMap<WebSocket, { alive: boolean; invalidFrames: number; windowStart: number; framesInWindow: number }>()
   let totalConnections = 0
@@ -216,10 +247,6 @@ export function createCollabHub({
   async function loadOrCreateRoom(docId: string): Promise<Room> {
     const existing = rooms.get(docId)
     if (existing && !existing.destroyed) {
-      if (existing.idleTimer) {
-        clearTimeout(existing.idleTimer)
-        existing.idleTimer = null
-      }
       return existing
     }
     const inflight = loadingRooms.get(docId)
@@ -229,14 +256,16 @@ export function createCollabHub({
       throw new Error('MAX_ROOMS_REACHED')
     }
 
+    const startGen = roomEvictGen.get(docId) ?? 0
     const promise = (async (): Promise<Room> => {
-      const { rows: [row] } = await db.query<{ yjsState: Buffer | null }>(
-        'SELECT yjs_state AS "yjsState" FROM documents WHERE id = $1 AND trashed_at IS NULL',
+      const { rows: [row] } = await db.query<{ yjsState: Buffer | null; yjsEpoch: number }>(
+        'SELECT yjs_state AS "yjsState", yjs_epoch AS "yjsEpoch" FROM documents WHERE id = $1 AND trashed_at IS NULL',
         [docId],
       )
+      if (!row) throw new Error('ROOM_DOC_MISSING')
       const doc = new Y.Doc({ gc: true })
       let initialBytes = 0
-      if (row?.yjsState && row.yjsState.byteLength > 0) {
+      if (row.yjsState && row.yjsState.byteLength > 0) {
         try {
           Y.applyUpdate(doc, new Uint8Array(row.yjsState))
           initialBytes = row.yjsState.byteLength
@@ -263,40 +292,70 @@ export function createCollabHub({
 
       const room: Room = {
         docId,
+        epoch: row.yjsEpoch,
         doc,
         awareness,
         clients: new Map(),
         ownerByClientId: new Map(),
         dirty: false,
         revision: 0,
-        persisting: false,
+        persistInFlight: null,
         approxBytes: initialBytes,
         saveTimer: null,
         idleTimer: null,
         destroyed: false,
-        async persistNow() {
-          if (!room.dirty || room.destroyed || room.persisting) return
-          room.persisting = true
+        armIdleTimer() {
+          if (room.idleTimer || room.destroyed || room.clients.size > 0) return
+          room.idleTimer = setTimeout(() => {
+            room.idleTimer = null
+            if (room.clients.size === 0 && !room.destroyed) room.destroy()
+          }, IDLE_TTL_MS)
+          room.idleTimer.unref?.()
+        },
+        persistNow() {
+          if (!room.dirty || room.destroyed) return Promise.resolve()
+          if (room.persistInFlight) return room.persistInFlight
           const snapshotRev = room.revision
           const encoded = Buffer.from(Y.encodeStateAsUpdate(room.doc))
           room.approxBytes = encoded.byteLength
-          try {
-            await db.query('UPDATE documents SET yjs_state = $2 WHERE id = $1 AND trashed_at IS NULL', [docId, encoded])
-            if (room.revision === snapshotRev) {
-              room.dirty = false
-            } else if (!room.destroyed) {
-              scheduleRetry()
+          const work = (async () => {
+            try {
+              const { rowCount } = await db.query(
+                'UPDATE documents SET yjs_state = $2 WHERE id = $1 AND trashed_at IS NULL AND yjs_epoch = $3',
+                [docId, encoded, room.epoch],
+              )
+              if (rowCount === 0) {
+                // Document was restored, overwritten via API, or trashed concurrently: evict stale room without overwriting.
+                room.dirty = false
+                room.destroy(4001, 'Document updated — resyncing')
+                return
+              }
+              if (room.revision === snapshotRev) {
+                room.dirty = false
+              } else if (!room.destroyed) {
+                scheduleRetry()
+              }
+            } catch (err) {
+              onError?.(err, `Failed to persist Yjs state for document ${docId}`)
+              if (!room.destroyed) scheduleRetry()
+            } finally {
+              room.persistInFlight = null
             }
-          } catch (err) {
-            onError?.(err, `Failed to persist Yjs state for document ${docId}`)
-            if (!room.destroyed) scheduleRetry()
-          } finally {
-            room.persisting = false
+          })()
+          room.persistInFlight = work
+          return work
+        },
+        async drainAndPersist() {
+          if (room.saveTimer) {
+            clearTimeout(room.saveTimer)
+            room.saveTimer = null
           }
+          if (room.persistInFlight) await room.persistInFlight
+          if (room.dirty && !room.destroyed) await room.persistNow()
         },
         destroy(closeCode = 1001, reason = 'Room closed') {
           if (room.destroyed) return
-          const shouldPersist = room.dirty
+          const shouldPersist = room.dirty && closeCode !== 4001 && !closing
           room.destroyed = true
           if (room.saveTimer) clearTimeout(room.saveTimer)
           if (room.idleTimer) clearTimeout(room.idleTimer)
@@ -304,10 +363,13 @@ export function createCollabHub({
           room.idleTimer = null
           doc.off('update', onDocUpdate)
           awareness.off('update', onAwarenessUpdate)
-          if (shouldPersist && closeCode !== 4001) {
+          if (shouldPersist) {
             const encoded = Buffer.from(Y.encodeStateAsUpdate(room.doc))
             void db
-              .query('UPDATE documents SET yjs_state = $2 WHERE id = $1 AND trashed_at IS NULL', [docId, encoded])
+              .query(
+                'UPDATE documents SET yjs_state = $2 WHERE id = $1 AND trashed_at IS NULL AND yjs_epoch = $3',
+                [docId, encoded, room.epoch],
+              )
               .catch(err => onError?.(err, `Failed final Yjs persist for document ${docId}`))
           }
           for (const [ws, entry] of [...room.clients.entries()]) {
@@ -319,7 +381,7 @@ export function createCollabHub({
           room.ownerByClientId.clear()
           awareness.destroy()
           doc.destroy()
-          rooms.delete(docId)
+          if (rooms.get(docId) === room) rooms.delete(docId)
         },
       }
 
@@ -375,7 +437,16 @@ export function createCollabHub({
 
       doc.on('update', onDocUpdate)
       awareness.on('update', onAwarenessUpdate)
+
+      // If an eviction happened while this room was loading pre-bump DB state, discard and reject cleanly.
+      if (closing || (roomEvictGen.get(docId) ?? 0) !== startGen) {
+        room.destroy(4001, 'Document updated — resyncing')
+        throw new Error('ROOM_EVICTED_DURING_LOAD')
+      }
+
       rooms.set(docId, room)
+      // Always arm idle cleanup immediately so abandoned upgrades never pin a 0-client room in RAM.
+      room.armIdleTimer()
       return room
     })()
 
@@ -387,12 +458,18 @@ export function createCollabHub({
     }
   }
 
-  async function authorizeUpgrade(docId: string, req: IncomingMessage, query: URLSearchParams): Promise<ClientAuth | null> {
+  async function authorizeUpgrade(docId: string, req: IncomingMessage, query: URLSearchParams, clientIp: string): Promise<ClientAuth | null> {
     const caller = await authn.callerFromCookieHeader(req.headers.cookie)
     const userId = caller?.user.id ?? null
     const shareToken = query.get('shareToken') ?? undefined
     const sharePassword = query.get('sharePassword') ?? undefined
-    const share = await shares.resolveOptional(shareToken, { signedIn: userId !== null, password: sharePassword })
+    const unlockCookie = readCookieValue(req.headers.cookie, SHARE_UNLOCK_COOKIE)
+    const share = await shares.resolveOptional(shareToken, {
+      signedIn: userId !== null,
+      password: sharePassword,
+      unlockCookie,
+      clientIp,
+    })
 
     const { rows: [doc] } = await db.query<{ id: string; spaceId: string; orgNodeId: string | null; ownerId: string }>(
       `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
@@ -440,7 +517,7 @@ export function createCollabHub({
     ws.on('pong', () => { meta.alive = true })
 
     ws.on('message', (rawData, isBinary) => {
-      if (ws.readyState !== WebSocket.OPEN) return
+      if (ws.readyState !== WebSocket.OPEN || closing || room.destroyed) return
       meta.alive = true
 
       // Per-socket frame rate guard
@@ -544,11 +621,7 @@ export function createCollabHub({
       }
       if (room.clients.size === 0 && !room.destroyed) {
         void room.persistNow()
-        room.idleTimer = setTimeout(() => {
-          room.idleTimer = null
-          if (room.clients.size === 0 && !room.destroyed) room.destroy()
-        }, IDLE_TTL_MS)
-        room.idleTimer.unref?.()
+        room.armIdleTimer()
       }
     }
 
@@ -586,25 +659,33 @@ export function createCollabHub({
           abortUpgrade(socket, 503, 'Service Unavailable')
           return
         }
-        if (!isOriginAllowed(req, siteOrigin)) {
+        if (!isOriginAllowed(req, siteOrigin, secure)) {
           abortUpgrade(socket, 403, 'Forbidden Origin')
           return
         }
-        const ip = clientIpOf(req)
+        const ip = clientIpOf(req, trustProxy)
         if (totalConnections >= MAX_TOTAL_CONNECTIONS || (connectionsByIp.get(ip) ?? 0) >= MAX_CONNECTIONS_PER_IP) {
           abortUpgrade(socket, 503, 'Too Many Connections')
           return
         }
+        const rawEpoch = parsed.query.get('epoch')
+        const clientEpoch = rawEpoch !== null && /^\d+$/.test(rawEpoch) ? Number(rawEpoch) : null
 
-        void authorizeUpgrade(parsed.docId, req, parsed.query)
+        void authorizeUpgrade(parsed.docId, req, parsed.query, ip)
           .then(async auth => {
+            if (socket.destroyed || closing) return
             if (!auth) {
               abortUpgrade(socket, 403, 'Forbidden')
               return
             }
             const room = await loadOrCreateRoom(parsed.docId)
-            if (room.clients.size >= MAX_CLIENTS_PER_ROOM) {
-              abortUpgrade(socket, 503, 'Room Full')
+            if (socket.destroyed || closing) return
+            if (
+              totalConnections >= MAX_TOTAL_CONNECTIONS
+              || (connectionsByIp.get(ip) ?? 0) >= MAX_CONNECTIONS_PER_IP
+              || room.clients.size >= MAX_CLIENTS_PER_ROOM
+            ) {
+              abortUpgrade(socket, 503, 'Too Many Connections')
               return
             }
             wss.handleUpgrade(req, socket, head, ws => {
@@ -612,12 +693,29 @@ export function createCollabHub({
                 ws.close(1013, 'Server closing')
                 return
               }
+              if (clientEpoch !== null && clientEpoch !== room.epoch) {
+                ws.close(4001, 'Stale document epoch — resyncing')
+                return
+              }
+              if (
+                totalConnections >= MAX_TOTAL_CONNECTIONS
+                || (connectionsByIp.get(ip) ?? 0) >= MAX_CONNECTIONS_PER_IP
+                || room.clients.size >= MAX_CLIENTS_PER_ROOM
+              ) {
+                ws.close(1013, 'Server busy')
+                return
+              }
               handleConnection(ws, room, auth, ip)
             })
           })
           .catch(err => {
+            if (socket.destroyed) return
             if (err instanceof Error && err.message === 'MAX_ROOMS_REACHED') {
               abortUpgrade(socket, 503, 'Too Many Active Rooms')
+              return
+            }
+            if (err instanceof Error && (err.message === 'ROOM_DOC_MISSING' || err.message === 'ROOM_EVICTED_DURING_LOAD')) {
+              abortUpgrade(socket, 409, 'Document Resync Required')
               return
             }
             onError?.(err, 'Collab WebSocket upgrade failed')
@@ -627,6 +725,7 @@ export function createCollabHub({
     },
 
     evictRoom(docId, reason = 'Document updated — resyncing') {
+      roomEvictGen.set(docId, (roomEvictGen.get(docId) ?? 0) + 1)
       const room = rooms.get(docId)
       if (room) room.destroy(4001, reason)
     },
@@ -658,7 +757,7 @@ export function createCollabHub({
     async close() {
       closing = true
       clearInterval(heartbeat)
-      await Promise.all([...rooms.values()].map(room => room.persistNow()))
+      await Promise.all([...rooms.values()].map(room => room.drainAndPersist()))
       for (const room of [...rooms.values()]) room.destroy(1001, 'Server shutting down')
       await new Promise<void>(resolve => wss.close(() => resolve()))
     },

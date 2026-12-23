@@ -43,6 +43,39 @@ export function createVersionRepository(
     return doc
   }
 
+  async function loadVersionRow(documentId: string, versionId: string): Promise<DocumentVersionDetail> {
+    const { rows: [r] } = await db.query<{
+      id: string
+      documentId: string
+      versionNumber: number
+      title: string
+      markdown: string
+      label: string | null
+      description: string | null
+      isNamed: boolean
+      changeSummary: string | null
+      wordCount: number
+      createdBy: string | null
+      createdByName: string | null
+      createdAt: Date
+    }>(
+      `SELECT v.id, v.document_id AS "documentId", v.version_number AS "versionNumber",
+              v.title, v.markdown, v.label, v.description, v.is_named AS "isNamed",
+              v.change_summary AS "changeSummary", v.word_count AS "wordCount",
+              v.created_by AS "createdBy", u.name AS "createdByName", v.created_at AS "createdAt"
+         FROM document_versions v
+         LEFT JOIN users u ON u.id = v.created_by
+        WHERE v.id = $1 AND v.document_id = $2`,
+      [versionId, documentId],
+    )
+    if (!r) throw new ApiProblem('versionNotFound')
+    return {
+      ...r,
+      createdByName: r.createdByName ?? 'System',
+      createdAt: r.createdAt.toISOString(),
+    }
+  }
+
   return {
     async list(userId, documentId, share = null) {
       const doc = await loadDoc(documentId)
@@ -84,36 +117,7 @@ export function createVersionRepository(
       const doc = await loadDoc(documentId)
       const reader = withShareGrant(await loadReader(db, userId), share, doc)
       authorize(reader, 'doc.read', onDocument(doc), { ownerId: doc.ownerId })
-      const { rows: [r] } = await db.query<{
-        id: string
-        documentId: string
-        versionNumber: number
-        title: string
-        markdown: string
-        label: string | null
-        description: string | null
-        isNamed: boolean
-        changeSummary: string | null
-        wordCount: number
-        createdBy: string | null
-        createdByName: string | null
-        createdAt: Date
-      }>(
-        `SELECT v.id, v.document_id AS "documentId", v.version_number AS "versionNumber",
-                v.title, v.markdown, v.label, v.description, v.is_named AS "isNamed",
-                v.change_summary AS "changeSummary", v.word_count AS "wordCount",
-                v.created_by AS "createdBy", u.name AS "createdByName", v.created_at AS "createdAt"
-           FROM document_versions v
-           LEFT JOIN users u ON u.id = v.created_by
-          WHERE v.id = $1 AND v.document_id = $2`,
-        [versionId, documentId],
-      )
-      if (!r) throw new ApiProblem('versionNotFound')
-      return {
-        ...r,
-        createdByName: r.createdByName ?? 'System',
-        createdAt: r.createdAt.toISOString(),
-      }
+      return loadVersionRow(documentId, versionId)
     },
 
     async createNamed(userId, documentId, input) {
@@ -188,31 +192,47 @@ export function createVersionRepository(
       const reader = withShareGrant(await loadReader(db, userId), share, doc)
       authorize(reader, 'doc.read', onDocument(doc), { ownerId: doc.ownerId })
 
-      const fromVer = fromId ? await this.get(userId, documentId, fromId, share) : null
-      const toVer = toId ? await this.get(userId, documentId, toId, share) : null
+      const [fromVer, toVer] = await Promise.all([
+        fromId ? loadVersionRow(documentId, fromId) : Promise.resolve(null),
+        toId ? loadVersionRow(documentId, toId) : Promise.resolve(null),
+      ])
 
       const oldText = fromVer?.markdown ?? ''
       const newText = toVer ? toVer.markdown : doc.markdown
 
-      const parts = diffLines(oldText, newText)
+      // Cap Myers edit distance so huge dissimilar docs cannot freeze the Node.js event loop.
+      const parts = diffLines(oldText, newText, { maxEditLength: 20_000 })
       const lines: VersionDiffLine[] = []
       let oldLine = 1
       let newLine = 1
       let additions = 0
       let deletions = 0
 
-      for (const part of parts) {
-        const rawLines = part.value.replace(/\r\n/g, '\n').split('\n')
-        if (rawLines.at(-1) === '') rawLines.pop()
-        for (const content of rawLines) {
-          if (part.added) {
-            additions += 1
-            lines.push({ type: 'added', content, oldLine: null, newLine: newLine++ })
-          } else if (part.removed) {
-            deletions += 1
-            lines.push({ type: 'removed', content, oldLine: oldLine++, newLine: null })
-          } else {
-            lines.push({ type: 'context', content, oldLine: oldLine++, newLine: newLine++ })
+      if (!parts) {
+        const oldLines = oldText ? oldText.replace(/\r\n/g, '\n').split('\n') : []
+        const newLines = newText ? newText.replace(/\r\n/g, '\n').split('\n') : []
+        deletions = oldLines.length
+        additions = newLines.length
+        lines.push({
+          type: 'context',
+          content: `[Diff too large to compute line-by-line (${oldLines.length} old lines vs ${newLines.length} new lines)]`,
+          oldLine: null,
+          newLine: null,
+        })
+      } else {
+        for (const part of parts) {
+          const rawLines = part.value.replace(/\r\n/g, '\n').split('\n')
+          if (rawLines.at(-1) === '') rawLines.pop()
+          for (const content of rawLines) {
+            if (part.added) {
+              additions += 1
+              lines.push({ type: 'added', content, oldLine: null, newLine: newLine++ })
+            } else if (part.removed) {
+              deletions += 1
+              lines.push({ type: 'removed', content, oldLine: oldLine++, newLine: null })
+            } else {
+              lines.push({ type: 'context', content, oldLine: oldLine++, newLine: newLine++ })
+            }
           }
         }
       }

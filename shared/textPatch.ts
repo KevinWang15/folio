@@ -154,11 +154,14 @@ export function applyPatch(text: string, patch: string): PatchResult {
     let from = 0
     let anchor: number | null = null
     if (hunk.anchor !== null) {
-      const found = seek(lines, [{ text: hunk.anchor }], 0)?.at ?? within(lines, hunk.anchor)
+      const exactAnchor = seek(lines, [{ text: hunk.anchor }], 0)
+      const found = exactAnchor
+        ? (exactAnchor.many ? 'many' : exactAnchor.at)
+        : within(lines, hunk.anchor)
       if (typeof found !== 'number') {
         const near = nearest(lines, hunk.anchor)
         const why = found === 'many'
-          ? 'is part of more than one line: give the whole line'
+          ? 'matches more than one line: give a more specific anchor or context'
           : 'is not a line of the text (give a complete line such as a heading)'
         return {
           ok: false,
@@ -199,7 +202,7 @@ export function applyPatch(text: string, patch: string): PatchResult {
     }
 
     let found = seek(lines, oldOf(ops), start(ops))
-    if (!found && ops.at(-1)?.kind === ' ' && ops.at(-1)!.text === '') {
+    if (!found && ops.at(-1)?.kind === ' ' && ops.at(-1)!.text === '' && oldOf(ops.slice(0, -1)).length > 0) {
       ops = ops.slice(0, -1)
       found = seek(lines, oldOf(ops), start(ops))
     }
@@ -220,10 +223,12 @@ export function applyPatch(text: string, patch: string): PatchResult {
         error: `${which}: context/removed lines (${quote(texts)}) were not found${anchor === null ? '' : ' after @@ anchor'}.${near === null ? '' : ` Text near there:\n${excerpt(lines, near)}`}`,
       }
     }
-    if (found.many && anchor === null) {
+    if (found.many) {
       return {
         ok: false,
-        error: `${which}: lines (${quote(texts)}) occur more than once; add an @@ heading anchor.`,
+        error: anchor === null
+          ? `${which}: lines (${quote(texts)}) occur more than once; add an @@ heading anchor.`
+          : `${which}: lines (${quote(texts)}) occur more than once after the @@ anchor; include more surrounding context lines.`,
       }
     }
     const insert: string[] = []

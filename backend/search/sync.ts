@@ -36,12 +36,12 @@ export function createIndexSync(
 ): IndexSync {
   let queue = Promise.resolve()
 
-  const enqueue = (work: () => Promise<void>) => {
+  const enqueue = (work: () => Promise<void>, rethrow = false) => {
     const run = queue.then(work)
     queue = run.catch((error: unknown) => {
       log.warn(error, 'Search index synchronization failed; next update or reindex will reconcile')
     })
-    return queue
+    return rethrow ? run : queue
   }
 
   return {
@@ -128,6 +128,6 @@ export function createIndexSync(
           comments: allComments,
           orgs: orgsForIndex(tree),
         })
-      }),
+      }, true),
   }
 }

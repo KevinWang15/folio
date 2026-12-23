@@ -23,6 +23,7 @@ import {
 } from '#shared/ai.ts'
 import type { Access } from '../access/access.ts'
 import { authorize } from '../access/authorize.ts'
+import { actorFromRequest, writeAudit } from '../audit.ts'
 import type { Authentication } from '../auth/authentication.ts'
 import type { AiGatewayConfig } from '../config.ts'
 import type { Database } from '../db.ts'
@@ -92,11 +93,18 @@ function validateBrowserEndpointUrl(raw: string): string {
   } catch {
     throw new ApiProblem('invalidInput', { detail: 'AI base URL must be a valid URL.' })
   }
+  if (parsed.username || parsed.password) {
+    throw new ApiProblem('invalidInput', { detail: 'AI base URL must not contain embedded credentials.' })
+  }
   const localHosts = new Set(['localhost', '127.0.0.1', '[::1]'])
   if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && localHosts.has(parsed.hostname))) {
     throw new ApiProblem('invalidInput', { detail: 'AI base URL must use https: (or http: for localhost).' })
   }
-  return parsed.href.replace(/\/+$/, '')
+  const normalized = parsed.href.replace(/\/+$/, '')
+  if (normalized.length > AI_KEY_BASE_URL_MAX) {
+    throw new ApiProblem('invalidInput', { detail: `AI base URL exceeds ${AI_KEY_BASE_URL_MAX} characters.` })
+  }
+  return normalized
 }
 
 /**
@@ -137,7 +145,11 @@ export function aiRoutes(
 
   app.get(AI_KEYS_PATH, async (request, reply): Promise<AiKeyResponse> => {
     reply.header('Cache-Control', 'no-store')
-    const user = await authn.require(request, 'ai:read')
+    const caller = await authn.requireSession(request)
+    if (caller.impersonator) {
+      throw new ApiProblem('forbidden', { detail: 'Cannot access AI keys while impersonating another user.' })
+    }
+    const user = caller.user
     authorize(await access.reader(user.id), 'ai.use')
     const { rows: [row] } = await db.query<{
       providerId: string
@@ -172,7 +184,11 @@ export function aiRoutes(
     { schema: { body: saveAiKeyBody } },
     async (request, reply): Promise<StoredAiKey> => {
       reply.header('Cache-Control', 'no-store')
-      const user = await authn.require(request, 'ai:write')
+      const caller = await authn.requireSession(request)
+      if (caller.impersonator) {
+        throw new ApiProblem('forbidden', { detail: 'Cannot modify AI keys while impersonating another user.' })
+      }
+      const user = caller.user
       authorize(await access.reader(user.id), 'ai.use')
       const baseUrl = validateBrowserEndpointUrl(request.body.baseUrl)
       const providerId = request.body.providerId.trim()
@@ -190,6 +206,12 @@ export function aiRoutes(
          RETURNING created_at AS "createdAt", updated_at AS "updatedAt"`,
         [user.id, providerId, baseUrl, apiKey, model],
       )
+      await writeAudit(db, actorFromRequest(request, user.id), {
+        action: 'ai.key_save',
+        targetType: 'UserAiKey',
+        targetId: user.id,
+        after: { providerId, baseUrl, model },
+      })
       request.log.info({ user: user.id, providerId, model }, 'Saved browser-direct AI key')
       return {
         providerId,
@@ -207,7 +229,11 @@ export function aiRoutes(
     { schema: { body: updateAiKeyModelBody } },
     async (request, reply): Promise<StoredAiKey> => {
       reply.header('Cache-Control', 'no-store')
-      const user = await authn.require(request, 'ai:write')
+      const caller = await authn.requireSession(request)
+      if (caller.impersonator) {
+        throw new ApiProblem('forbidden', { detail: 'Cannot modify AI keys while impersonating another user.' })
+      }
+      const user = caller.user
       authorize(await access.reader(user.id), 'ai.use')
       const nextModel = request.body.model === null ? null : request.body.model.trim()
       const { rows: [row] } = await db.query<{
@@ -226,6 +252,12 @@ export function aiRoutes(
         [user.id, nextModel],
       )
       if (!row) throw new ApiProblem('notFound', { detail: 'No stored AI key found.' })
+      await writeAudit(db, actorFromRequest(request, user.id), {
+        action: 'ai.key_save',
+        targetType: 'UserAiKey',
+        targetId: user.id,
+        after: { providerId: row.providerId, model: row.model },
+      })
       return {
         providerId: row.providerId,
         baseUrl: row.baseUrl,
@@ -239,9 +271,18 @@ export function aiRoutes(
 
   app.delete(AI_KEYS_PATH, async (request, reply) => {
     reply.header('Cache-Control', 'no-store')
-    const user = await authn.require(request, 'ai:write')
+    const caller = await authn.requireSession(request)
+    if (caller.impersonator) {
+      throw new ApiProblem('forbidden', { detail: 'Cannot modify AI keys while impersonating another user.' })
+    }
+    const user = caller.user
     authorize(await access.reader(user.id), 'ai.use')
     await db.query('DELETE FROM user_ai_keys WHERE user_id = $1', [user.id])
+    await writeAudit(db, actorFromRequest(request, user.id), {
+      action: 'ai.key_delete',
+      targetType: 'UserAiKey',
+      targetId: user.id,
+    })
     request.log.info({ user: user.id }, 'Removed stored AI key')
     return reply.status(204).send()
   })

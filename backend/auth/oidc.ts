@@ -126,13 +126,14 @@ export function createOidcSignIn(
       const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
       const tenantId = tid && UUID_RE.test(tid) ? tid : deterministicUuid('folio/oidc/issuer', issuer.href)
       const objectId = oid && UUID_RE.test(oid) ? oid : deterministicUuid('folio/oidc/subject', issuer.href, sub)
+      const verifiedEmail = claims.email_verified === false ? null : optionalClaim(claims, 'email')
       const username =
         optionalClaim(claims, 'preferred_username')
         ?? optionalClaim(claims, 'upn')
-        ?? optionalClaim(claims, 'email')
+        ?? verifiedEmail
         ?? optionalClaim(claims, 'unique_name')?.split('\\').at(-1)?.trim()
         ?? sub
-      const email = optionalClaim(claims, 'email') ?? (username.includes('@') ? username : null)
+      const email = verifiedEmail ?? (username.includes('@') ? username : null)
       const givenClaim = optionalClaim(claims, 'given_name')
       const familyClaim = optionalClaim(claims, 'family_name')
       const claimedName =

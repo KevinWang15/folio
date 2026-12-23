@@ -1,9 +1,11 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { AUDIT_PATH, type AuditEntryView, type AuditLogResponse } from '#shared/audit.ts'
+import { isUuid } from '#shared/ids.ts'
 import type { Client, Database } from './db.ts'
 import type { Access } from './access/access.ts'
 import { authorize } from './access/authorize.ts'
 import type { Authentication } from './auth/authentication.ts'
+import { ApiProblem } from './errors.ts'
 
 export interface AuditActor {
   type: 'user' | 'system' | 'anonymous'
@@ -39,6 +41,7 @@ export const AUDIT_ACTIONS = {
   space: ['create', 'update', 'delete'],
   document: ['create', 'update', 'move', 'trash', 'restore', 'purge', 'version_restore', 'share_create', 'share_revoke'],
   settings: ['update'],
+  ai: ['key_save', 'key_delete'],
 } as const
 
 type Areas = typeof AUDIT_ACTIONS
@@ -115,11 +118,13 @@ export function auditRoutes(
         where.push(`a.action LIKE $${params.length} ESCAPE '\\'`)
       }
       if (request.query.cursor) {
-        const [ts, id] = request.query.cursor.split('|')
-        if (ts && id) {
-          params.push(ts, id)
-          where.push(`(a.created_at, a.id) < ($${params.length - 1}::timestamptz, $${params.length}::uuid)`)
+        const parts = request.query.cursor.split('|')
+        const [ts, id] = parts
+        if (parts.length !== 2 || !ts || !id || !Number.isFinite(Date.parse(ts)) || !isUuid(id)) {
+          throw new ApiProblem('invalidInput', { detail: 'Invalid audit cursor.' })
         }
+        params.push(ts, id)
+        where.push(`(a.created_at, a.id) < ($${params.length - 1}::timestamptz, $${params.length}::uuid)`)
       }
 
       params.push(limit + 1)

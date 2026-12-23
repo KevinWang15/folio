@@ -5,12 +5,7 @@ export interface DocumentHeading {
   line: number
 }
 
-/**
- * Strips Markdown syntax into clean plain text suitable for search indexing,
- * excerpts, and word counting.
- */
-export function markdownText(source: string): string {
-  if (!source) return ''
+function stripInlineMarkdown(source: string): string {
   return source
     .replace(/```[^\n]*\n([\s\S]*?)```/g, ' $1 ')
     .replace(/`([^`]+)`/g, '$1')
@@ -22,11 +17,35 @@ export function markdownText(source: string): string {
     .replace(/^[-*+]\s+\[[ xX]\]\s+/gm, '')
     .replace(/^[-*+]\s+/gm, '')
     .replace(/^\d+\.\s+/gm, '')
-    .replace(/(\*\*|__|\*|_|~~)/g, '')
+    // Preserve intra-word underscores in snake_case identifiers (e.g. `DATABASE_URL`, `yjs_state`)
+    .replace(/(\*\*|\*|~~)/g, '')
+    .replace(/(?<![\p{L}\p{N}])(__?)(.+?)\1(?![\p{L}\p{N}])/gu, '$2')
     .replace(/^\|?[-:\s|]+\|?$/gm, ' ')
     .replace(/\|/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
+}
+
+/**
+ * Strips Markdown syntax into clean single-line plain text suitable for search indexing,
+ * excerpts, and word counting.
+ */
+export function markdownText(source: string): string {
+  if (!source) return ''
+  return stripInlineMarkdown(source).replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * Strips Markdown syntax while preserving blank-line paragraph boundaries (`\n\n`)
+ * so semantic chunking splits cleanly along section and paragraph breaks.
+ */
+export function markdownParagraphText(source: string): string {
+  if (!source) return ''
+  return stripInlineMarkdown(source.replace(/\r\n?/g, '\n'))
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .split('\n\n')
+    .map(p => p.replace(/\n+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n\n')
 }
 
 /** Counts words across both Latin words and CJK characters. */
@@ -46,16 +65,28 @@ export function countWords(markdown: string): number {
 export function extractHeadings(markdown: string): DocumentHeading[] {
   const headings: DocumentHeading[] = []
   const lines = markdown.split(/\r?\n/)
-  let inFence = false
+  let fence: { char: '`' | '~'; len: number } | null = null
   const seenSlugs = new Map<string, number>()
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
-    if (/^\s*(`{3,}|~{3,})/.test(line)) {
-      inFence = !inFence
+    if (fence) {
+      const closeMatch = /^\s*(`{3,}|~{3,})\s*$/.exec(line)
+      if (closeMatch && closeMatch[1]![0] === fence.char && closeMatch[1]!.length >= fence.len) {
+        fence = null
+      }
       continue
     }
-    if (inFence) continue
+    const openMatch = /^\s*(`{3,}|~{3,})/.exec(line)
+    if (openMatch) {
+      const marker = openMatch[1]!
+      const ch = marker[0] as '`' | '~'
+      // Per CommonMark, backtick info strings cannot contain backticks.
+      if (ch === '~' || !line.slice(openMatch[0].length).includes('`')) {
+        fence = { char: ch, len: marker.length }
+        continue
+      }
+    }
     const match = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line)
     if (!match) continue
     const level = match[1].length

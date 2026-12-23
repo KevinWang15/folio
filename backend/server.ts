@@ -20,7 +20,6 @@ const { app, collab, accounts, tokens, reindexAll } = await createApp({
   db,
   frontendRoot,
   logger: process.env.NODE_ENV !== 'test',
-  plainHttpOidc: process.env.NODE_ENV !== 'production' && config.auth?.issuer.protocol === 'http:',
 })
 
 // Attach Yjs collaborative WebSocket upgrade handler onto Fastify's HTTP server.

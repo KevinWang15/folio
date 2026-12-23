@@ -65,6 +65,22 @@ try {
       await bindSystemRole(client, { type: 'user', id: ada.id }, grant.role, grant.place)
     }
 
+    // Link dev Mock OIDC identities explicitly so local password + SSO demo users share accounts safely.
+    const DEV_TENANT = '4f011000-0000-4000-8000-000000000001'
+    for (const [userId, oid] of [
+      [ada.id, '4f011000-0000-4000-8000-000000000101'],
+      [linus.id, '4f011000-0000-4000-8000-000000000102'],
+      [mei.id, '4f011000-0000-4000-8000-000000000103'],
+      [sam.id, '4f011000-0000-4000-8000-000000000104'],
+    ] as const) {
+      await client.query(
+        `INSERT INTO user_identities (user_id, provider, tenant_id, object_id)
+         VALUES ($1, 'oidc', $2, $3)
+         ON CONFLICT (provider, tenant_id, object_id) DO NOTHING`,
+        [userId, DEV_TENANT, oid],
+      )
+    }
+
     // 2. Org tree: Company -> Engineering (-> Platform), Product, Operations
     const ensureOrg = async (parentId: string, name: string): Promise<string> => {
       const existing = await client.query<{ id: string }>(

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { DOCS_PATH } from '#shared/documents.ts'
-import type { Authentication } from '../auth/authentication.ts'
+import { cookieNames, type Authentication } from '../auth/authentication.ts'
 import { ApiProblem } from '../errors.ts'
 import { filled, optionalText, uuid } from '../schemas.ts'
 import type { ShareRepository } from '../shares/repository.ts'
@@ -48,22 +48,29 @@ const syncBodySchema = {
 
 export function commentRoutes(
   app: FastifyInstance,
-  { comments, shares, authn }: { comments: CommentRepository; shares: ShareRepository; authn: Authentication },
+  { comments, shares, authn, secure }: { comments: CommentRepository; shares: ShareRepository; authn: Authentication; secure: boolean },
 ) {
+  const { shareUnlock: SHARE_UNLOCK_COOKIE } = cookieNames(secure)
+
   function resolveShareFrom(
-    request: { query?: { shareToken?: string; sharePassword?: string }; headers: Record<string, unknown>; ip: string },
+    request: { query?: { shareToken?: string; sharePassword?: string }; headers: Record<string, unknown>; cookies: Record<string, string | undefined>; ip: string },
     signedIn: boolean,
   ) {
     const shareToken = request.query?.shareToken ?? (request.headers['x-share-token'] as string | undefined)
     const sharePassword = request.query?.sharePassword ?? (request.headers['x-share-password'] as string | undefined)
-    return shares.resolveOptional(shareToken, { signedIn, password: sharePassword, clientIp: request.ip })
+    return shares.resolveOptional(shareToken, {
+      signedIn,
+      password: sharePassword,
+      unlockCookie: request.cookies[SHARE_UNLOCK_COOKIE],
+      clientIp: request.ip,
+    })
   }
 
   app.get<{ Params: { id: string }; Querystring: { shareToken?: string; sharePassword?: string } }>(
     `${DOCS_PATH}/:id/comments`,
     { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
     async request => {
-      const user = await authn.reader(request, 'docs:read')
+      const user = await authn.reader(request, 'comments:read')
       const share = await resolveShareFrom(request, user !== null)
       return { threads: await comments.list(user?.id ?? null, request.params.id, share) }
     },

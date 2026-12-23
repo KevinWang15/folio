@@ -17,35 +17,23 @@ function toWebRequest(request: FastifyRequest, origin: string): Request {
 
 export function mcpRoutes(
   app: FastifyInstance,
-  { site, version, authn }: { site: string; version: string; authn: Authentication },
+  { site, prefix, version, authn }: { site: string; prefix: string; version: string; authn: Authentication },
 ) {
   const { origin } = new URL(site)
-  const prefix = new URL(site).pathname.replace(/\/$/, '')
 
   app.post(MCP_PATH, { bodyLimit: 512 * 1024 }, async (request: FastifyRequest, reply: FastifyReply) => {
-    if (request.headers.origin !== undefined) {
-      let originOk = request.headers.origin === origin
-      if (!originOk) {
-        try {
-          originOk = new URL(request.headers.origin).host === request.headers.host
-        } catch {
-          originOk = false
-        }
-      }
-      if (!originOk) {
-        throw new ApiProblem('badOrigin', { detail: 'Cross-origin MCP requests are not accepted.' })
-      }
-    }
-
     // Require valid authentication at the transport boundary (PAT or session cookie).
+    // CSRF (Origin / Sec-Fetch-Site / Referer) for cookie-authenticated POST /mcp is enforced in app.ts onRequest.
     const caller = await authn.caller(request)
     if (!caller) {
       throw new ApiProblem('signInRequired', { headers: bearerChallenge() })
     }
 
     const { authorization, cookie } = request.headers
+    const ua = request.headers['user-agent']
     const api: ApiCaller = async (method, path, json) => {
       const headers: Record<string, string> = {}
+      if (typeof ua === 'string') headers['user-agent'] = ua
       if (authorization) headers.authorization = authorization
       else if (cookie) {
         headers.cookie = cookie
@@ -54,6 +42,7 @@ export function mcpRoutes(
       const res = await app.inject({
         method,
         url: `${prefix}${path}`,
+        remoteAddress: request.ip,
         headers,
         ...(json && { payload: json }),
       })

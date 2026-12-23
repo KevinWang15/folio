@@ -132,15 +132,22 @@ export function createAccounts(db: Database): Accounts {
       )
     }
 
-    await client.query(
-      `INSERT INTO user_passwords (user_id, login_username, password_hash, updated_at)
-       VALUES ($1, $2, $3, now())
-       ON CONFLICT (user_id) DO UPDATE
-         SET login_username = excluded.login_username,
-             password_hash = excluded.password_hash,
-             updated_at = now()`,
-      [targetId, normalizedLogin, passwordHash],
-    )
+    try {
+      await client.query(
+        `INSERT INTO user_passwords (user_id, login_username, password_hash, updated_at)
+         VALUES ($1, $2, $3, now())
+         ON CONFLICT (user_id) DO UPDATE
+           SET login_username = CASE WHEN $4::boolean THEN excluded.login_username ELSE user_passwords.login_username END,
+               password_hash = excluded.password_hash,
+               updated_at = now()`,
+        [targetId, normalizedLogin, passwordHash, loginUsername !== undefined],
+      )
+    } catch (err: unknown) {
+      if ((err as { code?: string })?.code === '23505') {
+        throw new ApiProblem('duplicateName', { detail: 'This login username is already in use.' })
+      }
+      throw err
+    }
 
     return { id: targetId, created, loginUsername: normalizedLogin }
   }
@@ -180,6 +187,7 @@ export function createAccounts(db: Database): Accounts {
              FROM users u
             WHERE lower(u.username) = lower($1)
               AND NOT EXISTS (SELECT 1 FROM user_identities ui WHERE ui.user_id = u.id AND ui.provider = 'oidc')
+              AND NOT EXISTS (SELECT 1 FROM user_passwords up WHERE up.user_id = u.id)
             ORDER BY u.created_at ASC
             LIMIT 1`,
           [username],
@@ -421,7 +429,9 @@ export function createAccounts(db: Database): Accounts {
         )
         return rowCount ?? 0
       }
-      const { rowCount } = await q.query('DELETE FROM sessions WHERE user_id = $1 OR acting_as = $1', [userId])
+      // Clear acting_as on any admin session impersonating this user without logging the admin out.
+      await q.query('UPDATE sessions SET acting_as = NULL WHERE acting_as = $1', [userId])
+      const { rowCount } = await q.query('DELETE FROM sessions WHERE user_id = $1', [userId])
       return rowCount ?? 0
     },
 

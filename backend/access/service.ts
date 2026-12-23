@@ -10,13 +10,13 @@ import type {
   RoleView,
 } from '#shared/access.ts'
 import {
-  BINDABLE_AT,
   ORG_REACHES,
   parsePermissions,
   roleScope,
   scopeOf,
   type BindingScope,
   type Capability,
+  type CapabilityScope,
   type OrgReach,
 } from '#shared/capabilities.ts'
 import { attachmentUrl } from '#shared/notifications.ts'
@@ -37,6 +37,7 @@ import {
   GLOBAL,
   grantedOrgNodes,
   isFullAdministrator,
+  isPrivilegedAccount,
   onDocument,
   onSpace,
   type Place,
@@ -207,7 +208,12 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     reader: Reader,
     whereSql: string,
     params: unknown[],
-    options: { isInherited?: (row: BindingRow) => boolean; forceNonRemovable?: (row: BindingRow) => boolean } = {},
+    options: {
+      isInherited?: (row: BindingRow) => boolean
+      forceNonRemovable?: (row: BindingRow) => boolean
+      skipReadFilter?: boolean
+      filterRoleScope?: CapabilityScope
+    } = {},
   ): Promise<BindingView[]> {
     const { rows } = await client.query<BindingRow>(
       `SELECT b.id, b.subject,
@@ -234,6 +240,8 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     for (const row of rows) {
       const permissions = storedPermissions(row.permissions)
       if (permissions.length === 0) continue
+      const scopeOfRole = roleScope(permissions) ?? 'global'
+      if (options.filterRoleScope && scopeOfRole !== options.filterRoleScope) continue
 
       let target: Target
       let place: Place
@@ -264,8 +272,10 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         scopeLabel = 'Global'
       }
 
-      const [readCap] = bindingCapability(target, 'read')
-      if (!can(reader.tree, reader.principal, readCap, target, resource)) continue
+      if (!options.skipReadFilter) {
+        const [readCap] = bindingCapability(target, 'read')
+        if (!can(reader.tree, reader.principal, readCap, target, resource)) continue
+      }
 
       const subject: BindingView['subject'] =
         row.subject === 'anyone'
@@ -459,11 +469,16 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
               throw new ApiProblem('missingCapability', { detail: 'Moving an org under a branch with descendants bindings requires org-binding.write on the moved orgs.' })
             }
           }
-          await client.query('UPDATE org_nodes SET parent_id = $2 WHERE id = $1', [id, patch.parentId])
         }
-        if (patch.name !== undefined) {
+        if (patch.parentId !== undefined || patch.name !== undefined) {
           try {
-            await client.query('UPDATE org_nodes SET name = $2 WHERE id = $1', [id, patch.name.trim()])
+            await client.query(
+              `UPDATE org_nodes
+                  SET parent_id = COALESCE($2, parent_id),
+                      name = COALESCE($3, name)
+                WHERE id = $1`,
+              [id, patch.parentId ?? null, patch.name !== undefined ? patch.name.trim() : null],
+            )
           } catch (err: unknown) {
             if ((err as { code?: string })?.code === '23505') throw new ApiProblem('duplicateName')
             throw err
@@ -580,7 +595,8 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     },
 
     async updateRole(actorId, id, input, auditActor) {
-      return withAccessLock(db, async client => {
+      let permissionsChanged = false
+      const updated = await withAccessLock(db, async client => {
         const reader = await loadReader(client, actorId)
         authorize(reader, 'role.write')
         const { rows: [existing] } = await client.query<{
@@ -598,6 +614,10 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         let nextPermissions = currentPerms
         let nextScope = roleScope(currentPerms) ?? 'global'
         if (input.permissions !== undefined) {
+          // Mutating permissions on an already-bound custom role could grant new capabilities everywhere it is bound.
+          if (Number(existing.bindingCount) > 0) {
+            assertAdminAuthority(reader)
+          }
           const parsed = parsePermissions(input.permissions)
           if (!parsed.ok) throw new ApiProblem('invalidInput', { detail: parsed.error })
           if (Number(existing.bindingCount) > 0 && parsed.scope !== nextScope) {
@@ -605,6 +625,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           }
           nextPermissions = parsed.permissions
           nextScope = parsed.scope
+          permissionsChanged = true
         }
 
         const nextName = input.name !== undefined ? input.name.trim() : existing.name
@@ -627,7 +648,6 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           before: { name: existing.name, description: existing.description, permissions: currentPerms },
           after: { name: nextName, description: nextDesc, permissions: nextPermissions },
         })
-        hooks.onAccessChanged?.()
         return {
           id,
           name: nextName,
@@ -638,6 +658,8 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           bindingCount: Number(existing.bindingCount),
         }
       })
+      if (permissionsChanged) hooks.onAccessChanged?.()
+      return updated
     },
 
     async deleteRole(actorId, id, auditActor) {
@@ -921,7 +943,11 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         where.push(`b.subject = 'group' AND b.group_id = $${params.length}`)
       }
       const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''
-      return fetchBindings(db, reader, whereSql, params, { isInherited, forceNonRemovable })
+      const filterRoleScope: CapabilityScope | undefined =
+        filter.targetId && (filter.kind === 'document' || filter.kind === 'space')
+          ? filter.kind
+          : undefined
+      return fetchBindings(db, reader, whereSql, params, { isInherited, forceNonRemovable, filterRoleScope })
     },
 
     async createBinding(actorId, input, auditActor) {
@@ -961,7 +987,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
             targetId: inserted.id,
             after: { subject: input.subject, roleName: role.name, scope: input.scope },
           })
-          const [view] = await fetchBindings(client, await loadReader(client, actorId), 'WHERE b.id = $1', [inserted.id])
+          const [view] = await fetchBindings(client, await loadReader(client, actorId), 'WHERE b.id = $1', [inserted.id], { skipReadFilter: true })
           return view
         } catch (err: unknown) {
           if ((err as { code?: string })?.code === '23505') {
@@ -1067,8 +1093,9 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         const [existing] = await fetchUsers(client, userId)
         if (!existing) throw new ApiProblem('personNotFound')
 
-        // Delegated `user.write` holders cannot reset passwords or modify Full Admin accounts.
-        if (existing.isFullAdmin && (patch.password !== undefined || actorId !== userId)) {
+        // Delegated `user.write` holders cannot reset passwords or modify privileged admin accounts.
+        const targetPrincipal = await loadPrincipal(client, userId)
+        if (isPrivilegedAccount(reader.tree, targetPrincipal) && (patch.password !== undefined || actorId !== userId)) {
           assertAdminAuthority(reader)
         }
         if (patch.orgNodeId !== undefined && !reader.tree.has(patch.orgNodeId)) {
@@ -1116,12 +1143,13 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     },
 
     async removeUserPassword(actorId, userId, auditActor) {
-      return withAccessLock(db, async client => {
+      const updated = await withAccessLock(db, async client => {
         const reader = await loadReader(client, actorId)
         authorize(reader, 'user.write')
         const [existing] = await fetchUsers(client, userId)
         if (!existing) throw new ApiProblem('personNotFound')
-        if (existing.isFullAdmin) assertAdminAuthority(reader)
+        const targetPrincipal = await loadPrincipal(client, userId)
+        if (isPrivilegedAccount(reader.tree, targetPrincipal)) assertAdminAuthority(reader)
         if (actorId === userId && !existing.hasOidc) {
           throw new ApiProblem('conflict', { detail: 'You cannot remove your only sign-in method.' })
         }
@@ -1135,6 +1163,8 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         const [next] = await fetchUsers(client, userId)
         return next
       })
+      hooks.onAccessChanged?.(userId)
+      return updated
     },
 
     async revokeUserSessions(actorId, userId, auditActor) {
@@ -1143,7 +1173,8 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         authorize(reader, 'user.write')
         const [existing] = await fetchUsers(client, userId)
         if (!existing) throw new ApiProblem('personNotFound')
-        if (existing.isFullAdmin && actorId !== userId) assertAdminAuthority(reader)
+        const targetPrincipal = await loadPrincipal(client, userId)
+        if (isPrivilegedAccount(reader.tree, targetPrincipal) && actorId !== userId) assertAdminAuthority(reader)
         const count = await accounts.revokeUserSessions(userId, { client })
         await writeAudit(client, actorOf(actorId, auditActor), {
           action: 'user.sessions_revoke',
@@ -1166,7 +1197,8 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         }
         const [existing] = await fetchUsers(client, userId)
         if (!existing) throw new ApiProblem('personNotFound')
-        if (existing.isFullAdmin) assertAdminAuthority(reader)
+        const targetPrincipal = await loadPrincipal(client, userId)
+        if (isPrivilegedAccount(reader.tree, targetPrincipal)) assertAdminAuthority(reader)
         try {
           await client.query('DELETE FROM users WHERE id = $1', [userId])
         } catch (err: unknown) {
@@ -1290,19 +1322,11 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
 
     async explainAccess(actorId, { userId, capability, kind, targetId }) {
       const capScope = scopeOf(capability)
-      if (!(BINDABLE_AT[capScope] as readonly string[]).includes(kind)) {
-        // Note: `capability` on a narrower target is valid if the capability's own scope matches `kind`
-        // (e.g. doc.write evaluated at kind='document', space.read evaluated at kind='space').
-        if (capScope !== kind) {
-          throw new ApiProblem('invalidInput', { detail: `Capability "${capability}" (${capScope}) cannot be evaluated on target kind "${kind}".` })
-        }
+      if (capScope !== kind) {
+        throw new ApiProblem('invalidInput', { detail: `Capability "${capability}" (${capScope}) cannot be evaluated on target kind "${kind}".` })
       }
 
       const actorReader = await loadReader(db, actorId)
-      if (userId) {
-        const { rows: [exists] } = await db.query<{ id: string }>('SELECT id FROM users WHERE id = $1', [userId])
-        if (!exists) throw new ApiProblem('personNotFound')
-      }
 
       let target: Target = GLOBAL
       let resource: ResourceContext | undefined
@@ -1360,10 +1384,17 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         authorize(actorReader, readCap, readTarget)
       }
 
+      if (userId) {
+        const { rows: [exists] } = await db.query<{ id: string }>('SELECT id FROM users WHERE id = $1', [userId])
+        if (!exists) throw new ApiProblem('personNotFound')
+      }
+
       const subjectPrincipal = await loadPrincipal(db, userId)
       const explained = explainBindings(actorReader.tree, subjectPrincipal, capability, target)
       const hasUnconditional = explained.some(item => item.conditions.length === 0)
-      const allowed = explained.length > 0
+      const allowed = resource !== undefined || subjectPrincipal.userId === null
+        ? can(actorReader.tree, subjectPrincipal, capability, target, resource)
+        : explained.length > 0
       const visible = explained.filter(({ binding }) => {
         const placeTarget: Target =
           binding.place.kind === 'global'
