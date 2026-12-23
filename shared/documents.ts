@@ -90,6 +90,8 @@ export interface SaveDocumentContentRequest {
   title?: string
   changeSummary?: string
   createSnapshot?: boolean
+  /** `'editor'` when saving from a live collaborative Markora session; external REST/MCP writes omit this so server resets stale Yjs state. */
+  source?: 'editor' | 'api'
 }
 
 export interface DocumentVersionSummary {

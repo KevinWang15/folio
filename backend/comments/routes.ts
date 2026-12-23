@@ -1,43 +1,93 @@
 import type { FastifyInstance } from 'fastify'
 import { DOCS_PATH } from '#shared/documents.ts'
 import type { Authentication } from '../auth/authentication.ts'
+import { ApiProblem } from '../errors.ts'
 import { filled, optionalText, uuid } from '../schemas.ts'
+import type { ShareRepository } from '../shares/repository.ts'
 import type { CommentRepository, SyncedThreadPayload } from './repository.ts'
+
+const syncBodySchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['threads'],
+  properties: {
+    threads: {
+      type: 'array',
+      maxItems: 500,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'messages'],
+        properties: {
+          id: filled(120),
+          quoteText: optionalText(2000),
+          anchor: { anyOf: [{ type: 'null' }, { type: 'object', additionalProperties: true }] },
+          color: optionalText(32),
+          status: { type: 'string', enum: ['open', 'resolved'] },
+          messages: {
+            type: 'array',
+            maxItems: 200,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['id', 'authorName', 'body'],
+              properties: {
+                id: filled(120),
+                authorName: { type: 'string', maxLength: 120 },
+                authorColor: optionalText(32),
+                body: { type: 'string', maxLength: 10_000 },
+                createdAt: optionalText(64),
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+} as const
 
 export function commentRoutes(
   app: FastifyInstance,
-  { comments, authn }: { comments: CommentRepository; authn: Authentication },
+  { comments, shares, authn }: { comments: CommentRepository; shares: ShareRepository; authn: Authentication },
 ) {
-  app.get<{ Params: { id: string } }>(
+  function resolveShareFrom(
+    request: { query?: { shareToken?: string; sharePassword?: string }; headers: Record<string, unknown>; ip: string },
+    signedIn: boolean,
+  ) {
+    const shareToken = request.query?.shareToken ?? (request.headers['x-share-token'] as string | undefined)
+    const sharePassword = request.query?.sharePassword ?? (request.headers['x-share-password'] as string | undefined)
+    return shares.resolveOptional(shareToken, { signedIn, password: sharePassword, clientIp: request.ip })
+  }
+
+  app.get<{ Params: { id: string }; Querystring: { shareToken?: string; sharePassword?: string } }>(
     `${DOCS_PATH}/:id/comments`,
     { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
     async request => {
       const user = await authn.reader(request, 'docs:read')
-      return { threads: await comments.list(user?.id ?? null, request.params.id) }
+      const share = await resolveShareFrom(request, user !== null)
+      return { threads: await comments.list(user?.id ?? null, request.params.id, share) }
     },
   )
 
-  app.put<{ Params: { id: string }; Body: { threads: SyncedThreadPayload[] } }>(
+  app.put<{ Params: { id: string }; Body: { threads: SyncedThreadPayload[] }; Querystring: { shareToken?: string; sharePassword?: string } }>(
     `${DOCS_PATH}/:id/comments/sync`,
     {
       bodyLimit: 2 * 1024 * 1024,
       schema: {
         params: { type: 'object', required: ['id'], properties: { id: uuid } },
-        body: {
-          type: 'object',
-          required: ['threads'],
-          properties: { threads: { type: 'array', maxItems: 500 } },
-        },
+        body: syncBodySchema,
       },
     },
     async (request, reply) => {
-      const user = await authn.require(request, 'comments:write')
-      await comments.syncFromEditor(user.id, user.name, request.params.id, request.body.threads)
+      const user = await authn.reader(request, 'comments:write')
+      const share = await resolveShareFrom(request, user !== null)
+      if (!user && !share) throw new ApiProblem('signInRequired')
+      await comments.syncFromEditor(user?.id ?? null, user?.name ?? 'Guest', request.params.id, request.body.threads, share)
       return reply.status(204).send()
     },
   )
 
-  app.post<{ Params: { id: string }; Body: { quoteText?: string; color?: string; body: string } }>(
+  app.post<{ Params: { id: string }; Body: { quoteText?: string; color?: string; body: string }; Querystring: { shareToken?: string; sharePassword?: string } }>(
     `${DOCS_PATH}/:id/comments`,
     {
       schema: {
@@ -55,12 +105,16 @@ export function commentRoutes(
       },
     },
     async (request, reply) => {
-      const user = await authn.require(request, 'comments:write')
-      return reply.status(201).send(await comments.createThread(user.id, user.name, request.params.id, request.body))
+      const user = await authn.reader(request, 'comments:write')
+      const share = await resolveShareFrom(request, user !== null)
+      if (!user && !share) throw new ApiProblem('signInRequired')
+      return reply.status(201).send(
+        await comments.createThread(user?.id ?? null, user?.name ?? 'Guest', request.params.id, request.body, share),
+      )
     },
   )
 
-  app.post<{ Params: { id: string; threadId: string }; Body: { body: string } }>(
+  app.post<{ Params: { id: string; threadId: string }; Body: { body: string }; Querystring: { shareToken?: string; sharePassword?: string } }>(
     `${DOCS_PATH}/:id/comments/:threadId/replies`,
     {
       schema: {
@@ -69,12 +123,16 @@ export function commentRoutes(
       },
     },
     async (request, reply) => {
-      const user = await authn.require(request, 'comments:write')
-      return reply.status(201).send(await comments.addReply(user.id, user.name, request.params.id, request.params.threadId, request.body.body))
+      const user = await authn.reader(request, 'comments:write')
+      const share = await resolveShareFrom(request, user !== null)
+      if (!user && !share) throw new ApiProblem('signInRequired')
+      return reply.status(201).send(
+        await comments.addReply(user?.id ?? null, user?.name ?? 'Guest', request.params.id, request.params.threadId, request.body.body, share),
+      )
     },
   )
 
-  app.patch<{ Params: { id: string; threadId: string }; Body: { status: 'open' | 'resolved' } }>(
+  app.patch<{ Params: { id: string; threadId: string }; Body: { status: 'open' | 'resolved' }; Querystring: { shareToken?: string; sharePassword?: string } }>(
     `${DOCS_PATH}/:id/comments/:threadId`,
     {
       schema: {
@@ -83,18 +141,22 @@ export function commentRoutes(
       },
     },
     async (request, reply) => {
-      const user = await authn.require(request, 'comments:write')
-      await comments.setStatus(user.id, request.params.id, request.params.threadId, request.body.status)
+      const user = await authn.reader(request, 'comments:write')
+      const share = await resolveShareFrom(request, user !== null)
+      if (!user && !share) throw new ApiProblem('signInRequired')
+      await comments.setStatus(user?.id ?? null, request.params.id, request.params.threadId, request.body.status, share)
       return reply.status(204).send()
     },
   )
 
-  app.delete<{ Params: { id: string; threadId: string } }>(
+  app.delete<{ Params: { id: string; threadId: string }; Querystring: { shareToken?: string; sharePassword?: string } }>(
     `${DOCS_PATH}/:id/comments/:threadId`,
     { schema: { params: { type: 'object', required: ['id', 'threadId'], properties: { id: uuid, threadId: filled(120) } } } },
     async (request, reply) => {
-      const user = await authn.require(request, 'comments:write')
-      await comments.deleteThread(user.id, request.params.id, request.params.threadId)
+      const user = await authn.reader(request, 'comments:write')
+      const share = await resolveShareFrom(request, user !== null)
+      if (!user && !share) throw new ApiProblem('signInRequired')
+      await comments.deleteThread(user?.id ?? null, request.params.id, request.params.threadId, share)
       return reply.status(204).send()
     },
   )

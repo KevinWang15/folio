@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import {
   CALLBACK_PATH,
+  CHANGE_PASSWORD_PATH,
   IMPERSONATION_PATH,
   PASSWORD_LOGIN_LIMITS,
   PASSWORD_SESSION_PATH,
@@ -12,6 +13,8 @@ import {
   type Session,
   type SignInProblem,
 } from '#shared/session.ts'
+import type { Database } from '../db.ts'
+import { actorFromRequest, writeAudit } from '../audit.ts'
 import type { Access } from '../access/access.ts'
 import { authorize } from '../access/authorize.ts'
 import { abilitiesOf } from '../access/policy.ts'
@@ -56,6 +59,7 @@ function withProblem(path: string, problem: SignInProblem): string {
 export function authRoutes(
   app: FastifyInstance,
   {
+    db,
     accounts,
     signIn,
     secure,
@@ -64,7 +68,9 @@ export function authRoutes(
     access,
     prefix,
     aiConfigured,
+    onUserSessionsRevoked,
   }: {
+    db: Database
     accounts: Accounts
     signIn: OidcSignIn | null
     secure: boolean
@@ -73,6 +79,7 @@ export function authRoutes(
     access: Access
     prefix: string
     aiConfigured: boolean
+    onUserSessionsRevoked?: (userId: string) => void
   },
 ) {
   const { session: SESSION_COOKIE, signIn: SIGN_IN_COOKIE } = cookieNames(secure)
@@ -131,6 +138,12 @@ export function authRoutes(
       const previous = authn.sessionToken(request)
       if (previous) await accounts.endSession(previous)
       const session = await accounts.startSession(user.id)
+      await writeAudit(db, actorFromRequest(request, user.id), {
+        action: 'auth.login',
+        targetType: 'User',
+        targetId: user.id,
+        after: { method: 'oidc', created: user.created },
+      })
       reply.setCookie(SESSION_COOKIE, session.token, { ...cookie, expires: session.expires })
       return reply.redirect(page(pending.returnTo))
     } catch (error) {
@@ -164,6 +177,12 @@ export function authRoutes(
       const user = await accounts.authenticatePassword(username, password)
       if (!user) {
         limiter.recordFailure(clientIp, username)
+        request.log.warn({ login: username, ip: clientIp }, 'Password sign-in failed')
+        await writeAudit(db, actorFromRequest(request, null), {
+          action: 'auth.login_fail',
+          targetType: 'User',
+          after: { login: username.trim().toLowerCase() },
+        })
         throw new ApiProblem('invalidCredentials')
       }
 
@@ -171,8 +190,50 @@ export function authRoutes(
       const previous = authn.sessionToken(request)
       if (previous) await accounts.endSession(previous)
       const started = await accounts.startSession(user.id)
+      request.log.info({ user: user.id, username: user.username, ip: clientIp }, 'Password sign-in succeeded')
+      await writeAudit(db, actorFromRequest(request, user.id), {
+        action: 'auth.login',
+        targetType: 'User',
+        targetId: user.id,
+        after: { method: 'password' },
+      })
       reply.setCookie(SESSION_COOKIE, started.token, { ...cookie, expires: started.expires })
       return sessionOf({ via: 'session', user })
+    },
+  )
+
+  app.post<{ Body: { currentPassword: string; newPassword: string } }>(
+    CHANGE_PASSWORD_PATH,
+    {
+      schema: {
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['currentPassword', 'newPassword'],
+          properties: {
+            currentPassword: { type: 'string', minLength: 1, maxLength: PASSWORD_LOGIN_LIMITS.passwordMax },
+            newPassword: { type: 'string', minLength: PASSWORD_LOGIN_LIMITS.passwordMin, maxLength: PASSWORD_LOGIN_LIMITS.passwordMax },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store')
+      const caller = await authn.requireSession(request)
+      if (caller.impersonator) {
+        throw new ApiProblem('forbidden', { detail: 'Cannot change password while impersonating another user.' })
+      }
+      const valid = await accounts.verifyUserPassword(caller.user.id, request.body.currentPassword)
+      if (!valid) throw new ApiProblem('invalidCredentials', { detail: 'Current password is incorrect.' })
+      await accounts.setPassword({ userId: caller.user.id, username: caller.user.username, password: request.body.newPassword })
+      const currentToken = authn.sessionToken(request)
+      await accounts.revokeUserSessions(caller.user.id, { exceptToken: currentToken })
+      await writeAudit(db, actorFromRequest(request, caller.user.id), {
+        action: 'auth.password_change',
+        targetType: 'User',
+        targetId: caller.user.id,
+      })
+      return { ok: true }
     },
   )
 
@@ -192,11 +253,24 @@ export function authRoutes(
       const token = authn.sessionToken(request)!
       if (request.body.userId === me.id) {
         await accounts.stopActing(token)
+        if (caller.impersonator) {
+          await writeAudit(db, actorFromRequest(request, me.id), {
+            action: 'auth.impersonate_stop',
+            targetType: 'User',
+            targetId: caller.user.id,
+          })
+        }
         return sessionOf({ via: 'session', user: me })
       }
       const acting = await accounts.actAs(token, request.body.userId)
       if (!acting) throw new ApiProblem('personNotFound')
       request.log.info({ impersonator: me.username, impersonated: acting.username }, 'Impersonation started')
+      await writeAudit(db, actorFromRequest(request, me.id), {
+        action: 'auth.impersonate_start',
+        targetType: 'User',
+        targetId: acting.id,
+        after: { targetUsername: acting.username },
+      })
       return sessionOf({ via: 'session', user: acting, impersonator: me })
     },
   )
@@ -208,14 +282,29 @@ export function authRoutes(
     await accounts.stopActing(authn.sessionToken(request)!)
     if (caller.impersonator) {
       request.log.info({ impersonator: me.username, impersonated: caller.user.username }, 'Impersonation stopped')
+      await writeAudit(db, actorFromRequest(request, me.id), {
+        action: 'auth.impersonate_stop',
+        targetType: 'User',
+        targetId: caller.user.id,
+      })
     }
     return sessionOf({ via: 'session', user: me })
   })
 
   app.delete(SESSION_PATH, async (request, reply): Promise<Session> => {
     reply.header('Cache-Control', 'no-store')
+    const caller = await authn.caller(request)
     const token = authn.sessionToken(request)
     if (token) await accounts.endSession(token)
+    if (caller?.via === 'session') {
+      const realId = caller.impersonator?.id ?? caller.user.id
+      onUserSessionsRevoked?.(caller.user.id)
+      await writeAudit(db, actorFromRequest(request, realId), {
+        action: 'auth.logout',
+        targetType: 'User',
+        targetId: realId,
+      })
+    }
     reply.clearCookie(SESSION_COOKIE, cookie)
     return {
       user: null,

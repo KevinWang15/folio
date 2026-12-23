@@ -21,6 +21,7 @@ export const CAPABILITIES = {
   'global-binding.write': 'global',
   'people.read': 'global',
   'search.reindex': 'global',
+  'audit.read': 'global',
 
   // Global self-service & workspace features
   'favorite.read': 'global',

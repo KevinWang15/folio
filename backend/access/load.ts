@@ -1,4 +1,4 @@
-import type { OrgReach, Permission } from '#shared/capabilities.ts'
+import { parsePermissions, type OrgReach, type Permission } from '#shared/capabilities.ts'
 import type { ShareLinkRole } from '#shared/documents.ts'
 import type { Client } from '../db.ts'
 import { principalWithShareBinding, type EffectiveBinding, type Place, type Principal } from './policy.ts'
@@ -16,6 +16,13 @@ export interface ShareGrantForPolicy {
   role: ShareLinkRole
 }
 
+/** Fail-closed decoder for role permissions stored in JSONB. */
+export function storedPermissions(raw: unknown): Permission[] {
+  if (!Array.isArray(raw)) return []
+  const parsed = parsePermissions(raw)
+  return parsed.ok ? parsed.permissions : []
+}
+
 export async function loadTree(client: Client): Promise<OrgTree> {
   const { rows } = await client.query<TreeNode>(
     'SELECT id, parent_id AS "parentId", name FROM org_nodes',
@@ -30,7 +37,7 @@ export async function loadPrincipal(client: Client, userId: string | null): Prom
     groupId: string | null
     groupName: string | null
     roleName: string
-    permissions: Permission[]
+    permissions: unknown
     nodeId: string | null
     reach: OrgReach | null
     spaceId: string | null
@@ -63,6 +70,9 @@ export async function loadPrincipal(client: Client, userId: string | null): Prom
 
   const bindings: EffectiveBinding[] = []
   for (const row of rows) {
+    const permissions = storedPermissions(row.permissions)
+    if (permissions.length === 0) continue
+
     let place: Place
     if (row.documentId !== null) {
       if (!row.docSpaceId) continue
@@ -84,7 +94,7 @@ export async function loadPrincipal(client: Client, userId: string | null): Prom
       id: row.id,
       via,
       roleName: row.roleName,
-      permissions: row.permissions,
+      permissions,
       place,
     })
   }

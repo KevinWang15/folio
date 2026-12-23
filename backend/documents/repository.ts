@@ -11,7 +11,8 @@ import {
   type UpdateDocumentMetaRequest,
 } from '#shared/documents.ts'
 import { countWords, extractHeadings, markdownText } from '#shared/markdown.ts'
-import type { Database } from '../db.ts'
+import { writeAudit, type AuditActor } from '../audit.ts'
+import type { Client, Database } from '../db.ts'
 import { transaction } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import { authorize } from '../access/authorize.ts'
@@ -34,24 +35,31 @@ export interface IndexedDocumentRecord {
   updatedAt: string
 }
 
+export interface DocumentChangeEvent {
+  docIds: string[]
+  deleted?: boolean
+  includeComments?: boolean
+}
+
 export interface DocumentRepository {
   getTree(userId: string | null, spaceId: string): Promise<DocumentTreeNode[]>
   listHome(userId: string, view: 'recent' | 'favorites' | 'shared' | 'trash' | 'all'): Promise<DocumentSummary[]>
   get(userId: string | null, docId: string, share?: ResolvedShareGrant | null): Promise<DocumentDetail>
-  create(userId: string, req: CreateDocumentRequest): Promise<DocumentDetail>
-  updateMeta(userId: string, docId: string, req: UpdateDocumentMetaRequest): Promise<DocumentDetail>
-  saveContent(userId: string | null, docId: string, req: SaveDocumentContentRequest, share?: ResolvedShareGrant | null): Promise<{ updatedAt: string; wordCount: number; versionCreated: boolean }>
-  move(userId: string, docId: string, req: MoveDocumentRequest): Promise<DocumentDetail>
-  duplicate(userId: string, docId: string): Promise<DocumentDetail>
-  trash(userId: string, docId: string): Promise<void>
-  restoreFromTrash(userId: string, docId: string): Promise<DocumentDetail>
-  purge(userId: string, docId: string): Promise<void>
+  create(userId: string, req: CreateDocumentRequest, auditActor?: AuditActor): Promise<DocumentDetail>
+  updateMeta(userId: string | null, docId: string, req: UpdateDocumentMetaRequest, share?: ResolvedShareGrant | null, auditActor?: AuditActor): Promise<DocumentDetail>
+  saveContent(userId: string | null, docId: string, req: SaveDocumentContentRequest, share?: ResolvedShareGrant | null): Promise<{ updatedAt: string; wordCount: number; versionCreated: boolean; yjsEpoch?: number }>
+  move(userId: string, docId: string, req: MoveDocumentRequest, auditActor?: AuditActor): Promise<DocumentDetail>
+  duplicate(userId: string, docId: string, auditActor?: AuditActor): Promise<DocumentDetail>
+  trash(userId: string, docId: string, auditActor?: AuditActor): Promise<void>
+  restoreFromTrash(userId: string, docId: string, auditActor?: AuditActor): Promise<DocumentDetail>
+  purge(userId: string, docId: string, auditActor?: AuditActor): Promise<void>
   toggleFavorite(userId: string, kind: 'doc' | 'space', targetId: string, favorite: boolean): Promise<void>
   listTemplates(userId: string | null): Promise<DocumentTemplateView[]>
   createTemplate(userId: string, input: { title: string; description?: string; category?: string; icon?: string; markdown: string; spaceId?: string | null }): Promise<DocumentTemplateView>
   recordView(userId: string, docId: string): Promise<void>
   getIndexed(docId: string): Promise<IndexedDocumentRecord | null>
   listAllForIndex(): Promise<IndexedDocumentRecord[]>
+  listForSpaceIndex(spaceId: string): Promise<IndexedDocumentRecord[]>
   bumpEpoch(docId: string): Promise<number>
 }
 
@@ -79,6 +87,20 @@ interface RawDocRow {
   createdAt: Date
   updatedAt: Date
   lastViewedAt?: Date | null
+}
+
+function validateCoverUrl(raw: string | null | undefined): string | null | undefined {
+  if (raw === undefined || raw === null) return raw
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  if (trimmed.startsWith('/api/attachments/') && !trimmed.startsWith('//')) return trimmed
+  try {
+    const u = new URL(trimmed)
+    if (u.protocol === 'https:' || u.protocol === 'http:') return u.href
+  } catch {
+    // invalid URL
+  }
+  throw new ApiProblem('invalidInput', { detail: 'Cover URL must be an http(s) URL or an attachment path.' })
 }
 
 function capabilitiesFor(
@@ -130,12 +152,12 @@ function toSummary(row: RawDocRow): DocumentSummary {
 export function createDocumentRepository(
   db: Database,
   hooks: {
-    onDocChanged?: (docId: string, deleted?: boolean) => void
+    onDocsChanged?: (event: DocumentChangeEvent) => void
     onDocEpochBumped?: (docId: string, epoch: number) => void
   } = {},
 ): DocumentRepository {
-  async function loadDocRow(userId: string | null, docId: string, includeTrashed = false): Promise<RawDocRow | undefined> {
-    const { rows: [row] } = await db.query<RawDocRow>(
+  async function loadDocRow(userId: string | null, docId: string, includeTrashed = false, client: Client = db): Promise<RawDocRow | undefined> {
+    const { rows: [row] } = await client.query<RawDocRow>(
       `SELECT d.id, d.space_id AS "spaceId", sp.name AS "spaceName", sp.kind AS "spaceKind",
               sp.org_node_id AS "orgNodeId", d.parent_id AS "parentId", d.sort_order AS "sortOrder",
               d.title, d.icon, d.cover_url AS "coverUrl", d.doc_type AS "docType",
@@ -157,32 +179,37 @@ export function createDocumentRepository(
     return row
   }
 
+  /** Single recursive CTE query instead of N sequential SELECTs. */
   async function buildBreadcrumbs(spaceId: string, parentId: string | null): Promise<DocumentBreadcrumb[]> {
-    const crumbs: DocumentBreadcrumb[] = []
-    let cursor = parentId
-    const seen = new Set<string>()
-    while (cursor && !seen.has(cursor) && crumbs.length < 20) {
-      seen.add(cursor)
-      const { rows: [p] } = await db.query<{ id: string; parentId: string | null; title: string; icon: string | null }>(
-        'SELECT id, parent_id AS "parentId", title, icon FROM documents WHERE id = $1 AND space_id = $2',
-        [cursor, spaceId],
-      )
-      if (!p) break
-      crumbs.unshift({ id: p.id, title: p.title, icon: p.icon })
-      cursor = p.parentId
-    }
-    return crumbs
+    if (!parentId) return []
+    const { rows } = await db.query<{ id: string; title: string; icon: string | null; depth: number }>(
+      `WITH RECURSIVE anc AS (
+         SELECT id, parent_id, title, icon, 1 AS depth, ARRAY[id] AS seen
+           FROM documents
+          WHERE id = $1 AND space_id = $2 AND trashed_at IS NULL
+         UNION ALL
+         SELECT d.id, d.parent_id, d.title, d.icon, a.depth + 1, a.seen || d.id
+           FROM documents d
+           JOIN anc a ON d.id = a.parent_id
+          WHERE d.space_id = $2 AND d.trashed_at IS NULL AND a.depth < 20 AND NOT (d.id = ANY(a.seen))
+       )
+       SELECT id, title, icon, depth FROM anc ORDER BY depth DESC`,
+      [parentId, spaceId],
+    )
+    return rows.map(r => ({ id: r.id, title: r.title, icon: r.icon }))
   }
 
-  async function maybeCreateVersionSnapshot(
+  async function maybeCreateVersionSnapshotLocked(
+    client: Client,
     docId: string,
     title: string,
     markdown: string,
+    yjsState: Buffer | null,
     wordCount: number,
     userId: string | null,
     options: { force?: boolean; changeSummary?: string } = {},
   ): Promise<boolean> {
-    const { rows: [latest] } = await db.query<{ versionNumber: number; markdown: string; title: string; createdAt: Date }>(
+    const { rows: [latest] } = await client.query<{ versionNumber: number; markdown: string; title: string; createdAt: Date }>(
       `SELECT version_number AS "versionNumber", markdown, title, created_at AS "createdAt"
          FROM document_versions
         WHERE document_id = $1
@@ -195,18 +222,13 @@ export function createDocumentRepository(
       if (sameContent) return false
       const ageMs = Date.now() - latest.createdAt.getTime()
       const deltaChars = Math.abs(markdown.length - latest.markdown.length)
-      // Auto-snapshot when >= 5 minutes since last snapshot OR >= 120 chars changed.
       if (ageMs < 5 * 60_000 && deltaChars < 120) return false
     }
     const nextNum = (latest?.versionNumber ?? 0) + 1
-    const { rows: [docState] } = await db.query<{ yjsState: Buffer | null }>(
-      'SELECT yjs_state AS "yjsState" FROM documents WHERE id = $1',
-      [docId],
-    )
-    await db.query(
+    await client.query(
       `INSERT INTO document_versions (document_id, version_number, title, markdown, yjs_state, change_summary, word_count, created_by)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [docId, nextNum, title, markdown, docState?.yjsState ?? null, options.changeSummary ?? null, wordCount, userId],
+      [docId, nextNum, title, markdown, yjsState, options.changeSummary ?? null, wordCount, userId],
     )
     return true
   }
@@ -344,7 +366,7 @@ export function createDocumentRepository(
       }
     },
 
-    async create(userId, req) {
+    async create(userId, req, auditActor) {
       const docId = await transaction(db, async client => {
         const reader = await loadReader(client, userId)
         const { rows: [space] } = await client.query<{ id: string; orgNodeId: string | null; ownerId: string | null }>(
@@ -408,24 +430,33 @@ export function createDocumentRepository(
            VALUES ($1, 1, $2, $3, 'Initial version', $4, $5)`,
           [doc.id, title, markdown, words, userId],
         )
+        await writeAudit(client, auditActor ?? { type: 'user', userId }, {
+          action: 'document.create',
+          targetType: 'Document',
+          targetId: doc.id,
+          after: { spaceId: req.spaceId, title, docType: req.docType ?? 'doc' },
+        })
         return doc.id
       })
-      hooks.onDocChanged?.(docId, false)
+      hooks.onDocsChanged?.({ docIds: [docId] })
       return this.get(userId, docId)
     },
 
-    async updateMeta(userId, docId, req) {
+    async updateMeta(userId, docId, req, share = null, auditActor) {
       const reader = await loadReader(db, userId)
       const row = await loadDocRow(userId, docId, false)
       if (!row) throw new ApiProblem('documentNotFound')
-      authorize(reader, 'doc.write', onDocument(row), { ownerId: row.ownerId })
+      const effective = withShareGrant(reader, share, row)
+      authorize(effective, 'doc.write', onDocument(row), { ownerId: row.ownerId })
+      const safeCoverUrl = validateCoverUrl(req.coverUrl)
+
       await db.query(
         `UPDATE documents
             SET title = COALESCE($2, title),
                 icon = CASE WHEN $3::boolean THEN $4 ELSE icon END,
                 cover_url = CASE WHEN $5::boolean THEN $6 ELSE cover_url END,
                 is_pinned = COALESCE($7, is_pinned),
-                updated_by = $8,
+                updated_by = COALESCE($8, updated_by),
                 updated_at = now()
           WHERE id = $1`,
         [
@@ -434,53 +465,85 @@ export function createDocumentRepository(
           req.icon !== undefined,
           req.icon ?? null,
           req.coverUrl !== undefined,
-          req.coverUrl ?? null,
+          safeCoverUrl ?? null,
           req.isPinned ?? null,
           userId,
         ],
       )
-      hooks.onDocChanged?.(docId, false)
-      return this.get(userId, docId)
+      if (userId) {
+        await writeAudit(db, auditActor ?? { type: 'user', userId }, {
+          action: 'document.update',
+          targetType: 'Document',
+          targetId: docId,
+          before: { title: row.title, isPinned: row.isPinned },
+          after: { title: req.title !== undefined ? (req.title.trim() || 'Untitled') : row.title, isPinned: req.isPinned ?? row.isPinned },
+        })
+      }
+      hooks.onDocsChanged?.({ docIds: [docId], includeComments: req.title !== undefined })
+      return this.get(userId, docId, share)
     },
 
     async saveContent(userId, docId, req, share = null) {
-      const reader = await loadReader(db, userId)
-      const row = await loadDocRow(userId, docId, false)
-      if (!row) throw new ApiProblem('documentNotFound')
-      const effective = withShareGrant(reader, share, row)
-      authorize(effective, 'doc.write', onDocument(row), { ownerId: row.ownerId })
+      const isExternalApiWrite = req.source !== 'editor'
+      const result = await transaction(db, async client => {
+        const reader = await loadReader(client, userId)
+        // Lock document row FOR UPDATE so version_number and yjs_epoch never race across concurrent saves.
+        const { rows: [locked] } = await client.query<{ yjsState: Buffer | null }>(
+          'SELECT yjs_state AS "yjsState" FROM documents WHERE id = $1 AND trashed_at IS NULL FOR UPDATE',
+          [docId],
+        )
+        if (!locked) throw new ApiProblem('documentNotFound')
+        const row = await loadDocRow(userId, docId, false, client)
+        if (!row) throw new ApiProblem('documentNotFound')
+        const effective = withShareGrant(reader, share, row)
+        authorize(effective, 'doc.write', onDocument(row), { ownerId: row.ownerId })
 
-      const nextTitle = req.title !== undefined ? (req.title.trim() || 'Untitled') : row.title
-      const words = countWords(req.markdown)
-      const { rows: [updated] } = await db.query<{ updatedAt: Date }>(
-        `UPDATE documents
-            SET title = $2,
-                markdown = $3,
-                word_count = $4,
-                updated_by = COALESCE($5, updated_by),
-                updated_at = now()
-          WHERE id = $1
-          RETURNING updated_at AS "updatedAt"`,
-        [docId, nextTitle, req.markdown, words, userId],
-      )
+        const nextTitle = req.title !== undefined ? (req.title.trim() || 'Untitled') : row.title
+        const words = countWords(req.markdown)
+        const { rows: [updated] } = await client.query<{ updatedAt: Date; yjsEpoch: number }>(
+          `UPDATE documents
+              SET title = $2,
+                  markdown = $3,
+                  word_count = $4,
+                  yjs_state = CASE WHEN $6::boolean THEN NULL ELSE yjs_state END,
+                  yjs_epoch = CASE WHEN $6::boolean THEN yjs_epoch + 1 ELSE yjs_epoch END,
+                  updated_by = COALESCE($5, updated_by),
+                  updated_at = now()
+            WHERE id = $1
+            RETURNING updated_at AS "updatedAt", yjs_epoch AS "yjsEpoch"`,
+          [docId, nextTitle, req.markdown, words, userId, isExternalApiWrite],
+        )
 
-      const versionCreated = await maybeCreateVersionSnapshot(docId, nextTitle, req.markdown, words, userId, {
-        force: Boolean(req.createSnapshot),
-        changeSummary: req.changeSummary,
+        const versionCreated = await maybeCreateVersionSnapshotLocked(
+          client,
+          docId,
+          nextTitle,
+          req.markdown,
+          isExternalApiWrite ? null : locked.yjsState,
+          words,
+          userId,
+          { force: Boolean(req.createSnapshot), changeSummary: req.changeSummary },
+        )
+
+        return {
+          updatedAt: updated.updatedAt.toISOString(),
+          wordCount: words,
+          versionCreated,
+          yjsEpoch: updated.yjsEpoch,
+        }
       })
 
-      hooks.onDocChanged?.(docId, false)
-      return {
-        updatedAt: updated.updatedAt.toISOString(),
-        wordCount: words,
-        versionCreated,
+      if (isExternalApiWrite) {
+        hooks.onDocEpochBumped?.(docId, result.yjsEpoch)
       }
+      hooks.onDocsChanged?.({ docIds: [docId] })
+      return result
     },
 
-    async move(userId, docId, req) {
-      await transaction(db, async client => {
+    async move(userId, docId, req, auditActor) {
+      const movedIds = await transaction(db, async client => {
         const reader = await loadReader(client, userId)
-        const row = await loadDocRow(userId, docId, false)
+        const row = await loadDocRow(userId, docId, false, client)
         if (!row) throw new ApiProblem('documentNotFound')
         authorize(reader, 'doc.write', onDocument(row), { ownerId: row.ownerId })
 
@@ -512,6 +575,33 @@ export function createDocumentRepository(
           }
         }
 
+        const affected: string[] = [docId]
+        if (targetSpaceId !== row.spaceId) {
+          // Verify caller has `doc.write` on every descendant before moving subtree across spaces.
+          const { rows: descendants } = await client.query<{ id: string; spaceId: string; orgNodeId: string | null; ownerId: string }>(
+            `WITH RECURSIVE sub AS (
+               SELECT id FROM documents WHERE parent_id = $1
+               UNION ALL
+               SELECT d.id FROM documents d JOIN sub s ON d.parent_id = s.id
+             )
+             SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
+               FROM documents d
+               JOIN spaces sp ON sp.id = d.space_id
+              WHERE d.id IN (SELECT id FROM sub)`,
+            [docId],
+          )
+          for (const child of descendants) {
+            authorize(reader, 'doc.write', onDocument(child), { ownerId: child.ownerId })
+            affected.push(child.id)
+          }
+          if (descendants.length > 0) {
+            await client.query(
+              'UPDATE documents SET space_id = $2, updated_at = now() WHERE id = ANY($1::uuid[])',
+              [descendants.map(d => d.id), targetSpaceId],
+            )
+          }
+        }
+
         await client.query(
           `UPDATE documents
               SET space_id = $2,
@@ -523,67 +613,121 @@ export function createDocumentRepository(
           [docId, targetSpaceId, req.targetParentId, req.sortOrder ?? null, userId],
         )
 
-        // If moving across spaces, move descendants too.
-        if (targetSpaceId !== row.spaceId) {
-          await client.query(
-            `WITH RECURSIVE sub AS (
-               SELECT id FROM documents WHERE parent_id = $1
-               UNION ALL
-               SELECT d.id FROM documents d JOIN sub s ON d.parent_id = s.id
-             )
-             UPDATE documents SET space_id = $2 WHERE id IN (SELECT id FROM sub)`,
-            [docId, targetSpaceId],
-          )
-        }
+        await writeAudit(client, auditActor ?? { type: 'user', userId }, {
+          action: 'document.move',
+          targetType: 'Document',
+          targetId: docId,
+          before: { spaceId: row.spaceId, parentId: row.parentId },
+          after: { spaceId: targetSpaceId, parentId: req.targetParentId, movedCount: affected.length },
+        })
+        return affected
       })
-      hooks.onDocChanged?.(docId, false)
+      hooks.onDocsChanged?.({ docIds: movedIds, includeComments: true })
       return this.get(userId, docId)
     },
 
-    async duplicate(userId, docId) {
+    async duplicate(userId, docId, auditActor) {
       const source = await this.get(userId, docId)
-      return this.create(userId, {
-        spaceId: source.spaceId,
-        parentId: source.parentId,
-        title: `${source.title} (Copy)`,
-        icon: source.icon,
-        docType: source.docType,
-        markdown: source.markdown,
+      return this.create(
+        userId,
+        {
+          spaceId: source.spaceId,
+          parentId: source.parentId,
+          title: `${source.title} (Copy)`,
+          icon: source.icon,
+          docType: source.docType,
+          markdown: source.markdown,
+        },
+        auditActor,
+      )
+    },
+
+    async trash(userId, docId, auditActor) {
+      const trashedIds = await transaction(db, async client => {
+        const reader = await loadReader(client, userId)
+        const row = await loadDocRow(userId, docId, false, client)
+        if (!row) throw new ApiProblem('documentNotFound')
+        authorize(reader, 'doc.delete', onDocument(row), { ownerId: row.ownerId })
+
+        // Trash the document together with its untrashed subtree so children are never orphaned to root.
+        const { rows: descendants } = await client.query<{ id: string; spaceId: string; orgNodeId: string | null; ownerId: string }>(
+          `WITH RECURSIVE sub AS (
+             SELECT id FROM documents WHERE parent_id = $1 AND trashed_at IS NULL
+             UNION ALL
+             SELECT d.id FROM documents d JOIN sub s ON d.parent_id = s.id WHERE d.trashed_at IS NULL
+           )
+           SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
+             FROM documents d
+             JOIN spaces sp ON sp.id = d.space_id
+            WHERE d.id IN (SELECT id FROM sub)`,
+          [docId],
+        )
+        const ids = [docId]
+        for (const child of descendants) {
+          if (can(reader.tree, reader.principal, 'doc.delete', onDocument(child), { ownerId: child.ownerId })) {
+            ids.push(child.id)
+          }
+        }
+        await client.query(
+          'UPDATE documents SET trashed_at = now(), trashed_by = $2, updated_at = now() WHERE id = ANY($1::uuid[])',
+          [ids, userId],
+        )
+        await writeAudit(client, auditActor ?? { type: 'user', userId }, {
+          action: 'document.trash',
+          targetType: 'Document',
+          targetId: docId,
+          after: { title: row.title, trashedCount: ids.length },
+        })
+        return ids
       })
+      hooks.onDocsChanged?.({ docIds: trashedIds, deleted: true })
     },
 
-    async trash(userId, docId) {
-      const reader = await loadReader(db, userId)
-      const row = await loadDocRow(userId, docId, false)
-      if (!row) throw new ApiProblem('documentNotFound')
-      authorize(reader, 'doc.delete', onDocument(row), { ownerId: row.ownerId })
-      await db.query(
-        'UPDATE documents SET trashed_at = now(), trashed_by = $2, updated_at = now() WHERE id = $1',
-        [docId, userId],
-      )
-      hooks.onDocChanged?.(docId, true)
-    },
-
-    async restoreFromTrash(userId, docId) {
-      const reader = await loadReader(db, userId)
-      const row = await loadDocRow(userId, docId, true)
-      if (!row || !row.trashedAt) throw new ApiProblem('documentNotFound')
-      authorize(reader, 'doc.delete', onDocument(row), { ownerId: row.ownerId })
-      await db.query(
-        'UPDATE documents SET trashed_at = NULL, trashed_by = NULL, updated_at = now() WHERE id = $1',
-        [docId],
-      )
-      hooks.onDocChanged?.(docId, false)
+    async restoreFromTrash(userId, docId, auditActor) {
+      await transaction(db, async client => {
+        const reader = await loadReader(client, userId)
+        const row = await loadDocRow(userId, docId, true, client)
+        if (!row || !row.trashedAt) throw new ApiProblem('documentNotFound')
+        authorize(reader, 'doc.delete', onDocument(row), { ownerId: row.ownerId })
+        // If parent is still trashed or deleted, restore to space root cleanly.
+        let parentId = row.parentId
+        if (parentId) {
+          const { rows: [p] } = await client.query<{ trashedAt: Date | null }>(
+            'SELECT trashed_at AS "trashedAt" FROM documents WHERE id = $1',
+            [parentId],
+          )
+          if (!p || p.trashedAt !== null) parentId = null
+        }
+        await client.query(
+          'UPDATE documents SET trashed_at = NULL, trashed_by = NULL, parent_id = $2, updated_at = now() WHERE id = $1',
+          [docId, parentId],
+        )
+        await writeAudit(client, auditActor ?? { type: 'user', userId }, {
+          action: 'document.restore',
+          targetType: 'Document',
+          targetId: docId,
+          after: { title: row.title },
+        })
+      })
+      hooks.onDocsChanged?.({ docIds: [docId], includeComments: true })
       return this.get(userId, docId)
     },
 
-    async purge(userId, docId) {
-      const reader = await loadReader(db, userId)
-      const row = await loadDocRow(userId, docId, true)
-      if (!row) throw new ApiProblem('documentNotFound')
-      authorize(reader, 'doc.delete', onDocument(row), { ownerId: row.ownerId })
-      await db.query('DELETE FROM documents WHERE id = $1', [docId])
-      hooks.onDocChanged?.(docId, true)
+    async purge(userId, docId, auditActor) {
+      await transaction(db, async client => {
+        const reader = await loadReader(client, userId)
+        const row = await loadDocRow(userId, docId, true, client)
+        if (!row) throw new ApiProblem('documentNotFound')
+        authorize(reader, 'doc.delete', onDocument(row), { ownerId: row.ownerId })
+        await client.query('DELETE FROM documents WHERE id = $1', [docId])
+        await writeAudit(client, auditActor ?? { type: 'user', userId }, {
+          action: 'document.purge',
+          targetType: 'Document',
+          targetId: docId,
+          before: { title: row.title, spaceId: row.spaceId },
+        })
+      })
+      hooks.onDocsChanged?.({ docIds: [docId], deleted: true })
     },
 
     async toggleFavorite(userId, kind, targetId, favorite) {
@@ -753,6 +897,43 @@ export function createDocumentRepository(
            FROM documents d
            JOIN spaces sp ON sp.id = d.space_id
            JOIN users u ON u.id = d.owner_id`,
+      )
+      return rows.map(r => ({
+        id: r.id,
+        spaceId: r.spaceId,
+        spaceName: r.spaceName,
+        orgNodeId: r.orgNodeId,
+        ownerId: r.ownerId,
+        ownerName: r.ownerName,
+        title: r.title,
+        headings: extractHeadings(r.markdown).map(h => h.text),
+        markdown: r.markdown,
+        trashed: r.trashedAt !== null,
+        updatedAt: r.updatedAt.toISOString(),
+      }))
+    },
+
+    async listForSpaceIndex(spaceId) {
+      const { rows } = await db.query<{
+        id: string
+        spaceId: string
+        spaceName: string
+        orgNodeId: string | null
+        ownerId: string
+        ownerName: string
+        title: string
+        markdown: string
+        trashedAt: Date | null
+        updatedAt: Date
+      }>(
+        `SELECT d.id, d.space_id AS "spaceId", sp.name AS "spaceName", sp.org_node_id AS "orgNodeId",
+                d.owner_id AS "ownerId", u.name AS "ownerName", d.title, d.markdown,
+                d.trashed_at AS "trashedAt", d.updated_at AS "updatedAt"
+           FROM documents d
+           JOIN spaces sp ON sp.id = d.space_id
+           JOIN users u ON u.id = d.owner_id
+          WHERE d.space_id = $1`,
+        [spaceId],
       )
       return rows.map(r => ({
         id: r.id,

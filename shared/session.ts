@@ -5,6 +5,7 @@ export const SIGN_IN_PATH = '/oauth/login'
 export const CALLBACK_PATH = '/oauth/callback'
 export const SESSION_PATH = '/api/session'
 export const PASSWORD_SESSION_PATH = '/api/session/password'
+export const CHANGE_PASSWORD_PATH = '/api/session/password/change'
 export const IMPERSONATION_PATH = '/api/session/impersonation'
 export const SIGN_IN_PROBLEM_PARAM = 'signInProblem'
 

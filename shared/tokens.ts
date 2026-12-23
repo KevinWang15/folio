@@ -10,6 +10,7 @@ export const TOKEN_RESOURCES = [
   'ai',
   'notifications',
   'favorites',
+  'settings',
   'access',
 ] as const
 
@@ -29,6 +30,7 @@ export function grants(permissions: TokenPermissions, required: Permission): boo
 export interface TokenSummary {
   id: string
   name: string
+  description: string
   prefix: string
   permissions: TokenPermissions
   expiresAt: string | null
@@ -38,8 +40,15 @@ export interface TokenSummary {
 
 export interface CreateTokenRequest {
   name: string
+  description?: string
   permissions: TokenPermissions
   expiresInDays?: number | null
+}
+
+export interface UpdateTokenRequest {
+  name?: string
+  description?: string
+  permissions?: TokenPermissions
 }
 
 export interface CreatedTokenResponse {
@@ -49,3 +58,4 @@ export interface CreatedTokenResponse {
 
 export const TOKENS_PATH = '/api/tokens'
 export const tokenPath = (id: string) => `${TOKENS_PATH}/${encodeURIComponent(id)}`
+export const tokenRegeneratePath = (id: string) => `${tokenPath(id)}/regenerate`

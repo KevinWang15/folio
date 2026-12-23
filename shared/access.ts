@@ -6,6 +6,7 @@ export interface OrgNodeView {
   name: string
   path: string[]
   readable: boolean
+  writable?: boolean
   memberCount: number
   spaceCount: number
 }
@@ -62,6 +63,8 @@ export interface BindingView {
   role: { id: string; name: string; scope: CapabilityScope }
   scope: BindingScope
   scopeLabel: string
+  inherited?: boolean
+  removable?: boolean
   createdAt: string
 }
 
@@ -77,6 +80,7 @@ export interface ManagedUserView {
   hasPassword: boolean
   hasOidc: boolean
   isFullAdmin: boolean
+  activeSessions?: number
   createdAt: string
   lastSignedInAt: string | null
   lastActiveAt: string | null

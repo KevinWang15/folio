@@ -1,19 +1,22 @@
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { join, relative, sep } from 'node:path'
 import fastifyCookie from '@fastify/cookie'
 import fastifyStatic from '@fastify/static'
-import Fastify, { type FastifyInstance } from 'fastify'
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify'
 import type { ErrorAnswer } from '#shared/errors.ts'
 import type { Config } from './config.ts'
 import type { Database } from './db.ts'
+import { auditRoutes } from './audit.ts'
 import { ApiProblem } from './errors.ts'
 import { createAccess } from './access/access.ts'
-import { loadTree } from './access/load.ts'
 import { accessRoutes } from './access/routes.ts'
 import { createAccessService } from './access/service.ts'
 import { aiRoutes } from './ai/routes.ts'
 import { attachmentRoutes } from './attachments/routes.ts'
-import { createAccounts } from './auth/accounts.ts'
-import { createAuthentication, type Authentication } from './auth/authentication.ts'
+import { createAccounts, type Accounts } from './auth/accounts.ts'
+import { cookieNames, createAuthentication, type Authentication } from './auth/authentication.ts'
 import { createOidcSignIn } from './auth/oidc.ts'
 import { authRoutes } from './auth/routes.ts'
 import { createCollabHub, type CollabHub } from './collab/server.ts'
@@ -25,13 +28,14 @@ import { mcpRoutes } from './mcp/routes.ts'
 import { createNotificationRepository } from './notifications/repository.ts'
 import { notificationRoutes } from './notifications/routes.ts'
 import { createEmbedder } from './search/embeddings.ts'
-import { createFolioSearch, createNullSearch, orgsForIndex, type FolioSearch } from './search/index.ts'
+import { createFallbackSearch, createFolioSearch, type FolioSearch } from './search/index.ts'
 import { searchRoutes } from './search/routes.ts'
+import { createIndexSync } from './search/sync.ts'
 import { settingsRoutes } from './settings/routes.ts'
 import { createShareRepository } from './shares/repository.ts'
 import { createSpaceRepository } from './spaces/repository.ts'
 import { spaceRoutes } from './spaces/routes.ts'
-import { createTokenRepository } from './tokens/repository.ts'
+import { createTokenRepository, type TokenRepository } from './tokens/repository.ts'
 import { tokenRoutes } from './tokens/routes.ts'
 import { createVersionRepository } from './versions/repository.ts'
 import { versionRoutes } from './versions/routes.ts'
@@ -41,7 +45,42 @@ export interface FolioApp {
   collab: CollabHub
   search: FolioSearch
   authn: Authentication
+  accounts: Accounts
+  tokens: TokenRepository
   reindexAll(): Promise<void>
+}
+
+const STATE_CHANGING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+function contentSecurityPolicy(html: string | undefined, gatewayUrl?: string): string {
+  const inlineScripts = [...(html ?? '').matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    .map(([, source]) => `'sha256-${createHash('sha256').update(source).digest('base64')}'`)
+  const gatewayOrigin = gatewayUrl ? ` ${new URL(gatewayUrl).origin}` : ''
+  return [
+    "default-src 'self'",
+    "style-src 'self' 'unsafe-inline' blob:",
+    "img-src 'self' data: blob: https: http:",
+    "font-src 'self' data: blob:",
+    "media-src 'self' blob:",
+    "worker-src 'self' blob:",
+    `connect-src 'self' ws: wss: blob:${gatewayOrigin} https: http:`,
+    ["script-src 'self' blob: 'wasm-unsafe-eval'", ...inlineScripts].join(' '),
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'self'",
+  ].join('; ')
+}
+
+function isOriginAllowed(request: FastifyRequest, siteOrigin: string): boolean {
+  const origin = request.headers.origin
+  if (!origin) return false
+  if (origin === siteOrigin) return true
+  try {
+    return new URL(origin).host === request.headers.host
+  } catch {
+    return false
+  }
 }
 
 export async function createApp(options: {
@@ -53,13 +92,23 @@ export async function createApp(options: {
   plainHttpOidc?: boolean
 }): Promise<FolioApp> {
   const { config, db, frontendRoot, logger = false, searchOverride, plainHttpOidc = false } = options
+  const prefix = config.basePath
+  const siteOrigin = new URL(config.site).origin
+  const commit = process.env.APP_COMMIT ?? 'local'
 
   const app = Fastify({
-    logger,
-    bodyLimit: 2 * 1024 * 1024,
+    logger: logger
+      ? { redact: ['req.headers.cookie', 'req.headers.authorization'] }
+      : false,
+    bodyLimit: 64 * 1024,
     trustProxy: config.trustProxy ?? false,
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
   })
+
+  const html = frontendRoot && existsSync(join(frontendRoot, 'index.html'))
+    ? await readFile(join(frontendRoot, 'index.html'), 'utf8')
+    : undefined
+  const csp = contentSecurityPolicy(html, config.aiGateway?.url)
 
   await app.register(fastifyCookie)
 
@@ -67,6 +116,7 @@ export async function createApp(options: {
   const tokens = createTokenRepository(db)
   const access = createAccess(db)
   const secureCookies = config.auth ? config.auth.redirectUri.protocol === 'https:' : config.site.startsWith('https://')
+  const { session: sessionCookieName } = cookieNames(secureCookies)
   const authn = createAuthentication({
     accounts,
     tokens,
@@ -75,7 +125,7 @@ export async function createApp(options: {
   })
   const signIn = config.auth
     ? createOidcSignIn(config.auth, {
-        plainHttp: plainHttpOidc || config.auth.issuer.protocol === 'http:',
+        plainHttp: plainHttpOidc || (process.env.NODE_ENV !== 'production' && config.auth.issuer.protocol === 'http:'),
       })
     : null
 
@@ -85,86 +135,122 @@ export async function createApp(options: {
   const search: FolioSearch = searchOverride
     ?? (config.meilisearch
       ? createFolioSearch({ ...config.meilisearch, embedder })
-      : createNullSearch())
+      : createFallbackSearch(db))
 
-  const shares = createShareRepository(db)
-  const collab = createCollabHub({ db, authn, shares })
+  let syncRef: ReturnType<typeof createIndexSync> | null = null
+  let collabRef: CollabHub | null = null
+
+  const shares = createShareRepository(db, {
+    onShareRevoked: shareId => {
+      collabRef?.evictShare(shareId)
+    },
+  })
+
+  const collab = createCollabHub({
+    db,
+    authn,
+    shares,
+    site: config.site,
+    basePath: prefix,
+    onError: (err, msg) => app.log.error(err, msg),
+  })
+  collabRef = collab
+
   const notifications = createNotificationRepository(db)
 
   const docs = createDocumentRepository(db, {
-    onDocChanged: (docId, deleted) => {
-      if (deleted) {
-        void search.removeDocuments([docId]).catch(() => undefined)
-        void search.removeCommentsForDocument(docId).catch(() => undefined)
-      } else {
-        void docs.getIndexed(docId)
-          .then(rec => (rec ? search.putDocuments([rec]) : undefined))
-          .catch(() => undefined)
-      }
+    onDocsChanged: event => {
+      void syncRef?.syncDocs(event)
     },
     onDocEpochBumped: docId => {
-      collab.evictRoom(docId)
+      collab.evictRoom(docId, 'Document updated — resyncing')
     },
   })
 
-  const spaces = createSpaceRepository(db, (spaceId, deleted) => {
-    if (deleted) {
-      void search.removeSpaces([spaceId]).catch(() => undefined)
-    } else {
-      void spaces.listAllForIndex()
-        .then(all => {
-          const hit = all.find(s => s.id === spaceId)
-          return hit ? search.putSpaces([hit]) : undefined
-        })
-        .catch(() => undefined)
-    }
+  const spaces = createSpaceRepository(db, (spaceId, opts) => {
+    void syncRef?.syncSpace(spaceId, opts)
   })
 
-  const versions = createVersionRepository(db, docs, {
+  const versions = createVersionRepository(db, {
     onRestored: docId => {
-      void docs.getIndexed(docId)
-        .then(rec => (rec ? search.putDocuments([rec]) : undefined))
-        .catch(() => undefined)
+      collab.evictRoom(docId, 'Document restored — resyncing')
+      void syncRef?.syncDocs({ docIds: [docId] })
     },
   })
 
   const comments = createCommentRepository(db, notifications, {
     onCommentsChanged: docId => {
-      void search.removeCommentsForDocument(docId)
-        .then(() => comments.listForDocumentIndex(docId))
-        .then(list => search.putComments(list))
-        .catch(() => undefined)
+      void syncRef?.syncComments(docId)
     },
   })
 
-  const accessService = createAccessService(db, accounts, () => {
-    void loadTree(db)
-      .then(tree => search.putOrgs(orgsForIndex(tree)))
-      .catch(() => undefined)
+  const accessService = createAccessService(db, accounts, {
+    onOrgChanged: event => {
+      void syncRef?.syncOrgs(event)
+    },
+    onAccessChanged: userId => {
+      collab.evictUser(userId, 'Access updated')
+    },
   })
 
-  async function reindexAll(): Promise<void> {
-    const [allDocs, allSpaces, allComments, tree] = await Promise.all([
-      docs.listAllForIndex(),
-      spaces.listAllForIndex(),
-      comments.listAllForIndex(),
-      loadTree(db),
-    ])
-    await search.reindexAll({
-      documents: allDocs,
-      spaces: allSpaces,
-      comments: allComments,
-      orgs: orgsForIndex(tree),
-    })
-  }
+  const sync = createIndexSync({ db, docs, spaces, comments, search }, app.log)
+  syncRef = sync
 
-  // Sliding session cookie renewal
+  const reindexAll = () => sync.reindexAll()
+
+  // Global security headers + sliding session cookie renewal
   app.addHook('onSend', async (request, reply, payload) => {
+    reply.header('X-Content-Type-Options', 'nosniff')
+    reply.header('Referrer-Policy', 'strict-origin-when-cross-origin')
+    reply.header('X-App-Commit', commit)
+    if (!reply.hasHeader('Content-Security-Policy')) reply.header('Content-Security-Policy', csp)
     authn.applyRenewedSessionCookie(request, reply)
     return payload
   })
 
-  // Unified structured error handler
+  // Fail-fast Bearer token validation + Origin CSRF protection on cookie-authenticated state-changing `/api/*` requests.
+  app.addHook('onRequest', async request => {
+    if (request.headers.authorization !== undefined) {
+      await authn.caller(request)
+      return
+    }
+    const rawPath = (request.url.split('?', 1)[0] ?? '').slice(prefix.length)
+    if (
+      STATE_CHANGING.has(request.method)
+      && rawPath.startsWith('/api/')
+      && request.cookies[sessionCookieName] !== undefined
+      && request.headers.origin !== undefined
+      && !isOriginAllowed(request, siteOrigin)
+    ) {
+      throw new ApiProblem('badOrigin')
+    }
+    if (
+      STATE_CHANGING.has(request.method)
+      && rawPath.startsWith('/api/')
+      && request.cookies[sessionCookieName] !== undefined
+      && request.headers['sec-fetch-site'] === 'cross-site'
+    ) {
+      throw new ApiProblem('badOrigin')
+    }
+    if (
+      STATE_CHANGING.has(request.method)
+      && rawPath.startsWith('/api/')
+      && request.cookies[sessionCookieName] !== undefined
+      && request.headers.origin === undefined
+      && request.headers.referer !== undefined
+    ) {
+      let refOk: boolean
+      try {
+        const refUrl = new URL(request.headers.referer)
+        refOk = refUrl.origin === siteOrigin || refUrl.host === request.headers.host
+      } catch {
+        refOk = false
+      }
+      if (!refOk) throw new ApiProblem('badOrigin')
+    }
+  })
+
+  // Unified structured error handler (never leaks SQL / internal details; returns `code: 'internal'` on 500)
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof ApiProblem) {
       if (error.headers) {
@@ -197,62 +283,111 @@ export async function createApp(options: {
     }
     request.log.error(error, 'Unhandled server error')
     return reply.status(500).send({
-      code: 'invalidInput',
-      error: 'An unexpected server error occurred.',
-    })
+      code: 'internal',
+      error: 'Something went wrong.',
+    } satisfies ErrorAnswer)
   })
 
-  // Health endpoint (matches starter convention)
-  app.get('/health', async () => ({
-    status: 'ok',
-    commit: process.env.APP_COMMIT ?? 'local',
-    collab: collab.getStats(),
-    semanticSearch: search.semanticEnabled,
-  }))
-
-  // Register domain routes
-  authRoutes(app, {
-    accounts,
-    signIn,
-    secure: secureCookies,
-    authn,
-    access,
-    prefix: config.basePath,
-    aiConfigured: Boolean(config.ai),
-  })
-  tokenRoutes(app, { tokens, authn, access })
-  accessRoutes(app, { service: accessService, authn })
-  spaceRoutes(app, { spaces, authn })
-  documentRoutes(app, { docs, shares, authn, site: config.site })
-  versionRoutes(app, { versions, shares, authn })
-  commentRoutes(app, { comments, authn })
-  attachmentRoutes(app, { db, authn, shares, attachmentsDir: config.attachmentsDir })
-  notificationRoutes(app, { notifications, authn })
-  searchRoutes(app, { search, authn, access, reindexAll })
-  settingsRoutes(app, { db, authn, access })
-  aiRoutes(app, { db, serverAiConfig: config.ai, authn, access, docs, spaces, versions, search })
-  mcpRoutes(app, { site: config.site, version: '0.1.0' })
-
-  // Production static assets + SPA history fallback
-  if (frontendRoot && existsSync(frontendRoot)) {
-    await app.register(fastifyStatic, { root: frontendRoot, wildcard: false })
-    app.setNotFoundHandler((request, reply) => {
-      const url = request.url.split('?')[0] ?? '/'
-      if (
-        request.method !== 'GET'
-        || url.startsWith('/api/')
-        || url === '/api'
-        || url.startsWith('/oauth/')
-        || url.startsWith('/mcp')
-        || url.startsWith('/ws/')
-        || url.startsWith('/assets/')
-        || url.startsWith('/health')
-      ) {
-        return reply.status(404).send({ code: 'notFound', error: 'Not found' } satisfies ErrorAnswer)
-      }
-      return reply.sendFile('index.html')
-    })
+  if (prefix) {
+    app.setNotFoundHandler((_request, reply) =>
+      reply.status(404).send({ code: 'notFound', error: 'Not found' } satisfies ErrorAnswer),
+    )
   }
 
-  return { app, collab, search, authn, reindexAll }
+  let readyCache: { ok: boolean; checkedAt: number } | null = null
+
+  await app.register(async scope => {
+    // Liveness endpoint (public, minimal)
+    scope.get('/health', async () => ({
+      status: 'ok',
+      commit,
+      semanticSearch: search.semanticEnabled,
+    }))
+
+    // Readiness probe verifying live PostgreSQL connectivity (cached 5s)
+    scope.get('/api/health/ready', async (_request, reply) => {
+      reply.header('Cache-Control', 'no-store')
+      const now = Date.now()
+      if (readyCache && now - readyCache.checkedAt < 5_000) {
+        return reply.status(readyCache.ok ? 200 : 503).send({ status: readyCache.ok ? 'ready' : 'unavailable' })
+      }
+      try {
+        await Promise.race([
+          db.query('SELECT 1'),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('DB readiness timeout')), 2_000)),
+        ])
+        readyCache = { ok: true, checkedAt: now }
+        return { status: 'ready', commit }
+      } catch (err) {
+        readyCache = { ok: false, checkedAt: now }
+        scope.log.warn(err, 'Readiness check failed')
+        return reply.status(503).send({ status: 'unavailable' })
+      }
+    })
+
+    // Register domain routes under `prefix`
+    authRoutes(scope, {
+      db,
+      accounts,
+      signIn,
+      secure: secureCookies,
+      authn,
+      access,
+      prefix,
+      aiConfigured: Boolean(config.aiGateway),
+      onUserSessionsRevoked: userId => collab.evictUser(userId, 'Signed out'),
+    })
+    tokenRoutes(scope, { db, tokens, authn, access })
+    accessRoutes(scope, { service: accessService, authn })
+    auditRoutes(scope, { db, authn, access })
+    spaceRoutes(scope, { spaces, authn })
+    documentRoutes(scope, { docs, shares, authn, site: config.site })
+    versionRoutes(scope, { versions, shares, authn })
+    commentRoutes(scope, { comments, shares, authn })
+    attachmentRoutes(scope, { db, authn, shares, attachmentsDir: config.attachmentsDir })
+    notificationRoutes(scope, { notifications, authn })
+    searchRoutes(scope, { db, search, authn, access, reindexAll })
+    settingsRoutes(scope, { db, authn, access })
+    aiRoutes(scope, { db, aiGateway: config.aiGateway, authn, access })
+    mcpRoutes(scope, { site: config.site, version: commit, authn })
+
+    // Production static assets + SPA history fallback
+    if (frontendRoot && existsSync(frontendRoot) && html) {
+      await scope.register(fastifyStatic, {
+        root: frontendRoot,
+        wildcard: false,
+        cacheControl: false,
+        setHeaders: (reply, filePath) => {
+          const immutable = relative(frontendRoot, filePath).startsWith(`assets${sep}`)
+          reply.header('Cache-Control', immutable ? 'public, max-age=31536000, immutable' : 'no-cache')
+        },
+      })
+      scope.setNotFoundHandler((request, reply) => {
+        const url = (request.url.split('?')[0] ?? '/').slice(prefix.length) || '/'
+        const lastSegment = url.split('/').pop() ?? ''
+        const looksLikeFile = lastSegment.includes('.')
+        if (
+          (request.method !== 'GET' && request.method !== 'HEAD')
+          || looksLikeFile
+          || url.startsWith('/api/')
+          || url === '/api'
+          || url.startsWith('/oauth/')
+          || url.startsWith('/mcp')
+          || url.startsWith('/ws/')
+          || url.startsWith('/assets/')
+          || url.startsWith('/health')
+        ) {
+          return reply.status(404).send({ code: 'notFound', error: 'Not found' } satisfies ErrorAnswer)
+        }
+        if (url === '/login' || url === '/plugins') {
+          reply.header('X-Robots-Tag', 'noindex, nofollow')
+        }
+        reply.header('Vary', 'Accept')
+        reply.header('Cache-Control', 'no-cache')
+        return reply.type('text/html; charset=utf-8').send(html)
+      })
+    }
+  }, { prefix })
+
+  return { app, collab, search, authn, accounts, tokens, reindexAll }
 }

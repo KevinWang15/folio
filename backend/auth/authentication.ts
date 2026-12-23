@@ -75,8 +75,12 @@ export function createAuthentication({ accounts, tokens, secure, mayImpersonate 
     const found = await accounts.findSession(token)
     if (!found) return undefined
     if (request && found.renewed) renewals.set(request, { token, expires: found.expires })
-    if (found.actingAs && await mayImpersonate(found.user.id)) {
-      return { via: 'session', user: found.actingAs, impersonator: found.user }
+    if (found.actingAs) {
+      if (await mayImpersonate(found.user.id)) {
+        return { via: 'session', user: found.actingAs, impersonator: found.user }
+      }
+      // CAS-clear stale impersonation so re-granting `user.impersonate` later cannot resurrect it.
+      await accounts.clearActingAsIf(token, found.actingAs.id)
     }
     return { via: 'session', user: found.user }
   }

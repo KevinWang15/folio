@@ -1,6 +1,8 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { ErrorAnswer } from '#shared/errors.ts'
+import { bearerChallenge, type Authentication } from '../auth/authentication.ts'
+import { ApiProblem } from '../errors.ts'
 import { ApiFailure, createMcpServer, type ApiCaller } from './server.ts'
 
 export const MCP_PATH = '/mcp'
@@ -13,20 +15,46 @@ function toWebRequest(request: FastifyRequest, origin: string): Request {
   return new Request(new URL(request.url, origin), { method: request.method, headers })
 }
 
-export function mcpRoutes(app: FastifyInstance, { site, version }: { site: string; version: string }) {
+export function mcpRoutes(
+  app: FastifyInstance,
+  { site, version, authn }: { site: string; version: string; authn: Authentication },
+) {
   const { origin } = new URL(site)
   const prefix = new URL(site).pathname.replace(/\/$/, '')
 
-  app.post(MCP_PATH, async (request: FastifyRequest, reply: FastifyReply) => {
-    if (request.headers.origin !== undefined && request.headers.origin !== origin) {
-      return reply.status(403).send({ code: 'forbidden', error: 'Cross-origin MCP requests are not accepted.' } satisfies ErrorAnswer)
+  app.post(MCP_PATH, { bodyLimit: 512 * 1024 }, async (request: FastifyRequest, reply: FastifyReply) => {
+    if (request.headers.origin !== undefined) {
+      let originOk = request.headers.origin === origin
+      if (!originOk) {
+        try {
+          originOk = new URL(request.headers.origin).host === request.headers.host
+        } catch {
+          originOk = false
+        }
+      }
+      if (!originOk) {
+        throw new ApiProblem('badOrigin', { detail: 'Cross-origin MCP requests are not accepted.' })
+      }
     }
-    const { authorization } = request.headers
+
+    // Require valid authentication at the transport boundary (PAT or session cookie).
+    const caller = await authn.caller(request)
+    if (!caller) {
+      throw new ApiProblem('signInRequired', { headers: bearerChallenge() })
+    }
+
+    const { authorization, cookie } = request.headers
     const api: ApiCaller = async (method, path, json) => {
+      const headers: Record<string, string> = {}
+      if (authorization) headers.authorization = authorization
+      else if (cookie) {
+        headers.cookie = cookie
+        headers.origin = origin
+      }
       const res = await app.inject({
         method,
         url: `${prefix}${path}`,
-        headers: { ...(authorization && { authorization }) },
+        headers,
         ...(json && { payload: json }),
       })
       if (res.statusCode >= 400) throw new ApiFailure(res.statusCode, res.json<ErrorAnswer>())

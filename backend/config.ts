@@ -22,10 +22,15 @@ export interface EmbeddingsConfig {
   queryTimeoutMs: number
 }
 
-export interface AiConfig {
-  apiUrl: string
-  apiKey: string
-  model: string
+/**
+ * Optional public browser-direct LLM gateway configuration (no secrets).
+ * Browsers connect directly to the gateway using the user's own stored key.
+ */
+export interface AiGatewayConfig {
+  name: string
+  url: string
+  models: string[]
+  mcpUrl?: string
 }
 
 export interface Config {
@@ -38,19 +43,43 @@ export interface Config {
   site: string
   attachmentsDir: string
   embeddings?: EmbeddingsConfig
-  ai?: AiConfig
+  aiGateway?: AiGatewayConfig
   trustProxy?: boolean | string | string[]
 }
+
+const BASE_PATH_RE = /^\/[A-Za-z0-9/_-]*$/
 
 function normalizeBasePath(raw: string | undefined): string {
   const trimmed = (raw ?? '/').trim()
   if (!trimmed || trimmed === '/') return ''
-  return `/${trimmed.replace(/^\/+|\/+$/g, '')}`
+  const normalized = `/${trimmed.replace(/^\/+|\/+$/g, '')}`
+  if (!BASE_PATH_RE.test(normalized) || normalized.includes('//')) {
+    throw new Error(`BASE_PATH contains invalid characters: ${raw}`)
+  }
+  return normalized
 }
 
 function parseUrl(name: string, raw: string): URL {
   if (!URL.canParse(raw)) throw new Error(`${name} must be a valid URL`)
-  return new URL(raw)
+  const parsed = new URL(raw)
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`${name} must use http: or https:`)
+  }
+  return parsed
+}
+
+function readSecret(name: string, inlineRaw: string | undefined, fileRaw: string | undefined): string | undefined {
+  const inline = inlineRaw?.trim()
+  const file = fileRaw?.trim()
+  if (inline && file) {
+    throw new Error(`Set either ${name} or ${name}_FILE, not both`)
+  }
+  if (file) {
+    const content = readFileSync(file, 'utf8').trim()
+    if (!content) throw new Error(`${name}_FILE (${file}) is empty`)
+    return content
+  }
+  return inline || undefined
 }
 
 function unitFloat(name: string, fallback: number): number {
@@ -66,38 +95,42 @@ function unitFloat(name: string, fallback: number): number {
 export function readAuthConfig(): AuthConfig | null {
   const issuerRaw = process.env.AUTH_ISSUER?.trim()
   const clientId = process.env.AUTH_CLIENT_ID?.trim()
-  const secretFile = process.env.AUTH_CLIENT_SECRET_FILE?.trim()
-  const secretInline = process.env.AUTH_CLIENT_SECRET?.trim()
+  const clientSecret = readSecret('AUTH_CLIENT_SECRET', process.env.AUTH_CLIENT_SECRET, process.env.AUTH_CLIENT_SECRET_FILE)
   const redirectRaw = process.env.AUTH_REDIRECT_URI?.trim()
 
-  if (!issuerRaw && !clientId && !secretFile && !secretInline && !redirectRaw) {
+  if (!issuerRaw && !clientId && !clientSecret && !redirectRaw) {
     return null
   }
-  if (!issuerRaw || !clientId || (!secretFile && !secretInline) || !redirectRaw) {
+  if (!issuerRaw || !clientId || !clientSecret || !redirectRaw) {
     throw new Error('AUTH_ISSUER, AUTH_CLIENT_ID, AUTH_CLIENT_SECRET (or AUTH_CLIENT_SECRET_FILE), and AUTH_REDIRECT_URI must all be set together')
   }
   const providerRaw = (process.env.AUTH_PROVIDER ?? 'oidc').trim()
   if (providerRaw !== 'oidc' && providerRaw !== 'entra' && providerRaw !== 'adfs') {
     throw new Error('AUTH_PROVIDER must be oidc, entra, or adfs')
   }
-  const clientSecret = secretFile ? readFileSync(secretFile, 'utf8').trim() : secretInline!
-  return {
-    provider: providerRaw,
-    issuer: parseUrl('AUTH_ISSUER', issuerRaw),
-    clientId,
-    clientSecret,
-    redirectUri: parseUrl('AUTH_REDIRECT_URI', redirectRaw),
+  const issuer = parseUrl('AUTH_ISSUER', issuerRaw)
+  const redirectUri = parseUrl('AUTH_REDIRECT_URI', redirectRaw)
+  if (issuer.username || issuer.password || issuer.search || issuer.hash) {
+    throw new Error('AUTH_ISSUER must not contain credentials, query parameters, or fragments')
   }
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_INSECURE_OIDC !== 'true') {
+    if (issuer.protocol !== 'https:' || redirectUri.protocol !== 'https:') {
+      throw new Error('AUTH_ISSUER and AUTH_REDIRECT_URI must use https: in production')
+    }
+  }
+  return { provider: providerRaw, issuer, clientId, clientSecret, redirectUri }
 }
 
 function readEmbeddingsConfig(): EmbeddingsConfig | undefined {
   const rawUrl = process.env.EMBEDDINGS_URL?.trim()
   const model = process.env.EMBEDDINGS_MODEL?.trim()
-  const secretFile = process.env.EMBEDDINGS_API_KEY_FILE?.trim()
-  const inlineKey = process.env.EMBEDDINGS_API_KEY?.trim()
+  const apiKey = readSecret('EMBEDDINGS_API_KEY', process.env.EMBEDDINGS_API_KEY, process.env.EMBEDDINGS_API_KEY_FILE)
   if (!rawUrl && !model) return undefined
   if (!rawUrl || !model) throw new Error('EMBEDDINGS_URL and EMBEDDINGS_MODEL must be set together')
-  const apiKey = secretFile ? readFileSync(secretFile, 'utf8').trim() : inlineKey
+  const url = parseUrl('EMBEDDINGS_URL', rawUrl)
+  if (process.env.NODE_ENV === 'production' && apiKey && url.protocol !== 'https:') {
+    throw new Error('EMBEDDINGS_URL must use https: in production when EMBEDDINGS_API_KEY is set')
+  }
   const dimRaw = process.env.EMBEDDINGS_DIMENSIONS?.trim()
   const dimensions = dimRaw ? Number(dimRaw) : undefined
   if (dimensions !== undefined && (!Number.isInteger(dimensions) || dimensions < 1)) {
@@ -107,7 +140,7 @@ function readEmbeddingsConfig(): EmbeddingsConfig | undefined {
   const mean = unitFloat('EMBEDDINGS_DIST_MEAN', 0.74)
   const sigma = unitFloat('EMBEDDINGS_DIST_SIGMA', 0.06)
   return {
-    url: parseUrl('EMBEDDINGS_URL', rawUrl),
+    url,
     model,
     ...(apiKey && { apiKey }),
     queryPrefix: process.env.EMBEDDINGS_QUERY_PREFIX ?? '',
@@ -119,13 +152,22 @@ function readEmbeddingsConfig(): EmbeddingsConfig | undefined {
   }
 }
 
-function readAiConfig(): AiConfig | undefined {
-  const apiUrl = process.env.AI_API_URL?.trim()
-  const apiKey = process.env.AI_API_KEY?.trim()
-  const model = process.env.AI_MODEL?.trim()
-  if (!apiUrl || !apiKey || !model) return undefined
-  parseUrl('AI_API_URL', apiUrl)
-  return { apiUrl: apiUrl.replace(/\/+$/, ''), apiKey, model }
+function readAiGatewayConfig(): AiGatewayConfig | undefined {
+  const rawUrl = process.env.AI_GATEWAY_URL?.trim()
+  if (!rawUrl) return undefined
+  parseUrl('AI_GATEWAY_URL', rawUrl)
+  const models = (process.env.AI_GATEWAY_MODELS ?? '')
+    .split(',')
+    .map(m => m.trim())
+    .filter(Boolean)
+  const rawMcp = process.env.AI_GATEWAY_MCP_URL?.trim()
+  if (rawMcp) parseUrl('AI_GATEWAY_MCP_URL', rawMcp)
+  return {
+    name: process.env.AI_GATEWAY_NAME?.trim() || 'Workspace LLM Gateway',
+    url: rawUrl.replace(/\/+$/, ''),
+    models,
+    ...(rawMcp && { mcpUrl: rawMcp.replace(/\/+$/, '') }),
+  }
 }
 
 function readTrustProxy(): boolean | string | string[] | undefined {
@@ -174,7 +216,7 @@ export function readConfig(): Config {
     site,
     attachmentsDir,
     embeddings: readEmbeddingsConfig(),
-    ai: readAiConfig(),
+    aiGateway: readAiGatewayConfig(),
     trustProxy: readTrustProxy(),
   }
 }

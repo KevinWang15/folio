@@ -1,7 +1,7 @@
 import type { NotificationKind, NotificationsResponse, NotificationView } from '#shared/notifications.ts'
 import type { Database } from '../db.ts'
 import { authorize } from '../access/authorize.ts'
-import { loadReader } from '../access/load.ts'
+import { loadPrincipal, loadReader, loadTree } from '../access/load.ts'
 import { can, onDocument } from '../access/policy.ts'
 
 export interface NotificationRepository {
@@ -40,12 +40,35 @@ export function createNotificationRepository(db: Database): NotificationReposito
     async notifyMentions({ handles, actorId, actorName, documentId, documentTitle, snippet }) {
       const normalized = [...new Set(handles.map(h => h.trim().toLowerCase()).filter(Boolean))]
       if (normalized.length === 0) return
-      const { rows: users } = await db.query<{ id: string }>(
-        'SELECT id FROM users WHERE lower(username) = ANY($1::text[])',
-        [normalized],
+
+      const { rows: [doc] } = await db.query<{
+        id: string
+        spaceId: string
+        orgNodeId: string | null
+        ownerId: string
+      }>(
+        `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
+           FROM documents d
+           JOIN spaces sp ON sp.id = d.space_id
+          WHERE d.id = $1 AND d.trashed_at IS NULL`,
+        [documentId],
       )
-      for (const user of users) {
+      if (!doc) return
+
+      const [tree, usersRes] = await Promise.all([
+        loadTree(db),
+        db.query<{ id: string }>(
+          'SELECT id FROM users WHERE lower(username) = ANY($1::text[])',
+          [normalized],
+        ),
+      ])
+
+      const target = onDocument(doc)
+      for (const user of usersRes.rows) {
         if (user.id === actorId) continue
+        // Never leak private document titles or mention snippets to users who cannot read the document.
+        const recipient = await loadPrincipal(db, user.id)
+        if (!can(tree, recipient, 'doc.read', target, { ownerId: doc.ownerId })) continue
         await this.notify({
           userId: user.id,
           kind: 'mention',
@@ -77,17 +100,18 @@ export function createNotificationRepository(db: Database): NotificationReposito
                 d.title AS "documentTitle", d.space_id AS "docSpaceId", sp.org_node_id AS "docOrgNodeId", d.owner_id AS "docOwnerId",
                 n.message, n.read_at AS "readAt", n.created_at AS "createdAt"
            FROM notifications n
-           LEFT JOIN documents d ON d.id = n.document_id
+           LEFT JOIN documents d ON d.id = n.document_id AND d.trashed_at IS NULL
            LEFT JOIN spaces sp ON sp.id = d.space_id
           WHERE n.user_id = $1
           ORDER BY n.created_at DESC
           LIMIT 50`,
         [userId],
       )
-      // Live RBAC check on read so revoked document access hides earlier notifications immediately.
+      // Live RBAC check on read: hide notifications for trashed/deleted or revoked documents immediately.
       const visible: NotificationView[] = []
       for (const row of rows) {
-        if (row.documentId && row.docSpaceId) {
+        if (row.documentId) {
+          if (!row.docSpaceId) continue
           const allowed = can(
             reader.tree,
             reader.principal,

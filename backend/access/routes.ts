@@ -10,6 +10,7 @@ import {
   type NewBinding,
 } from '#shared/access.ts'
 import { isCapability, ORG_REACHES, type BindingScope, type Capability } from '#shared/capabilities.ts'
+import { actorFromRequest } from '../audit.ts'
 import type { Authentication } from '../auth/authentication.ts'
 import { ApiProblem } from '../errors.ts'
 import { filled, nullableText, optionalText, uuid } from '../schemas.ts'
@@ -19,8 +20,15 @@ export function accessRoutes(
   app: FastifyInstance,
   { service, authn }: { service: AccessService; authn: Authentication },
 ) {
+  async function auditActor(request: Parameters<Authentication['caller']>[0], userId: string) {
+    const caller = await authn.caller(request)
+    const impId = caller?.via === 'session' ? caller.impersonator?.id : undefined
+    return actorFromRequest(request, userId, impId)
+  }
+
   // Organization tree
-  app.get(ORG_PATH, async request => {
+  app.get(ORG_PATH, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
     const user = await authn.reader(request, 'access:read')
     return service.getOrgTree(user?.id ?? null)
   })
@@ -39,7 +47,9 @@ export function accessRoutes(
     },
     async (request, reply) => {
       const user = await authn.require(request, 'access:write')
-      return reply.status(201).send(await service.createOrgNode(user.id, request.body.parentId, request.body.name))
+      return reply.status(201).send(
+        await service.createOrgNode(user.id, request.body.parentId, request.body.name, await auditActor(request, user.id)),
+      )
     },
   )
 
@@ -50,6 +60,7 @@ export function accessRoutes(
         params: { type: 'object', required: ['id'], properties: { id: uuid } },
         body: {
           type: 'object',
+          minProperties: 1,
           additionalProperties: false,
           properties: { name: filled(100), parentId: uuid },
         },
@@ -57,7 +68,7 @@ export function accessRoutes(
     },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.updateOrgNode(user.id, request.params.id, request.body)
+      return service.updateOrgNode(user.id, request.params.id, request.body, await auditActor(request, user.id))
     },
   )
 
@@ -66,12 +77,13 @@ export function accessRoutes(
     { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.deleteOrgNode(user.id, request.params.id)
+      return service.deleteOrgNode(user.id, request.params.id, await auditActor(request, user.id))
     },
   )
 
   // Roles
-  app.get(ROLES_PATH, async request => {
+  app.get(ROLES_PATH, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
     const user = await authn.require(request, 'access:read')
     return { roles: await service.listRoles(user.id) }
   })
@@ -94,7 +106,7 @@ export function accessRoutes(
     },
     async (request, reply) => {
       const user = await authn.require(request, 'access:write')
-      return reply.status(201).send(await service.createRole(user.id, request.body))
+      return reply.status(201).send(await service.createRole(user.id, request.body, await auditActor(request, user.id)))
     },
   )
 
@@ -105,6 +117,7 @@ export function accessRoutes(
         params: { type: 'object', required: ['id'], properties: { id: uuid } },
         body: {
           type: 'object',
+          minProperties: 1,
           additionalProperties: false,
           properties: {
             name: filled(80),
@@ -116,7 +129,7 @@ export function accessRoutes(
     },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.updateRole(user.id, request.params.id, request.body)
+      return service.updateRole(user.id, request.params.id, request.body, await auditActor(request, user.id))
     },
   )
 
@@ -125,13 +138,14 @@ export function accessRoutes(
     { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
     async (request, reply) => {
       const user = await authn.require(request, 'access:write')
-      await service.deleteRole(user.id, request.params.id)
+      await service.deleteRole(user.id, request.params.id, await auditActor(request, user.id))
       return reply.status(204).send()
     },
   )
 
   // Groups
-  app.get(GROUPS_PATH, async request => {
+  app.get(GROUPS_PATH, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
     const user = await authn.require(request, 'access:read')
     return { groups: await service.listGroups(user.id) }
   })
@@ -150,7 +164,7 @@ export function accessRoutes(
     },
     async (request, reply) => {
       const user = await authn.require(request, 'access:write')
-      return reply.status(201).send(await service.createGroup(user.id, request.body))
+      return reply.status(201).send(await service.createGroup(user.id, request.body, await auditActor(request, user.id)))
     },
   )
 
@@ -161,6 +175,7 @@ export function accessRoutes(
         params: { type: 'object', required: ['id'], properties: { id: uuid } },
         body: {
           type: 'object',
+          minProperties: 1,
           additionalProperties: false,
           properties: { name: filled(80), description: optionalText(300) },
         },
@@ -168,7 +183,7 @@ export function accessRoutes(
     },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.updateGroup(user.id, request.params.id, request.body)
+      return service.updateGroup(user.id, request.params.id, request.body, await auditActor(request, user.id))
     },
   )
 
@@ -177,7 +192,7 @@ export function accessRoutes(
     { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
     async (request, reply) => {
       const user = await authn.require(request, 'access:write')
-      await service.deleteGroup(user.id, request.params.id)
+      await service.deleteGroup(user.id, request.params.id, await auditActor(request, user.id))
       return reply.status(204).send()
     },
   )
@@ -187,7 +202,7 @@ export function accessRoutes(
     { schema: { params: { type: 'object', required: ['id', 'userId'], properties: { id: uuid, userId: uuid } } } },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.setGroupMember(user.id, request.params.id, request.params.userId, true)
+      return service.setGroupMember(user.id, request.params.id, request.params.userId, true, await auditActor(request, user.id))
     },
   )
 
@@ -196,7 +211,7 @@ export function accessRoutes(
     { schema: { params: { type: 'object', required: ['id', 'userId'], properties: { id: uuid, userId: uuid } } } },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.setGroupMember(user.id, request.params.id, request.params.userId, false)
+      return service.setGroupMember(user.id, request.params.id, request.params.userId, false, await auditActor(request, user.id))
     },
   )
 
@@ -205,7 +220,7 @@ export function accessRoutes(
     { schema: { params: { type: 'object', required: ['id', 'userId'], properties: { id: uuid, userId: uuid } } } },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.setGroupManager(user.id, request.params.id, request.params.userId, true)
+      return service.setGroupManager(user.id, request.params.id, request.params.userId, true, await auditActor(request, user.id))
     },
   )
 
@@ -214,14 +229,29 @@ export function accessRoutes(
     { schema: { params: { type: 'object', required: ['id', 'userId'], properties: { id: uuid, userId: uuid } } } },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.setGroupManager(user.id, request.params.id, request.params.userId, false)
+      return service.setGroupManager(user.id, request.params.id, request.params.userId, false, await auditActor(request, user.id))
     },
   )
 
   // Bindings
   app.get<{ Querystring: { kind?: BindingScope['kind']; targetId?: string; userId?: string; groupId?: string } }>(
     BINDINGS_PATH,
-    async request => {
+    {
+      schema: {
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            kind: { type: 'string', enum: ['global', 'organization', 'space', 'document'] },
+            targetId: uuid,
+            userId: uuid,
+            groupId: uuid,
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store')
       const user = await authn.require(request, 'access:read')
       return { bindings: await service.listBindings(user.id, request.query) }
     },
@@ -237,24 +267,25 @@ export function accessRoutes(
           required: ['subject', 'roleId', 'scope'],
           properties: {
             subject: {
-              type: 'object',
-              required: ['type'],
-              properties: {
-                type: { type: 'string', enum: ['user', 'group', 'anyone'] },
-                id: uuid,
-              },
+              oneOf: [
+                { type: 'object', additionalProperties: false, required: ['type', 'id'], properties: { type: { const: 'user' }, id: uuid } },
+                { type: 'object', additionalProperties: false, required: ['type', 'id'], properties: { type: { const: 'group' }, id: uuid } },
+                { type: 'object', additionalProperties: false, required: ['type'], properties: { type: { const: 'anyone' } } },
+              ],
             },
             roleId: uuid,
             scope: {
-              type: 'object',
-              required: ['kind'],
-              properties: {
-                kind: { type: 'string', enum: ['global', 'organization', 'space', 'document'] },
-                nodeId: uuid,
-                reach: { type: 'string', enum: [...ORG_REACHES] },
-                spaceId: uuid,
-                documentId: uuid,
-              },
+              oneOf: [
+                { type: 'object', additionalProperties: false, required: ['kind'], properties: { kind: { const: 'global' } } },
+                {
+                  type: 'object',
+                  additionalProperties: false,
+                  required: ['kind', 'nodeId', 'reach'],
+                  properties: { kind: { const: 'organization' }, nodeId: uuid, reach: { type: 'string', enum: [...ORG_REACHES] } },
+                },
+                { type: 'object', additionalProperties: false, required: ['kind', 'spaceId'], properties: { kind: { const: 'space' }, spaceId: uuid } },
+                { type: 'object', additionalProperties: false, required: ['kind', 'documentId'], properties: { kind: { const: 'document' }, documentId: uuid } },
+              ],
             },
           },
         },
@@ -262,7 +293,7 @@ export function accessRoutes(
     },
     async (request, reply) => {
       const user = await authn.require(request, 'access:write')
-      return reply.status(201).send(await service.createBinding(user.id, request.body))
+      return reply.status(201).send(await service.createBinding(user.id, request.body, await auditActor(request, user.id)))
     },
   )
 
@@ -271,13 +302,14 @@ export function accessRoutes(
     { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
     async (request, reply) => {
       const user = await authn.require(request, 'access:write')
-      await service.deleteBinding(user.id, request.params.id)
+      await service.deleteBinding(user.id, request.params.id, await auditActor(request, user.id))
       return reply.status(204).send()
     },
   )
 
   // Users
-  app.get(USERS_PATH, async request => {
+  app.get(USERS_PATH, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
     const user = await authn.require(request, 'access:read')
     return { users: await service.listUsers(user.id) }
   })
@@ -302,7 +334,7 @@ export function accessRoutes(
     },
     async (request, reply) => {
       const user = await authn.require(request, 'access:write')
-      return reply.status(201).send(await service.createUser(user.id, request.body))
+      return reply.status(201).send(await service.createUser(user.id, request.body, await auditActor(request, user.id)))
     },
   )
 
@@ -313,6 +345,7 @@ export function accessRoutes(
         params: { type: 'object', required: ['id'], properties: { id: uuid } },
         body: {
           type: 'object',
+          minProperties: 1,
           additionalProperties: false,
           properties: {
             name: filled(120),
@@ -325,7 +358,35 @@ export function accessRoutes(
     },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.updateUser(user.id, request.params.id, request.body)
+      return service.updateUser(user.id, request.params.id, request.body, await auditActor(request, user.id))
+    },
+  )
+
+  app.delete<{ Params: { id: string } }>(
+    `${USERS_PATH}/:id/password`,
+    { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    async request => {
+      const user = await authn.require(request, 'access:write')
+      return service.removeUserPassword(user.id, request.params.id, await auditActor(request, user.id))
+    },
+  )
+
+  app.post<{ Params: { id: string } }>(
+    `${USERS_PATH}/:id/revoke-sessions`,
+    { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    async request => {
+      const user = await authn.require(request, 'access:write')
+      return service.revokeUserSessions(user.id, request.params.id, await auditActor(request, user.id))
+    },
+  )
+
+  app.delete<{ Params: { id: string } }>(
+    `${USERS_PATH}/:id`,
+    { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    async (request, reply) => {
+      const user = await authn.require(request, 'access:write')
+      await service.deleteUser(user.id, request.params.id, await auditActor(request, user.id))
+      return reply.status(204).send()
     },
   )
 
@@ -339,30 +400,63 @@ export function accessRoutes(
     },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.setFullAdmin(user.id, request.params.id, request.body.admin)
+      return service.setFullAdmin(user.id, request.params.id, request.body.admin, await auditActor(request, user.id))
     },
   )
 
-  // People & Group lookup (for @mentions, Share modal, Owner pickers)
-  app.get<{ Querystring: { q?: string } }>(PEOPLE_PATH, async request => {
-    const user = await authn.require(request, 'docs:read')
-    return { items: await service.lookupPeople(user.id, request.query.q ?? '') }
-  })
+  // People & Group lookup (for @mentions, Share modal, Group managers, Owner pickers)
+  app.get<{ Querystring: { q?: string; excludeGroupId?: string } }>(
+    PEOPLE_PATH,
+    {
+      schema: {
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            q: { type: 'string', maxLength: 120 },
+            excludeGroupId: uuid,
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store')
+      const user = await authn.require(request, 'access:read')
+      return {
+        items: await service.lookupPeople(user.id, request.query.q ?? '', {
+          excludeGroupId: request.query.excludeGroupId,
+        }),
+      }
+    },
+  )
 
   // Access policy explainer
   app.get<{ Querystring: { userId?: string; capability: string; kind?: string; targetId?: string } }>(
     EXPLAIN_PATH,
-    async request => {
+    {
+      schema: {
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['capability'],
+          properties: {
+            userId: { anyOf: [uuid, { const: '' }] },
+            capability: { type: 'string', minLength: 1, maxLength: 64 },
+            kind: { type: 'string', enum: ['global', 'organization', 'space', 'document'] },
+            targetId: uuid,
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store')
       const user = await authn.require(request, 'access:read')
       const { userId, capability, kind = 'global', targetId } = request.query
       if (!isCapability(capability)) throw new ApiProblem('invalidInput', { detail: 'Unknown capability.' })
-      if (kind !== 'global' && kind !== 'organization' && kind !== 'space' && kind !== 'document') {
-        throw new ApiProblem('invalidInput', { detail: 'Invalid target kind.' })
-      }
       return service.explainAccess(user.id, {
         userId: userId || null,
         capability: capability as Capability,
-        kind,
+        kind: kind as BindingScope['kind'],
         targetId,
       })
     },

@@ -12,8 +12,10 @@ import {
 } from '#shared/documents.ts'
 import { SPACES_PATH } from '#shared/spaces.ts'
 import { marked } from 'marked'
+import { actorFromRequest } from '../audit.ts'
 import type { Authentication } from '../auth/authentication.ts'
 import { ApiProblem } from '../errors.ts'
+import { escapeHtml, sanitizeExportHtml } from '../lib/sanitizeHtml.ts'
 import { filled, nullableText, nullableUuid, optionalText, uuid } from '../schemas.ts'
 import type { ShareRepository } from '../shares/repository.ts'
 import type { DocumentRepository } from './repository.ts'
@@ -32,6 +34,12 @@ export function documentRoutes(
     site: string
   },
 ) {
+  async function auditActor(request: Parameters<Authentication['caller']>[0], userId: string | null) {
+    const caller = await authn.caller(request)
+    const impId = caller?.via === 'session' ? caller.impersonator?.id : undefined
+    return actorFromRequest(request, userId, impId)
+  }
+
   // Space document hierarchy tree
   app.get<{ Params: { id: string } }>(
     `${SPACES_PATH}/:id/tree`,
@@ -74,7 +82,7 @@ export function documentRoutes(
     },
     async (request, reply) => {
       const user = await authn.require(request, 'docs:write')
-      return reply.status(201).send(await docs.create(user.id, request.body))
+      return reply.status(201).send(await docs.create(user.id, request.body, await auditActor(request, user.id)))
     },
   )
 
@@ -87,7 +95,7 @@ export function documentRoutes(
       const shareToken = request.query.shareToken ?? (request.headers['x-share-token'] as string | undefined)
       const sharePassword = request.query.sharePassword ?? (request.headers['x-share-password'] as string | undefined)
       const share = shareToken
-        ? await shares.resolve(shareToken, { signedIn: user !== null, password: sharePassword })
+        ? await shares.resolve(shareToken, { signedIn: user !== null, password: sharePassword, clientIp: request.ip })
         : null
       const doc = await docs.get(user?.id ?? null, request.params.id, share)
       if (user) void docs.recordView(user.id, doc.id).catch(() => undefined)
@@ -95,14 +103,15 @@ export function documentRoutes(
     },
   )
 
-  // Update metadata
-  app.patch<{ Params: { id: string }; Body: UpdateDocumentMetaRequest }>(
+  // Update metadata (supports anonymous editor share links for title editing)
+  app.patch<{ Params: { id: string }; Body: UpdateDocumentMetaRequest; Querystring: { shareToken?: string } }>(
     `${DOCS_PATH}/:id`,
     {
       schema: {
         params: { type: 'object', required: ['id'], properties: { id: uuid } },
         body: {
           type: 'object',
+          minProperties: 1,
           additionalProperties: false,
           properties: {
             title: optionalText(240),
@@ -114,8 +123,14 @@ export function documentRoutes(
       },
     },
     async request => {
-      const user = await authn.require(request, 'docs:write')
-      return docs.updateMeta(user.id, request.params.id, request.body)
+      const user = await authn.reader(request, 'docs:write')
+      const shareToken = request.query.shareToken ?? (request.headers['x-share-token'] as string | undefined)
+      const sharePassword = request.headers['x-share-password'] as string | undefined
+      const share = shareToken
+        ? await shares.resolve(shareToken, { signedIn: user !== null, password: sharePassword, clientIp: request.ip })
+        : null
+      if (!user && !share) throw new ApiProblem('signInRequired')
+      return docs.updateMeta(user?.id ?? null, request.params.id, request.body, share, await auditActor(request, user?.id ?? null))
     },
   )
 
@@ -135,6 +150,7 @@ export function documentRoutes(
             title: optionalText(240),
             changeSummary: optionalText(240),
             createSnapshot: { type: 'boolean' },
+            source: { type: 'string', enum: ['editor', 'api'] },
           },
         },
       },
@@ -144,7 +160,7 @@ export function documentRoutes(
       const shareToken = request.query.shareToken ?? (request.headers['x-share-token'] as string | undefined)
       const sharePassword = request.headers['x-share-password'] as string | undefined
       const share = shareToken
-        ? await shares.resolve(shareToken, { signedIn: user !== null, password: sharePassword })
+        ? await shares.resolve(shareToken, { signedIn: user !== null, password: sharePassword, clientIp: request.ip })
         : null
       if (!user && !share) throw new ApiProblem('signInRequired')
       return docs.saveContent(user?.id ?? null, request.params.id, request.body, share)
@@ -171,7 +187,7 @@ export function documentRoutes(
     },
     async request => {
       const user = await authn.require(request, 'docs:write')
-      return docs.move(user.id, request.params.id, request.body)
+      return docs.move(user.id, request.params.id, request.body, await auditActor(request, user.id))
     },
   )
 
@@ -181,7 +197,7 @@ export function documentRoutes(
     { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
     async (request, reply) => {
       const user = await authn.require(request, 'docs:write')
-      return reply.status(201).send(await docs.duplicate(user.id, request.params.id))
+      return reply.status(201).send(await docs.duplicate(user.id, request.params.id, await auditActor(request, user.id)))
     },
   )
 
@@ -191,10 +207,11 @@ export function documentRoutes(
     { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
     async (request, reply) => {
       const user = await authn.require(request, 'docs:write')
+      const actor = await auditActor(request, user.id)
       if (request.query.purge === '1') {
-        await docs.purge(user.id, request.params.id)
+        await docs.purge(user.id, request.params.id, actor)
       } else {
-        await docs.trash(user.id, request.params.id)
+        await docs.trash(user.id, request.params.id, actor)
       }
       return reply.status(204).send()
     },
@@ -205,37 +222,44 @@ export function documentRoutes(
     { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
     async request => {
       const user = await authn.require(request, 'docs:write')
-      return docs.restoreFromTrash(user.id, request.params.id)
+      return docs.restoreFromTrash(user.id, request.params.id, await auditActor(request, user.id))
     },
   )
 
-  // Export Markdown or HTML
-  app.get<{ Params: { id: string }; Querystring: { format?: string; shareToken?: string } }>(
+  // Export Markdown or sanitized HTML
+  app.get<{ Params: { id: string }; Querystring: { format?: string; shareToken?: string; sharePassword?: string } }>(
     `${DOCS_PATH}/:id/export`,
     { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
     async (request, reply) => {
       const user = await authn.reader(request, 'docs:read')
       const shareToken = request.query.shareToken ?? (request.headers['x-share-token'] as string | undefined)
+      const sharePassword = request.query.sharePassword ?? (request.headers['x-share-password'] as string | undefined)
       const share = shareToken
-        ? await shares.resolve(shareToken, { signedIn: user !== null, password: request.headers['x-share-password'] as string | undefined })
+        ? await shares.resolve(shareToken, { signedIn: user !== null, password: sharePassword, clientIp: request.ip })
         : null
       if (share && !share.allowExport) throw new ApiProblem('forbidden', { detail: 'Export is disabled for this share link.' })
       const doc = await docs.get(user?.id ?? null, request.params.id, share)
       const safeName = doc.title.replace(/[/\\?%*:|"<>]/g, '_').slice(0, 120) || 'document'
+      reply.header('Cache-Control', 'no-store')
+      reply.header('X-Content-Type-Options', 'nosniff')
       if (request.query.format === 'html') {
-        const rendered = await marked.parse(doc.markdown, { gfm: true })
+        const rendered = sanitizeExportHtml(await marked.parse(doc.markdown, { gfm: true }))
+        const safeTitle = escapeHtml(doc.title)
         const html = `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>${doc.title.replaceAll('<', '&lt;')}</title>
+<head><meta charset="utf-8"><title>${safeTitle}</title>
 <style>body{max-width:780px;margin:40px auto;padding:0 24px;font-family:system-ui,-apple-system,sans-serif;line-height:1.7;color:#18181b}pre{background:#f4f4f5;padding:14px;border-radius:8px;overflow:auto}code{font-family:ui-monospace,monospace}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d4d4d8;padding:8px 12px;text-align:left}blockquote{border-left:3px solid #6366f1;margin:16px 0;padding:4px 16px;color:#52525b}</style>
 </head>
-<body><h1>${doc.title.replaceAll('<', '&lt;')}</h1>${rendered}</body>
+<body><h1>${safeTitle}</h1>${rendered}</body>
 </html>`
+        reply.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src https: http: data:; sandbox")
         reply.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${safeName}.html`)}`)
         return reply.type('text/html; charset=utf-8').send(html)
       }
       reply.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${safeName}.md`)}`)
-      return reply.type('text/markdown; charset=utf-8').send(`# ${doc.title}\n\n${doc.markdown}`)
+      const startsWithTitle = doc.markdown.trimStart().toLowerCase().startsWith(`# ${doc.title.trim().toLowerCase()}`)
+      const mdOutput = startsWithTitle ? doc.markdown : `# ${doc.title}\n\n${doc.markdown}`
+      return reply.type('text/markdown; charset=utf-8').send(mdOutput)
     },
   )
 
@@ -295,7 +319,8 @@ export function documentRoutes(
   app.get<{ Params: { id: string } }>(
     `${DOCS_PATH}/:id/shares`,
     { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
-    async request => {
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store')
       const user = await authn.require(request, 'shares:write')
       return { links: await shares.listForDocument(user.id, request.params.id) }
     },
@@ -321,8 +346,11 @@ export function documentRoutes(
       },
     },
     async (request, reply) => {
+      reply.header('Cache-Control', 'no-store')
       const user = await authn.require(request, 'shares:write')
-      return reply.status(201).send(await shares.createForDocument(user.id, request.params.id, request.body, site))
+      return reply.status(201).send(
+        await shares.createForDocument(user.id, request.params.id, request.body, site, await auditActor(request, user.id)),
+      )
     },
   )
 
@@ -331,7 +359,7 @@ export function documentRoutes(
     { schema: { params: { type: 'object', required: ['id', 'shareId'], properties: { id: uuid, shareId: uuid } } } },
     async (request, reply) => {
       const user = await authn.require(request, 'shares:write')
-      await shares.revoke(user.id, request.params.id, request.params.shareId)
+      await shares.revoke(user.id, request.params.id, request.params.shareId, await auditActor(request, user.id))
       return reply.status(204).send()
     },
   )
@@ -345,11 +373,13 @@ export function documentRoutes(
         body: { type: 'object', additionalProperties: false, properties: { password: optionalText(128) } },
       },
     },
-    async request => {
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store')
       const user = await authn.reader(request, 'docs:read')
       const grant = await shares.resolve(request.params.token, {
         signedIn: user !== null,
         password: request.body?.password,
+        clientIp: request.ip,
       })
       if (!grant.documentId) throw new ApiProblem('shareNotFound')
       const doc = await docs.get(user?.id ?? null, grant.documentId, grant)

@@ -1,13 +1,13 @@
 import { diffLines } from 'diff'
 import type { DocumentVersionDetail, DocumentVersionSummary, VersionDiffLine, VersionDiffResponse } from '#shared/documents.ts'
 import { countWords } from '#shared/markdown.ts'
+import { writeAudit, type AuditActor } from '../audit.ts'
 import type { Database } from '../db.ts'
 import { transaction } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import { authorize } from '../access/authorize.ts'
 import { loadReader, withShareGrant } from '../access/load.ts'
 import { onDocument } from '../access/policy.ts'
-import type { DocumentRepository } from '../documents/repository.ts'
 import type { ResolvedShareGrant } from '../shares/repository.ts'
 
 export interface VersionRepository {
@@ -15,13 +15,12 @@ export interface VersionRepository {
   get(userId: string | null, documentId: string, versionId: string, share?: ResolvedShareGrant | null): Promise<DocumentVersionDetail>
   createNamed(userId: string, documentId: string, input: { label: string; description?: string; markdown?: string; title?: string }): Promise<DocumentVersionSummary>
   diff(userId: string | null, documentId: string, fromId: string | null, toId: string | null, share?: ResolvedShareGrant | null): Promise<VersionDiffResponse>
-  restore(userId: string, documentId: string, versionId: string): Promise<{ restoredVersion: DocumentVersionSummary; yjsEpoch: number }>
+  restore(userId: string, documentId: string, versionId: string, auditActor?: AuditActor): Promise<{ restoredVersion: DocumentVersionSummary; yjsEpoch: number }>
 }
 
 export function createVersionRepository(
   db: Database,
-  docs: DocumentRepository,
-  hooks: { onRestored?: (docId: string) => void } = {},
+  hooks: { onRestored?: (docId: string, yjsEpoch: number) => void } = {},
 ): VersionRepository {
   async function loadDoc(documentId: string) {
     const { rows: [doc] } = await db.query<{
@@ -118,15 +117,32 @@ export function createVersionRepository(
     },
 
     async createNamed(userId, documentId, input) {
-      const reader = await loadReader(db, userId)
-      const doc = await loadDoc(documentId)
-      authorize(reader, 'doc.write', onDocument(doc), { ownerId: doc.ownerId })
-
-      const title = input.title?.trim() || doc.title
-      const markdown = input.markdown ?? doc.markdown
-      const words = countWords(markdown)
-
       return transaction(db, async client => {
+        const reader = await loadReader(client, userId)
+        const { rows: [doc] } = await client.query<{
+          id: string
+          spaceId: string
+          orgNodeId: string | null
+          ownerId: string
+          title: string
+          markdown: string
+          yjsState: Buffer | null
+        }>(
+          `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId",
+                  d.owner_id AS "ownerId", d.title, d.markdown, d.yjs_state AS "yjsState"
+             FROM documents d
+             JOIN spaces sp ON sp.id = d.space_id
+            WHERE d.id = $1 AND d.trashed_at IS NULL
+              FOR UPDATE OF d`,
+          [documentId],
+        )
+        if (!doc) throw new ApiProblem('documentNotFound')
+        authorize(reader, 'doc.write', onDocument(doc), { ownerId: doc.ownerId })
+
+        const title = input.title?.trim() || doc.title
+        const markdown = input.markdown ?? doc.markdown
+        const words = countWords(markdown)
+
         const { rows: [latest] } = await client.query<{ maxNum: number }>(
           'SELECT COALESCE(MAX(version_number), 0) AS "maxNum" FROM document_versions WHERE document_id = $1',
           [documentId],
@@ -210,15 +226,28 @@ export function createVersionRepository(
       }
     },
 
-    async restore(userId, documentId, versionId) {
-      const reader = await loadReader(db, userId)
-      const doc = await loadDoc(documentId)
-      authorize(reader, 'doc.version.restore', onDocument(doc), { ownerId: doc.ownerId })
-
+    async restore(userId, documentId, versionId, auditActor) {
       const target = await this.get(userId, documentId, versionId)
       const words = countWords(target.markdown)
 
-      const restoredVersion = await transaction(db, async client => {
+      const { restoredVersion, yjsEpoch } = await transaction(db, async client => {
+        const reader = await loadReader(client, userId)
+        const { rows: [doc] } = await client.query<{
+          id: string
+          spaceId: string
+          orgNodeId: string | null
+          ownerId: string
+        }>(
+          `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
+             FROM documents d
+             JOIN spaces sp ON sp.id = d.space_id
+            WHERE d.id = $1 AND d.trashed_at IS NULL
+              FOR UPDATE OF d`,
+          [documentId],
+        )
+        if (!doc) throw new ApiProblem('documentNotFound')
+        authorize(reader, 'doc.version.restore', onDocument(doc), { ownerId: doc.ownerId })
+
         const { rows: [latest] } = await client.query<{ maxNum: number }>(
           'SELECT COALESCE(MAX(version_number), 0) AS "maxNum" FROM document_versions WHERE document_id = $1',
           [documentId],
@@ -226,15 +255,18 @@ export function createVersionRepository(
         const nextNum = latest.maxNum + 1
         const summary = `Restored from v${target.versionNumber}${target.label ? ` (${target.label})` : ''}`
 
-        await client.query(
+        // Atomically restore markdown, clear stale yjs_state, and bump yjs_epoch in one transaction.
+        const { rows: [updatedDoc] } = await client.query<{ yjsEpoch: number }>(
           `UPDATE documents
               SET title = $2,
                   markdown = $3,
                   word_count = $4,
                   yjs_state = NULL,
+                  yjs_epoch = yjs_epoch + 1,
                   updated_by = $5,
                   updated_at = now()
-            WHERE id = $1`,
+            WHERE id = $1
+            RETURNING yjs_epoch AS "yjsEpoch"`,
           [documentId, target.title, target.markdown, words, userId],
         )
 
@@ -245,24 +277,32 @@ export function createVersionRepository(
           [documentId, nextNum, target.title, target.markdown, summary, words, userId],
         )
         const { rows: [author] } = await client.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [userId])
+        await writeAudit(client, auditActor ?? { type: 'user', userId }, {
+          action: 'document.version_restore',
+          targetType: 'Document',
+          targetId: documentId,
+          after: { restoredFromVersion: target.versionNumber, newVersion: nextNum, yjsEpoch: updatedDoc.yjsEpoch },
+        })
         return {
-          id: inserted.id,
-          documentId,
-          versionNumber: nextNum,
-          title: target.title,
-          label: null,
-          description: null,
-          isNamed: false,
-          changeSummary: summary,
-          wordCount: words,
-          createdBy: userId,
-          createdByName: author?.name ?? 'User',
-          createdAt: inserted.createdAt.toISOString(),
+          yjsEpoch: updatedDoc.yjsEpoch,
+          restoredVersion: {
+            id: inserted.id,
+            documentId,
+            versionNumber: nextNum,
+            title: target.title,
+            label: null,
+            description: null,
+            isNamed: false,
+            changeSummary: summary,
+            wordCount: words,
+            createdBy: userId,
+            createdByName: author?.name ?? 'User',
+            createdAt: inserted.createdAt.toISOString(),
+          },
         }
       })
 
-      const yjsEpoch = await docs.bumpEpoch(documentId)
-      hooks.onRestored?.(documentId)
+      hooks.onRestored?.(documentId, yjsEpoch)
       return { restoredVersion, yjsEpoch }
     },
   }

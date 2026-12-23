@@ -36,3 +36,4 @@ export interface UpdateSpaceRequest {
 
 export const SPACES_PATH = '/api/spaces'
 export const spacePath = (id: string) => `${SPACES_PATH}/${encodeURIComponent(id)}`
+export const spaceTreePath = (id: string) => `${spacePath(id)}/tree`

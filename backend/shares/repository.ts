@@ -1,11 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { CreatedShareLinkResponse, CreateShareLinkRequest, ShareLinkRole, ShareLinkScope, ShareLinkView } from '#shared/documents.ts'
 import type { Database } from '../db.ts'
+import { writeAudit, type AuditActor } from '../audit.ts'
 import { ApiProblem } from '../errors.ts'
 import { authorize } from '../access/authorize.ts'
 import { loadReader } from '../access/load.ts'
-import { onDocument } from '../access/policy.ts'
-import { hashPassword, verifyPassword } from '../auth/password.ts'
+import { can, onDocument } from '../access/policy.ts'
+import { createPasswordRateLimiter, hashPassword, verifyPassword } from '../auth/password.ts'
 
 export interface ResolvedShareGrant {
   id: string
@@ -17,15 +18,20 @@ export interface ResolvedShareGrant {
 
 export interface ShareRepository {
   listForDocument(userId: string, documentId: string): Promise<ShareLinkView[]>
-  createForDocument(userId: string, documentId: string, req: CreateShareLinkRequest, site: string): Promise<CreatedShareLinkResponse>
-  revoke(userId: string, documentId: string, shareId: string): Promise<void>
-  resolve(token: string, options: { signedIn: boolean; password?: string }): Promise<ResolvedShareGrant>
-  resolveOptional(token: string | undefined, options: { signedIn: boolean; password?: string }): Promise<ResolvedShareGrant | null>
+  createForDocument(userId: string, documentId: string, req: CreateShareLinkRequest, site: string, auditActor?: AuditActor): Promise<CreatedShareLinkResponse>
+  revoke(userId: string, documentId: string, shareId: string, auditActor?: AuditActor): Promise<void>
+  resolve(token: string, options: { signedIn: boolean; password?: string; clientIp?: string }): Promise<ResolvedShareGrant>
+  resolveOptional(token: string | undefined, options: { signedIn: boolean; password?: string; clientIp?: string }): Promise<ResolvedShareGrant | null>
 }
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest()
 
-export function createShareRepository(db: Database): ShareRepository {
+export function createShareRepository(
+  db: Database,
+  hooks: { onShareRevoked?: (shareId: string) => void } = {},
+): ShareRepository {
+  const passwordLimiter = createPasswordRateLimiter({ maxUserFailures: 8, maxIpFailures: 40, windowMs: 15 * 60_000 })
+
   async function loadDocTarget(documentId: string) {
     const { rows: [doc] } = await db.query<{ id: string; spaceId: string; orgNodeId: string | null; ownerId: string }>(
       `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
@@ -84,14 +90,34 @@ export function createShareRepository(db: Database): ShareRepository {
       }))
     },
 
-    async createForDocument(userId, documentId, req, site) {
+    async createForDocument(userId, documentId, req, site, auditActor) {
       const reader = await loadReader(db, userId)
       const doc = await loadDocTarget(documentId)
-      authorize(reader, 'doc.share', onDocument(doc), { ownerId: doc.ownerId })
+      const target = onDocument(doc)
+      const ctx = { ownerId: doc.ownerId }
+      authorize(reader, 'doc.share', target, ctx)
 
+      // Capability ceiling: a user can never mint a share link with stronger capabilities than they hold.
+      if (req.role === 'editor') {
+        authorize(reader, 'doc.write', target, ctx)
+      } else if (req.role === 'commenter') {
+        const mayComment =
+          can(reader.tree, reader.principal, 'doc.comment', target, ctx)
+          || can(reader.tree, reader.principal, 'doc.suggest', target, ctx)
+        if (!mayComment) {
+          throw new ApiProblem('missingCapability', { detail: 'Creating a commenter share link requires doc.comment or doc.suggest.' })
+        }
+      } else {
+        authorize(reader, 'doc.read', target, ctx)
+      }
+
+      const rawPassword = req.password?.trim()
+      if (rawPassword && rawPassword.length < 8) {
+        throw new ApiProblem('invalidInput', { detail: 'Share link password must be at least 8 characters.' })
+      }
       const token = randomBytes(24).toString('base64url')
       const tokenPreview = `${token.slice(0, 6)}…${token.slice(-4)}`
-      const passwordHash = req.password?.trim() ? await hashPassword(req.password.trim(), 4) : null
+      const passwordHash = rawPassword ? await hashPassword(rawPassword, 8) : null
       const expiresAt = req.expiresInDays && req.expiresInDays > 0
         ? new Date(Date.now() + req.expiresInDays * 86_400_000)
         : null
@@ -102,6 +128,12 @@ export function createShareRepository(db: Database): ShareRepository {
          RETURNING id, created_at AS "createdAt"`,
         [documentId, hashToken(token), tokenPreview, req.role, req.accessScope, passwordHash, req.allowExport ?? true, expiresAt, userId],
       )
+      await writeAudit(db, auditActor ?? { type: 'user', userId }, {
+        action: 'document.share_create',
+        targetType: 'ShareLink',
+        targetId: row.id,
+        after: { documentId, role: req.role, accessScope: req.accessScope, hasPassword: passwordHash !== null },
+      })
       const { rows: [creator] } = await db.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [userId])
       return {
         link: {
@@ -123,7 +155,7 @@ export function createShareRepository(db: Database): ShareRepository {
       }
     },
 
-    async revoke(userId, documentId, shareId) {
+    async revoke(userId, documentId, shareId, auditActor) {
       const reader = await loadReader(db, userId)
       const doc = await loadDocTarget(documentId)
       authorize(reader, 'doc.share', onDocument(doc), { ownerId: doc.ownerId })
@@ -132,9 +164,17 @@ export function createShareRepository(db: Database): ShareRepository {
         [shareId, documentId],
       )
       if (!rowCount) throw new ApiProblem('shareNotFound')
+      await writeAudit(db, auditActor ?? { type: 'user', userId }, {
+        action: 'document.share_revoke',
+        targetType: 'ShareLink',
+        targetId: shareId,
+        before: { documentId },
+      })
+      hooks.onShareRevoked?.(shareId)
     },
 
-    async resolve(token, { signedIn, password }) {
+    async resolve(token, { signedIn, password, clientIp = 'unknown' }) {
+      const digest = hashToken(token)
       const { rows: [row] } = await db.query<{
         id: string
         documentId: string | null
@@ -151,7 +191,7 @@ export function createShareRepository(db: Database): ShareRepository {
                 allow_export AS "allowExport", expires_at AS "expiresAt", revoked_at AS "revokedAt"
            FROM share_links
           WHERE token_hash = $1`,
-        [hashToken(token)],
+        [digest],
       )
       if (!row || row.revokedAt !== null || (row.expiresAt !== null && row.expiresAt.getTime() <= Date.now())) {
         throw new ApiProblem('shareNotFound')
@@ -161,8 +201,14 @@ export function createShareRepository(db: Database): ShareRepository {
       }
       if (row.passwordHash) {
         if (!password) throw new ApiProblem('sharePasswordRequired')
+        const limitKey = `share:${row.id}`
+        passwordLimiter.check(clientIp, limitKey)
         const ok = await verifyPassword(password, row.passwordHash)
-        if (!ok) throw new ApiProblem('sharePasswordInvalid')
+        if (!ok) {
+          passwordLimiter.recordFailure(clientIp, limitKey)
+          throw new ApiProblem('sharePasswordInvalid')
+        }
+        passwordLimiter.recordSuccess(limitKey)
       }
       return {
         id: row.id,

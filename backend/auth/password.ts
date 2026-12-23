@@ -67,7 +67,13 @@ export interface PasswordRateLimiter {
 }
 
 export function createPasswordRateLimiter(
-  { maxFailures = 10, windowMs = 15 * 60_000, maxKeys = 10_000 }: { maxFailures?: number; windowMs?: number; maxKeys?: number } = {},
+  {
+    maxFailures,
+    maxUserFailures = maxFailures ?? 6,
+    maxIpFailures = maxFailures ?? 30,
+    windowMs = 15 * 60_000,
+    maxKeys = 10_000,
+  }: { maxFailures?: number; maxUserFailures?: number; maxIpFailures?: number; windowMs?: number; maxKeys?: number } = {},
 ): PasswordRateLimiter {
   const byIp = new Map<string, number[]>()
   const byUser = new Map<string, number[]>()
@@ -103,11 +109,11 @@ export function createPasswordRateLimiter(
       const now = Date.now()
       const userKey = username.trim().toLowerCase()
       const ipHits = prune(byIp, ip, now)
-      if (ipHits.length >= maxFailures) {
+      if (ipHits.length >= maxIpFailures) {
         throw new ApiProblem('tooManySignInAttempts', { headers: { 'Retry-After': String(retrySeconds(ipHits, now)) } })
       }
       const userHits = prune(byUser, userKey, now)
-      if (userHits.length >= maxFailures) {
+      if (userHits.length >= maxUserFailures) {
         throw new ApiProblem('tooManySignInAttempts', { headers: { 'Retry-After': String(retrySeconds(userHits, now)) } })
       }
     },
