@@ -4,28 +4,28 @@
 
 ## Key Capabilities
 
-- **Visual Markdown Authoring (`markora`):** WYSIWYG block editor with live Markdown round-trip, slash commands (`/`), tables, code blocks, GitHub-style callouts, task checklists, `@mentions`, image/file uploads, and auto-generated floating outline.
-- **Real-Time Collaborative Editing:** Authenticated, RBAC-enforced Yjs WebSocket hub (`/ws/docs/:docId`) with remote cursors, debounced PostgreSQL persistence, server-side read-only enforcement, and epoch-based room eviction on version restore.
+- **Visual Markdown Authoring (`markora`):** WYSIWYG block editor with live Markdown round-trip, compact formatting & table toolbar, in-document find (`Ctrl/Cmd+F`), slash commands (`/`), code blocks, GitHub-style callouts, task checklists, `@mentions`, image/file uploads with status/retry, and auto-generated floating outline.
+- **Real-Time Collaborative Editing:** Authenticated, RBAC-enforced Yjs WebSocket hub (`/ws/docs/:docId`) with remote cursors, debounced PostgreSQL persistence, server-side write/Origin/frame-rate enforcement, and epoch-based room eviction on version restore or external REST/MCP writes.
 - **Track Changes (Suggesting Mode):** Switch seamlessly between **Editing**, **Suggesting**, and **Viewing** modes to propose inline insertions and deletions, then accept or reject suggestions individually or in bulk.
 - **Inline Comments & Highlights:** Highlight any text range (including code blocks), start threaded discussions with `@mention` notifications, resolve/reopen threads, and search comments.
-- **Version Control & Visual Diff:** Automatic and named milestone snapshots, line-by-line visual diffs, and non-destructive one-click version restore.
-- **Granular Sharing & Organization:** Nested Wiki Spaces and private Personal Spaces, drag-safe hierarchy moves, favorites, templates, Markdown/HTML export, and share links with viewer/commenter/editor roles, optional passwords, and expiry dates.
-- **Authentication & Impersonation:** Local scrypt-hashed password login (with sliding rate limits), OIDC/SSO PKCE authentication (plus a local mock OIDC IdP for dev), sliding 30-day HttpOnly sessions, checksummed Personal Access Tokens (`flpat_`), and auditable Admin Impersonation.
+- **Version Control & Visual Diff:** Automatic and named milestone snapshots, arbitrary version-A vs version-B line diffs, Markdown preview of historical snapshots, and non-destructive one-click version restore.
+- **Granular Sharing & Organization:** Nested Wiki Spaces and private Personal Spaces, hierarchy moves, favorites, templates, sanitized Markdown/HTML export, and capability-capped share links with viewer/commenter/editor roles, optional passwords (8+ chars), and expiry dates.
+- **Authentication, Impersonation & Audit Log:** Local scrypt-hashed password login (with split per-user & per-IP rate limits), OIDC/SSO PKCE authentication (plus a local mock OIDC IdP for dev), 7-day idle / 30-day absolute HttpOnly sessions with CSRF protection, checksummed Personal Access Tokens (`flpat_`), auditable Admin Impersonation, and a cursor-paginated security Audit Log (`/admin/audit`).
 - **Principled 4-Scope RBAC:** Composable capability evaluator across `global`, `organization` (`self` / `descendants` / `ancestors` reach), `space`, and `document` scopes, with `ownerIsPrincipal` and `managerIsPrincipal` conditions plus an interactive Policy Explainer.
-- **Hybrid Lexical + Cross-Language Semantic Search:** Meilisearch full-text search with RBAC-compiled filter predicates and optional multilingual dense embeddings (`bge-m3-int8` ONNX embedder or any OpenAI-compatible `/v1/embeddings` endpoint) with graceful lexical fallback.
-- **Ask AI, Inline Writing Copilot & MCP Server:** Workspace-grounded streaming Ask AI (tool-calling search, doc reading, version inspection, and targeted hunk edit proposals), inline selection copilot outputting directly to Tracked Suggestions, user BYOK configuration, and a stateless Streamable HTTP MCP endpoint (`/mcp`).
-- **Client-Side ZIP Plugin System:** Extensible browser-local plugin runtime (IndexedDB storage, ES module URL rewriting, middleware hook chains, safe mode via `?safeMode=1`, and zero-plugin fast path).
+- **Hybrid Lexical + Cross-Language Semantic Search:** Meilisearch full-text search with RBAC-compiled filter predicates, heading-aware multi-chunk multilingual dense embeddings (`bge-m3-int8` ONNX embedder or any OpenAI-compatible `/v1/embeddings` endpoint), PostgreSQL live-hydration defense-in-depth, and automatic PostgreSQL lexical fallback when Meilisearch is absent.
+- **Browser-Direct Ask AI, Inline Copilot & MCP Server:** Zero-proxy browser-direct `@kevinwang15/byok-ai` assistant with per-user saved credentials (`/api/ai/keys`), live model probing, workspace search/read/edit tools, inline selection copilot outputting directly to Tracked Suggestions, and an authenticated stateless Streamable HTTP MCP endpoint (`/mcp`).
+- **Client-Side ZIP Plugin System:** Extensible browser-local plugin runtime (IndexedDB storage, CRC-32 + streaming ZIP-bomb-safe extraction, ES module URL rewriting, middleware hook chains, `ctx.ai` browser runs, cross-tab sync, and safe mode via `/plugins?safeMode=1`).
 
 ## Quick Start (Development)
 
 ### Prerequisites
 - **Node.js 26+** (`npm 11+`)
-- **Docker** (for PostgreSQL 18 and Meilisearch)
+- **Docker** (for PostgreSQL 18 and Meilisearch v1.37)
 
 ### 1. Install Dependencies & Start Services
 
 ```bash
-npm install
+npm ci
 cp .env.example .env
 npm run services
 npm run db:seed
@@ -39,13 +39,13 @@ npm run dev
 
 - **Web App:** `http://127.0.0.1:5173`
 - **API & WebSocket Server:** `http://127.0.0.1:3000`
-- **Mock OIDC IdP:** `http://127.0.0.1:3002`
+- **Mock OIDC IdP:** `http://127.0.0.1:3010`
 
 ### Demo Accounts (Seeded)
 
 | Username | Password | Role |
 | --- | --- | --- |
-| `ada` | `Password123!` | Full Administrator (can impersonate users & manage RBAC) |
+| `ada` | `Password123!` | Full Administrator (can impersonate users, inspect Audit Log & manage RBAC) |
 | `linus` | `Password123!` | Engineering Editor & Group Manager |
 | `mei` | `Password123!` | Product Editor & Engineering Commenter |
 | `sam` | `Password123!` | Standard Member |
@@ -55,7 +55,7 @@ npm run dev
 Start the optional local ONNX `bge-m3-int8` embedding service:
 
 ```bash
-docker compose --profile embedder up -d
+docker compose --profile embeddings up -d
 ```
 
 Then set in `.env`:

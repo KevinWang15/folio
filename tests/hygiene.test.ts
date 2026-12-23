@@ -16,6 +16,7 @@ const FORBIDDEN: readonly RegExp[] = [
   new RegExp(['th', 'pat_'].join('')),
   new RegExp(['--', 'jq-'].join('')),
   new RegExp(['data-', 'jq-'].join('')),
+  new RegExp(['ai-', 'finops'].join(''), 'i'),
 ]
 
 async function walk(dir: string): Promise<string[]> {

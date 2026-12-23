@@ -6,11 +6,14 @@ import { join } from 'node:path'
 import pg from 'pg'
 import { createApp, type FolioApp } from '../backend/app.ts'
 import { writeSystemRoles } from '../backend/access/roles.ts'
-import type { Config } from '../backend/config.ts'
+import type { AiGatewayConfig, Config } from '../backend/config.ts'
 import { createDatabase, migrate, type Database } from '../backend/db.ts'
-import { createNullSearch, type FolioSearch } from '../backend/search/index.ts'
+import { createFallbackSearch, type FolioSearch } from '../backend/search/index.ts'
 
-const BASE_DB_URL = process.env.DATABASE_URL ?? 'postgresql://folio:folio@127.0.0.1:5433/folio'
+const BASE_DB_URL =
+  process.env.TEST_DATABASE_URL
+  ?? process.env.DATABASE_URL
+  ?? 'postgresql://folio:folio@127.0.0.1:5433/folio'
 
 export interface TestHarness {
   db: Database
@@ -22,6 +25,9 @@ export interface TestHarness {
 export async function createTestHarness(options: {
   meilisearch?: { url: string; apiKey: string; index: string } | null
   searchOverride?: FolioSearch
+  aiGateway?: AiGatewayConfig
+  basePath?: string
+  site?: string
 } = {}): Promise<TestHarness> {
   const suffix = randomBytes(6).toString('hex')
   const dbName = `folio_test_${suffix}`
@@ -40,19 +46,20 @@ export async function createTestHarness(options: {
   const config: Config = {
     port: 0,
     host: '127.0.0.1',
-    basePath: '',
+    basePath: options.basePath ?? '',
     databaseUrl: testUrl.toString(),
     meilisearch: options.meilisearch ?? null,
     auth: null,
-    site: 'http://127.0.0.1:3000',
+    site: options.site ?? 'http://127.0.0.1:3000',
     attachmentsDir,
+    ...(options.aiGateway && { aiGateway: options.aiGateway }),
   }
 
   const folio = await createApp({
     config,
     db,
     logger: false,
-    searchOverride: options.searchOverride ?? (options.meilisearch ? undefined : createNullSearch()),
+    searchOverride: options.searchOverride ?? (options.meilisearch ? undefined : createFallbackSearch(db)),
   })
 
   return {

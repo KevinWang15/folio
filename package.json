@@ -41,14 +41,12 @@
     "ai": "^7.0.0",
     "diff": "^8.0.2",
     "fastify": "^5.12.8",
-    "fuse.js": "^7.1.0",
     "lib0": "^0.2.99",
     "marked": "^17.0.0",
     "markora": "^0.1.23",
     "markora-extension-components": "^0.0.4",
     "meilisearch": "^0.63.0",
     "openid-client": "^6.9.1",
-    "overlayscrollbars": "^2.11.4",
     "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -83,5 +81,9 @@
   "engines": {
     "node": ">=26.0.0",
     "npm": ">=11.0.0"
+  },
+  "allowScripts": {
+    "@parcel/watcher": false,
+    "esbuild": false
   }
 }
