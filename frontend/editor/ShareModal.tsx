@@ -39,21 +39,23 @@ export function ShareModal({
   const [modalError, setModalError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (signal?: AbortSignal) => {
     if (!open) return
     setModalError(null)
     if (canManageAccess) {
       const [bRes, rRes] = await Promise.all([
-        api<{ bindings: BindingView[] }>(`${BINDINGS_PATH}?kind=document&targetId=${encodeURIComponent(documentId)}`).catch(() => ({ bindings: [] })),
-        api<{ roles: RoleView[] }>(ROLES_PATH).catch(() => ({ roles: [] })),
+        api<{ bindings: BindingView[] }>(`${BINDINGS_PATH}?kind=document&targetId=${encodeURIComponent(documentId)}`, { signal }).catch(() => ({ bindings: [] })),
+        api<{ roles: RoleView[] }>(ROLES_PATH, { signal }).catch(() => ({ roles: [] })),
       ])
+      if (signal?.aborted) return
       setBindings(bRes.bindings)
       const filtered = rRes.roles.filter(r => r.scope === 'document')
       setDocRoles(filtered)
       setSelectedRoleId(prev => prev || filtered[0]?.id || '')
     }
     if (canShare) {
-      const lRes = await api<{ links: ShareLinkView[] }>(docSharesPath(documentId)).catch(() => ({ links: [] }))
+      const lRes = await api<{ links: ShareLinkView[] }>(docSharesPath(documentId), { signal }).catch(() => ({ links: [] }))
+      if (signal?.aborted) return
       setLinks(lRes.links)
     }
   }, [open, canManageAccess, canShare, documentId])
@@ -68,19 +70,23 @@ export function ShareModal({
 
   useEffect(() => {
     if (!open) return
-    let active = true
-    void Promise.resolve().then(() => { if (active) void loadData() })
-    return () => { active = false }
+    const abort = new AbortController()
+    void Promise.resolve().then(() => { if (!abort.signal.aborted) void loadData(abort.signal) })
+    return () => abort.abort()
   }, [open, loadData])
 
   useEffect(() => {
     if (!open || !peopleQuery.trim()) return
+    const abort = new AbortController()
     const t = setTimeout(() => {
-      void api<{ items: PersonLookupItem[] }>(`${PEOPLE_PATH}?q=${encodeURIComponent(peopleQuery)}`)
-        .then(res => setPeople(res.items))
-        .catch(() => setPeople([]))
+      void api<{ items: PersonLookupItem[] }>(`${PEOPLE_PATH}?q=${encodeURIComponent(peopleQuery)}`, { signal: abort.signal })
+        .then(res => { if (!abort.signal.aborted) setPeople(res.items) })
+        .catch(() => { if (!abort.signal.aborted) setPeople([]) })
     }, 150)
-    return () => clearTimeout(t)
+    return () => {
+      clearTimeout(t)
+      abort.abort()
+    }
   }, [open, peopleQuery])
 
   const visiblePeople = peopleQuery.trim() ? people : []

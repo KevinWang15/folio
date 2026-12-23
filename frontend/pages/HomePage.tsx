@@ -54,33 +54,50 @@ export function HomePage() {
     document.title = 'Home & Drive — Folio'
   }, [])
 
+  const loadAbortRef = useRef<AbortController | null>(null)
+  const signedInUserId = session?.user?.id ?? null
+
+  useEffect(() => {
+    if (!signedInUserId) return
+    const abort = new AbortController()
+    void api<{ templates: DocumentTemplateView[] }>(TEMPLATES_PATH, { signal: abort.signal })
+      .then(res => { if (!abort.signal.aborted) setTemplates(res.templates) })
+      .catch(() => undefined)
+    return () => abort.abort()
+  }, [signedInUserId])
+
   const loadList = useCallback(async () => {
-    if (!session?.user) {
+    loadAbortRef.current?.abort()
+    if (!signedInUserId) {
       setDocs([])
       setLoading(false)
       return
     }
+    const abort = new AbortController()
+    loadAbortRef.current = abort
     setLoading(true)
     setLoadError(null)
     try {
-      const [docsRes, tplRes] = await Promise.all([
-        api<{ documents: DocumentSummary[] }>(`${DOCS_PATH}?view=${tab}`),
-        api<{ templates: DocumentTemplateView[] }>(TEMPLATES_PATH),
-      ])
+      const docsRes = await api<{ documents: DocumentSummary[] }>(`${DOCS_PATH}?view=${tab}`, { signal: abort.signal })
+      if (abort.signal.aborted) return
       setDocs(docsRes.documents)
-      setTemplates(tplRes.templates)
     } catch (err) {
-      setDocs([])
-      setLoadError(err instanceof ApiError ? err.message : 'Failed to load documents.')
+      if (!abort.signal.aborted) {
+        setDocs([])
+        setLoadError(err instanceof ApiError ? err.message : 'Failed to load documents.')
+      }
     } finally {
-      setLoading(false)
+      if (!abort.signal.aborted) setLoading(false)
     }
-  }, [session?.user, tab])
+  }, [signedInUserId, tab])
 
   useEffect(() => {
     let active = true
     void Promise.resolve().then(() => { if (active) void loadList() })
-    return () => { active = false }
+    return () => {
+      active = false
+      loadAbortRef.current?.abort()
+    }
   }, [loadList])
 
   const docsKey = pageKey('home-docs', tab)

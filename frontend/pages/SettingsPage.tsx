@@ -61,21 +61,23 @@ export function SettingsPage() {
     if (canUseAi) aiKeyController.start(true)
   }, [aiKeyController, canUseAi])
 
-  const loadTokens = useCallback(async () => {
+  const loadTokens = useCallback(async (signal?: AbortSignal) => {
     if (!canReadTokens) return
     setTokenError(null)
     try {
-      const tokRes = await api<{ tokens: TokenSummary[] }>(TOKENS_PATH)
-      setTokens(tokRes.tokens)
+      const tokRes = await api<{ tokens: TokenSummary[] }>(TOKENS_PATH, { signal })
+      if (!signal?.aborted) setTokens(tokRes.tokens)
     } catch (err) {
-      setTokenError(err instanceof ApiError ? err.message : 'Could not load personal access tokens.')
+      if (!signal?.aborted) {
+        setTokenError(err instanceof ApiError ? err.message : 'Could not load personal access tokens.')
+      }
     }
   }, [canReadTokens])
 
   useEffect(() => {
-    let active = true
-    void Promise.resolve().then(() => { if (active) void loadTokens() })
-    return () => { active = false }
+    const abort = new AbortController()
+    void Promise.resolve().then(() => { if (!abort.signal.aborted) void loadTokens(abort.signal) })
+    return () => abort.abort()
   }, [loadTokens])
 
   const submitPasswordChange = async (e: FormEvent) => {

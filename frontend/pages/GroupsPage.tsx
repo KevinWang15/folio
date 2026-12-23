@@ -7,7 +7,7 @@ import { Alert, Avatar, Badge, Button, confirm, EmptyState, Field, Modal } from 
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
 export function GroupsPage() {
-  const { canGlobal } = useSession()
+  const { session, canGlobal } = useSession()
   const [groups, setGroups] = useState<GroupView[]>([])
   const [error, setError] = useState<string | null>(null)
 
@@ -33,35 +33,43 @@ export function GroupsPage() {
     document.title = 'Groups — Folio'
   }, [])
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     try {
-      const gRes = await api<{ groups: GroupView[] }>(GROUPS_PATH)
-      setGroups(gRes.groups)
-      setError(null)
+      const gRes = await api<{ groups: GroupView[] }>(GROUPS_PATH, { signal })
+      if (!signal?.aborted) {
+        setGroups(gRes.groups)
+        setError(null)
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load groups')
+      if (!signal?.aborted) {
+        setError(err instanceof Error ? err.message : 'Could not load groups')
+      }
     }
   }, [])
 
   useEffect(() => {
-    let active = true
-    void Promise.resolve().then(() => { if (active) void load() })
-    return () => { active = false }
+    const abort = new AbortController()
+    void Promise.resolve().then(() => { if (!abort.signal.aborted) void load(abort.signal) })
+    return () => abort.abort()
   }, [load])
 
   // Query PEOPLE_PATH with excludeGroupId so delegated group managers (without global user.read) can pick members cleanly.
   useEffect(() => {
     if (!addingMemberGroup) return
+    const abort = new AbortController()
     const timer = setTimeout(() => {
       const qs = new URLSearchParams({
         q: memberQuery.trim(),
         excludeGroupId: addingMemberGroup.id,
       })
-      void api<{ items: PersonLookupItem[] }>(`${PEOPLE_PATH}?${qs.toString()}`)
-        .then(res => setCandidates(res.items.filter(item => item.kind === 'user')))
-        .catch(() => setCandidates([]))
+      void api<{ items: PersonLookupItem[] }>(`${PEOPLE_PATH}?${qs.toString()}`, { signal: abort.signal })
+        .then(res => { if (!abort.signal.aborted) setCandidates(res.items.filter(item => item.kind === 'user')) })
+        .catch(() => { if (!abort.signal.aborted) setCandidates([]) })
     }, 150)
-    return () => clearTimeout(timer)
+    return () => {
+      clearTimeout(timer)
+      abort.abort()
+    }
   }, [addingMemberGroup, memberQuery])
 
   return (
@@ -97,7 +105,9 @@ export function GroupsPage() {
             <EmptyState icon="users" title="No groups yet" description="Create a group to grant team-wide access to Wiki spaces and documents." />
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {groups.map(group => (
+              {groups.map(group => {
+                const canManage = canWrite || Boolean(session?.user?.id && group.managerIds.includes(session.user.id))
+                return (
                 <section key={group.id} className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
                     <div>
@@ -108,19 +118,21 @@ export function GroupsPage() {
                       {group.description && <p className="fl-muted fl-small" style={{ marginTop: 4 }}>{group.description}</p>}
                     </div>
                     <div style={{ display: 'flex', gap: 6 }}>
-                      <Button
-                        size="sm"
-                        icon="plus"
-                        onClick={() => {
-                          setAddingMemberGroup(group)
-                          setMemberQuery('')
-                          setCandidates([])
-                          setSelectedCandidate(null)
-                          setMemberError(null)
-                        }}
-                      >
-                        Add Member
-                      </Button>
+                      {canManage && (
+                        <Button
+                          size="sm"
+                          icon="plus"
+                          onClick={() => {
+                            setAddingMemberGroup(group)
+                            setMemberQuery('')
+                            setCandidates([])
+                            setSelectedCandidate(null)
+                            setMemberError(null)
+                          }}
+                        >
+                          Add Member
+                        </Button>
+                      )}
                       {canWrite && (
                         <>
                           <Button
@@ -181,53 +193,58 @@ export function GroupsPage() {
                           <Avatar name={m.name} src={m.avatar} size={20} />
                           <span>{m.name}</span>
                           {m.isManager && <Badge tone="warning">Manager</Badge>}
-                          <button
-                            type="button"
-                            className="fl-pill-action"
-                            title={m.isManager ? 'Demote manager' : 'Promote to group manager'}
-                            aria-label={m.isManager ? `Demote ${m.name} from manager` : `Promote ${m.name} to manager`}
-                            onClick={async () => {
-                              try {
-                                await api(`${GROUPS_PATH}/${group.id}/managers/${m.id}`, {
-                                  method: m.isManager ? 'DELETE' : 'PUT',
-                                })
-                                await load()
-                              } catch (err) {
-                                toast.error(err instanceof Error ? err.message : 'Failed')
-                              }
-                            }}
-                          >
-                            {m.isManager ? '↓' : '★'}
-                          </button>
-                          <button
-                            type="button"
-                            className="fl-pill-action fl-pill-action--danger"
-                            title="Remove member"
-                            aria-label={`Remove ${m.name} from ${group.name}`}
-                            onClick={async () => {
-                              const ok = await confirm({
-                                title: 'Remove member',
-                                message: `Remove ${m.name} from "${group.name}"?`,
-                                confirmLabel: 'Remove',
-                                tone: 'danger',
-                              })
-                              if (!ok) return
-                              try {
-                                await api(`${GROUPS_PATH}/${group.id}/members/${m.id}`, { method: 'DELETE' })
-                                await load()
-                              } catch (err) {
-                                toast.error(err instanceof Error ? err.message : 'Failed')
-                              }
-                            }}
-                          >
-                            ×
-                          </button>
+                          {canManage && (
+                            <>
+                              <button
+                                type="button"
+                                className="fl-pill-action"
+                                title={m.isManager ? 'Demote manager' : 'Promote to group manager'}
+                                aria-label={m.isManager ? `Demote ${m.name} from manager` : `Promote ${m.name} to manager`}
+                                onClick={async () => {
+                                  try {
+                                    await api(`${GROUPS_PATH}/${group.id}/managers/${m.id}`, {
+                                      method: m.isManager ? 'DELETE' : 'PUT',
+                                    })
+                                    await load()
+                                  } catch (err) {
+                                    toast.error(err instanceof Error ? err.message : 'Failed')
+                                  }
+                                }}
+                              >
+                                {m.isManager ? '↓' : '★'}
+                              </button>
+                              <button
+                                type="button"
+                                className="fl-pill-action fl-pill-action--danger"
+                                title="Remove member"
+                                aria-label={`Remove ${m.name} from ${group.name}`}
+                                onClick={async () => {
+                                  const ok = await confirm({
+                                    title: 'Remove member',
+                                    message: `Remove ${m.name} from "${group.name}"?`,
+                                    confirmLabel: 'Remove',
+                                    tone: 'danger',
+                                  })
+                                  if (!ok) return
+                                  try {
+                                    await api(`${GROUPS_PATH}/${group.id}/members/${m.id}`, { method: 'DELETE' })
+                                    await load()
+                                  } catch (err) {
+                                    toast.error(err instanceof Error ? err.message : 'Failed')
+                                  }
+                                }}
+                              >
+                                ×
+                              </button>
+                            </>
+                          )}
                         </div>
                       ))}
                     </div>
                   )}
                 </section>
-              ))}
+                )
+              })}
             </div>
           )}
         </div>

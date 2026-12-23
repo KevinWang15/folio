@@ -314,7 +314,14 @@ async function settleRunningPlugins(
   for (const id of [...loadedPlugins.keys()]) {
     const rec = byId.get(id)
     const loaded = loadedPlugins.get(id)
-    if (!rec || safeMode || !isRunnable(rec) || replacementConflicts.has(id) || loaded?.record.updatedAt !== rec.updatedAt) {
+    if (
+      !rec
+      || safeMode
+      || !isRunnable(rec)
+      || replacementConflicts.has(id)
+      || loaded?.record.updatedAt !== rec.updatedAt
+      || loaded?.record.order !== rec.order
+    ) {
       deactivate(id)
     }
   }

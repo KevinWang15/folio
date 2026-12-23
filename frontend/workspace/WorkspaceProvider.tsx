@@ -13,6 +13,12 @@ interface WorkspaceContextValue {
   workspaceError: string | null
   searchOpen: boolean
   setSearchOpen: (open: boolean) => void
+  sidebarWidth: number
+  setSidebarWidth: (width: number) => void
+  spaceOpenOverrides: Record<string, boolean>
+  setSpaceOpenOverrides: React.Dispatch<React.SetStateAction<Record<string, boolean>>>
+  expandedDocs: Set<string>
+  setExpandedDocs: React.Dispatch<React.SetStateAction<Set<string>>>
   activeDoc: ActiveDocumentBridge | null
   setActiveDoc: (bridge: ActiveDocumentBridge | null) => void
   refreshSpaces: () => Promise<SpaceSummary[]>
@@ -32,6 +38,22 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [workspaceError, setWorkspaceError] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [activeDoc, setActiveDoc] = useState<ActiveDocumentBridge | null>(null)
+  const [sidebarWidth, setSidebarWidthState] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('folio.sidebarWidth'))
+      return Number.isFinite(saved) && saved >= 210 && saved <= 420 ? saved : 264
+    } catch {
+      return 264
+    }
+  })
+  const [spaceOpenOverrides, setSpaceOpenOverrides] = useState<Record<string, boolean>>({})
+  const [expandedDocs, setExpandedDocs] = useState<Set<string>>(() => new Set())
+
+  const setSidebarWidth = useCallback((width: number) => {
+    const clamped = Math.max(210, Math.min(420, Math.round(width)))
+    setSidebarWidthState(clamped)
+    try { localStorage.setItem('folio.sidebarWidth', String(clamped)) } catch { /* ignore */ }
+  }, [])
 
   const refreshSpaces = useCallback(async () => {
     try {
@@ -78,6 +100,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setTreesBySpace({})
       setNotifications({ unreadCount: 0, notifications: [] })
       setWorkspaceError(null)
+      setSearchOpen(false)
+      setSpaceOpenOverrides({})
+      setExpandedDocs(new Set())
       if (!userId) return
       void refreshSpaces().then(list => {
         if (!active) return
@@ -96,8 +121,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('focus', onFocus)
   }, [userId, refreshNotifications])
 
-  // Global Cmd+K / Ctrl+K shortcut for hybrid search
+  // Global Cmd+K / Ctrl+K shortcut for hybrid search (only while signed in)
   useEffect(() => {
+    if (!userId) return
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
@@ -106,7 +132,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [userId])
 
   const visibleSpaces = useMemo(() => (userId ? spaces : []), [userId, spaces])
   const visibleTrees = useMemo(() => (userId ? treesBySpace : {}), [userId, treesBySpace])
@@ -119,6 +145,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       workspaceError,
       searchOpen,
       setSearchOpen,
+      sidebarWidth,
+      setSidebarWidth,
+      spaceOpenOverrides,
+      setSpaceOpenOverrides,
+      expandedDocs,
+      setExpandedDocs,
       activeDoc,
       setActiveDoc,
       refreshSpaces,
@@ -126,7 +158,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       createDoc,
       refreshNotifications,
     }),
-    [visibleSpaces, visibleTrees, notifications, workspaceError, searchOpen, activeDoc, refreshSpaces, loadTree, createDoc, refreshNotifications],
+    [visibleSpaces, visibleTrees, notifications, workspaceError, searchOpen, sidebarWidth, setSidebarWidth, spaceOpenOverrides, expandedDocs, activeDoc, refreshSpaces, loadTree, createDoc, refreshNotifications],
   )
 
   return <WorkspaceContext value={value}>{children}</WorkspaceContext>

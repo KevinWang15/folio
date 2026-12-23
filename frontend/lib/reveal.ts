@@ -56,6 +56,9 @@ export function revealChanged(elements: readonly Element[], options: { overlayIn
   const still = prefersReducedMotion()
   const { overlayIn } = options
   if (overlayIn) {
+    if (getComputedStyle(overlayIn).position === 'static') {
+      overlayIn.style.position = 'relative'
+    }
     const box = overlayIn.ownerDocument.createElement('div')
     box.className = 'fl-reveal-box'
     box.setAttribute('aria-hidden', 'true')
@@ -67,8 +70,8 @@ export function revealChanged(elements: readonly Element[], options: { overlayIn
       const left = Math.min(...rects.map(r => r.left))
       const right = Math.max(...rects.map(r => r.right))
       Object.assign(box.style, {
-        top: `${top - frame.top}px`,
-        left: `${left - frame.left}px`,
+        top: `${top - frame.top + overlayIn.scrollTop}px`,
+        left: `${left - frame.left + overlayIn.scrollLeft}px`,
         width: `${right - left}px`,
         height: `${bottom - top}px`,
       })
@@ -77,16 +80,21 @@ export function revealChanged(elements: readonly Element[], options: { overlayIn
     overlayIn.appendChild(box)
     const observer = new ResizeObserver(place)
     for (const el of shown) observer.observe(el)
+    let cleaned = false
     const done = () => {
+      if (cleaned) return
+      cleaned = true
+      clearTimeout(fallbackTimer)
       observer.disconnect()
       box.remove()
     }
-    if (still) setTimeout(done, GLOW_MS)
-    else box.addEventListener('animationend', done, { once: true })
+    // Fallback timer ensures ResizeObserver & overlay never leak even if stock CSS animation is disabled.
+    const fallbackTimer = setTimeout(done, GLOW_MS + 300)
+    if (!still) box.addEventListener('animationend', done, { once: true })
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         place()
-        scrollToShow(box)
+        scrollToShow(shown[0]!)
       }),
     )
     return

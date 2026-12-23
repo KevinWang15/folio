@@ -569,6 +569,13 @@
   }
 }
 
+[data-readonly-suggestions] {
+  .mdw-suggestions-panel__bulk,
+  .mdw-suggestion-card__actions {
+    display: none;
+  }
+}
+
 // Update notification banner (X-App-Commit mismatch)
 .fl-update-banner {
   display: flex;

@@ -5,7 +5,7 @@ import {
   type AskConversationsResponse,
   type SaveAskConversation,
 } from '#shared/ai.ts'
-import { rawFetch } from '../api.ts'
+import { api } from '../api.ts'
 
 /**
  * Server-backed `@kevinwang15/byok-ai` ConversationStore persisted per signed-in user
@@ -14,12 +14,7 @@ import { rawFetch } from '../api.ts'
 export function createServerConversationStore(): ConversationStore {
   return {
     async load() {
-      const response = await rawFetch(AI_CONVERSATIONS_PATH, {
-        headers: { Accept: 'application/json' },
-        cache: 'no-store',
-      })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const body = (await response.json()) as AskConversationsResponse
+      const body = await api<AskConversationsResponse>(AI_CONVERSATIONS_PATH, { cache: 'no-store' })
       return { conversations: body.conversations as unknown as Conversation[] }
     },
 
@@ -31,17 +26,14 @@ export function createServerConversationStore(): ConversationStore {
         headId: conversation.headId,
         updatedAt: Math.trunc(conversation.updatedAt),
       }
-      const response = await rawFetch(aiConversationPath(conversation.id), {
+      await api<void>(aiConversationPath(conversation.id), {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: payload,
       })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
     },
 
     async delete(id) {
-      const response = await rawFetch(aiConversationPath(id), { method: 'DELETE' })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      await api<void>(aiConversationPath(id), { method: 'DELETE' })
     },
   }
 }

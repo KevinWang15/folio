@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { docPath, type DocumentTreeNode } from '#shared/documents.ts'
@@ -30,6 +30,7 @@ function DocTreeBranch({
   nodes,
   depth,
   activeDocId,
+  canCreateDoc,
   expanded,
   onToggle,
   onCreateChild,
@@ -39,6 +40,7 @@ function DocTreeBranch({
   nodes: readonly DocumentTreeNode[]
   depth: number
   activeDocId?: string
+  canCreateDoc: boolean
   expanded: Set<string>
   onToggle: (id: string) => void
   onCreateChild: (node: DocumentTreeNode) => void
@@ -46,7 +48,7 @@ function DocTreeBranch({
   onNavigate?: () => void
 }) {
   return (
-    <div className="fl-tree" role={depth === 1 ? 'group' : 'group'}>
+    <div className="fl-tree" role="group">
       {nodes.map(node => {
         const hasChildren = node.children.length > 0
         const isOpen = expanded.has(node.id)
@@ -57,6 +59,7 @@ function DocTreeBranch({
               className={cx('fl-tree__row', active && 'is-active')}
               style={{ paddingLeft: 6 + depth * 14 }}
               onContextMenu={e => {
+                if (!canCreateDoc) return
                 e.preventDefault()
                 onContextMenu(e, node)
               }}
@@ -83,26 +86,29 @@ function DocTreeBranch({
               >
                 {node.title}
               </Link>
-              <div className="fl-tree__actions" onClick={e => e.stopPropagation()}>
-                <IconButton
-                  icon="plus"
-                  label="New subpage"
-                  size="sm"
-                  onClick={() => onCreateChild(node)}
-                />
-                <IconButton
-                  icon="more"
-                  label="Document actions"
-                  size="sm"
-                  onClick={e => onContextMenu(e, node)}
-                />
-              </div>
+              {canCreateDoc && (
+                <div className="fl-tree__actions" onClick={e => e.stopPropagation()}>
+                  <IconButton
+                    icon="plus"
+                    label="New subpage"
+                    size="sm"
+                    onClick={() => onCreateChild(node)}
+                  />
+                  <IconButton
+                    icon="more"
+                    label="Document actions"
+                    size="sm"
+                    onClick={e => onContextMenu(e, node)}
+                  />
+                </div>
+              )}
             </div>
             {hasChildren && isOpen && (
               <DocTreeBranch
                 nodes={node.children}
                 depth={depth + 1}
                 activeDocId={activeDocId}
+                canCreateDoc={canCreateDoc}
                 expanded={expanded}
                 onToggle={onToggle}
                 onCreateChild={onCreateChild}
@@ -135,6 +141,12 @@ export function AppFrame({
     notifications,
     searchOpen,
     setSearchOpen,
+    sidebarWidth,
+    setSidebarWidth,
+    spaceOpenOverrides,
+    setSpaceOpenOverrides,
+    expandedDocs,
+    setExpandedDocs,
     loadTree,
     createDoc,
     refreshNotifications,
@@ -155,14 +167,43 @@ export function AppFrame({
       return target ? location.pathname : null
     })
   }
-  const [sidebarWidth, setSidebarWidth] = useState(264)
   const [dragging, setDragging] = useState(false)
-  const [spaceOpenOverrides, setSpaceOpenOverrides] = useState<Record<string, boolean>>({})
-  const [expandedDocs, setExpandedDocs] = useState<Set<string>>(() => new Set())
   const [menuState, setMenuState] = useState<{ anchor: { x: number; y: number; element?: Element | null }; node: DocumentTreeNode } | null>(null)
   const [notifOpen, setNotifOpen] = useState(false)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
-  const dragRef = useRef(false)
+  const dragCleanupRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => () => {
+    dragCleanupRef.current?.()
+    dragCleanupRef.current = null
+  }, [])
+
+  // Auto-expand the containing space & ancestor nodes for the active document.
+  useEffect(() => {
+    if (!activeDocId) return
+    const findPath = (nodes: readonly DocumentTreeNode[], target: string, trail: string[] = []): string[] | null => {
+      for (const n of nodes) {
+        if (n.id === target) return trail
+        const nested = findPath(n.children, target, [...trail, n.id])
+        if (nested) return nested
+      }
+      return null
+    }
+    for (const [spaceId, nodes] of Object.entries(treesBySpace)) {
+      const ancestors = findPath(nodes, activeDocId)
+      if (!ancestors) continue
+      setSpaceOpenOverrides(prev => (prev[spaceId] === true ? prev : { ...prev, [spaceId]: true }))
+      if (ancestors.length > 0) {
+        setExpandedDocs(prev => {
+          if (ancestors.every(id => prev.has(id))) return prev
+          const next = new Set(prev)
+          for (const id of ancestors) next.add(id)
+          return next
+        })
+      }
+      break
+    }
+  }, [activeDocId, treesBySpace, setSpaceOpenOverrides, setExpandedDocs])
 
   const toggleCollapsed = () => {
     setCollapsed(prev => {
@@ -174,20 +215,20 @@ export function AppFrame({
 
   const startResize = (e: MouseEvent) => {
     e.preventDefault()
-    dragRef.current = true
+    dragCleanupRef.current?.()
     setDragging(true)
     const onMove = (ev: globalThis.MouseEvent) => {
-      if (!dragRef.current) return
-      setSidebarWidth(Math.max(210, Math.min(420, ev.clientX)))
+      setSidebarWidth(ev.clientX)
     }
-    const onUp = () => {
-      dragRef.current = false
+    const cleanup = () => {
       setDragging(false)
       window.removeEventListener('mousemove', onMove)
-      window.removeEventListener('mouseup', onUp)
+      window.removeEventListener('mouseup', cleanup)
+      dragCleanupRef.current = null
     }
+    dragCleanupRef.current = cleanup
     window.addEventListener('mousemove', onMove)
-    window.addEventListener('mouseup', onUp)
+    window.addEventListener('mouseup', cleanup)
   }
 
   const isSpaceOpen = useCallback(
@@ -204,7 +245,7 @@ export function AppFrame({
     if (nextOpen) {
       void loadTree(spaceId).catch(() => undefined)
     }
-  }, [loadTree])
+  }, [loadTree, setSpaceOpenOverrides])
 
   const handleCreateInSpace = async (spaceId: string, parentId: string | null = null) => {
     try {
@@ -407,6 +448,7 @@ export function AppFrame({
                           nodes={nodes}
                           depth={1}
                           activeDocId={activeDocId}
+                          canCreateDoc={sp.canCreateDoc}
                           expanded={expandedDocs}
                           onToggle={id => setExpandedDocs(prev => {
                             const next = new Set(prev)
@@ -591,8 +633,12 @@ export function AppFrame({
               size="sm"
               variant="ghost"
               onClick={async () => {
-                await api(`${NOTIFICATIONS_PATH}/read-all`, { method: 'POST' })
-                await refreshNotifications()
+                try {
+                  await api(`${NOTIFICATIONS_PATH}/read-all`, { method: 'POST' })
+                  await refreshNotifications()
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : 'Failed to mark notifications read.')
+                }
               }}
             >
               Mark all read

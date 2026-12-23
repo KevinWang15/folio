@@ -52,46 +52,52 @@ export function VersionHistoryDrawer({
     return h
   }, [shareToken, sharePassword])
 
-  const loadVersions = useCallback(async () => {
+  const loadVersions = useCallback(async (signal?: AbortSignal) => {
     if (!open) return
     setDrawerError(null)
     try {
       const res = await api<{ versions: DocumentVersionSummary[] }>(docVersionsPath(documentId), {
         headers: shareHeaders(),
+        signal,
       })
+      if (signal?.aborted) return
       setVersions(res.versions)
-      setSelectedId(prev => prev ?? res.versions[0]?.id ?? null)
+      setSelectedId(prev => (prev && res.versions.some(v => v.id === prev) ? prev : res.versions[0]?.id ?? null))
     } catch (err) {
-      setDrawerError(err instanceof Error ? err.message : 'Could not load version history.')
+      if (!signal?.aborted) {
+        setDrawerError(err instanceof Error ? err.message : 'Could not load version history.')
+      }
     }
   }, [open, documentId, shareHeaders])
 
   useEffect(() => {
     if (!open) return
-    let active = true
-    void Promise.resolve().then(() => { if (active) void loadVersions() })
-    return () => { active = false }
+    const abort = new AbortController()
+    void Promise.resolve().then(() => { if (!abort.signal.aborted) void loadVersions(abort.signal) })
+    return () => abort.abort()
   }, [open, loadVersions])
 
   useEffect(() => {
     if (!open || !selectedId) return
-    let active = true
+    const abort = new AbortController()
     if (showChanges) {
       const qs = new URLSearchParams({ from: selectedId })
-      if (compareToId) qs.set('to', compareToId)
+      if (compareToId && compareToId !== selectedId) qs.set('to', compareToId)
       void api<VersionDiffResponse>(`${docVersionsPath(documentId)}/diff?${qs.toString()}`, {
         headers: shareHeaders(),
+        signal: abort.signal,
       })
-        .then(res => { if (active) setDiff(res) })
-        .catch(() => { if (active) setDiff(null) })
+        .then(res => { if (!abort.signal.aborted) setDiff(res) })
+        .catch(() => { if (!abort.signal.aborted) setDiff(null) })
     } else {
       void api<DocumentVersionDetail>(`${docVersionsPath(documentId)}/${encodeURIComponent(selectedId)}`, {
         headers: shareHeaders(),
+        signal: abort.signal,
       })
-        .then(res => { if (active) setPreviewDoc(res) })
-        .catch(() => { if (active) setPreviewDoc(null) })
+        .then(res => { if (!abort.signal.aborted) setPreviewDoc(res) })
+        .catch(() => { if (!abort.signal.aborted) setPreviewDoc(null) })
     }
-    return () => { active = false }
+    return () => abort.abort()
   }, [open, documentId, selectedId, compareToId, showChanges, shareHeaders])
 
   const saveNamed = async () => {
@@ -190,7 +196,10 @@ export function VersionHistoryDrawer({
             <button
               key={v.id}
               type="button"
-              onClick={() => setSelectedId(v.id)}
+              onClick={() => {
+                setSelectedId(v.id)
+                if (compareToId === v.id) setCompareToId('')
+              }}
               className="fl-card"
               style={{
                 textAlign: 'left',

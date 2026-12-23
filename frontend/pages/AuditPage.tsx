@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { AUDIT_PATH, type AuditEntryView, type AuditLogResponse } from '#shared/audit.ts'
 import { api, ApiError } from '../api.ts'
 import { formatDateTime, formatRelativeTime } from '../lib/utils.ts'
@@ -36,16 +36,20 @@ export function AuditPage() {
   const [error, setError] = useState<string | null>(null)
 
   const canReadAudit = canGlobal('audit.read')
+  const loadAbortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     document.title = 'Audit Log — Folio'
   }, [])
 
   const loadEntries = useCallback(async (cursor?: string | null) => {
+    loadAbortRef.current?.abort()
     if (!canReadAudit) {
       setLoading(false)
       return
     }
+    const abort = new AbortController()
+    loadAbortRef.current = abort
     if (cursor) setLoadingMore(true)
     else setLoading(true)
     setError(null)
@@ -53,21 +57,29 @@ export function AuditPage() {
       const qs = new URLSearchParams({ limit: '50' })
       if (actionFilter) qs.set('action', actionFilter)
       if (cursor) qs.set('cursor', cursor)
-      const res = await api<AuditLogResponse>(`${AUDIT_PATH}?${qs.toString()}`)
+      const res = await api<AuditLogResponse>(`${AUDIT_PATH}?${qs.toString()}`, { signal: abort.signal })
+      if (abort.signal.aborted) return
       setEntries(prev => (cursor ? [...prev, ...res.entries] : res.entries))
       setNextCursor(res.nextCursor)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load audit log.')
+      if (!abort.signal.aborted) {
+        setError(err instanceof ApiError ? err.message : 'Failed to load audit log.')
+      }
     } finally {
-      setLoading(false)
-      setLoadingMore(false)
+      if (!abort.signal.aborted) {
+        setLoading(false)
+        setLoadingMore(false)
+      }
     }
   }, [canReadAudit, actionFilter])
 
   useEffect(() => {
     let active = true
     void Promise.resolve().then(() => { if (active) void loadEntries(null) })
-    return () => { active = false }
+    return () => {
+      active = false
+      loadAbortRef.current?.abort()
+    }
   }, [loadEntries])
 
   return (

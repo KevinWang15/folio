@@ -115,6 +115,9 @@ function FloatingMenuBody({
     el.style.top = `${Math.max(pad, Math.min(top, window.innerHeight - height - pad))}px`
   }, [anchor, entries.length])
 
+  const onCloseRef = useRef(onClose)
+  useEffect(() => { onCloseRef.current = onClose })
+
   useEffect(() => {
     const menu = menuRef.current
     const items = () =>
@@ -123,13 +126,13 @@ function FloatingMenuBody({
     items()[0]?.focus()
 
     const onPointerDown = (e: PointerEvent) => {
-      if (menu && !menu.contains(e.target as Node)) onClose()
+      if (menu && !menu.contains(e.target as Node)) onCloseRef.current()
     }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
-        onClose()
+        onCloseRef.current()
         return
       }
       const list = items()
@@ -156,7 +159,7 @@ function FloatingMenuBody({
       window.removeEventListener('pointerdown', onPointerDown, true)
       window.removeEventListener('keydown', onKeyDown, true)
     }
-  }, [onClose])
+  }, [])
 
   return createPortal(
     <div

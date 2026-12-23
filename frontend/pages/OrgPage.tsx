@@ -56,19 +56,24 @@ export function OrgPage() {
     document.title = 'Organizations — Folio'
   }, [])
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     try {
-      setTree(await api<OrgTreeView>(ORG_PATH))
-      setError(null)
+      const data = await api<OrgTreeView>(ORG_PATH, { signal })
+      if (!signal?.aborted) {
+        setTree(data)
+        setError(null)
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load organization tree')
+      if (!signal?.aborted) {
+        setError(err instanceof Error ? err.message : 'Failed to load organization tree')
+      }
     }
   }, [])
 
   useEffect(() => {
-    let active = true
-    void Promise.resolve().then(() => { if (active) void load() })
-    return () => { active = false }
+    const abort = new AbortController()
+    void Promise.resolve().then(() => { if (!abort.signal.aborted) void load(abort.signal) })
+    return () => abort.abort()
   }, [load])
 
   useEffect(() => {

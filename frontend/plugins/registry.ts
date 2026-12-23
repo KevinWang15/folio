@@ -123,7 +123,17 @@ export function clearAllPluginErrors(): void {
   pluginErrors.clear()
 }
 
-export function recordPluginError(pluginId: string, error: unknown): void {
+let notifyScheduled = false
+function scheduleNotifyRegistry(): void {
+  if (notifyScheduled) return
+  notifyScheduled = true
+  queueMicrotask(() => {
+    notifyScheduled = false
+    notifyRegistry()
+  })
+}
+
+export function recordPluginError(pluginId: string, error: unknown, options?: { deferNotify?: boolean }): void {
   const message = error instanceof Error ? error.message : String(error)
   pluginErrors.set(pluginId, message)
   console.error(`[Folio Plugin: ${pluginId}]`, error)
@@ -132,7 +142,8 @@ export function recordPluginError(pluginId: string, error: unknown): void {
       ? { ...entry, status: entry.status === 'incompatible' ? 'incompatible' : 'error', error: message }
       : entry,
   )
-  notifyRegistry()
+  if (options?.deferNotify) scheduleNotifyRegistry()
+  else notifyRegistry()
 }
 
 export function hasHooks(name: PluginHookName): boolean {
@@ -199,56 +210,70 @@ function dedupeListResult<T>(name: PluginHookName, result: T): T {
   return deduped as T
 }
 
-export function runHook<
-  K extends PluginHookName,
-  TInput = Parameters<PluginHookMap[K]>[0],
-  TResult = ReturnType<PluginHookMap[K]>,
->(name: K, input: TInput, base: (input: TInput) => TResult): TResult {
+export function runHook<K extends PluginHookName>(
+  name: K,
+  input: Parameters<PluginHookMap[K]>[0],
+  base: (input: Parameters<PluginHookMap[K]>[0]) => ReturnType<PluginHookMap[K]>,
+): ReturnType<PluginHookMap[K]> {
   const list = hooksByName.get(name)
   if (!list || list.length === 0) return base(input)
   const chain = [...list]
-  const dispatch = (index: number, current: TInput): TResult => {
+  const dispatch = (index: number, current: Parameters<PluginHookMap[K]>[0]): ReturnType<PluginHookMap[K]> => {
     if (index >= chain.length) return base(current)
     const entry = chain[index]!
+    // Skip quarantined plugins that already threw synchronously (prevents infinite React render loops).
+    if (pluginErrors.has(entry.pluginId)) return dispatch(index + 1, current)
     let nextCalled = false
-    const next = (nextInput: TInput) => {
+    const next = (nextInput: Parameters<PluginHookMap[K]>[0]) => {
       nextCalled = true
       return dispatch(index + 1, nextInput)
     }
     try {
-      const fn = entry.handler as unknown as (arg: TInput, nextFn: (a: TInput) => TResult, ctx: PluginContext) => TResult
+      const fn = entry.handler as unknown as (
+        arg: Parameters<PluginHookMap[K]>[0],
+        nextFn: (a: Parameters<PluginHookMap[K]>[0]) => ReturnType<PluginHookMap[K]>,
+        ctx: PluginContext,
+      ) => ReturnType<PluginHookMap[K]>
       return fn(current, next, entry.ctx)
     } catch (error) {
       if (nextCalled) throw error
-      recordPluginError(entry.pluginId, error)
+      recordPluginError(entry.pluginId, error, { deferNotify: true })
       return dispatch(index + 1, current)
     }
   }
   return dedupeListResult(name, dispatch(0, input))
 }
 
-export async function runAsyncHook<
-  K extends PluginHookName,
-  TInput = Parameters<PluginHookMap[K]>[0],
-  TResult = Awaited<ReturnType<PluginHookMap[K]>>,
->(name: K, input: TInput, base: (input: TInput) => TResult | Promise<TResult>): Promise<TResult> {
+export async function runAsyncHook<K extends PluginHookName>(
+  name: K,
+  input: Parameters<PluginHookMap[K]>[0],
+  base: (input: Parameters<PluginHookMap[K]>[0]) => Awaited<ReturnType<PluginHookMap[K]>> | Promise<Awaited<ReturnType<PluginHookMap[K]>>>,
+): Promise<Awaited<ReturnType<PluginHookMap[K]>>> {
   const list = hooksByName.get(name)
   if (!list || list.length === 0) return base(input)
   const chain = [...list]
-  const dispatch = async (index: number, current: TInput): Promise<TResult> => {
+  const dispatch = async (
+    index: number,
+    current: Parameters<PluginHookMap[K]>[0],
+  ): Promise<Awaited<ReturnType<PluginHookMap[K]>>> => {
     if (index >= chain.length) return base(current)
     const entry = chain[index]!
+    if (pluginErrors.has(entry.pluginId)) return dispatch(index + 1, current)
     let nextCalled = false
-    const next = (nextInput: TInput) => {
+    const next = (nextInput: Parameters<PluginHookMap[K]>[0]) => {
       nextCalled = true
       return dispatch(index + 1, nextInput)
     }
     try {
-      const fn = entry.handler as unknown as (arg: TInput, nextFn: (a: TInput) => Promise<TResult>, ctx: PluginContext) => TResult | Promise<TResult>
+      const fn = entry.handler as unknown as (
+        arg: Parameters<PluginHookMap[K]>[0],
+        nextFn: (a: Parameters<PluginHookMap[K]>[0]) => Promise<Awaited<ReturnType<PluginHookMap[K]>>>,
+        ctx: PluginContext,
+      ) => Awaited<ReturnType<PluginHookMap[K]>> | Promise<Awaited<ReturnType<PluginHookMap[K]>>>
       return await fn(current, next, entry.ctx)
     } catch (error) {
       if (nextCalled) throw error
-      recordPluginError(entry.pluginId, error)
+      recordPluginError(entry.pluginId, error, { deferNotify: true })
       return dispatch(index + 1, current)
     }
   }
@@ -261,28 +286,33 @@ class PluginRenderBoundary extends Component<
 > {
   state = { failed: false }
   static getDerivedStateFromError() { return { failed: true } }
-  componentDidCatch(error: unknown) { recordPluginError(this.props.pluginId, error) }
+  componentDidCatch(error: unknown) { recordPluginError(this.props.pluginId, error, { deferNotify: true }) }
   render() { return this.state.failed ? this.props.fallback() : this.props.children }
 }
 
-export function renderHook<K extends PluginHookName, TProps = Parameters<PluginHookMap[K]>[0]>(
+export function renderHook<K extends PluginHookName>(
   name: K,
-  props: TProps,
-  base: (props: TProps) => ReactNode,
+  props: Parameters<PluginHookMap[K]>[0],
+  base: (props: Parameters<PluginHookMap[K]>[0]) => ReactNode,
 ): ReactNode {
   const list = hooksByName.get(name)
   if (!list || list.length === 0) return base(props)
   const chain = [...list]
-  const dispatch = (index: number, currentProps: TProps): ReactNode => {
+  const dispatch = (index: number, currentProps: Parameters<PluginHookMap[K]>[0]): ReactNode => {
     if (index >= chain.length) return base(currentProps)
     const entry = chain[index]!
+    if (pluginErrors.has(entry.pluginId)) return dispatch(index + 1, currentProps)
     let nextCalled = false
-    const next = (nextProps: TProps) => {
+    const next = (nextProps: Parameters<PluginHookMap[K]>[0]) => {
       nextCalled = true
       return dispatch(index + 1, nextProps)
     }
     try {
-      const fn = entry.handler as unknown as (arg: TProps, nextFn: (a: TProps) => ReactNode, ctx: PluginContext) => ReactNode
+      const fn = entry.handler as unknown as (
+        arg: Parameters<PluginHookMap[K]>[0],
+        nextFn: (a: Parameters<PluginHookMap[K]>[0]) => ReactNode,
+        ctx: PluginContext,
+      ) => ReactNode
       return createElement(
         PluginRenderBoundary,
         { key: `pl:${entry.pluginId}:${entry.id}`, pluginId: entry.pluginId, fallback: () => dispatch(index + 1, currentProps) },
@@ -290,7 +320,7 @@ export function renderHook<K extends PluginHookName, TProps = Parameters<PluginH
       )
     } catch (error) {
       if (nextCalled) throw error
-      recordPluginError(entry.pluginId, error)
+      recordPluginError(entry.pluginId, error, { deferNotify: true })
       return dispatch(index + 1, currentProps)
     }
   }
@@ -322,11 +352,11 @@ export function renderScopedHook<K extends 'plugin.settings'>(
   }
 }
 
-export function useHookValue<K extends PluginHookName, TInput, TResult>(
+export function useHookValue<K extends PluginHookName>(
   name: K,
-  input: TInput,
-  base: (input: TInput) => TResult,
-): TResult {
+  input: Parameters<PluginHookMap[K]>[0],
+  base: (input: Parameters<PluginHookMap[K]>[0]) => ReturnType<PluginHookMap[K]>,
+): ReturnType<PluginHookMap[K]> {
   usePluginRegistryVersion()
   if (!hasHooks(name)) return base(input)
   return runHook(name, input, base)

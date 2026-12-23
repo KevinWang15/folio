@@ -166,7 +166,7 @@
 }
 
 .fl-reveal-box {
-  position: fixed;
+  position: absolute;
   pointer-events: none;
   z-index: var(--fl-layer-popover);
   border-radius: var(--fl-radius-sm);

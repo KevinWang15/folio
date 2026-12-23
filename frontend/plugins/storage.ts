@@ -35,8 +35,23 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'key' })
       if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv', { keyPath: 'key' })
     }
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
+    req.onsuccess = () => {
+      const db = req.result
+      db.onclose = () => { dbPromise = null }
+      db.onversionchange = () => {
+        db.close()
+        dbPromise = null
+      }
+      resolve(db)
+    }
+    req.onerror = () => {
+      dbPromise = null
+      reject(req.error)
+    }
+    req.onblocked = () => {
+      dbPromise = null
+      reject(new Error('Plugin storage upgrade blocked by another open tab.'))
+    }
   })
   return dbPromise
 }
@@ -166,12 +181,14 @@ export async function setStoredPluginEnabled(id: string, enabled: boolean): Prom
 export async function reorderStoredPlugins(orderedIds: readonly string[]): Promise<StoredPluginRecord[]> {
   const all = await listStoredPlugins()
   const orderMap = new Map(orderedIds.map((id, idx) => [id, idx]))
+  const now = Date.now()
   const db = await openDb()
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction('plugins', 'readwrite')
     const store = tx.objectStore('plugins')
     all.forEach((rec, idx) => {
-      store.put({ ...rec, order: orderMap.get(rec.id) ?? orderedIds.length + idx })
+      const nextOrder = orderMap.get(rec.id) ?? orderedIds.length + idx
+      store.put(nextOrder === rec.order ? rec : { ...rec, order: nextOrder, updatedAt: now })
     })
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)

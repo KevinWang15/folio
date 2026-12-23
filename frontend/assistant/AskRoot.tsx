@@ -232,9 +232,6 @@ export interface AskRootProps {
   onCloseFloating: () => void
 }
 
-let latestActiveDoc: ReturnType<typeof useWorkspace>['activeDoc'] = null
-const getLiveActiveDoc = () => latestActiveDoc
-
 export default function AskRoot({
   embeddedSlot,
   floatingOpen,
@@ -249,21 +246,34 @@ export default function AskRoot({
   const narrow = useNarrowViewport()
   const { controller } = useAiKeyStore()
   const [gateway, setGateway] = useState<AiGatewayPublicConfig | null>(null)
+  const [configLoaded, setConfigLoaded] = useState(false)
 
   const canUseAi = Boolean(session?.user && session.abilities.global.includes('ai.use'))
   const username = session?.user?.username ?? null
 
-  // Keep module-level live activeDoc synced in an effect so tool identities & systemPrompt stay stable.
+  // Per-mount live activeDoc accessor synced in an effect so tool identities & systemPrompt stay stable
+  // without leaking closures across mounts in a module-level global.
+  const [activeDocSlot] = useState(() => {
+    let current: ReturnType<typeof useWorkspace>['activeDoc'] = null
+    return {
+      get: () => current,
+      set: (next: ReturnType<typeof useWorkspace>['activeDoc']) => { current = next },
+    }
+  })
   useEffect(() => {
-    latestActiveDoc = activeDoc
-  }, [activeDoc])
+    activeDocSlot.set(activeDoc)
+    return () => activeDocSlot.set(null)
+  }, [activeDocSlot, activeDoc])
+
+  const getActiveDoc = activeDocSlot.get
 
   useEffect(() => {
-    let active = true
-    void api<AiClientConfigResponse>(AI_CONFIG_PATH)
-      .then(res => { if (active) setGateway(res.gateway) })
+    const abort = new AbortController()
+    void api<AiClientConfigResponse>(AI_CONFIG_PATH, { signal: abort.signal })
+      .then(res => { if (!abort.signal.aborted) setGateway(res.gateway) })
       .catch(() => undefined)
-    return () => { active = false }
+      .finally(() => { if (!abort.signal.aborted) setConfigLoaded(true) })
+    return () => abort.abort()
   }, [])
 
   useEffect(() => {
@@ -281,8 +291,8 @@ export default function AskRoot({
   )
 
   const pageTools = useMemo(
-    () => createFolioTools({ getActiveDoc: getLiveActiveDoc, navigate, refreshSpaces, loadTree }),
-    [navigate, refreshSpaces, loadTree],
+    () => createFolioTools({ getActiveDoc, navigate, refreshSpaces, loadTree }),
+    [getActiveDoc, navigate, refreshSpaces, loadTree],
   )
   const clientTools = useMemo(
     () => Object.fromEntries(Object.entries(pageTools).map(([name, entry]) => [name, entry.tool])),
@@ -376,7 +386,7 @@ export default function AskRoot({
     [config, providers, navigated],
   )
 
-  if (!canUseAi) return null
+  if (!canUseAi || !configLoaded) return null
 
   const portalTarget = embeddedSlot ?? (typeof document !== 'undefined' ? document.body : null)
 

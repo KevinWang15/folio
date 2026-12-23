@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 import type { InlineAiAction } from '#shared/ai.ts'
 import type { AiRun } from '../ai/run.ts'
 import { useAskHost } from '../assistant/askHost.ts'
-import { loadSavedConnection } from '../assistant/keyStore.ts'
+import { loadSavedConnection, useAiKeyStore } from '../assistant/keyStore.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { Alert, Button, CopyButton, MarkdownText, Modal } from '../ui/index.ts'
 
@@ -37,10 +37,11 @@ export function InlineAICopilot({
   surroundingText: string
   canSuggest: boolean
   canWrite: boolean
-  onApply: (text: string, mode: 'suggest' | 'replace' | 'insert') => void
+  onApply: (text: string, mode: 'suggest' | 'replace' | 'insert') => boolean | void
 }) {
   const { session } = useSession()
   const { openFloating } = useAskHost()
+  const { state: keyState } = useAiKeyStore()
   const [customPrompt, setCustomPrompt] = useState('')
   const [output, setOutput] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -49,7 +50,10 @@ export function InlineAICopilot({
   const abortRef = useRef<AbortController | null>(null)
 
   const username = session?.user?.username ?? null
-  const hasSavedModel = Boolean(loadSavedConnection(username)?.values?.model)
+  const hasSavedModel = Boolean(
+    (keyState.status === 'ready' && keyState.key.model)
+    || loadSavedConnection(username)?.values?.model,
+  )
 
   useEffect(() => {
     if (!open) {
@@ -57,6 +61,11 @@ export function InlineAICopilot({
       runRef.current?.cancel()
     }
   }, [open])
+
+  useEffect(() => () => {
+    abortRef.current?.abort()
+    runRef.current?.cancel()
+  }, [])
 
   const stopGeneration = () => {
     abortRef.current?.abort()
@@ -122,7 +131,7 @@ export function InlineAICopilot({
         setError(err instanceof Error ? err.message : 'Inline AI request failed.')
       }
     } finally {
-      setStreaming(false)
+      if (abortRef.current === controller) setStreaming(false)
     }
   }
 
@@ -214,9 +223,10 @@ export function InlineAICopilot({
               variant="primary"
               icon="suggest"
               onClick={() => {
-                onApply(output, 'suggest')
-                toast.success('Applied as Tracked Suggestion')
-                onClose()
+                if (onApply(output, 'suggest') !== false) {
+                  toast.success('Applied as Tracked Suggestion')
+                  onClose()
+                }
               }}
             >
               Apply as Tracked Suggestion
@@ -225,9 +235,10 @@ export function InlineAICopilot({
           {canWrite && selectedText && (
             <Button
               onClick={() => {
-                onApply(output, 'replace')
-                toast.success('Replaced selection')
-                onClose()
+                if (onApply(output, 'replace') !== false) {
+                  toast.success('Replaced selection')
+                  onClose()
+                }
               }}
             >
               Replace selection
@@ -236,9 +247,10 @@ export function InlineAICopilot({
           {canWrite && (
             <Button
               onClick={() => {
-                onApply(output, 'insert')
-                toast.success('Inserted into document')
-                onClose()
+                if (onApply(output, 'insert') !== false) {
+                  toast.success('Inserted into document')
+                  onClose()
+                }
               }}
             >
               Insert below

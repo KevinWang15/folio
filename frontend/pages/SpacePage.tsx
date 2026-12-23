@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import type { DocumentTreeNode } from '#shared/documents.ts'
@@ -48,26 +48,36 @@ export function SpacePage() {
   const [editDesc, setEditDesc] = useState('')
   const [editError, setEditError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const loadAbortRef = useRef<AbortController | null>(null)
 
   const load = useCallback(async () => {
+    loadAbortRef.current?.abort()
+    const abort = new AbortController()
+    loadAbortRef.current = abort
     setLoading(true)
     setError(null)
     try {
-      const [sp, t] = await Promise.all([api<SpaceSummary>(spacePath(id)), loadTree(id)])
+      const [sp, t] = await Promise.all([api<SpaceSummary>(spacePath(id), { signal: abort.signal }), loadTree(id)])
+      if (abort.signal.aborted) return
       setSpace(sp)
       setTree(t)
     } catch (err) {
-      setSpace(null)
-      setError(err instanceof ApiError ? err.message : 'Space not found or access denied.')
+      if (!abort.signal.aborted) {
+        setSpace(null)
+        setError(err instanceof ApiError ? err.message : 'Space not found or access denied.')
+      }
     } finally {
-      setLoading(false)
+      if (!abort.signal.aborted) setLoading(false)
     }
   }, [id, loadTree])
 
   useEffect(() => {
     let active = true
     void Promise.resolve().then(() => { if (active) void load() })
-    return () => { active = false }
+    return () => {
+      active = false
+      loadAbortRef.current?.abort()
+    }
   }, [load])
 
   useEffect(() => {

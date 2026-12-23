@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import type { CollabPeer } from 'markora/collab'
 import type { OverlappingHighlightPolicy } from 'markora/comments'
 import { toast } from 'sonner'
 import { docContentPath, docPath, FAVORITES_PATH, type DocumentDetail } from '#shared/documents.ts'
-import { api } from '../api.ts'
+import { api, ApiError, rawFetch } from '../api.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
-import { hasHooks, renderHook } from '../plugins/registry.ts'
+import { useHookValue } from '../plugins/registry.ts'
+import type { RenderItem } from '../plugins/types.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { AvatarGroup, Badge, Button, confirm, FloatingMenu, Icon, IconButton, Segmented, SyncBadge, type MenuEntry } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
@@ -61,7 +62,21 @@ export function DocumentPage({
   const [historyOpen, setHistoryOpen] = useState(false)
   const [moreAnchor, setMoreAnchor] = useState<{ x: number; y: number } | null>(null)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pendingSaveRef = useRef<{
+    docId: string
+    markdown: string
+    title: string
+    yjsEpoch: number
+    headers: Record<string, string>
+  } | null>(null)
+  const saveSeqRef = useRef(0)
+  const activeDocIdRef = useRef(docId)
+  const titleRef = useRef(title)
+  const handledCommentDeepLinkRef = useRef<string | null>(null)
   const loadAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => { activeDocIdRef.current = docId }, [docId])
+  useEffect(() => { titleRef.current = title }, [title])
 
   const loadDocument = useCallback(async () => {
     if (!docId) return
@@ -70,6 +85,14 @@ export function DocumentPage({
     loadAbortRef.current = abort
     setLoading(true)
     setError(null)
+    setPeers([])
+    setHeadings([])
+    setCounts({ openComments: 0, suggestions: 0 })
+    setSyncState('idle')
+    setSourceMode(false)
+    setShareOpen(false)
+    setHistoryOpen(false)
+    setMoreAnchor(null)
     try {
       const qs = new URLSearchParams()
       if (shareToken) qs.set('shareToken', shareToken)
@@ -81,7 +104,7 @@ export function DocumentPage({
       setDoc(data)
       setTitle(data.title)
       setLiveMarkdown(data.markdown)
-      setCounts(c => ({ ...c, openComments: data.openCommentCount }))
+      setCounts({ openComments: data.openCommentCount, suggestions: 0 })
       setMode(data.capabilities.canWrite ? 'editing' : data.capabilities.canSuggest ? 'suggesting' : 'viewing')
     } catch (err) {
       if (!abort.signal.aborted) {
@@ -92,32 +115,98 @@ export function DocumentPage({
     }
   }, [docId, shareToken, sharePassword])
 
+  const flushPendingSave = useCallback((opts?: { keepalive?: boolean }) => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = null
+    }
+    const pending = pendingSaveRef.current
+    if (!pending) return
+    pendingSaveRef.current = null
+    const seq = ++saveSeqRef.current
+
+    if (opts?.keepalive) {
+      void rawFetch(docContentPath(pending.docId), {
+        method: 'PUT',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json', ...pending.headers },
+        body: JSON.stringify({
+          markdown: pending.markdown,
+          title: pending.title,
+          source: 'editor',
+          yjsEpoch: pending.yjsEpoch,
+        }),
+      }).catch(() => undefined)
+      return
+    }
+
+    void api<{ updatedAt: string; wordCount: number }>(docContentPath(pending.docId), {
+      method: 'PUT',
+      headers: pending.headers,
+      body: {
+        markdown: pending.markdown,
+        title: pending.title,
+        source: 'editor',
+        yjsEpoch: pending.yjsEpoch,
+      },
+    })
+      .then(res => {
+        if (activeDocIdRef.current !== pending.docId) return
+        setDoc(prev => (prev && prev.id === pending.docId ? { ...prev, markdown: pending.markdown, wordCount: res.wordCount, updatedAt: res.updatedAt } : prev))
+        if (saveSeqRef.current === seq) setSyncState('saved')
+      })
+      .catch(err => {
+        if (activeDocIdRef.current !== pending.docId) return
+        if (err instanceof ApiError && err.code === 'conflict') {
+          toast.info('Document was updated elsewhere — reloading latest version…')
+          void loadDocument()
+          return
+        }
+        if (saveSeqRef.current === seq) setSyncState('error')
+      })
+  }, [loadDocument])
+
+  const flushEditor = useCallback(() => {
+    editorRef.current?.flush()
+  }, [])
+
   useEffect(() => {
     let active = true
     void Promise.resolve().then(() => { if (active) void loadDocument() })
     return () => {
       active = false
       loadAbortRef.current?.abort()
-      if (saveTimerRef.current) {
-        clearTimeout(saveTimerRef.current)
-        saveTimerRef.current = null
-      }
+      flushEditor()
+      flushPendingSave()
     }
-  }, [loadDocument])
+  }, [loadDocument, flushEditor, flushPendingSave])
+
+  useEffect(() => {
+    const onPageHide = () => {
+      flushEditor()
+      flushPendingSave({ keepalive: true })
+    }
+    window.addEventListener('pagehide', onPageHide)
+    return () => window.removeEventListener('pagehide', onPageHide)
+  }, [flushEditor, flushPendingSave])
 
   useEffect(() => {
     document.title = `${title || doc?.title || 'Document'} · Folio`
   }, [title, doc?.title])
 
-  // Honor `?comment=<id>` search deep link once loaded
+  // Honor `?comment=<id>` search deep link once per navigation (never re-trigger on autosave).
+  const loadedDocId = doc?.id ?? null
   useEffect(() => {
-    if (!targetCommentId || loading || !doc) return
+    if (!targetCommentId || loading || !loadedDocId) return
+    const key = `${loadedDocId}:${targetCommentId}`
+    if (handledCommentDeepLinkRef.current === key) return
+    handledCommentDeepLinkRef.current = key
     const timer = setTimeout(() => {
       setRail('comments')
       editorRef.current?.focusComment(targetCommentId)
     }, 350)
     return () => clearTimeout(timer)
-  }, [targetCommentId, loading, doc])
+  }, [targetCommentId, loading, loadedDocId])
 
   // Register live Markora document bridge for Ask AI / Build with AI client tools
   useEffect(() => {
@@ -138,14 +227,16 @@ export function DocumentPage({
       },
       setTitle: (nextTitle: string) => {
         const trimmed = nextTitle.trim() || 'Untitled'
+        const targetDocId = doc.id
+        const targetSpaceId = doc.spaceId
         setTitle(trimmed)
         const headers: Record<string, string> = {}
         if (shareToken) headers['X-Share-Token'] = shareToken
         if (sharePassword) headers['X-Share-Password'] = sharePassword
-        void api<DocumentDetail>(docPath(doc.id), { method: 'PATCH', headers, body: { title: trimmed } })
+        void api<DocumentDetail>(docPath(targetDocId), { method: 'PATCH', headers, body: { title: trimmed } })
           .then(updated => {
-            setDoc(updated)
-            void loadTree(doc.spaceId)
+            setDoc(prev => (prev && prev.id === targetDocId ? updated : prev))
+            void loadTree(targetSpaceId)
           })
           .catch(() => undefined)
       },
@@ -199,59 +290,84 @@ export function DocumentPage({
     setLiveMarkdown(markdown)
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
     setSyncState('saving')
-    const targetDocId = doc.id
-    saveTimerRef.current = setTimeout(async () => {
-      saveTimerRef.current = null
-      try {
-        const headers: Record<string, string> = {}
-        if (shareToken) headers['X-Share-Token'] = shareToken
-        if (sharePassword) headers['X-Share-Password'] = sharePassword
-        const res = await api<{ updatedAt: string; wordCount: number }>(docContentPath(targetDocId), {
-          method: 'PUT',
-          headers,
-          body: { markdown, title, source: 'editor' },
-        })
-        setDoc(prev => (prev && prev.id === targetDocId ? { ...prev, markdown, wordCount: res.wordCount, updatedAt: res.updatedAt } : prev))
-        setSyncState('saved')
-      } catch {
-        setSyncState('error')
-      }
+    const headers: Record<string, string> = {}
+    if (shareToken) headers['X-Share-Token'] = shareToken
+    if (sharePassword) headers['X-Share-Password'] = sharePassword
+    pendingSaveRef.current = {
+      docId: doc.id,
+      markdown,
+      title: titleRef.current,
+      yjsEpoch: doc.yjsEpoch,
+      headers,
+    }
+    saveTimerRef.current = setTimeout(() => {
+      flushPendingSave()
     }, 650)
-  }, [doc, title, shareToken, sharePassword])
+  }, [doc, shareToken, sharePassword, flushPendingSave])
 
   const commitTitle = async () => {
     if (!doc || !doc.capabilities.canWrite) return
     const next = title.trim() || 'Untitled'
     if (next === doc.title) return
+    const targetDocId = doc.id
+    const targetSpaceId = doc.spaceId
     setSyncState('saving')
     try {
       const headers: Record<string, string> = {}
       if (shareToken) headers['X-Share-Token'] = shareToken
       if (sharePassword) headers['X-Share-Password'] = sharePassword
-      const updated = await api<DocumentDetail>(docPath(doc.id), { method: 'PATCH', headers, body: { title: next } })
-      setDoc(updated)
-      void loadTree(doc.spaceId)
-      setSyncState('saved')
+      const updated = await api<DocumentDetail>(docPath(targetDocId), { method: 'PATCH', headers, body: { title: next } })
+      if (activeDocIdRef.current === targetDocId) {
+        setDoc(prev => (prev && prev.id === targetDocId ? updated : prev))
+        setSyncState('saved')
+      }
+      void loadTree(targetSpaceId)
     } catch {
-      setSyncState('error')
+      if (activeDocIdRef.current === targetDocId) setSyncState('error')
     }
   }
 
   const toggleFavorite = async () => {
     if (!doc || !session?.user) return
+    const targetDocId = doc.id
     const next = !doc.isFavorite
-    await api(`${FAVORITES_PATH}/doc/${doc.id}`, { method: next ? 'PUT' : 'DELETE' })
-    setDoc(prev => (prev ? { ...prev, isFavorite: next } : prev))
-    toast.success(next ? 'Added to favorites' : 'Removed from favorites')
+    try {
+      await api(`${FAVORITES_PATH}/doc/${targetDocId}`, { method: next ? 'PUT' : 'DELETE' })
+      setDoc(prev => (prev && prev.id === targetDocId ? { ...prev, isFavorite: next } : prev))
+      toast.success(next ? 'Added to favorites' : 'Removed from favorites')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update favorite.')
+    }
   }
 
-  const exportUrl = (format: 'md' | 'html') => {
-    if (!doc) return '#'
-    const qs = new URLSearchParams({ format })
-    if (shareToken) qs.set('shareToken', shareToken)
-    if (sharePassword) qs.set('sharePassword', sharePassword)
-    return `${docPath(doc.id)}/export?${qs.toString()}`
+  const exportDocument = async (format: 'md' | 'html') => {
+    if (!doc) return
+    try {
+      const qs = new URLSearchParams({ format })
+      if (shareToken) qs.set('shareToken', shareToken)
+      const headers: Record<string, string> = {}
+      if (sharePassword) headers['X-Share-Password'] = sharePassword
+      const res = await rawFetch(`${docPath(doc.id)}/export?${qs.toString()}`, { headers })
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => null) as { error?: string } | null
+        throw new Error(errBody?.error || `Export failed (HTTP ${res.status})`)
+      }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      const safeName = (title || doc.title || 'document').replace(/[/\\?%*:|"<>]/g, '_').slice(0, 120) || 'document'
+      a.href = url
+      a.download = `${safeName}.${format}`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 5_000)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Export failed.')
+    }
   }
+
+  const pluginSidebarPanels = useHookValue('doc.sidebarPanels', [] as RenderItem[], items => items)
 
   const moreEntries: MenuEntry[] = doc
     ? [
@@ -262,8 +378,8 @@ export function DocumentPage({
         { kind: 'item', id: 'wide', label: wideCanvas ? 'Standard page width' : 'Wide page width', icon: 'sidebar', onSelect: () => setWideCanvas(w => !w) },
         { kind: 'item', id: 'source', label: sourceMode ? 'Switch to Visual editor' : 'Switch to Markdown source', icon: 'code', onSelect: () => setSourceMode(s => !s) },
         { kind: 'sep', id: 's1' },
-        { kind: 'item', id: 'export-md', label: 'Export Markdown (.md)', icon: 'download', onSelect: () => window.open(exportUrl('md'), '_blank', 'noopener') },
-        { kind: 'item', id: 'export-html', label: 'Export HTML (.html)', icon: 'download', onSelect: () => window.open(exportUrl('html'), '_blank', 'noopener') },
+        { kind: 'item', id: 'export-md', label: 'Export Markdown (.md)', icon: 'download', onSelect: () => void exportDocument('md') },
+        { kind: 'item', id: 'export-html', label: 'Export HTML (.html)', icon: 'download', onSelect: () => void exportDocument('html') },
         ...(doc.capabilities.canDelete
           ? [
               { kind: 'sep' as const, id: 's2' },
@@ -526,7 +642,11 @@ export function DocumentPage({
                 <div ref={setCommentsEl} />
               </div>
 
-              <div hidden={rail !== 'suggestions'} style={{ display: rail === 'suggestions' ? 'flex' : 'none', flexDirection: 'column', gap: 10 }}>
+              <div
+                hidden={rail !== 'suggestions'}
+                data-readonly-suggestions={!doc.capabilities.canWrite || undefined}
+                style={{ display: rail === 'suggestions' ? 'flex' : 'none', flexDirection: 'column', gap: 10 }}
+              >
                 {doc.capabilities.canWrite && counts.suggestions > 0 && (
                   <div style={{ display: 'flex', gap: 6 }}>
                     <Button size="sm" variant="primary" icon="check" onClick={() => editorRef.current?.acceptAllSuggestions()}>
@@ -540,8 +660,7 @@ export function DocumentPage({
                 <div ref={setSuggestionsEl} />
               </div>
 
-              {hasHooks('doc.sidebarPanels') &&
-                renderHook('doc.sidebarPanels', { documentId: doc.id, title: title || doc.title }, () => null)}
+              {pluginSidebarPanels.map(item => <Fragment key={item.id}>{item.render()}</Fragment>)}
             </div>
           </aside>
         </div>
@@ -552,6 +671,7 @@ export function DocumentPage({
       {doc && (
         <>
           <ShareModal
+            key={`share-${doc.id}`}
             open={shareOpen}
             onClose={() => setShareOpen(false)}
             documentId={doc.id}
@@ -560,10 +680,11 @@ export function DocumentPage({
             canManageAccess={doc.capabilities.canManageAccess}
           />
           <VersionHistoryDrawer
+            key={`versions-${doc.id}`}
             open={historyOpen}
             onClose={() => setHistoryOpen(false)}
             documentId={doc.id}
-            currentMarkdown={liveMarkdown || doc.markdown}
+            currentMarkdown={liveMarkdown}
             currentTitle={title || doc.title}
             shareToken={shareToken}
             sharePassword={sharePassword}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import {
@@ -62,12 +62,16 @@ function DocumentPicker({
   useEffect(() => {
     const trimmed = query.trim()
     if (!trimmed) return
+    const abort = new AbortController()
     const timer = setTimeout(() => {
-      void api<SearchResults>(searchPath({ q: trimmed, type: 'document', limit: 8 }))
-        .then(res => setHits(res.hits))
-        .catch(() => setHits([]))
+      void api<SearchResults>(searchPath({ q: trimmed, type: 'document', limit: 8 }), { signal: abort.signal })
+        .then(res => { if (!abort.signal.aborted) setHits(res.hits) })
+        .catch(() => { if (!abort.signal.aborted) setHits([]) })
     }, 180)
-    return () => clearTimeout(timer)
+    return () => {
+      clearTimeout(timer)
+      abort.abort()
+    }
   }, [query])
 
   const visibleHits = query.trim() ? hits : []
@@ -186,20 +190,30 @@ export function AccessPage() {
     document.title = 'Access & RBAC — Folio'
   }, [])
 
+  const loadAbortRef = useRef<AbortController | null>(null)
+
   const loadAll = useCallback(async () => {
+    loadAbortRef.current?.abort()
+    const abort = new AbortController()
+    loadAbortRef.current = abort
     setLoading(true)
     setError(null)
+    const allowForbidden = <T,>(fallback: T) => (err: unknown): T => {
+      if (err instanceof ApiError && err.status === 403) return fallback
+      throw err
+    }
     try {
       const [uRes, rRes, gRes, bRes, oRes, sRes] = await Promise.all([
-        api<{ users: ManagedUserView[] }>(USERS_PATH).catch(() => ({ users: [] })),
-        api<{ roles: RoleView[] }>(ROLES_PATH).catch(() => ({ roles: [] })),
-        api<{ groups: GroupView[] }>(GROUPS_PATH).catch(() => ({ groups: [] })),
-        api<{ bindings: BindingView[] }>(BINDINGS_PATH).catch(() => ({ bindings: [] })),
-        api<OrgTreeView>(ORG_PATH).catch(() => null),
+        api<{ users: ManagedUserView[] }>(USERS_PATH, { signal: abort.signal }).catch(allowForbidden({ users: [] as ManagedUserView[] })),
+        api<{ roles: RoleView[] }>(ROLES_PATH, { signal: abort.signal }).catch(allowForbidden({ roles: [] as RoleView[] })),
+        api<{ groups: GroupView[] }>(GROUPS_PATH, { signal: abort.signal }).catch(allowForbidden({ groups: [] as GroupView[] })),
+        api<{ bindings: BindingView[] }>(BINDINGS_PATH, { signal: abort.signal }).catch(allowForbidden({ bindings: [] as BindingView[] })),
+        api<OrgTreeView>(ORG_PATH, { signal: abort.signal }).catch(allowForbidden<OrgTreeView | null>(null)),
         canReindex
-          ? api<{ configured: boolean; semanticEnabled: boolean }>(`${SEARCH_PATH}/status`).catch(() => null)
+          ? api<{ configured: boolean; semanticEnabled: boolean }>(`${SEARCH_PATH}/status`, { signal: abort.signal }).catch(() => null)
           : Promise.resolve(null),
       ])
+      if (abort.signal.aborted) return
       setUsers(uRes.users)
       setRoles(rRes.roles)
       setGroups(gRes.groups)
@@ -221,16 +235,21 @@ export function AccessPage() {
         setBindSpaceId(prev => prev || spaces[0]!.id)
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load access control data')
+      if (!abort.signal.aborted) {
+        setError(err instanceof Error ? err.message : 'Failed to load access control data')
+      }
     } finally {
-      setLoading(false)
+      if (!abort.signal.aborted) setLoading(false)
     }
   }, [spaces, canReindex])
 
   useEffect(() => {
     let active = true
     void Promise.resolve().then(() => { if (active) void loadAll() })
-    return () => { active = false }
+    return () => {
+      active = false
+      loadAbortRef.current?.abort()
+    }
   }, [loadAll])
 
   const selectedBindRole = useMemo(() => roles.find(r => r.id === bindRoleId), [roles, bindRoleId])
@@ -1044,7 +1063,9 @@ export function AccessPage() {
         footer={
           <>
             <Button onClick={() => setBindingModal(false)}>Cancel</Button>
-            <Button variant="primary" onClick={() => void handleCreateBinding()}>Create Binding</Button>
+            <Button variant="primary" disabled={subType !== 'anyone' && !subId} onClick={() => void handleCreateBinding()}>
+              Create Binding
+            </Button>
           </>
         }
       >
@@ -1057,8 +1078,8 @@ export function AccessPage() {
               onChange={e => {
                 const next = e.target.value as 'user' | 'group' | 'anyone'
                 setSubType(next)
-                if (next === 'user' && users[0]) setSubId(users[0].id)
-                if (next === 'group' && groups[0]) setSubId(groups[0].id)
+                if (next === 'user') setSubId(users[0]?.id ?? '')
+                if (next === 'group') setSubId(groups[0]?.id ?? '')
               }}
             >
               <option value="user">User</option>

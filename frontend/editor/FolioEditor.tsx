@@ -121,12 +121,11 @@ function readToolbarState(editor: MarkdownEditor): ToolbarState {
   }
 }
 
-function appendShareParams(url: string, shareToken?: string, sharePassword?: string): string {
+function appendShareParams(url: string, shareToken?: string): string {
   if (!shareToken || !url.startsWith('/api/attachments/')) return url
   try {
     const parsed = new URL(url, window.location.origin)
     parsed.searchParams.set('shareToken', shareToken)
-    if (sharePassword) parsed.searchParams.set('sharePassword', sharePassword)
     return `${parsed.pathname}${parsed.search}`
   } catch {
     return url
@@ -193,6 +192,7 @@ export function FolioEditor({
   const onEpochResyncRef = useRef(onEpochResync)
   const onOpenCommentsRef = useRef(onRequestOpenComments)
   const userRef = useRef(currentUser)
+  const sourceModeRef = useRef(sourceMode)
 
   useEffect(() => {
     onSaveRef.current = onSaveMarkdown
@@ -202,6 +202,7 @@ export function FolioEditor({
     onEpochResyncRef.current = onEpochResync
     onOpenCommentsRef.current = onRequestOpenComments
     userRef.current = currentUser
+    sourceModeRef.current = sourceMode
   })
 
   const [rawSource, setRawSource] = useState(initialMarkdown)
@@ -292,7 +293,36 @@ export function FolioEditor({
     })
 
     let commentSyncTimer: ReturnType<typeof setTimeout> | null = null
+    let pendingCommentPayload: Array<{
+      id: string
+      quoteText: string
+      anchor: Record<string, unknown>
+      color: string
+      status: 'open' | 'resolved'
+      messages: Array<{ id: string; authorName: string; authorColor?: string; body: string }>
+    }> | null = null
     let commentsHydrated = false
+
+    const flushCommentSync = () => {
+      if (commentSyncTimer) {
+        clearTimeout(commentSyncTimer)
+        commentSyncTimer = null
+      }
+      const payload = pendingCommentPayload
+      if (!payload) return
+      pendingCommentPayload = null
+      const qs = new URLSearchParams()
+      if (shareToken) qs.set('shareToken', shareToken)
+      const headers: Record<string, string> = {}
+      if (sharePassword) headers['X-Share-Password'] = sharePassword
+      void api(`${docCommentsPath(documentId)}/sync${qs.toString() ? `?${qs.toString()}` : ''}`, {
+        method: 'PUT',
+        headers,
+        body: { threads: payload },
+      }).catch(err => {
+        toast.error(err instanceof Error ? err.message : 'Failed to sync comments.')
+      })
+    }
 
     const comments = createCommentsExtension({
       currentUser: () => ({ id: userRef.current.id, name: userRef.current.name, color: userColor }),
@@ -313,31 +343,21 @@ export function FolioEditor({
         onCountsRef.current({ openComments: openCount, suggestions: sugCount })
 
         if (!canComment || !commentsHydrated) return
+        pendingCommentPayload = threads.map(t => ({
+          id: t.id,
+          quoteText: t.quote.text,
+          anchor: { from: t.from, to: t.to, quote: t.quote } as Record<string, unknown>,
+          color: t.color,
+          status: t.status,
+          messages: t.comments.map(c => ({
+            id: c.id,
+            authorName: c.author.name,
+            authorColor: c.author.color,
+            body: c.body,
+          })),
+        }))
         if (commentSyncTimer) clearTimeout(commentSyncTimer)
-        commentSyncTimer = setTimeout(() => {
-          const payload = threads.map(t => ({
-            id: t.id,
-            quoteText: t.quote.text,
-            anchor: { from: t.from, to: t.to, quote: t.quote } as Record<string, unknown>,
-            color: t.color,
-            status: t.status,
-            messages: t.comments.map(c => ({
-              id: c.id,
-              authorName: c.author.name,
-              authorColor: c.author.color,
-              body: c.body,
-            })),
-          }))
-          const qs = new URLSearchParams()
-          if (shareToken) qs.set('shareToken', shareToken)
-          const headers: Record<string, string> = {}
-          if (sharePassword) headers['X-Share-Password'] = sharePassword
-          void api(`${docCommentsPath(documentId)}/sync${qs.toString() ? `?${qs.toString()}` : ''}`, {
-            method: 'PUT',
-            headers,
-            body: { threads: payload },
-          }).catch(() => undefined)
-        }, 900)
+        commentSyncTimer = setTimeout(flushCommentSync, 900)
       },
     })
 
@@ -391,7 +411,7 @@ export function FolioEditor({
       extensions: [collab, comments, suggestions, mentions],
       resources: {
         links: { target: '_blank' },
-        resolveUrl: ({ url }) => appendShareParams(url, shareToken, sharePassword),
+        resolveUrl: ({ url }) => appendShareParams(url, shareToken),
         assets: {
           allowedMimeTypes: [
             'image/*',
@@ -427,9 +447,13 @@ export function FolioEditor({
           },
         },
       },
-      onChange: md => {
-        setRawSource(md)
-        if (canWrite) onSaveRef.current(md)
+      onChange: (md, context) => {
+        const isRemoteCollab = context.origin.startsWith('extension:markora-collab')
+        if (!sourceModeRef.current || !isRemoteCollab) {
+          setRawSource(md)
+        }
+        // Only persist local edits — never trigger N-way write amplification on remote Yjs syncs.
+        if (canWrite && !isRemoteCollab) onSaveRef.current(md)
       },
     }
 
@@ -494,11 +518,12 @@ export function FolioEditor({
       }
     }
 
-    // Connect authenticated Yjs WebSocket with terminal handling for 4001 (epoch resync) and 4003 (access revoked).
+    // Connect authenticated Yjs WebSocket with epoch verification and terminal handling for 4001/4003.
+    // Password-protected share links authenticate via the HttpOnly share-unlock cookie set on resolve (never in URL).
     const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const wsUrl = new URL(`${wsProto}//${window.location.host}/ws/docs/${encodeURIComponent(documentId)}`)
+    wsUrl.searchParams.set('epoch', String(yjsEpoch))
     if (shareToken) wsUrl.searchParams.set('shareToken', shareToken)
-    if (sharePassword) wsUrl.searchParams.set('sharePassword', sharePassword)
 
     let wsHandle: ReturnType<typeof createWebSocketSync> | null = null
     let seeded = false
@@ -602,7 +627,7 @@ export function FolioEditor({
     window.addEventListener('resize', onScrollOrResize)
 
     return () => {
-      if (commentSyncTimer) clearTimeout(commentSyncTimer)
+      flushCommentSync()
       if (blurTimer) clearTimeout(blurTimer)
       el.removeEventListener('focusout', onFocusOut)
       window.removeEventListener('scroll', onScrollOrResize, true)
@@ -787,6 +812,10 @@ export function FolioEditor({
         return false
       }
       if (asSuggestion && sug) {
+        if (!editor.view.editable) {
+          toast.error('Switch to Edit or Suggest mode before applying Tracked Suggestions.')
+          return false
+        }
         // Compute exact changed character span and map via Markora's source map for surgical tracked suggestions!
         const map = editor.getMarkdownWithSourceMap()
         const after = applied.text
@@ -804,16 +833,25 @@ export function FolioEditor({
         const to = map.markdownOffsetToPos(Math.min(before.length - end, map.markdown.length))
         const replacement = after.slice(start, after.length - end)
         const sugCmds = editor.extensions.get(sug).commands
+        let changed = false
         if (to > from && replacement.length > 0) {
-          sugCmds.suggestReplace(from, to, replacement)
+          changed = Boolean(sugCmds.suggestReplace(from, to, replacement))
         } else if (to > from) {
-          sugCmds.suggestDelete(from, to)
+          changed = Boolean(sugCmds.suggestDelete(from, to))
         } else if (replacement.length > 0) {
-          sugCmds.suggestInsert(replacement, { pos: from })
+          changed = Boolean(sugCmds.suggestInsert(replacement, { pos: from }))
+        }
+        if (!changed) {
+          toast.error('Could not apply Tracked Suggestions in the current editor state.')
+          return false
         }
         const dom = editor.view.nodeDOM(Math.max(0, from - 1))
         if (dom instanceof Element) revealChanged([dom], { overlayIn: frameRef.current ?? undefined })
       } else {
+        if (!canWrite) {
+          toast.error('You do not have permission to edit this document directly.')
+          return false
+        }
         editor.commands.reconcileMarkdown(applied.text, { emitChange: true })
         revealChanged(changedBlocks(editor, before), { overlayIn: frameRef.current ?? undefined })
         onSaveRef.current(applied.text)
@@ -852,26 +890,38 @@ export function FolioEditor({
     },
   }))
 
-  const applyInlineAi = (text: string, applyMode: 'suggest' | 'replace' | 'insert') => {
+  const applyInlineAi = (text: string, applyMode: 'suggest' | 'replace' | 'insert'): boolean => {
     const editor = editorRef.current
     const sug = suggestionsExtRef.current
-    if (!editor || editor.isDestroyed) return
+    if (!editor || editor.isDestroyed) return false
+    const maxPos = Math.max(1, editor.view.state.doc.content.size)
+    const safeFrom = Math.min(Math.max(1, aiSelection.from), maxPos)
+    const safeTo = Math.min(Math.max(safeFrom, aiSelection.to), maxPos)
+
     if (applyMode === 'suggest' && sug) {
-      const apiSug = editor.extensions.get(sug).commands
-      if (aiSelection.from < aiSelection.to) {
-        apiSug.suggestReplace(aiSelection.from, aiSelection.to, text)
-      } else {
-        apiSug.suggestInsert(text)
+      if (!editor.view.editable) {
+        toast.error('Switch out of Read-only View mode before applying Tracked Suggestions.')
+        return false
       }
-      return
+      const apiSug = editor.extensions.get(sug).commands
+      const ok = safeFrom < safeTo
+        ? Boolean(apiSug.suggestReplace(safeFrom, safeTo, text))
+        : Boolean(apiSug.suggestInsert(text, { pos: safeFrom }))
+      if (!ok) {
+        toast.error('Could not apply Tracked Suggestion.')
+        return false
+      }
+      return true
     }
-    if (applyMode === 'replace' && aiSelection.from < aiSelection.to) {
-      editor.focus({ anchor: aiSelection.from, head: aiSelection.to })
+    if (!canWrite) return false
+    if (applyMode === 'replace' && safeFrom < safeTo) {
+      editor.focus({ anchor: safeFrom, head: safeTo })
       editor.commands.pasteMarkdown(text)
-      return
+      return true
     }
-    editor.focus({ anchor: Math.max(1, aiSelection.to || editor.view.state.doc.content.size - 1) })
+    editor.focus({ anchor: Math.min(maxPos, Math.max(1, safeTo || maxPos - 1)) })
     editor.commands.pasteMarkdown(`\n\n${text}`)
+    return true
   }
 
   const promptInsertLink = () => {
@@ -993,8 +1043,9 @@ export function FolioEditor({
           aria-label={`${documentTitle || 'Document'} Markdown source`}
           spellCheck={false}
           value={rawSource}
-          readOnly={!canWrite}
+          readOnly={!canWrite || mode !== 'editing'}
           onChange={e => {
+            if (!canWrite || mode !== 'editing') return
             const next = e.target.value
             setRawSource(next)
             const editor = editorRef.current
@@ -1002,7 +1053,7 @@ export function FolioEditor({
               // Never fall back to resetMarkdown() when reconcileMarkdown returns false (false = semantically unchanged).
               editor.commands.reconcileMarkdown(next, { emitChange: false })
             }
-            if (canWrite) onSaveRef.current(next)
+            onSaveRef.current(next)
           }}
         />
       )}

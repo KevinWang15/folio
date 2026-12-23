@@ -67,8 +67,8 @@ export const AI_LIMITS = { maxSteps: 8, maxToolCalls: 10, maxOutputTokens: 4000 
 const DEFAULTS = { maxToolCalls: 4, maxOutputTokens: 1200 } as const
 const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/
 
-const clamp = (value: number | undefined, fallback: number, max: number) =>
-  Math.min(max, Math.max(1, Math.floor(Number.isFinite(value) ? value! : fallback)))
+const clamp = (value: number | undefined, fallback: number, max: number, min = 1) =>
+  Math.min(max, Math.max(min, Math.floor(Number.isFinite(value) ? value! : fallback)))
 
 export function checkJson(value: unknown, schema: JsonSchema, path = 'input'): string | null {
   const type = schema.type
@@ -222,7 +222,7 @@ export function startAiRun(connection: AiConnection, options: AiRunOptions, foli
     }
 
     const maxSteps = clamp(options.maxSteps, hasTools ? 4 : 1, AI_LIMITS.maxSteps)
-    const maxToolCalls = clamp(options.maxToolCalls, DEFAULTS.maxToolCalls, AI_LIMITS.maxToolCalls)
+    const maxToolCalls = clamp(options.maxToolCalls, DEFAULTS.maxToolCalls, AI_LIMITS.maxToolCalls, 0)
     const maxOutputTokens = clamp(options.maxOutputTokens, DEFAULTS.maxOutputTokens, AI_LIMITS.maxOutputTokens)
 
     const spend = () => {
@@ -232,7 +232,13 @@ export function startAiRun(connection: AiConnection, options: AiRunOptions, foli
 
     const tools: ToolSet = {}
     for (const [name, spec] of Object.entries(own)) {
-      if (typeof spec?.execute !== 'function' || typeof spec.description !== 'string' || typeof spec.inputSchema !== 'object') {
+      if (
+        typeof spec?.execute !== 'function'
+        || typeof spec.description !== 'string'
+        || typeof spec.inputSchema !== 'object'
+        || spec.inputSchema === null
+        || Array.isArray(spec.inputSchema)
+      ) {
         return finish({ status: 'failed', error: `Tool "${name}" requires description, inputSchema, and execute.` })
       }
       const execute = spec.execute as (input: unknown, opts: { signal: AbortSignal }) => unknown

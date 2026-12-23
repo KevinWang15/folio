@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router'
 import { SHARES_RESOLVE_PATH, type DocumentDetail } from '#shared/documents.ts'
 import { api, ApiError } from '../api.ts'
@@ -7,44 +7,60 @@ import { DocumentPage } from './DocumentPage.tsx'
 
 export function SharedDocPage() {
   const { token = '' } = useParams<{ token: string }>()
+  return <SharedDocView key={token} token={token} />
+}
+
+function SharedDocView({ token }: { token: string }) {
   const [password, setPassword] = useState('')
   const [submittedPassword, setSubmittedPassword] = useState<string | undefined>()
   const [needsPassword, setNeedsPassword] = useState(false)
   const [resolvedDocId, setResolvedDocId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const abortRef = useRef<AbortController | null>(null)
 
   const resolveToken = useCallback(async (pw?: string) => {
+    abortRef.current?.abort()
+    const abort = new AbortController()
+    abortRef.current = abort
     setLoading(true)
     setError(null)
     try {
       const res = await api<{ document: DocumentDetail }>(`${SHARES_RESOLVE_PATH}/${encodeURIComponent(token)}/resolve`, {
         method: 'POST',
         body: pw ? { password: pw } : {},
+        signal: abort.signal,
       })
+      if (abort.signal.aborted) return
       setResolvedDocId(res.document.id)
       setSubmittedPassword(pw)
       setNeedsPassword(false)
     } catch (err) {
+      if (abort.signal.aborted) return
+      setResolvedDocId(null)
       if (err instanceof ApiError && (err.code === 'sharePasswordRequired' || err.code === 'sharePasswordInvalid')) {
         setNeedsPassword(true)
         if (err.code === 'sharePasswordInvalid') setError('Incorrect password.')
       } else {
+        setNeedsPassword(false)
         setError(err instanceof Error ? err.message : 'Share link is invalid or expired.')
       }
     } finally {
-      setLoading(false)
+      if (!abort.signal.aborted) setLoading(false)
     }
   }, [token])
 
   useEffect(() => {
     let active = true
     void Promise.resolve().then(() => { if (active) void resolveToken() })
-    return () => { active = false }
+    return () => {
+      active = false
+      abortRef.current?.abort()
+    }
   }, [resolveToken])
 
   if (resolvedDocId) {
-    return <DocumentPage forcedDocId={resolvedDocId} shareToken={token} sharePassword={submittedPassword} />
+    return <DocumentPage key={`${token}:${resolvedDocId}`} forcedDocId={resolvedDocId} shareToken={token} sharePassword={submittedPassword} />
   }
 
   const submit = (e: FormEvent) => {

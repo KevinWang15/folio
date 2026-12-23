@@ -59,6 +59,7 @@ export async function api<T>(
     body?: unknown
     headers?: Record<string, string>
     signal?: AbortSignal
+    cache?: RequestCache
   } = {},
 ): Promise<T> {
   const startGen = sessionGeneration
@@ -77,12 +78,16 @@ export async function api<T>(
     headers,
     body,
     signal: options.signal,
+    ...(options.cache && { cache: options.cache }),
   })
   if (startGen !== sessionGeneration) {
     throw new DOMException('Session changed while request was in flight', 'AbortError')
   }
   if (!response.ok) {
     const parsed = (await response.json().catch(() => ({}))) as Partial<ErrorAnswer>
+    if (startGen !== sessionGeneration) {
+      throw new DOMException('Session changed while request was in flight', 'AbortError')
+    }
     if (response.status === 401 && parsed.code === 'signInRequired' && !path.startsWith('/api/session')) {
       for (const listener of unauthorizedListeners) listener()
     }
