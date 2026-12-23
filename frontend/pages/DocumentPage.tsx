@@ -5,6 +5,7 @@ import type { OverlappingHighlightPolicy } from 'markora/comments'
 import { toast } from 'sonner'
 import { docContentPath, docPath, FAVORITES_PATH, type DocumentDetail } from '#shared/documents.ts'
 import { api } from '../api.ts'
+import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { AvatarGroup, Badge, Button, FloatingMenu, Icon, IconButton, Segmented, SyncBadge, type MenuEntry } from '../ui/index.ts'
@@ -29,7 +30,7 @@ export function DocumentPage({
   const docId = forcedDocId ?? params.id ?? ''
   const navigate = useNavigate()
   const { session } = useSession()
-  const { loadTree, setAskDocContext } = useWorkspace()
+  const { loadTree, setActiveDoc } = useWorkspace()
 
   const editorRef = useRef<FolioEditorHandle>(null)
   const [doc, setDoc] = useState<DocumentDetail | null>(null)
@@ -84,22 +85,77 @@ export function DocumentPage({
     return () => { active = false }
   }, [loadDocument])
 
-  // Register active document context for the Ask AI Drawer
+  // Register live Markora document bridge for Ask AI / Build with AI client tools
   useEffect(() => {
     if (!doc) {
-      setAskDocContext(null)
+      setActiveDoc(null)
       return
     }
-    setAskDocContext({
+    setActiveDoc({
       documentId: doc.id,
-      title: doc.title,
-      onApplyPatch: (patch, asSuggestion) => {
-        const ok = editorRef.current?.applyAiPatch(patch, asSuggestion)
-        if (ok) toast.success(asSuggestion ? 'AI patch applied as Tracked Suggestion' : 'AI patch applied to document')
+      title: title || doc.title,
+      spaceName: doc.spaceName,
+      canWrite: doc.capabilities.canWrite,
+      canSuggest: doc.capabilities.canSuggest,
+      getMarkdown: () => editorRef.current?.getMarkdown() ?? doc.markdown,
+      setMarkdown: (md: string) => {
+        editorRef.current?.setMarkdown(md)
+        toast.success('Document updated by Folio AI')
+      },
+      setTitle: (nextTitle: string) => {
+        const trimmed = nextTitle.trim() || 'Untitled'
+        setTitle(trimmed)
+        void api<DocumentDetail>(docPath(doc.id), { method: 'PATCH', body: { title: trimmed } })
+          .then(updated => {
+            setDoc(updated)
+            void loadTree(doc.spaceId)
+          })
+          .catch(() => undefined)
+      },
+      applyPatch: (patch, asSuggestion) => {
+        const ok = editorRef.current?.applyAiPatch(patch, asSuggestion) ?? false
+        if (ok) toast.success(asSuggestion ? 'Folio AI proposed Tracked Suggestions' : 'Folio AI edited the document')
+        return ok
       },
     })
-    return () => setAskDocContext(null)
-  }, [doc, setAskDocContext])
+    return () => setActiveDoc(null)
+  }, [doc, title, loadTree, setActiveDoc])
+
+  const docContextKey = pageKey('doc', docId)
+  const outlineContextKey = pageKey('doc-outline', docId)
+
+  usePageData(
+    docContextKey,
+    useCallback(
+      () =>
+        doc
+          ? {
+              documentId: doc.id,
+              title: title || doc.title,
+              spaceName: doc.spaceName,
+              ownerName: doc.ownerName,
+              wordCount: doc.wordCount,
+              markdown: editorRef.current?.getMarkdown() ?? doc.markdown,
+            }
+          : null,
+      [doc, title],
+    ),
+  )
+
+  usePageData(
+    outlineContextKey,
+    useCallback(
+      () =>
+        doc
+          ? {
+              documentId: doc.id,
+              title: title || doc.title,
+              headings: headings.map(h => ({ level: h.level, text: h.text })),
+            }
+          : null,
+      [doc, title, headings],
+    ),
+  )
 
   const persistMarkdown = useCallback((markdown: string) => {
     if (!doc) return
@@ -275,7 +331,10 @@ export function DocumentPage({
       ) : (
         <div className="fl-studio">
           <div className="fl-studio__canvas-scroll">
-            <div className={`fl-studio__doc ${wideCanvas ? 'fl-studio__doc--wide' : ''}`}>
+            <div
+              className={`fl-studio__doc ${wideCanvas ? 'fl-studio__doc--wide' : ''}`}
+              {...pageDataContext(`Document: ${title || doc.title}`, docContextKey)}
+            >
               <textarea
                 rows={1}
                 className="fl-studio__title-input"
@@ -340,7 +399,10 @@ export function DocumentPage({
           </div>
 
           {rail && (
-            <aside className="fl-studio__rail">
+            <aside
+              className="fl-studio__rail"
+              {...(rail === 'outline' ? pageDataContext(`Outline of ${title || doc.title}`, outlineContextKey) : {})}
+            >
               <div className="fl-studio__rail-head">
                 <span>
                   {rail === 'outline'

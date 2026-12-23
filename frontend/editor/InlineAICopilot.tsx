@@ -1,20 +1,23 @@
 import { useRef, useState } from 'react'
+import { streamText } from 'ai'
+import { useAskAI } from '@kevinwang15/byok-ai'
 import { toast } from 'sonner'
-import { AI_INLINE_PATH, type AiStreamEvent, type InlineAiAction } from '#shared/ai.ts'
+import { AI_INLINE_PATH, type InlineAiAction, type InlineAiStreamEvent } from '#shared/ai.ts'
 import { rawFetch } from '../api.ts'
+import { FOLIO_ASSISTANT_ID, openAssistant } from '../assistant/owner.ts'
 import { Alert, Button, CopyButton, MarkdownText, Modal } from '../ui/index.ts'
 
-const QUICK_ACTIONS: readonly { id: InlineAiAction; label: string }[] = [
-  { id: 'polish', label: 'Polish & clarify' },
-  { id: 'summarize', label: 'Summarize' },
-  { id: 'action-items', label: 'Extract action items' },
-  { id: 'fix-grammar', label: 'Fix grammar' },
-  { id: 'shorter', label: 'Make shorter' },
-  { id: 'longer', label: 'Expand detail' },
-  { id: 'translate-zh', label: 'Translate → 中文' },
-  { id: 'translate-en', label: 'Translate → English' },
-  { id: 'continue', label: 'Continue writing' },
-  { id: 'outline', label: 'Generate outline' },
+const QUICK_ACTIONS: readonly { id: InlineAiAction; label: string; instruction: string }[] = [
+  { id: 'polish', label: 'Polish & clarify', instruction: 'Rewrite the selected text so it is clearer, more concise, and better structured while preserving all facts. Return only the improved Markdown.' },
+  { id: 'summarize', label: 'Summarize', instruction: 'Produce a concise, structured summary in Markdown highlighting key points and conclusions. Match the document language.' },
+  { id: 'action-items', label: 'Extract action items', instruction: 'Extract every concrete action item, owner (if mentioned), and next step as a Markdown task checklist (`- [ ] ...`). Match the document language.' },
+  { id: 'fix-grammar', label: 'Fix grammar', instruction: 'Fix grammar, spelling, punctuation, and awkward phrasing while preserving meaning and Markdown formatting. Return only the corrected Markdown.' },
+  { id: 'shorter', label: 'Make shorter', instruction: 'Make the selected text noticeably more concise without losing essential facts. Return only the shortened Markdown.' },
+  { id: 'longer', label: 'Expand detail', instruction: 'Expand the selected text with helpful detail and clear structure. Return only the expanded Markdown.' },
+  { id: 'translate-zh', label: 'Translate → 中文', instruction: 'Translate into natural, idiomatic Simplified Chinese (简体中文) while preserving all Markdown formatting, links, and code blocks. Return only the translated Markdown.' },
+  { id: 'translate-en', label: 'Translate → English', instruction: 'Translate into natural, idiomatic English while preserving all Markdown formatting, links, and code blocks. Return only the translated Markdown.' },
+  { id: 'continue', label: 'Continue writing', instruction: 'Continue writing seamlessly from where the text ends, matching tone, structure, and language. Return only the new continuation in Markdown.' },
+  { id: 'outline', label: 'Generate outline', instruction: 'Generate a clean, well-structured Markdown outline with headings and brief bullet points. Match the document language.' },
 ]
 
 export function InlineAICopilot({
@@ -38,6 +41,7 @@ export function InlineAICopilot({
   canWrite: boolean
   onApply: (text: string, mode: 'suggest' | 'replace' | 'insert') => void
 }) {
+  const { connection, setPage } = useAskAI()
   const [customPrompt, setCustomPrompt] = useState('')
   const [output, setOutput] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -53,6 +57,34 @@ export function InlineAICopilot({
     setOutput('')
 
     try {
+      // Prefer the user's active `@kevinwang15/byok-ai` model directly in the browser so one key serves everything!
+      if (connection) {
+        const model = connection.provider.createModel(connection.values)
+        const instruction = QUICK_ACTIONS.find(a => a.id === action)?.instruction
+          ?? 'Follow the user instruction carefully and return clean Markdown.'
+        const userParts = [
+          documentTitle ? `Document title: ${documentTitle}` : '',
+          promptText ? `User instruction: ${promptText}` : '',
+          selectedText ? `Selected text:\n"""\n${selectedText.slice(0, 12_000)}\n"""` : '',
+          surroundingText ? `Surrounding document context:\n"""\n${surroundingText.slice(0, 10_000)}\n"""` : '',
+        ].filter(Boolean)
+
+        const result = streamText({
+          model,
+          system: `You are Folio's inline Markdown writing copilot. ${instruction} Never wrap the entire response in an outer markdown code fence.`,
+          prompt: userParts.join('\n\n') || 'Generate helpful Markdown content.',
+          abortSignal: controller.signal,
+        })
+
+        let acc = ''
+        for await (const delta of result.textStream) {
+          acc += delta
+          setOutput(acc)
+        }
+        return
+      }
+
+      // Fallback to server-side `/api/ai/inline` if the user configured server AI or Settings -> AI
       const response = await rawFetch(AI_INLINE_PATH, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -86,7 +118,7 @@ export function InlineAICopilot({
         for (const chunk of lines) {
           const line = chunk.trim()
           if (!line.startsWith('data:')) continue
-          const ev = JSON.parse(line.slice(5).trim()) as AiStreamEvent
+          const ev = JSON.parse(line.slice(5).trim()) as InlineAiStreamEvent
           if (ev.type === 'text-delta') {
             acc += ev.text
             setOutput(acc)
@@ -106,6 +138,25 @@ export function InlineAICopilot({
 
   return (
     <Modal open={open} onClose={() => { abortRef.current?.abort(); onClose() }} title="Inline AI Writing Copilot" wide>
+      {!connection && (
+        <Alert tone="info">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <span>Connect a BYOK or workspace model in Folio AI once to power both Ask AI and Inline Copilot.</span>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                onClose()
+                setPage('settings')
+                openAssistant(FOLIO_ASSISTANT_ID)
+              }}
+            >
+              Connect Model
+            </Button>
+          </div>
+        </Alert>
+      )}
+
       {selectedText && (
         <div className="fl-card" style={{ padding: 10, background: 'var(--fl-bg-subtle)' }}>
           <div className="fl-faint" style={{ fontSize: '0.74rem', marginBottom: 4 }}>Selected context</div>

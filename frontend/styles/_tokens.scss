@@ -30,18 +30,25 @@
   --fl-radius-sm: 6px;
   --fl-radius: 10px;
   --fl-radius-lg: 14px;
+  --fl-radius-chat: 16px;
+  --fl-radius-chat-sm: 10px;
   --fl-radius-pill: 999px;
   --fl-radius-key: 5px;
   --fl-radius-tile: 7px;
+  --fl-radius-tile-lg: 11px;
 
   --fl-layer-under: -1;
   --fl-layer-raised: 1;
   --fl-layer-raised-2: 2;
+  --fl-layer-raised-3: 3;
   --fl-layer-sticky: 5;
+  --fl-layer-page-mark: 8;
   --fl-layer-topbar: 10;
   --fl-layer-sidebar: 12;
   --fl-layer-popover: 30;
   --fl-layer-drawer: 40;
+  --fl-layer-assistant: 80;
+  --fl-layer-assistant-dialog: 90;
   --fl-layer-menu: 1000;
   --fl-layer-tooltip: 1100;
 

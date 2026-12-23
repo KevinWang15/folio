@@ -44,6 +44,7 @@ export interface OutlineHeading {
 
 export interface FolioEditorHandle {
   getMarkdown(): string
+  setMarkdown(markdown: string): void
   jumpToHeading(pos: number): void
   applyAiPatch(patch: string, asSuggestion: boolean): boolean
   acceptAllSuggestions(): void
@@ -429,6 +430,16 @@ export function FolioEditor({
   useImperativeHandle(ref, () => ({
     getMarkdown() {
       return editorRef.current && !editorRef.current.isDestroyed ? editorRef.current.getMarkdown() : rawSource
+    },
+    setMarkdown(markdown: string) {
+      const editor = editorRef.current
+      setRawSource(markdown)
+      if (editor && !editor.isDestroyed) {
+        if (!editor.commands.reconcileMarkdown(markdown, { emitChange: true })) {
+          editor.commands.resetMarkdown(markdown, { emitChange: true })
+        }
+      }
+      onSaveRef.current(markdown)
     },
     jumpToHeading(pos: number) {
       const editor = editorRef.current

@@ -209,4 +209,41 @@ test('auth, impersonation, PAT scopes, and 4-scope RBAC end-to-end', async t => 
   })
   assert.equal(explainDenied.statusCode, 200)
   assert.equal(explainDenied.json<ExplainResponse>().allowed, false)
+
+  // 6. Server-persisted branching Ask AI ConversationStore round-trip (gated by ai.use)
+  const saveConv = await app.inject({
+    method: 'PUT',
+    url: '/api/ai/conversations/conv_branch_test',
+    headers: { cookie: bobCookie },
+    payload: {
+      title: 'Architecture Q&A',
+      draft: '',
+      headId: 'm2',
+      updatedAt: Date.now(),
+      messages: [
+        { message: { id: 'm1', role: 'user', content: [{ type: 'text', text: 'Summarize RFC' }] }, parentId: null },
+        { message: { id: 'm2', role: 'assistant', content: [{ type: 'text', text: 'Summary here.' }] }, parentId: 'm1' },
+      ],
+    },
+  })
+  assert.equal(saveConv.statusCode, 204)
+
+  const listConv = await app.inject({
+    method: 'GET',
+    url: '/api/ai/conversations',
+    headers: { cookie: bobCookie },
+  })
+  assert.equal(listConv.statusCode, 200)
+  const savedList = listConv.json<{ conversations: Array<{ id: string; headId: string | null; messages: unknown[] }> }>()
+  assert.equal(savedList.conversations[0]?.id, 'conv_branch_test')
+  assert.equal(savedList.conversations[0]?.headId, 'm2')
+  assert.equal(savedList.conversations[0]?.messages.length, 2)
+
+  // Admin cannot see Bob's private AI conversation
+  const adminConv = await app.inject({
+    method: 'GET',
+    url: '/api/ai/conversations',
+    headers: { cookie: adminCookie },
+  })
+  assert.equal(adminConv.json<{ conversations: unknown[] }>().conversations.length, 0)
 })

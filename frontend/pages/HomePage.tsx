@@ -12,6 +12,8 @@ import {
 import { ORG_PATH, type OrgTreeView } from '#shared/access.ts'
 import { SPACES_PATH } from '#shared/spaces.ts'
 import { api } from '../api.ts'
+import { FOLIO_ASSISTANT_ID, openAssistant } from '../assistant/owner.ts'
+import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { Badge, Button, EmptyState, Field, Icon, IconButton, Modal } from '../ui/index.ts'
@@ -22,7 +24,7 @@ type HomeTab = 'recent' | 'favorites' | 'shared' | 'trash'
 
 export function HomePage() {
   const { session, canAnyOrg } = useSession()
-  const { spaces, createDoc, refreshSpaces, setAskOpen, setSearchOpen } = useWorkspace()
+  const { spaces, createDoc, refreshSpaces, setSearchOpen } = useWorkspace()
   const navigate = useNavigate()
 
   const [tab, setTab] = useState<HomeTab>('recent')
@@ -63,6 +65,25 @@ export function HomePage() {
     void Promise.resolve().then(() => { if (active) void loadList() })
     return () => { active = false }
   }, [loadList])
+
+  const docsKey = pageKey('home-docs', tab)
+  usePageData(
+    docsKey,
+    useCallback(
+      () => ({
+        view: tab,
+        documents: docs.map(d => ({
+          id: d.id,
+          title: d.title,
+          spaceName: d.spaceName,
+          ownerName: d.ownerName,
+          wordCount: d.wordCount,
+          updatedAt: d.updatedAt,
+        })),
+      }),
+      [tab, docs],
+    ),
+  )
 
   const defaultSpaceId = spaces.find(s => s.kind === 'personal')?.id ?? spaces.find(s => s.canCreateDoc)?.id
 
@@ -157,7 +178,7 @@ export function HomePage() {
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <Button icon="search" onClick={() => setSearchOpen(true)}>Search workspace (⌘K)</Button>
-              <Button variant="primary" icon="sparkles" onClick={() => setAskOpen(true)}>Ask AI</Button>
+              <Button variant="primary" icon="sparkles" onClick={() => openAssistant(FOLIO_ASSISTANT_ID)}>Ask AI</Button>
             </div>
           </div>
 
@@ -197,7 +218,7 @@ export function HomePage() {
               )}
 
               {/* Documents Drive Table */}
-              <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }} {...pageDataContext(`Home documents (${tab})`, docsKey)}>
                 <div className="fl-tabs">
                   {([
                     ['recent', 'Recent', 'clock'],

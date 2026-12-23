@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { Toaster } from 'sonner'
-import { AskAIDrawer } from './ai/AskAIDrawer.tsx'
+import { FolioAssistantProvider } from './assistant/FolioAssistant.tsx'
 import { AccessPage } from './pages/AccessPage.tsx'
 import { AskPage } from './pages/AskPage.tsx'
 import { DocumentPage } from './pages/DocumentPage.tsx'
@@ -63,9 +63,10 @@ export function App() {
     <BrowserRouter>
       <SessionProvider>
         <WorkspaceProvider>
-          <AppRoutes />
-          <AskAIDrawer />
-          <Toaster className="fl-toaster" position="bottom-right" richColors />
+          <FolioAssistantProvider>
+            <AppRoutes />
+            <Toaster className="fl-toaster" position="bottom-right" richColors />
+          </FolioAssistantProvider>
         </WorkspaceProvider>
       </SessionProvider>
     </BrowserRouter>

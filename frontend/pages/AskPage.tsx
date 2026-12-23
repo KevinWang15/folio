@@ -1,8 +1,15 @@
-import { AskAIPanel } from '../ai/AskAIDrawer.tsx'
+import { useEffect } from 'react'
+import { EmbeddedAssistantView } from '../assistant/FolioAssistant.tsx'
+import { closeAssistant, FOLIO_ASSISTANT_ID } from '../assistant/owner.ts'
 import { Icon } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
 export function AskPage() {
+  // Close the floating overlay while viewing the full-page embedded assistant so they never duplicate.
+  useEffect(() => {
+    closeAssistant(FOLIO_ASSISTANT_ID)
+  }, [])
+
   return (
     <AppFrame
       topbarLeft={
@@ -12,9 +19,7 @@ export function AskPage() {
         </div>
       }
     >
-      <div style={{ maxWidth: 940, width: '100%', margin: '0 auto', flex: 1 }}>
-        <AskAIPanel fullPage />
-      </div>
+      <EmbeddedAssistantView />
     </AppFrame>
   )
 }

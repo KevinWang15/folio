@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import type { DocumentTreeNode } from '#shared/documents.ts'
 import { spacePath, type SpaceSummary } from '#shared/spaces.ts'
 import { api } from '../api.ts'
+import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
 import { Badge, Button, EmptyState, Icon } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
@@ -61,6 +62,15 @@ export function SpacePage() {
     return () => { active = false }
   }, [load])
 
+  const spaceContextKey = pageKey('space', id)
+  usePageData(
+    spaceContextKey,
+    useCallback(
+      () => (space ? { id: space.id, name: space.name, description: space.description, kind: space.kind, tree } : null),
+      [space, tree],
+    ),
+  )
+
   const handleNewDoc = async () => {
     if (!space) return
     const created = await createDoc({ spaceId: space.id, title: 'Untitled' })
@@ -79,7 +89,7 @@ export function SpacePage() {
       }
     >
       <div className="fl-page">
-        <div className="fl-page__inner">
+        <div className="fl-page__inner" {...(space ? pageDataContext(`Space: ${space.name}`, spaceContextKey) : {})}>
           {loading ? (
             <div style={{ textAlign: 'center', padding: 40 }}><span className="fl-spinner fl-spinner--lg" /></div>
           ) : !space ? (

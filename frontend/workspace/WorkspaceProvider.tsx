@@ -3,6 +3,7 @@ import { DOCS_PATH, type CreateDocumentRequest, type DocumentDetail, type Docume
 import { NOTIFICATIONS_PATH, type NotificationsResponse } from '#shared/notifications.ts'
 import { SPACES_PATH, type SpaceSummary } from '#shared/spaces.ts'
 import { api } from '../api.ts'
+import type { ActiveDocumentBridge } from '../assistant/folioTools.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 
 interface WorkspaceContextValue {
@@ -11,10 +12,8 @@ interface WorkspaceContextValue {
   notifications: NotificationsResponse
   searchOpen: boolean
   setSearchOpen: (open: boolean) => void
-  askOpen: boolean
-  setAskOpen: (open: boolean) => void
-  askDocContext: { documentId: string; title: string; onApplyPatch?: (patch: string, asSuggestion: boolean) => void } | null
-  setAskDocContext: (ctx: { documentId: string; title: string; onApplyPatch?: (patch: string, asSuggestion: boolean) => void } | null) => void
+  activeDoc: ActiveDocumentBridge | null
+  setActiveDoc: (bridge: ActiveDocumentBridge | null) => void
   refreshSpaces: () => Promise<SpaceSummary[]>
   loadTree: (spaceId: string) => Promise<DocumentTreeNode[]>
   createDoc: (req: CreateDocumentRequest) => Promise<DocumentDetail>
@@ -29,8 +28,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [treesBySpace, setTreesBySpace] = useState<Record<string, DocumentTreeNode[]>>({})
   const [notifications, setNotifications] = useState<NotificationsResponse>({ unreadCount: 0, notifications: [] })
   const [searchOpen, setSearchOpen] = useState(false)
-  const [askOpen, setAskOpen] = useState(false)
-  const [askDocContext, setAskDocContext] = useState<WorkspaceContextValue['askDocContext']>(null)
+  const [activeDoc, setActiveDoc] = useState<ActiveDocumentBridge | null>(null)
 
   const refreshSpaces = useCallback(async () => {
     try {
@@ -100,16 +98,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       notifications,
       searchOpen,
       setSearchOpen,
-      askOpen,
-      setAskOpen,
-      askDocContext,
-      setAskDocContext,
+      activeDoc,
+      setActiveDoc,
       refreshSpaces,
       loadTree,
       createDoc,
       refreshNotifications,
     }),
-    [visibleSpaces, visibleTrees, notifications, searchOpen, askOpen, askDocContext, refreshSpaces, loadTree, createDoc, refreshNotifications],
+    [visibleSpaces, visibleTrees, notifications, searchOpen, activeDoc, refreshSpaces, loadTree, createDoc, refreshNotifications],
   )
 
   return <WorkspaceContext value={value}>{children}</WorkspaceContext>

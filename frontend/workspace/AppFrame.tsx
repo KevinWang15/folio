@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { docPath, type DocumentTreeNode } from '#shared/documents.ts'
 import { NOTIFICATIONS_PATH } from '#shared/notifications.ts'
 import { api } from '../api.ts'
+import { FOLIO_ASSISTANT_ID, toggleAssistant, useAssistantOpen } from '../assistant/owner.ts'
 import { ACCENTS, getStoredAccent, getStoredTheme, switchAccent, switchTheme, type AccentName, type ThemeMode } from '../lib/theme.ts'
 import { cx, formatRelativeTime } from '../lib/utils.ts'
 import { renderHook, useHookValue } from '../plugins/registry.ts'
@@ -113,12 +114,11 @@ export function AppFrame({
     notifications,
     searchOpen,
     setSearchOpen,
-    askOpen,
-    setAskOpen,
     loadTree,
     createDoc,
     refreshNotifications,
   } = useWorkspace()
+  const askOpen = useAssistantOpen(FOLIO_ASSISTANT_ID)
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -412,7 +412,8 @@ export function AppFrame({
                 size="sm"
                 variant={askOpen ? 'primary' : 'ghost'}
                 icon="sparkles"
-                onClick={() => setAskOpen(!askOpen)}
+                aria-expanded={askOpen}
+                onClick={() => toggleAssistant(FOLIO_ASSISTANT_ID)}
               >
                 Ask AI
               </Button>
