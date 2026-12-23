@@ -15,9 +15,9 @@ import type { Database } from '../db.ts'
 import { transaction } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import { authorize } from '../access/authorize.ts'
-import { loadReader } from '../access/load.ts'
+import { loadReader, withShareGrant } from '../access/load.ts'
 import { can, onDocument, onSpace } from '../access/policy.ts'
-import { docVisibilityOf } from '../access/visibility.ts'
+import { docSeenParams, docSeenWhere, docVisibilityOf } from '../access/visibility.ts'
 import type { ResolvedShareGrant } from '../shares/repository.ts'
 
 export interface IndexedDocumentRecord {
@@ -86,22 +86,19 @@ function capabilitiesFor(
   doc: { id: string; spaceId: string; orgNodeId: string | null; ownerId: string },
   share?: ResolvedShareGrant | null,
 ): DocumentCapabilities {
+  const effective = withShareGrant(reader, share, doc)
   const target = onDocument(doc)
   const ctx = { ownerId: doc.ownerId }
-  const shareMatch = share && (share.documentId === doc.id || share.spaceId === doc.spaceId) ? share : null
-  const shareRead = Boolean(shareMatch)
-  const shareComment = shareMatch?.role === 'commenter' || shareMatch?.role === 'editor'
-  const shareWrite = shareMatch?.role === 'editor'
 
   return {
-    canRead: shareRead || can(reader.tree, reader.principal, 'doc.read', target, ctx),
-    canComment: shareComment || can(reader.tree, reader.principal, 'doc.comment', target, ctx),
-    canSuggest: shareComment || can(reader.tree, reader.principal, 'doc.suggest', target, ctx),
-    canWrite: shareWrite || can(reader.tree, reader.principal, 'doc.write', target, ctx),
-    canDelete: can(reader.tree, reader.principal, 'doc.delete', target, ctx),
-    canShare: can(reader.tree, reader.principal, 'doc.share', target, ctx),
-    canRestoreVersion: shareWrite || can(reader.tree, reader.principal, 'doc.version.restore', target, ctx),
-    canManageAccess: can(reader.tree, reader.principal, 'doc-binding.write', target, ctx),
+    canRead: can(effective.tree, effective.principal, 'doc.read', target, ctx),
+    canComment: can(effective.tree, effective.principal, 'doc.comment', target, ctx),
+    canSuggest: can(effective.tree, effective.principal, 'doc.suggest', target, ctx),
+    canWrite: can(effective.tree, effective.principal, 'doc.write', target, ctx),
+    canDelete: can(effective.tree, effective.principal, 'doc.delete', target, ctx),
+    canShare: can(effective.tree, effective.principal, 'doc.share', target, ctx),
+    canRestoreVersion: can(effective.tree, effective.principal, 'doc.version.restore', target, ctx),
+    canManageAccess: can(effective.tree, effective.principal, 'doc-binding.write', target, ctx),
   }
 }
 
@@ -236,14 +233,9 @@ export function createDocumentRepository(
            JOIN spaces sp ON sp.id = d.space_id
           WHERE d.space_id = $1
             AND d.trashed_at IS NULL
-            AND (
-              sp.org_node_id = ANY($2::uuid[])
-              OR d.space_id = ANY($3::uuid[])
-              OR d.id = ANY($4::uuid[])
-              OR ($5::uuid IS NOT NULL AND d.owner_id = $5)
-            )
+            AND ${docSeenWhere(2, 'd', 'sp')}
           ORDER BY d.is_pinned DESC, d.sort_order ASC, d.created_at ASC`,
-        [spaceId, vis.orgNodes, vis.spaces, vis.documents, userId],
+        [spaceId, ...docSeenParams(vis)],
       )
 
       const byId = new Map<string, DocumentTreeNode>()
@@ -274,13 +266,9 @@ export function createDocumentRepository(
 
     async listHome(userId, view) {
       const reader = await loadReader(db, userId)
+      if (view === 'favorites') authorize(reader, 'favorite.read')
       const vis = docVisibilityOf(reader)
-      const accessWhere = `(
-        sp.org_node_id = ANY($2::uuid[])
-        OR d.space_id = ANY($3::uuid[])
-        OR d.id = ANY($4::uuid[])
-        OR d.owner_id = $1
-      )`
+      const accessWhere = docSeenWhere(2, 'd', 'sp')
 
       let extraWhere = 'AND d.trashed_at IS NULL'
       let joinExtra = 'LEFT JOIN document_views dv ON dv.document_id = d.id AND dv.user_id = $1'
@@ -322,7 +310,7 @@ export function createDocumentRepository(
             ${extraWhere}
           ${orderBy}
           LIMIT 80`,
-        [userId, vis.orgNodes, vis.spaces, vis.documents],
+        [userId, ...docSeenParams(vis)],
       )
       return rows.map(toSummary)
     },
@@ -370,11 +358,26 @@ export function createDocumentRepository(
         let markdown = req.markdown ?? ''
         let icon = req.icon ?? null
         if (req.templateId) {
-          const { rows: [tpl] } = await client.query<{ title: string; icon: string; markdown: string }>(
-            'SELECT title, icon, markdown FROM document_templates WHERE id = $1',
+          authorize(reader, 'template.read')
+          const { rows: [tpl] } = await client.query<{
+            title: string
+            icon: string
+            markdown: string
+            spaceId: string | null
+            spaceOrgNodeId: string | null
+            spaceOwnerId: string | null
+          }>(
+            `SELECT t.title, t.icon, t.markdown, t.space_id AS "spaceId",
+                    sp.org_node_id AS "spaceOrgNodeId", sp.owner_id AS "spaceOwnerId"
+               FROM document_templates t
+               LEFT JOIN spaces sp ON sp.id = t.space_id
+              WHERE t.id = $1`,
             [req.templateId],
           )
           if (tpl) {
+            if (tpl.spaceId) {
+              authorize(reader, 'space.read', onSpace({ id: tpl.spaceId, orgNodeId: tpl.spaceOrgNodeId }), { ownerId: tpl.spaceOwnerId })
+            }
             if (!req.title) title = tpl.title
             if (!req.markdown) markdown = tpl.markdown
             if (!req.icon) icon = tpl.icon
@@ -444,8 +447,8 @@ export function createDocumentRepository(
       const reader = await loadReader(db, userId)
       const row = await loadDocRow(userId, docId, false)
       if (!row) throw new ApiProblem('documentNotFound')
-      const caps = capabilitiesFor(reader, row, share)
-      if (!caps.canWrite) throw new ApiProblem('missingCapability', { detail: 'You need doc.write on this document.' })
+      const effective = withShareGrant(reader, share, row)
+      authorize(effective, 'doc.write', onDocument(row), { ownerId: row.ownerId })
 
       const nextTitle = req.title !== undefined ? (req.title.trim() || 'Untitled') : row.title
       const words = countWords(req.markdown)
@@ -584,7 +587,23 @@ export function createDocumentRepository(
     },
 
     async toggleFavorite(userId, kind, targetId, favorite) {
+      const reader = await loadReader(db, userId)
+      authorize(reader, 'favorite.write')
       if (favorite) {
+        if (kind === 'doc') {
+          const row = await loadDocRow(userId, targetId, false)
+          if (!row || !can(reader.tree, reader.principal, 'doc.read', onDocument(row), { ownerId: row.ownerId })) {
+            throw new ApiProblem('documentNotFound')
+          }
+        } else {
+          const { rows: [sp] } = await db.query<{ id: string; orgNodeId: string | null; ownerId: string | null }>(
+            'SELECT id, org_node_id AS "orgNodeId", owner_id AS "ownerId" FROM spaces WHERE id = $1 AND archived_at IS NULL',
+            [targetId],
+          )
+          if (!sp || !can(reader.tree, reader.principal, 'space.read', onSpace(sp), { ownerId: sp.ownerId })) {
+            throw new ApiProblem('spaceNotFound')
+          }
+        }
         await db.query(
           'INSERT INTO user_favorites (user_id, target_kind, target_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
           [userId, kind, targetId],
@@ -597,10 +616,14 @@ export function createDocumentRepository(
       }
     },
 
-    async listTemplates(_userId) {
+    async listTemplates(userId) {
+      const reader = await loadReader(db, userId)
+      authorize(reader, 'template.read')
       const { rows } = await db.query<{
         id: string
         spaceId: string | null
+        spaceOrgNodeId: string | null
+        spaceOwnerId: string | null
         title: string
         description: string
         category: string
@@ -609,12 +632,29 @@ export function createDocumentRepository(
         isSystem: boolean
         createdAt: Date
       }>(
-        `SELECT id, space_id AS "spaceId", title, description, category, icon, markdown,
-                is_system AS "isSystem", created_at AS "createdAt"
-           FROM document_templates
-          ORDER BY is_system DESC, category ASC, title ASC`,
+        `SELECT t.id, t.space_id AS "spaceId", sp.org_node_id AS "spaceOrgNodeId", sp.owner_id AS "spaceOwnerId",
+                t.title, t.description, t.category, t.icon, t.markdown,
+                t.is_system AS "isSystem", t.created_at AS "createdAt"
+           FROM document_templates t
+           LEFT JOIN spaces sp ON sp.id = t.space_id
+          ORDER BY t.is_system DESC, t.category ASC, t.title ASC`,
       )
-      return rows.map(r => ({ ...r, createdAt: r.createdAt.toISOString() }))
+      return rows
+        .filter(r =>
+          r.spaceId === null
+          || can(reader.tree, reader.principal, 'space.read', onSpace({ id: r.spaceId, orgNodeId: r.spaceOrgNodeId }), { ownerId: r.spaceOwnerId }),
+        )
+        .map(r => ({
+          id: r.id,
+          spaceId: r.spaceId,
+          title: r.title,
+          description: r.description,
+          category: r.category,
+          icon: r.icon,
+          markdown: r.markdown,
+          isSystem: r.isSystem,
+          createdAt: r.createdAt.toISOString(),
+        }))
     },
 
     async createTemplate(userId, input) {

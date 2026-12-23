@@ -189,6 +189,12 @@ export async function createApp(options: {
         error: 'Request payload is too large.',
       } satisfies ErrorAnswer)
     }
+    if (fastifyErr.statusCode === 415) {
+      return reply.status(415).send({
+        code: 'unsupportedMediaType',
+        error: 'Unsupported media type.',
+      } satisfies ErrorAnswer)
+    }
     request.log.error(error, 'Unhandled server error')
     return reply.status(500).send({
       code: 'invalidInput',
@@ -218,9 +224,9 @@ export async function createApp(options: {
   accessRoutes(app, { service: accessService, authn })
   spaceRoutes(app, { spaces, authn })
   documentRoutes(app, { docs, shares, authn, site: config.site })
-  versionRoutes(app, { versions, authn })
+  versionRoutes(app, { versions, shares, authn })
   commentRoutes(app, { comments, authn })
-  attachmentRoutes(app, { db, authn, attachmentsDir: config.attachmentsDir })
+  attachmentRoutes(app, { db, authn, shares, attachmentsDir: config.attachmentsDir })
   notificationRoutes(app, { notifications, authn })
   searchRoutes(app, { search, authn, access, reindexAll })
   settingsRoutes(app, { db, authn, access })

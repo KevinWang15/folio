@@ -1,5 +1,6 @@
 import type { NotificationKind, NotificationsResponse, NotificationView } from '#shared/notifications.ts'
 import type { Database } from '../db.ts'
+import { authorize } from '../access/authorize.ts'
 import { loadReader } from '../access/load.ts'
 import { can, onDocument } from '../access/policy.ts'
 
@@ -58,6 +59,7 @@ export function createNotificationRepository(db: Database): NotificationReposito
 
     async list(userId) {
       const reader = await loadReader(db, userId)
+      authorize(reader, 'notification.read')
       const { rows } = await db.query<{
         id: string
         kind: NotificationKind
@@ -113,6 +115,8 @@ export function createNotificationRepository(db: Database): NotificationReposito
     },
 
     async markRead(userId, id) {
+      const reader = await loadReader(db, userId)
+      authorize(reader, 'notification.write')
       if (id) {
         await db.query('UPDATE notifications SET read_at = now() WHERE id = $1 AND user_id = $2', [id, userId])
       } else {

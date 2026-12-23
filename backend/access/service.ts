@@ -22,7 +22,7 @@ import { transaction, type Client, type Database } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import type { Accounts } from '../auth/accounts.ts'
 import { authorize } from './authorize.ts'
-import { loadReader, loadTree, type Reader } from './load.ts'
+import { loadPrincipal, loadReader, loadTree, type Reader } from './load.ts'
 import {
   atOrg,
   bindingAuthorityProblem,
@@ -33,9 +33,11 @@ import {
   explainBindings,
   GLOBAL,
   grantedOrgNodes,
+  isFullAdministrator,
   onDocument,
   onSpace,
   type Place,
+  type ResourceContext,
   type Target,
 } from './policy.ts'
 import { ADMINISTRATOR, BINDING_COLUMNS, bindingValues, bindSystemRole } from './roles.ts'
@@ -90,55 +92,61 @@ export function createAccessService(db: Database, accounts: Accounts, onOrgChang
     const membersByOrg = new Map(memberCounts.rows.map(r => [r.orgNodeId, Number(r.count)]))
     const spacesByOrg = new Map(spaceCounts.rows.map(r => [r.orgNodeId, Number(r.count)]))
 
-    // Include allowed nodes plus their ancestor chain for readable paths.
+    // Include allowed nodes plus their ancestor chain for readable paths (never leak root when allowed is empty).
     const visible = new Set<string>()
     for (const id of allowed) {
       for (const ancestor of reader.tree.path(id)) visible.add(ancestor.id)
     }
-    if (visible.size === 0) visible.add(reader.tree.root.id)
 
     const nodes = reader.tree
       .all()
       .filter(n => visible.has(n.id))
-      .map(n => ({
-        id: n.id,
-        parentId: n.parentId,
-        name: n.name,
-        path: reader.tree.pathNames(n.id),
-        memberCount: membersByOrg.get(n.id) ?? 0,
-        spaceCount: spacesByOrg.get(n.id) ?? 0,
-      }))
+      .map(n => {
+        const readable = allowed.has(n.id)
+        return {
+          id: n.id,
+          parentId: n.parentId,
+          name: n.name,
+          path: reader.tree.pathNames(n.id),
+          readable,
+          memberCount: readable ? (membersByOrg.get(n.id) ?? 0) : 0,
+          spaceCount: readable ? (spacesByOrg.get(n.id) ?? 0) : 0,
+        }
+      })
     return { rootId: reader.tree.root.id, nodes }
   }
 
-  async function resolvePlace(client: Client, scope: BindingScope): Promise<Place> {
+  async function resolvePlace(client: Client, scope: BindingScope): Promise<{ place: Place; resource?: ResourceContext }> {
     switch (scope.kind) {
       case 'global':
-        return { kind: 'global' }
+        return { place: { kind: 'global' } }
       case 'organization': {
         if (!ORG_REACHES.includes(scope.reach)) throw new ApiProblem('invalidInput', { detail: 'Invalid organization reach.' })
         const { rows: [org] } = await client.query<{ id: string }>('SELECT id FROM org_nodes WHERE id = $1', [scope.nodeId])
         if (!org) throw new ApiProblem('notFound', { detail: 'Organization node not found.' })
-        return { kind: 'organization', nodeId: org.id, reach: scope.reach }
+        return { place: { kind: 'organization', nodeId: org.id, reach: scope.reach } }
       }
       case 'space': {
-        const { rows: [sp] } = await client.query<{ id: string; orgNodeId: string | null }>(
-          'SELECT id, org_node_id AS "orgNodeId" FROM spaces WHERE id = $1',
+        const { rows: [sp] } = await client.query<{ id: string; orgNodeId: string | null; ownerId: string | null }>(
+          'SELECT id, org_node_id AS "orgNodeId", owner_id AS "ownerId" FROM spaces WHERE id = $1',
           [scope.spaceId],
         )
         if (!sp) throw new ApiProblem('spaceNotFound')
-        return { kind: 'space', spaceId: sp.id, orgNodeId: sp.orgNodeId }
+        return { place: { kind: 'space', spaceId: sp.id, orgNodeId: sp.orgNodeId }, resource: { ownerId: sp.ownerId } }
       }
       case 'document': {
-        const { rows: [doc] } = await client.query<{ id: string; spaceId: string; orgNodeId: string | null }>(
-          `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId"
+        const { rows: [doc] } = await client.query<{ id: string; spaceId: string; orgNodeId: string | null; ownerId: string }>(
+          `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
              FROM documents d
              JOIN spaces sp ON sp.id = d.space_id
             WHERE d.id = $1`,
           [scope.documentId],
         )
         if (!doc) throw new ApiProblem('documentNotFound')
-        return { kind: 'document', documentId: doc.id, spaceId: doc.spaceId, orgNodeId: doc.orgNodeId }
+        return {
+          place: { kind: 'document', documentId: doc.id, spaceId: doc.spaceId, orgNodeId: doc.orgNodeId },
+          resource: { ownerId: doc.ownerId },
+        }
       }
     }
   }
@@ -160,10 +168,12 @@ export function createAccessService(db: Database, accounts: Accounts, onOrgChang
       spaceId: string | null
       spaceName: string | null
       spaceOrgNodeId: string | null
+      spaceOwnerId: string | null
       documentId: string | null
       documentTitle: string | null
       docSpaceId: string | null
       docOrgNodeId: string | null
+      docOwnerId: string | null
       createdAt: Date
     }>(
       `SELECT b.id, b.subject,
@@ -171,8 +181,8 @@ export function createAccessService(db: Database, accounts: Accounts, onOrgChang
               b.group_id AS "groupId", g.name AS "groupName",
               r.id AS "roleId", r.name AS "roleName", r.permissions,
               b.node_id AS "nodeId", b.reach,
-              b.space_id AS "spaceId", sp.name AS "spaceName", sp.org_node_id AS "spaceOrgNodeId",
-              b.document_id AS "documentId", d.title AS "documentTitle", d.space_id AS "docSpaceId", dsp.org_node_id AS "docOrgNodeId",
+              b.space_id AS "spaceId", sp.name AS "spaceName", sp.org_node_id AS "spaceOrgNodeId", sp.owner_id AS "spaceOwnerId",
+              b.document_id AS "documentId", d.title AS "documentTitle", d.space_id AS "docSpaceId", dsp.org_node_id AS "docOrgNodeId", d.owner_id AS "docOwnerId",
               b.created_at AS "createdAt"
          FROM bindings b
          JOIN roles r ON r.id = b.role_id
@@ -191,14 +201,17 @@ export function createAccessService(db: Database, accounts: Accounts, onOrgChang
       let target: Target
       let scope: BindingScope
       let scopeLabel: string
+      let resource: ResourceContext | undefined
       if (row.documentId !== null && row.docSpaceId) {
         target = onDocument({ id: row.documentId, spaceId: row.docSpaceId, orgNodeId: row.docOrgNodeId })
         scope = { kind: 'document', documentId: row.documentId }
         scopeLabel = row.documentTitle ?? row.documentId
+        resource = { ownerId: row.docOwnerId }
       } else if (row.spaceId !== null) {
         target = onSpace({ id: row.spaceId, orgNodeId: row.spaceOrgNodeId })
         scope = { kind: 'space', spaceId: row.spaceId }
         scopeLabel = row.spaceName ?? row.spaceId
+        resource = { ownerId: row.spaceOwnerId }
       } else if (row.nodeId !== null && row.reach !== null) {
         target = atOrg(row.nodeId)
         scope = { kind: 'organization', nodeId: row.nodeId, reach: row.reach }
@@ -210,7 +223,7 @@ export function createAccessService(db: Database, accounts: Accounts, onOrgChang
       }
 
       const [readCap] = bindingCapability(target, 'read')
-      if (!can(reader.tree, reader.principal, readCap, target)) continue
+      if (!can(reader.tree, reader.principal, readCap, target, resource)) continue
 
       const subject: BindingView['subject'] =
         row.subject === 'anyone'
@@ -277,7 +290,6 @@ export function createAccessService(db: Database, accounts: Accounts, onOrgChang
       orgNodeId: string
       hasPassword: boolean
       hasOidc: boolean
-      isFullAdmin: boolean
       createdAt: Date
       lastSignedInAt: Date | null
       lastActiveAt: Date | null
@@ -286,10 +298,6 @@ export function createAccessService(db: Database, accounts: Accounts, onOrgChang
               u.avatar_id AS "avatarId", u.org_node_id AS "orgNodeId",
               EXISTS (SELECT 1 FROM user_passwords up WHERE up.user_id = u.id) AS "hasPassword",
               EXISTS (SELECT 1 FROM user_identities ui WHERE ui.user_id = u.id) AS "hasOidc",
-              EXISTS (
-                SELECT 1 FROM bindings b JOIN roles r ON r.id = b.role_id
-                 WHERE b.subject = 'user' AND b.user_id = u.id AND r.name = 'GlobalAdmin' AND b.node_id IS NULL AND b.space_id IS NULL AND b.document_id IS NULL
-              ) AS "isFullAdmin",
               u.created_at AS "createdAt",
               u.last_signed_in_at AS "lastSignedInAt",
               u.last_active_at AS "lastActiveAt"
@@ -298,7 +306,8 @@ export function createAccessService(db: Database, accounts: Accounts, onOrgChang
         ORDER BY u.name ASC`,
       singleId ? [singleId] : [],
     )
-    return rows.map(r => ({
+    const principals = await Promise.all(rows.map(r => loadPrincipal(client, r.id)))
+    return rows.map((r, idx) => ({
       id: r.id,
       name: r.name,
       username: r.username,
@@ -309,7 +318,7 @@ export function createAccessService(db: Database, accounts: Accounts, onOrgChang
       orgPath: tree.pathNames(r.orgNodeId),
       hasPassword: r.hasPassword,
       hasOidc: r.hasOidc,
-      isFullAdmin: r.isFullAdmin,
+      isFullAdmin: isFullAdministrator(tree, principals[idx]!),
       createdAt: r.createdAt.toISOString(),
       lastSignedInAt: r.lastSignedInAt?.toISOString() ?? null,
       lastActiveAt: r.lastActiveAt?.toISOString() ?? null,
@@ -350,6 +359,23 @@ export function createAccessService(db: Database, accounts: Accounts, onOrgChang
           if (!reader.tree.has(patch.parentId)) throw new ApiProblem('notFound', { detail: 'Target parent organization not found.' })
           if (reader.tree.isAncestorOrSelf(id, patch.parentId)) throw new ApiProblem('cycleDetected')
           authorize(reader, 'org.write', atOrg(patch.parentId))
+          const oldAncestors = new Set(reader.tree.path(node.parentId).map(n => n.id))
+          const newAncestors = reader.tree.path(patch.parentId).map(n => n.id).filter(ancId => !oldAncestors.has(ancId))
+          const movedSubtree = reader.tree.subtree(node.id)
+          if (newAncestors.length > 0) {
+            const { rows: [impact] } = await client.query<{ hasAncestors: boolean; hasDescendants: boolean }>(
+              `SELECT
+                 EXISTS (SELECT 1 FROM bindings WHERE node_id = ANY($1::uuid[]) AND reach = 'ancestors') AS "hasAncestors",
+                 EXISTS (SELECT 1 FROM bindings WHERE node_id = ANY($2::uuid[]) AND reach = 'descendants') AS "hasDescendants"`,
+              [movedSubtree, newAncestors],
+            )
+            if (impact.hasAncestors && !newAncestors.every(ancId => can(reader.tree, reader.principal, 'org-binding.write', atOrg(ancId)))) {
+              throw new ApiProblem('missingCapability', { detail: 'Moving an org with ancestors bindings requires org-binding.write on the destination path.' })
+            }
+            if (impact.hasDescendants && !movedSubtree.every(subId => can(reader.tree, reader.principal, 'org-binding.write', atOrg(subId)))) {
+              throw new ApiProblem('missingCapability', { detail: 'Moving an org under a branch with descendants bindings requires org-binding.write on the moved orgs.' })
+            }
+          }
           await client.query('UPDATE org_nodes SET parent_id = $2 WHERE id = $1', [id, patch.parentId])
         }
         if (patch.name !== undefined) {
@@ -642,10 +668,10 @@ export function createAccessService(db: Database, accounts: Accounts, onOrgChang
           [input.roleId],
         )
         if (!role) throw new ApiProblem('notFound', { detail: 'Role not found.' })
-        const place = await resolvePlace(client, input.scope)
+        const { place, resource } = await resolvePlace(client, input.scope)
         const shapeProblem = bindingShapeProblem(role.permissions, place)
         if (shapeProblem) throw new ApiProblem('invalidInput', { detail: shapeProblem })
-        const authProblem = bindingAuthorityProblem(reader.tree, reader.principal, place)
+        const authProblem = bindingAuthorityProblem(reader.tree, reader.principal, place, resource)
         if (authProblem) throw new ApiProblem('missingCapability', { detail: authProblem })
 
         const { rows: [inserted] } = await client.query<{ id: string }>(
@@ -668,13 +694,15 @@ export function createAccessService(db: Database, accounts: Accounts, onOrgChang
           reach: OrgReach | null
           spaceId: string | null
           spaceOrgNodeId: string | null
+          spaceOwnerId: string | null
           documentId: string | null
           docSpaceId: string | null
           docOrgNodeId: string | null
+          docOwnerId: string | null
         }>(
           `SELECT b.node_id AS "nodeId", b.reach,
-                  b.space_id AS "spaceId", sp.org_node_id AS "spaceOrgNodeId",
-                  b.document_id AS "documentId", d.space_id AS "docSpaceId", dsp.org_node_id AS "docOrgNodeId"
+                  b.space_id AS "spaceId", sp.org_node_id AS "spaceOrgNodeId", sp.owner_id AS "spaceOwnerId",
+                  b.document_id AS "documentId", d.space_id AS "docSpaceId", dsp.org_node_id AS "docOrgNodeId", d.owner_id AS "docOwnerId"
              FROM bindings b
              LEFT JOIN spaces sp ON sp.id = b.space_id
              LEFT JOIN documents d ON d.id = b.document_id
@@ -691,7 +719,9 @@ export function createAccessService(db: Database, accounts: Accounts, onOrgChang
               : row.nodeId && row.reach
                 ? { kind: 'organization', nodeId: row.nodeId, reach: row.reach }
                 : { kind: 'global' }
-        const authProblem = bindingAuthorityProblem(reader.tree, reader.principal, place)
+        const resource: ResourceContext | undefined =
+          row.documentId ? { ownerId: row.docOwnerId } : row.spaceId ? { ownerId: row.spaceOwnerId } : undefined
+        const authProblem = bindingAuthorityProblem(reader.tree, reader.principal, place, resource)
         if (authProblem) throw new ApiProblem('missingCapability', { detail: authProblem })
         await client.query('DELETE FROM bindings WHERE id = $1', [bindingId])
       })
@@ -817,28 +847,52 @@ export function createAccessService(db: Database, accounts: Accounts, onOrgChang
 
     async explainAccess(actorId, { userId, capability, kind, targetId }) {
       const actorReader = await loadReader(db, actorId)
-      authorize(actorReader, 'role.read')
-      const subjectReader = await loadReader(db, userId)
       let target: Target = GLOBAL
+      let resource: ResourceContext | undefined
       if (kind === 'organization' && targetId) {
+        if (!actorReader.tree.has(targetId)) throw new ApiProblem('notFound', { detail: 'Organization node not found.' })
         target = atOrg(targetId)
       } else if (kind === 'space' && targetId) {
-        const { rows: [sp] } = await db.query<{ id: string; orgNodeId: string | null }>('SELECT id, org_node_id AS "orgNodeId" FROM spaces WHERE id = $1', [targetId])
+        const { rows: [sp] } = await db.query<{ id: string; orgNodeId: string | null; ownerId: string | null }>(
+          'SELECT id, org_node_id AS "orgNodeId", owner_id AS "ownerId" FROM spaces WHERE id = $1',
+          [targetId],
+        )
         if (!sp) throw new ApiProblem('spaceNotFound')
         target = onSpace(sp)
+        resource = { ownerId: sp.ownerId }
       } else if (kind === 'document' && targetId) {
-        const { rows: [d] } = await db.query<{ id: string; spaceId: string; orgNodeId: string | null }>(
-          'SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId" FROM documents d JOIN spaces sp ON sp.id = d.space_id WHERE d.id = $1',
+        const { rows: [d] } = await db.query<{ id: string; spaceId: string; orgNodeId: string | null; ownerId: string }>(
+          'SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId" FROM documents d JOIN spaces sp ON sp.id = d.space_id WHERE d.id = $1',
           [targetId],
         )
         if (!d) throw new ApiProblem('documentNotFound')
         target = onDocument(d)
+        resource = { ownerId: d.ownerId }
       }
-      const explained = explainBindings(subjectReader.tree, subjectReader.principal, capability, target)
+      const [readCap, readTarget] = bindingCapability(target, 'read')
+      authorize(actorReader, readCap, readTarget, resource)
+
+      const subjectPrincipal = await loadPrincipal(db, userId)
+      const explained = explainBindings(actorReader.tree, subjectPrincipal, capability, target)
+      const hasUnconditional = explained.some(item => item.conditions.length === 0)
+      const allowed = explained.length > 0
+      const visible = explained.filter(({ binding }) => {
+        const placeTarget: Target =
+          binding.place.kind === 'global'
+            ? GLOBAL
+            : binding.place.kind === 'organization'
+              ? atOrg(binding.place.nodeId)
+              : binding.place.kind === 'space'
+                ? { kind: 'space', spaceId: binding.place.spaceId, orgNodeId: binding.place.orgNodeId }
+                : { kind: 'document', documentId: binding.place.documentId, spaceId: binding.place.spaceId, orgNodeId: binding.place.orgNodeId }
+        const [cap] = bindingCapability(placeTarget, 'read')
+        return can(actorReader.tree, actorReader.principal, cap, placeTarget, resource)
+      })
       return {
-        allowed: explained.some(item => item.conditions.length === 0),
+        allowed,
+        ...(allowed && !hasUnconditional && { conditional: true }),
         capability,
-        grants: explained.map(({ binding, conditions }) => ({
+        grants: visible.map(({ binding, conditions }) => ({
           bindingId: binding.id,
           roleName: binding.roleName,
           via: binding.via,

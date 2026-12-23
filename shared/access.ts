@@ -5,6 +5,7 @@ export interface OrgNodeView {
   parentId: string | null
   name: string
   path: string[]
+  readable: boolean
   memberCount: number
   spaceCount: number
 }
@@ -93,13 +94,14 @@ export interface PersonLookupItem {
 export interface ExplainGrant {
   bindingId: string
   roleName: string
-  via: { type: 'user' } | { type: 'group'; id: string; name: string } | { type: 'anyone' }
+  via: { type: 'user' } | { type: 'group'; id: string; name: string } | { type: 'anyone' } | { type: 'share'; id: string }
   scope: BindingScope
   conditions: PermissionCondition[]
 }
 
 export interface ExplainResponse {
   allowed: boolean
+  conditional?: boolean
   capability: Capability
   grants: ExplainGrant[]
 }

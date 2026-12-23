@@ -4,6 +4,7 @@ import {
   isOrganizationCapability,
   roleScope,
   scopeOf,
+  SYSTEM_ROLES,
   type BindingScope,
   type Capability,
   type CapabilityScope,
@@ -14,12 +15,14 @@ import {
   type PermissionCondition,
   type SpaceCapability,
 } from '#shared/capabilities.ts'
+import type { ShareLinkRole } from '#shared/documents.ts'
 import type { Abilities } from '#shared/session.ts'
 import type { OrgTree } from './tree.ts'
 
 /**
  * Single pure RBAC evaluator across all 4 scopes (`global`, `organization`, `space`, `document`).
- * Permissions only add; nothing denies another grant. No role name is special.
+ * Every route, WebSocket room, attachment download, search filter, and AI tool authorizes through
+ * this evaluator. Permissions only add; nothing denies another grant, and no role name is special.
  */
 
 export type Place =
@@ -55,7 +58,7 @@ export const onDocument = (doc: { id: string; spaceId: string; orgNodeId: string
 
 export interface EffectiveBinding {
   id: string
-  via: { type: 'user' } | { type: 'group'; id: string; name: string } | { type: 'anyone' }
+  via: { type: 'user' } | { type: 'group'; id: string; name: string } | { type: 'anyone' } | { type: 'share'; id: string }
   roleName: string
   permissions: readonly Permission[]
   place: Place
@@ -64,6 +67,35 @@ export interface EffectiveBinding {
 export interface Principal {
   userId: string | null
   bindings: readonly EffectiveBinding[]
+}
+
+const SHARE_ROLE_MAP = {
+  viewer: { name: 'DocViewer', permissions: SYSTEM_ROLES.DocViewer.permissions },
+  commenter: { name: 'DocCommenter', permissions: SYSTEM_ROLES.DocCommenter.permissions },
+  editor: { name: 'DocEditor', permissions: SYSTEM_ROLES.DocEditor.permissions },
+} as const satisfies Record<ShareLinkRole, { name: string; permissions: readonly Permission[] }>
+
+/**
+ * Projects a verified share link as an explicit `EffectiveBinding` on `place`, so share-link
+ * access is evaluated strictly through the same central `policy.ts` evaluator with zero bypasses.
+ */
+export function principalWithShareBinding(
+  principal: Principal,
+  share: { id: string; role: ShareLinkRole },
+  place: Extract<Place, { kind: 'space' | 'document' }>,
+): Principal {
+  const mapped = SHARE_ROLE_MAP[share.role]
+  const synthetic: EffectiveBinding = {
+    id: `share:${share.id}`,
+    via: { type: 'share', id: share.id },
+    roleName: mapped.name,
+    permissions: mapped.permissions,
+    place,
+  }
+  return {
+    userId: principal.userId,
+    bindings: [...principal.bindings, synthetic],
+  }
 }
 
 function coversNode(tree: OrgTree, place: Extract<Place, { kind: 'organization' }>, nodeId: string): boolean {
@@ -199,6 +231,10 @@ function reachedNodes(tree: OrgTree, place: Extract<Place, { kind: 'organization
   }
 }
 
+const hasOnlyOwnerCondition = (p: Permission) =>
+  p.conditions.length === 1 && p.conditions[0]!.type === 'ownerIsPrincipal'
+
+/** Org nodes where `principal` unconditionally holds `capability`. */
 export function grantedOrgNodes(
   tree: OrgTree,
   principal: Principal,
@@ -213,6 +249,24 @@ export function grantedOrgNodes(
   )
 }
 
+/** Org nodes where `principal` holds `capability` ONLY under the `ownerIsPrincipal` condition. */
+export function grantedOwnOrgNodes(
+  tree: OrgTree,
+  principal: Principal,
+  capability: SpaceCapability | DocumentCapability,
+): Set<string> {
+  if (principal.userId === null) return new Set()
+  const unconditional = grantedOrgNodes(tree, principal, capability)
+  return new Set(
+    principal.bindings.flatMap(({ permissions, place }) =>
+      place.kind === 'organization' && permissions.some(p => p.capability === capability && hasOnlyOwnerCondition(p))
+        ? reachedNodes(tree, place).filter(id => !unconditional.has(id))
+        : [],
+    ),
+  )
+}
+
+/** Spaces where `principal` unconditionally holds `capability`. */
 export function grantedSpaces(
   principal: Principal,
   capability: SpaceCapability | DocumentCapability,
@@ -226,6 +280,25 @@ export function grantedSpaces(
   )
 }
 
+/** Spaces where `principal` holds `capability` ONLY under `ownerIsPrincipal`. */
+export function grantedOwnSpaces(
+  principal: Principal,
+  capability: SpaceCapability | DocumentCapability,
+): Set<string> {
+  if (principal.userId === null) return new Set()
+  const unconditional = grantedSpaces(principal, capability)
+  return new Set(
+    principal.bindings.flatMap(binding =>
+      binding.place.kind === 'space'
+      && !unconditional.has(binding.place.spaceId)
+      && binding.permissions.some(p => p.capability === capability && hasOnlyOwnerCondition(p))
+        ? [binding.place.spaceId]
+        : [],
+    ),
+  )
+}
+
+/** Documents where `principal` unconditionally holds `capability`. */
 export function grantedDocuments(
   principal: Principal,
   capability: DocumentCapability,
@@ -237,6 +310,41 @@ export function grantedDocuments(
         : [],
     ),
   )
+}
+
+/** Documents where `principal` holds `capability` ONLY under `ownerIsPrincipal`. */
+export function grantedOwnDocuments(
+  principal: Principal,
+  capability: DocumentCapability,
+): Set<string> {
+  if (principal.userId === null) return new Set()
+  const unconditional = grantedDocuments(principal, capability)
+  return new Set(
+    principal.bindings.flatMap(binding =>
+      binding.place.kind === 'document'
+      && !unconditional.has(binding.place.documentId)
+      && binding.permissions.some(p => p.capability === capability && hasOnlyOwnerCondition(p))
+        ? [binding.place.documentId]
+        : [],
+    ),
+  )
+}
+
+/** Whether `principal` holds at least one capability that allows authoring/uploading into documents or templates. */
+const DOCUMENT_WRITER_CAPS = new Set<Capability>(['doc.write', 'doc.create', 'template.write'])
+export function canWriteAnyDocument(principal: Principal): boolean {
+  return principal.bindings.some(b => b.permissions.some(p => DOCUMENT_WRITER_CAPS.has(p.capability)))
+}
+
+/**
+ * Capability-based check for full administrator authority (never inspects role names):
+ * holds global admin capabilities plus org-binding.write across the entire company tree.
+ */
+export function isFullAdministrator(tree: OrgTree, principal: Principal): boolean {
+  return can(tree, principal, 'user.write', GLOBAL)
+    && can(tree, principal, 'role.write', GLOBAL)
+    && can(tree, principal, 'global-binding.write', GLOBAL)
+    && bindingAuthorityProblem(tree, principal, { kind: 'organization', nodeId: tree.root.id, reach: 'descendants' }) === undefined
 }
 
 export function bindingScope(place: Place): BindingScope {
@@ -282,7 +390,12 @@ export function bindingCapability(place: Target, access: 'read' | 'write'): [Cap
   return [`${BINDING_CAP[place.kind]}.${access}` as Capability, place]
 }
 
-export function bindingAuthorityProblem(tree: OrgTree, actor: Principal, place: Place): string | undefined {
+export function bindingAuthorityProblem(
+  tree: OrgTree,
+  actor: Principal,
+  place: Place,
+  resource?: ResourceContext,
+): string | undefined {
   const target: Target =
     place.kind === 'global'
       ? GLOBAL
@@ -293,7 +406,7 @@ export function bindingAuthorityProblem(tree: OrgTree, actor: Principal, place: 
           : { kind: 'document', documentId: place.documentId, spaceId: place.spaceId, orgNodeId: place.orgNodeId }
 
   const [capability] = bindingCapability(target, 'write')
-  const granting = grantingBindings(tree, actor, capability, target)
+  const granting = grantingBindings(tree, actor, capability, target, resource)
   if (granting.length === 0) return missingCapability(capability, target.kind)
   if (place.kind !== 'organization') return undefined
 

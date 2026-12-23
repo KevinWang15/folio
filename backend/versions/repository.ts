@@ -5,15 +5,16 @@ import type { Database } from '../db.ts'
 import { transaction } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import { authorize } from '../access/authorize.ts'
-import { loadReader } from '../access/load.ts'
+import { loadReader, withShareGrant } from '../access/load.ts'
 import { onDocument } from '../access/policy.ts'
 import type { DocumentRepository } from '../documents/repository.ts'
+import type { ResolvedShareGrant } from '../shares/repository.ts'
 
 export interface VersionRepository {
-  list(userId: string | null, documentId: string): Promise<DocumentVersionSummary[]>
-  get(userId: string | null, documentId: string, versionId: string): Promise<DocumentVersionDetail>
+  list(userId: string | null, documentId: string, share?: ResolvedShareGrant | null): Promise<DocumentVersionSummary[]>
+  get(userId: string | null, documentId: string, versionId: string, share?: ResolvedShareGrant | null): Promise<DocumentVersionDetail>
   createNamed(userId: string, documentId: string, input: { label: string; description?: string; markdown?: string; title?: string }): Promise<DocumentVersionSummary>
-  diff(userId: string | null, documentId: string, fromId: string | null, toId: string | null): Promise<VersionDiffResponse>
+  diff(userId: string | null, documentId: string, fromId: string | null, toId: string | null, share?: ResolvedShareGrant | null): Promise<VersionDiffResponse>
   restore(userId: string, documentId: string, versionId: string): Promise<{ restoredVersion: DocumentVersionSummary; yjsEpoch: number }>
 }
 
@@ -44,9 +45,9 @@ export function createVersionRepository(
   }
 
   return {
-    async list(userId, documentId) {
-      const reader = await loadReader(db, userId)
+    async list(userId, documentId, share = null) {
       const doc = await loadDoc(documentId)
+      const reader = withShareGrant(await loadReader(db, userId), share, doc)
       authorize(reader, 'doc.read', onDocument(doc), { ownerId: doc.ownerId })
       const { rows } = await db.query<{
         id: string
@@ -80,9 +81,9 @@ export function createVersionRepository(
       }))
     },
 
-    async get(userId, documentId, versionId) {
-      const reader = await loadReader(db, userId)
+    async get(userId, documentId, versionId, share = null) {
       const doc = await loadDoc(documentId)
+      const reader = withShareGrant(await loadReader(db, userId), share, doc)
       authorize(reader, 'doc.read', onDocument(doc), { ownerId: doc.ownerId })
       const { rows: [r] } = await db.query<{
         id: string
@@ -166,13 +167,13 @@ export function createVersionRepository(
       })
     },
 
-    async diff(userId, documentId, fromId, toId) {
-      const reader = await loadReader(db, userId)
+    async diff(userId, documentId, fromId, toId, share = null) {
       const doc = await loadDoc(documentId)
+      const reader = withShareGrant(await loadReader(db, userId), share, doc)
       authorize(reader, 'doc.read', onDocument(doc), { ownerId: doc.ownerId })
 
-      const fromVer = fromId ? await this.get(userId, documentId, fromId) : null
-      const toVer = toId ? await this.get(userId, documentId, toId) : null
+      const fromVer = fromId ? await this.get(userId, documentId, fromId, share) : null
+      const toVer = toId ? await this.get(userId, documentId, toId, share) : null
 
       const oldText = fromVer?.markdown ?? ''
       const newText = toVer ? toVer.markdown : doc.markdown

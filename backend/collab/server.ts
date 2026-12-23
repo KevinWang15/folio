@@ -8,7 +8,7 @@ import * as syncProtocol from 'y-protocols/sync'
 import * as Y from 'yjs'
 import { isUuid } from '#shared/ids.ts'
 import type { Database } from '../db.ts'
-import { loadReader } from '../access/load.ts'
+import { loadReader, withShareGrant } from '../access/load.ts'
 import { can, onDocument } from '../access/policy.ts'
 import type { Authentication } from '../auth/authentication.ts'
 import type { ShareRepository } from '../shares/repository.ts'
@@ -315,19 +315,17 @@ export function createCollabHub({
     )
     if (!doc) return null
 
-    const reader = await loadReader(db, userId)
+    const reader = withShareGrant(await loadReader(db, userId), share, doc)
     const target = onDocument(doc)
     const ctx = { ownerId: doc.ownerId }
-    const shareMatch = share && (share.documentId === doc.id || share.spaceId === doc.spaceId) ? share : null
 
-    const canRead = Boolean(shareMatch) || can(reader.tree, reader.principal, 'doc.read', target, ctx)
+    const canRead = can(reader.tree, reader.principal, 'doc.read', target, ctx)
     if (!canRead) return null
 
-    const canComment = shareMatch?.role === 'commenter' || shareMatch?.role === 'editor'
-      || can(reader.tree, reader.principal, 'doc.comment', target, ctx)
+    const canComment =
+      can(reader.tree, reader.principal, 'doc.comment', target, ctx)
       || can(reader.tree, reader.principal, 'doc.suggest', target, ctx)
-    const canWrite = shareMatch?.role === 'editor'
-      || can(reader.tree, reader.principal, 'doc.write', target, ctx)
+    const canWrite = can(reader.tree, reader.principal, 'doc.write', target, ctx)
 
     return { userId, canWrite, canComment }
   }

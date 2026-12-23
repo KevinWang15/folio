@@ -7,7 +7,7 @@ import { authorize } from '../access/authorize.ts'
 import { loadReader } from '../access/load.ts'
 import { atOrg, can, onSpace } from '../access/policy.ts'
 import { bindSystemRole } from '../access/roles.ts'
-import { spaceVisibilityOf } from '../access/visibility.ts'
+import { spaceSeenParams, spaceSeenWhere, spaceVisibilityOf } from '../access/visibility.ts'
 
 export interface SpaceRepository {
   list(userId: string | null): Promise<SpaceSummary[]>
@@ -50,16 +50,12 @@ export function createSpaceRepository(db: Database, onChanged?: (spaceId: string
          FROM spaces sp
          LEFT JOIN users u ON u.id = sp.owner_id
         WHERE sp.archived_at IS NULL
-          ${singleId ? 'AND sp.id = $5' : ''}
-          AND (
-            sp.org_node_id = ANY($2::uuid[])
-            OR sp.id = ANY($3::uuid[])
-            OR ($4::uuid IS NOT NULL AND sp.owner_id = $4)
-          )
+          ${singleId ? 'AND sp.id = $7' : ''}
+          AND ${spaceSeenWhere(2, 'sp')}
         ORDER BY (sp.kind = 'personal') DESC, sp.name ASC`,
       singleId
-        ? [userId, vis.orgNodes, vis.spaces, userId, singleId]
-        : [userId, vis.orgNodes, vis.spaces, userId],
+        ? [userId, ...spaceSeenParams(vis), singleId]
+        : [userId, ...spaceSeenParams(vis)],
     )
 
     return rows.map(row => {
@@ -99,6 +95,8 @@ export function createSpaceRepository(db: Database, onChanged?: (spaceId: string
     },
 
     async getPersonal(userId) {
+      const reader = await loadReader(db, userId)
+      authorize(reader, 'personal-space.manage')
       const { rows: [existing] } = await db.query<{ id: string }>(
         "SELECT id FROM spaces WHERE kind = 'personal' AND owner_id = $1",
         [userId],
