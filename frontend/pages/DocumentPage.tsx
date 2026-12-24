@@ -2,8 +2,15 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import type { CollabPeer } from 'markora/collab'
 import type { OverlappingHighlightPolicy } from 'markora/comments'
+import {
+  ATTACHMENT_IMAGE_ACCEPT,
+  formatAttachmentSize,
+  type AttachmentMetadata,
+} from '#shared/attachments.ts'
 import { docContentPath, docPath, FAVORITES_PATH, type DocumentDetail } from '#shared/documents.ts'
 import { api, ApiError, rawFetch } from '../api.ts'
+import { FileUploadField } from '../components/FileUploadField.tsx'
+import { appendShareToken, attachmentDownloadHref, deleteAttachment, listDocumentAttachments } from '../lib/attachments.ts'
 import { notify } from '../lib/notify.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { pagePartsContext } from '../lib/pageParts.ts'
@@ -12,14 +19,15 @@ import { useHookValue } from '../plugins/registry.ts'
 import type { RenderItem } from '../plugins/types.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
-import { AvatarGroup, Badge, Button, confirm, FloatingMenu, Icon, IconButton, Segmented, SyncBadge, type MenuEntry } from '../ui/index.ts'
+import { AvatarGroup, Badge, Button, confirm, FloatingMenu, Icon, IconButton, Modal, Segmented, SyncBadge, type MenuEntry } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
+import { classifyAttachmentFile } from '../editor/attachmentExtension.ts'
 import { FolioEditor, OutlineList, type CollabWsStatus, type EditorMode, type FolioEditorHandle, type OutlineHeading } from '../editor/FolioEditor.tsx'
 import { ShareModal } from '../editor/ShareModal.tsx'
 import { VersionHistoryDrawer } from '../editor/VersionHistoryDrawer.tsx'
 
-type RightRail = null | 'outline' | 'comments' | 'suggestions'
+type RightRail = null | 'outline' | 'comments' | 'suggestions' | 'files'
 
 function countMarkdownWords(markdown: string): number {
   const cjk = (markdown.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) ?? []).length
@@ -85,6 +93,8 @@ export function DocumentPage({
 
   const [shareOpen, setShareOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [coverOpen, setCoverOpen] = useState(false)
+  const [docAttachments, setDocAttachments] = useState<AttachmentMetadata[]>([])
   const [moreAnchor, setMoreAnchor] = useState<{ x: number; y: number; element?: Element | null } | null>(null)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingSaveRef = useRef<{
@@ -444,6 +454,43 @@ export function DocumentPage({
     }
   }
 
+  const reloadAttachments = useCallback(async (signal?: AbortSignal) => {
+    if (!docId) return
+    try {
+      const list = await listDocumentAttachments(docId, { shareToken, sharePassword, signal })
+      if (!signal?.aborted) setDocAttachments(list)
+    } catch {
+      // Attachment list is supplementary; keep current list on transient errors
+    }
+  }, [docId, shareToken, sharePassword])
+
+  useEffect(() => {
+    const abort = new AbortController()
+    void Promise.resolve().then(() => { if (!abort.signal.aborted) void reloadAttachments(abort.signal) })
+    return () => abort.abort()
+  }, [reloadAttachments])
+
+  const updateCover = useCallback(async (coverUrl: string | null) => {
+    if (!doc || !doc.capabilities.canWrite) return
+    const qs = new URLSearchParams()
+    if (shareToken) qs.set('shareToken', shareToken)
+    const headers: Record<string, string> = {}
+    if (sharePassword) headers['X-Share-Password'] = sharePassword
+    try {
+      await api(`${docPath(doc.id)}${qs.toString() ? `?${qs.toString()}` : ''}`, {
+        method: 'PATCH',
+        body: { coverUrl },
+        headers,
+      })
+      setDoc(prev => (prev ? { ...prev, coverUrl } : prev))
+      setCoverOpen(false)
+      notify.success(coverUrl ? 'Cover image updated' : 'Cover image removed')
+      void reloadAttachments()
+    } catch (err) {
+      notify.error(err instanceof ApiError ? err.message : 'Failed to update cover image.')
+    }
+  }, [doc, shareToken, sharePassword, reloadAttachments])
+
   const pluginSidebarPanels = useHookValue('doc.sidebarPanels', [] as RenderItem[], items => items)
 
   const moreEntries: MenuEntry[] = doc
@@ -451,6 +498,10 @@ export function DocumentPage({
         { kind: 'item', id: 'ai-inline', label: 'Inline AI Copilot (/ai)', icon: 'sparkles', onSelect: () => editorRef.current?.openInlineAi() },
         { kind: 'item', id: 'find', label: 'Find in document (Ctrl/Cmd+F)', icon: 'search', onSelect: () => editorRef.current?.openFindBar() },
         { kind: 'item', id: 'outline', label: rail === 'outline' ? 'Hide outline' : 'Show outline', icon: 'outline', onSelect: () => setRail(r => (r === 'outline' ? null : 'outline')) },
+        { kind: 'item', id: 'files', label: rail === 'files' ? 'Hide attachments' : `Attachments (${docAttachments.length})`, icon: 'paperclip', onSelect: () => setRail(r => (r === 'files' ? null : 'files')) },
+        ...(doc.capabilities.canWrite
+          ? [{ kind: 'item' as const, id: 'cover', label: doc.coverUrl ? 'Change cover image' : 'Add cover image', icon: 'image' as const, onSelect: () => setCoverOpen(true) }]
+          : []),
         { kind: 'item', id: 'history', label: 'Version history', icon: 'history', onSelect: () => setHistoryOpen(true) },
         { kind: 'item', id: 'wide', label: wideCanvas ? 'Standard page width' : 'Wide page width', icon: 'sidebar', onSelect: toggleWideCanvas },
         { kind: 'item', id: 'source', label: sourceMode ? 'Switch to Visual editor' : 'Switch to Markdown source', icon: 'code', onSelect: () => setSourceMode(s => !s) },
@@ -573,6 +624,16 @@ export function DocumentPage({
         />
         {counts.suggestions > 0 && <span className="fl-icon-badge__count">{counts.suggestions}</span>}
       </span>
+      <span className="fl-icon-badge">
+        <IconButton
+          icon="paperclip"
+          label={`Attachments (${docAttachments.length})`}
+          size="sm"
+          aria-pressed={rail === 'files'}
+          onClick={() => setRail(r => (r === 'files' ? null : 'files'))}
+        />
+        {docAttachments.length > 0 && <span className="fl-icon-badge__count">{docAttachments.length}</span>}
+      </span>
       <IconButton icon="history" label="Version history" size="sm" className="fl-hide-mobile" onClick={() => setHistoryOpen(true)} />
       <IconButton
         icon="more"
@@ -612,6 +673,22 @@ export function DocumentPage({
               className={`fl-studio__doc ${wideCanvas ? 'fl-studio__doc--wide' : ''}`}
               {...pageDataContext(`Document: ${title || doc.title}`, docContextKey)}
             >
+              {doc.coverUrl && (
+                <div className="fl-doc-cover">
+                  <img
+                    src={appendShareToken(doc.coverUrl, shareToken)}
+                    alt={`${title || doc.title} cover`}
+                    draggable={false}
+                  />
+                  {doc.capabilities.canWrite && (
+                    <div className="fl-doc-cover__actions">
+                      <Button size="sm" icon="image" onClick={() => setCoverOpen(true)}>Change cover</Button>
+                      <Button size="sm" variant="danger" icon="trash" onClick={() => void updateCover(null)}>Remove</Button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <textarea
                 ref={titleInputRef}
                 rows={1}
@@ -662,6 +739,7 @@ export function DocumentPage({
                     id: session?.user?.id,
                     name: session?.user?.name ?? 'Guest Reviewer',
                     username: session?.user?.username ?? 'guest',
+                    avatar: session?.user?.avatar,
                   }}
                   mode={mode}
                   sourceMode={sourceMode}
@@ -677,6 +755,7 @@ export function DocumentPage({
                   onCountsChange={setCounts}
                   onEpochResync={() => void loadDocument()}
                   onRequestOpenComments={() => setRail('comments')}
+                  onAttachmentUploaded={() => void reloadAttachments()}
                 />
               </ErrorBoundary>
             </div>
@@ -694,7 +773,9 @@ export function DocumentPage({
                   ? 'Outline'
                   : rail === 'comments'
                     ? `Comments (${counts.openComments})`
-                    : `Tracked Changes (${counts.suggestions})`}
+                    : rail === 'files'
+                      ? `Attachments (${docAttachments.length})`
+                      : `Tracked Changes (${counts.suggestions})`}
               </span>
               <IconButton icon="close" label="Close panel" size="sm" onClick={() => setRail(null)} />
             </div>
@@ -709,6 +790,113 @@ export function DocumentPage({
                     editorRef.current?.jumpToHeading(pos)
                   }}
                 />
+              </div>
+
+              <div hidden={rail !== 'files'} className="fl-attachments-panel">
+                {doc.capabilities.canWrite && (
+                  <FileUploadField
+                    compact
+                    documentId={doc.id}
+                    shareToken={shareToken}
+                    sharePassword={sharePassword}
+                    prompt="Upload file, HTML, PDF, or media"
+                    onUploaded={() => {
+                      notify.success('Attachment uploaded')
+                      void reloadAttachments()
+                    }}
+                  />
+                )}
+
+                {docAttachments.length === 0 ? (
+                  <p className="fl-muted fl-small" style={{ textAlign: 'center', padding: '16px 8px' }}>
+                    No attachments on this document yet.
+                  </p>
+                ) : (
+                  <ul className="fl-attachments-list">
+                    {docAttachments.map(item => {
+                      const { badge } = classifyAttachmentFile(item.mimeType, item.filename)
+                      const openHref = appendShareToken(item.url, shareToken)
+                      const dlHref = attachmentDownloadHref(item.url, shareToken)
+                      return (
+                        <li key={item.id} className="fl-attachments-item">
+                          <div className="fl-attachments-item__info">
+                            <a
+                              href={openHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="fl-attachments-item__name"
+                              title={item.filename}
+                            >
+                              {item.filename}
+                            </a>
+                            <div className="fl-attachments-item__meta">
+                              {badge && <Badge tone={badge === 'HTML' ? 'accent' : 'neutral'}>{badge}</Badge>}
+                              <span>{formatAttachmentSize(item.sizeBytes)}</span>
+                            </div>
+                          </div>
+                          <div className="fl-attachments-item__actions">
+                            <a
+                              href={openHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="fl-icon-btn fl-icon-btn--sm"
+                              title="Open in new tab"
+                              aria-label={`Open ${item.filename}`}
+                            >
+                              <Icon name="externalLink" size={14} />
+                            </a>
+                            <a
+                              href={dlHref}
+                              download={item.filename}
+                              className="fl-icon-btn fl-icon-btn--sm"
+                              title="Download"
+                              aria-label={`Download ${item.filename}`}
+                            >
+                              <Icon name="download" size={14} />
+                            </a>
+                            {doc.capabilities.canWrite && mode === 'editing' && (
+                              <IconButton
+                                icon="plus"
+                                size="sm"
+                                label={`Insert ${item.filename} into document`}
+                                onClick={() => {
+                                  editorRef.current?.insertAttachment({ url: item.url, name: item.filename, kind: item.kind })
+                                  notify.success(`Inserted ${item.filename}`)
+                                }}
+                              />
+                            )}
+                            {doc.capabilities.canWrite && (
+                              <IconButton
+                                icon="trash"
+                                size="sm"
+                                label={`Delete ${item.filename}`}
+                                onClick={async () => {
+                                  const ok = await confirm({
+                                    title: 'Delete attachment',
+                                    message: `Permanently delete "${item.filename}"? Any Markdown links referencing it will stop loading.`,
+                                    confirmLabel: 'Delete',
+                                    tone: 'danger',
+                                  })
+                                  if (!ok) return
+                                  try {
+                                    await deleteAttachment(item.id, { shareToken, sharePassword })
+                                    if (doc.coverUrl === item.url) {
+                                      setDoc(prev => (prev ? { ...prev, coverUrl: null } : prev))
+                                    }
+                                    notify.success(`Deleted ${item.filename}`)
+                                    void reloadAttachments()
+                                  } catch (err) {
+                                    notify.error(err instanceof ApiError ? err.message : 'Could not delete attachment.')
+                                  }
+                                }}
+                              />
+                            )}
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
               </div>
 
               <div hidden={rail !== 'comments'} style={{ display: rail === 'comments' ? 'flex' : 'none', flexDirection: 'column', gap: 10 }}>
@@ -791,6 +979,36 @@ export function DocumentPage({
             canRestore={doc.capabilities.canRestoreVersion}
             onRestored={() => void loadDocument()}
           />
+          <Modal
+            open={coverOpen}
+            onClose={() => setCoverOpen(false)}
+            title={doc.coverUrl ? 'Change Cover Image' : 'Add Cover Image'}
+            footer={
+              <>
+                {doc.coverUrl && (
+                  <Button
+                    variant="danger"
+                    icon="trash"
+                    onClick={() => void updateCover(null)}
+                    style={{ marginRight: 'auto' }}
+                  >
+                    Remove Cover
+                  </Button>
+                )}
+                <Button onClick={() => setCoverOpen(false)}>Close</Button>
+              </>
+            }
+          >
+            <FileUploadField
+              documentId={doc.id}
+              shareToken={shareToken}
+              sharePassword={sharePassword}
+              kind="image"
+              accept={ATTACHMENT_IMAGE_ACCEPT}
+              prompt="Drop a cover image or click to browse"
+              onUploaded={uploaded => void updateCover(uploaded.url)}
+            />
+          </Modal>
         </>
       )}
     </AppFrame>

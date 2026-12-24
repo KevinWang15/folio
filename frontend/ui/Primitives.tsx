@@ -10,6 +10,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react'
+import { withBase } from '../lib/base.ts'
 import { avatarColor, copyToClipboard, cx, initials } from '../lib/utils.ts'
 import { Icon, type IconName } from './Icon.tsx'
 
@@ -146,26 +147,33 @@ export function Avatar({
   src,
   color,
   size = 26,
+  shape = 'circle',
   title,
 }: {
   name: string
   src?: string
   color?: string
   size?: number
+  shape?: 'circle' | 'square'
   title?: string
 }) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  const resolvedSrc = src ? (src.startsWith('/') ? withBase(src) : src) : undefined
+  const showImage = Boolean(resolvedSrc) && failedSrc !== resolvedSrc
   return (
     <span
-      className="fl-avatar"
+      className={cx('fl-avatar', shape === 'square' && 'fl-avatar--square')}
       title={title ?? name}
       style={{
         width: size,
         height: size,
         fontSize: Math.max(10, Math.round(size * 0.4)),
-        background: color ?? avatarColor(name),
+        background: showImage ? 'var(--fl-bg-subtle)' : (color ?? avatarColor(name)),
       }}
     >
-      {src ? <img src={src} alt={name} /> : initials(name)}
+      {showImage && resolvedSrc
+        ? <img src={resolvedSrc} alt={name} draggable={false} onError={() => setFailedSrc(resolvedSrc)} />
+        : initials(name)}
     </span>
   )
 }

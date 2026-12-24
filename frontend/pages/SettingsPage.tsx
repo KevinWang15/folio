@@ -12,22 +12,25 @@ import {
 import { api, ApiError } from '../api.ts'
 import { useAskHost } from '../assistant/askHost.ts'
 import { useAiKeyStore } from '../assistant/keyStore.ts'
+import { AvatarUploadDialog } from '../components/AvatarUploadDialog.tsx'
 import { withBase } from '../lib/base.ts'
 import { notify } from '../lib/notify.ts'
 import { formatDateTime, formatRelativeTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Alert, Badge, Button, confirm, CopyButton, Field, Modal } from '../ui/index.ts'
+import { Alert, Avatar, Badge, Button, confirm, CopyButton, Field, Modal } from '../ui/index.ts'
 import { AppearanceControls } from '../workspace/AppearancePopover.tsx'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
 export function SettingsPage() {
-  const { session, canGlobal } = useSession()
+  const { session, refresh, canGlobal } = useSession()
   const askHost = useAskHost()
   const { controller: aiKeyController, state: aiKeyState } = useAiKeyStore()
 
   const canUseAi = canGlobal('ai.use')
   const canReadTokens = canGlobal('token.read')
   const canWriteTokens = canGlobal('token.write')
+  const canWriteSettings = canGlobal('setting.write')
+  const [avatarOpen, setAvatarOpen] = useState(false)
 
   // Password change state
   const [currentPassword, setCurrentPassword] = useState('')
@@ -165,6 +168,47 @@ export function SettingsPage() {
     <AppFrame topbarLeft={<strong>Settings</strong>}>
       <div className="fl-page">
         <div className="fl-page__inner" style={{ maxWidth: 840 }}>
+          {/* Profile & Avatar */}
+          {session?.user && (
+            <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <h2>Profile</h2>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="fl-avatar-trigger"
+                  disabled={!canWriteSettings}
+                  onClick={() => setAvatarOpen(true)}
+                  title={canWriteSettings ? 'Change profile avatar' : session.user.name}
+                  aria-label="Change profile avatar"
+                >
+                  <Avatar name={session.user.name} src={session.user.avatar} size={56} />
+                  {canWriteSettings && (
+                    <span className="fl-avatar-trigger__badge" aria-hidden="true">
+                      <span style={{ fontSize: 11 }}>Edit</span>
+                    </span>
+                  )}
+                </button>
+                <div style={{ flex: 1, minWidth: 180 }}>
+                  <div style={{ fontWeight: 620, fontSize: '1rem' }}>{session.user.name}</div>
+                  <div className="fl-muted fl-small">
+                    @{session.user.username}{session.user.email ? ` · ${session.user.email}` : ''}
+                  </div>
+                </div>
+                {canWriteSettings && (
+                  <Button size="sm" icon="camera" onClick={() => setAvatarOpen(true)}>
+                    {session.user.avatar ? 'Change Avatar' : 'Upload Avatar'}
+                  </Button>
+                )}
+              </div>
+              <AvatarUploadDialog
+                open={avatarOpen}
+                onClose={() => setAvatarOpen(false)}
+                currentAvatar={session.user.avatar}
+                onSaved={() => { void refresh() }}
+              />
+            </section>
+          )}
+
           {/* Appearance */}
           <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <h2>Appearance</h2>

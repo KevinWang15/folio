@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { notify } from '../lib/notify.ts'
 import { GROUPS_PATH, PEOPLE_PATH, type GroupView, type PersonLookupItem } from '#shared/access.ts'
 import { api, ApiError } from '../api.ts'
+import { AvatarUploadDialog } from '../components/AvatarUploadDialog.tsx'
 import { useSession } from '../session/SessionProvider.tsx'
 import { Alert, Avatar, Badge, Button, confirm, EmptyState, Field, Modal } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
@@ -20,6 +21,7 @@ export function GroupsPage() {
   const [editName, setEditName] = useState('')
   const [editDesc, setEditDesc] = useState('')
   const [editError, setEditError] = useState<string | null>(null)
+  const [avatarGroup, setAvatarGroup] = useState<GroupView | null>(null)
 
   const [addingMemberGroup, setAddingMemberGroup] = useState<GroupView | null>(null)
   const [memberQuery, setMemberQuery] = useState('')
@@ -110,12 +112,24 @@ export function GroupsPage() {
                 return (
                 <section key={group.id} className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <strong>{group.name}</strong>
-                        <Badge tone="accent">{group.memberCount} member(s)</Badge>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                      <button
+                        type="button"
+                        className="fl-avatar-trigger fl-avatar-trigger--square"
+                        disabled={!canWrite}
+                        onClick={() => setAvatarGroup(group)}
+                        title={canWrite ? `Change avatar for ${group.name}` : group.name}
+                        aria-label={`Change avatar for ${group.name}`}
+                      >
+                        <Avatar name={group.name} src={group.avatar} size={40} shape="square" />
+                      </button>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <strong>{group.name}</strong>
+                          <Badge tone="accent">{group.memberCount} member(s)</Badge>
+                        </div>
+                        {group.description && <p className="fl-muted fl-small" style={{ marginTop: 4 }}>{group.description}</p>}
                       </div>
-                      {group.description && <p className="fl-muted fl-small" style={{ marginTop: 4 }}>{group.description}</p>}
                     </div>
                     <div style={{ display: 'flex', gap: 6 }}>
                       {canManage && (
@@ -135,6 +149,14 @@ export function GroupsPage() {
                       )}
                       {canWrite && (
                         <>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            icon="camera"
+                            onClick={() => setAvatarGroup(group)}
+                          >
+                            Avatar
+                          </Button>
                           <Button
                             size="sm"
                             variant="ghost"
@@ -390,6 +412,15 @@ export function GroupsPage() {
           </div>
         )}
       </Modal>
+
+      <AvatarUploadDialog
+        key={avatarGroup?.id ?? 'none'}
+        open={Boolean(avatarGroup)}
+        onClose={() => setAvatarGroup(null)}
+        currentAvatar={avatarGroup?.avatar}
+        group={avatarGroup ? { id: avatarGroup.id, name: avatarGroup.name } : undefined}
+        onSaved={() => { void load() }}
+      />
     </AppFrame>
   )
 }

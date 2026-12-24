@@ -26,7 +26,11 @@ export interface SpaceRepository {
 export function createSpaceRepository(
   db: Database,
   onChanged?: (spaceId: string, options?: { deleted?: boolean; cascade?: boolean }) => void,
-  hooks: { attachmentsDir?: string; onDocsEvicted?: (docIds: string[], reason: string) => void } = {},
+  hooks: {
+    attachmentsDir?: string
+    deleteAttachmentObject?: (storageKey: string) => Promise<void>
+    onDocsEvicted?: (docIds: string[], reason: string) => void
+  } = {},
 ): SpaceRepository {
   async function loadSpaces(userId: string | null, singleId?: string): Promise<SpaceSummary[]> {
     const reader = await loadReader(db, userId)
@@ -235,7 +239,11 @@ export function createSpaceRepository(
         return { docIds, storageKeys: filesRes.rows.map(r => r.storageKey) }
       })
       if (docIds.length > 0) hooks.onDocsEvicted?.(docIds, 'Space deleted')
-      if (hooks.attachmentsDir) {
+      if (hooks.deleteAttachmentObject) {
+        for (const key of storageKeys) {
+          await hooks.deleteAttachmentObject(key).catch(() => undefined)
+        }
+      } else if (hooks.attachmentsDir) {
         for (const key of storageKeys) {
           await unlink(join(hooks.attachmentsDir, key)).catch(() => undefined)
         }

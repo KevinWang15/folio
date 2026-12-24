@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { CALLBACK_PATH } from '#shared/session.ts'
+import { normalizeRootPrefix, type S3StorageConfig } from './attachments/storage.ts'
 
 export interface AuthConfig {
   provider: 'oidc' | 'entra' | 'adfs'
@@ -43,6 +44,7 @@ export interface Config {
   site: string
   allowedOrigins?: string[]
   attachmentsDir: string
+  attachmentsS3?: S3StorageConfig
   embeddings?: EmbeddingsConfig
   aiGateway?: AiGatewayConfig
   trustProxy?: boolean | string | string[]
@@ -208,6 +210,31 @@ function readAllowedOrigins(): string[] {
     .map(entry => parseUrl('APP_ORIGINS', entry).origin)
 }
 
+function readAttachmentsS3Config(): S3StorageConfig | undefined {
+  const endpointRaw = process.env.ATTACHMENTS_S3_ENDPOINT?.trim()
+  const bucket = process.env.ATTACHMENTS_S3_BUCKET?.trim()
+  const prefixRaw = process.env.ATTACHMENTS_S3_PREFIX?.trim()
+  const accessKeyId = process.env.ATTACHMENTS_S3_ACCESS_KEY_ID?.trim()
+  const secretAccessKey = readSecret(
+    'ATTACHMENTS_S3_SECRET_ACCESS_KEY',
+    process.env.ATTACHMENTS_S3_SECRET_ACCESS_KEY,
+    process.env.ATTACHMENTS_S3_SECRET_ACCESS_KEY_FILE,
+  )
+  if (!endpointRaw && !bucket && !prefixRaw && !accessKeyId && !secretAccessKey) return undefined
+  if (!endpointRaw || !bucket || !prefixRaw || !accessKeyId || !secretAccessKey) {
+    throw new Error('ATTACHMENTS_S3_ENDPOINT, ATTACHMENTS_S3_BUCKET, ATTACHMENTS_S3_PREFIX, ATTACHMENTS_S3_ACCESS_KEY_ID, and ATTACHMENTS_S3_SECRET_ACCESS_KEY must all be set together')
+  }
+  return {
+    endpoint: parseUrl('ATTACHMENTS_S3_ENDPOINT', endpointRaw),
+    region: process.env.ATTACHMENTS_S3_REGION?.trim() || 'us-east-1',
+    bucket,
+    rootPrefix: normalizeRootPrefix(prefixRaw),
+    accessKeyId,
+    secretAccessKey,
+    forcePathStyle: process.env.ATTACHMENTS_S3_FORCE_PATH_STYLE?.trim() !== 'false',
+  }
+}
+
 export function readConfig(): Config {
   const port = Number(process.env.PORT ?? 3000)
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
@@ -248,6 +275,7 @@ export function readConfig(): Config {
     site,
     allowedOrigins: readAllowedOrigins(),
     attachmentsDir,
+    attachmentsS3: readAttachmentsS3Config(),
     embeddings: readEmbeddingsConfig(),
     aiGateway: readAiGatewayConfig(),
     trustProxy: readTrustProxy(),

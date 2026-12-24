@@ -15,6 +15,7 @@ import { accessRoutes } from './access/routes.ts'
 import { createAccessService } from './access/service.ts'
 import { aiRoutes } from './ai/routes.ts'
 import { attachmentRoutes } from './attachments/routes.ts'
+import { createDiskAttachmentStorage, createS3AttachmentStorage } from './attachments/storage.ts'
 import { createAccounts, type Accounts } from './auth/accounts.ts'
 import { createAuthentication, type Authentication } from './auth/authentication.ts'
 import { createOidcSignIn } from './auth/oidc.ts'
@@ -239,9 +240,13 @@ export async function createApp(options: {
   collabRef = collab
 
   const notifications = createNotificationRepository(db)
+  const attachmentStorage = config.attachmentsS3
+    ? createS3AttachmentStorage(config.attachmentsS3)
+    : createDiskAttachmentStorage(config.attachmentsDir)
 
   const docs = createDocumentRepository(db, {
     attachmentsDir: config.attachmentsDir,
+    deleteAttachmentObject: key => attachmentStorage.delete(key),
     onDocsChanged: event => {
       void syncRef?.syncDocs(event)
     },
@@ -260,6 +265,7 @@ export async function createApp(options: {
     },
     {
       attachmentsDir: config.attachmentsDir,
+      deleteAttachmentObject: key => attachmentStorage.delete(key),
       onDocsEvicted: (docIds, reason) => {
         for (const id of docIds) collab.evictRoom(id, reason)
       },
@@ -289,6 +295,7 @@ export async function createApp(options: {
     onDocsChanged: docIds => {
       void syncRef?.syncDocs({ docIds })
     },
+    deleteAttachmentObject: key => attachmentStorage.delete(key),
   })
 
   const sync = createIndexSync({ db, docs, spaces, comments, search }, app.log)
@@ -461,7 +468,7 @@ export async function createApp(options: {
     documentRoutes(scope, { docs, shares, authn, site: config.site, secure: secureCookies })
     versionRoutes(scope, { versions, shares, authn, secure: secureCookies })
     commentRoutes(scope, { comments, shares, authn, secure: secureCookies })
-    attachmentRoutes(scope, { db, authn, shares, attachmentsDir: config.attachmentsDir, secure: secureCookies })
+    attachmentRoutes(scope, { db, authn, shares, storage: attachmentStorage, secure: secureCookies })
     notificationRoutes(scope, { notifications, authn })
     searchRoutes(scope, { db, search, authn, access, reindexAll, syncStatus: () => sync.status() })
     settingsRoutes(scope, { db, authn, access })

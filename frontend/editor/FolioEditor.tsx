@@ -1,6 +1,11 @@
-import { Fragment, useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { Fragment, useCallback, useEffect, useImperativeHandle, useRef, useState, type ChangeEvent, type Ref } from 'react'
 import { diffLines } from 'diff'
-import { createEditor, type CreateEditorOptions, type MarkdownEditor } from 'markora'
+import {
+  createEditor,
+  type CreateEditorOptions,
+  type MarkdownEditor,
+  type MarkdownEditorAssetUploadSnapshot,
+} from 'markora'
 import {
   Awareness,
   createCollabExtension,
@@ -36,10 +41,26 @@ import 'markora/comments.css'
 import 'markora/suggestions.css'
 import 'markora/mentions.css'
 import { PEOPLE_PATH, type PersonLookupItem } from '#shared/access.ts'
+import {
+  ATTACHMENT_FILE_MAX_BYTES,
+  ATTACHMENT_IMAGE_ACCEPT,
+  ATTACHMENT_MAX_FILES,
+  ATTACHMENT_VIDEO_ACCEPT,
+  type AttachmentKind,
+} from '#shared/attachments.ts'
 import { docCommentsPath, type CommentThreadView } from '#shared/documents.ts'
-import { ATTACHMENTS_PATH, type UploadedAttachment } from '#shared/notifications.ts'
 import { applyPatch } from '#shared/textPatch.ts'
 import { api } from '../api.ts'
+import { ImageLightbox, type LightboxImage } from '../components/ImageLightbox.tsx'
+import {
+  appendShareToken,
+  attachmentDownloadHref,
+  extractAttachmentIdFromHref,
+  getCachedAttachmentMeta,
+  loadAttachmentMeta,
+  primeAttachmentMeta,
+  uploadAttachment,
+} from '../lib/attachments.ts'
 import { withBase } from '../lib/base.ts'
 import { notify } from '../lib/notify.ts'
 import { changedBlocks, revealChanged } from '../lib/reveal.ts'
@@ -48,6 +69,7 @@ import { hasHooks, runHook, useHookValue } from '../plugins/registry.ts'
 import type { RenderItem } from '../plugins/types.ts'
 import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
 import { Button, Icon, IconButton } from '../ui/index.ts'
+import { createFolioAttachmentExtension } from './attachmentExtension.ts'
 import { InlineAICopilot } from './InlineAICopilot.tsx'
 import { createFolioMarkoraUi } from './markoraUi.ts'
 
@@ -125,6 +147,7 @@ export interface FolioEditorHandle {
   setOverlapPolicy(policy: OverlappingHighlightPolicy): void
   openInlineAi(): void
   openFindBar(): void
+  insertAttachment(input: { url: string; name: string; kind: AttachmentKind }): void
   flush(): void
 }
 
@@ -188,16 +211,42 @@ function readToolbarState(editor: MarkdownEditor): ToolbarState {
   }
 }
 
-function appendShareParams(url: string, shareToken?: string): string {
-  const baseUrl = url.startsWith('/api/attachments/') ? withBase(url) : url
-  if (!shareToken || !url.startsWith('/api/attachments/')) return baseUrl
+function normalizeHrefForMatch(raw: string): string {
   try {
-    const parsed = new URL(baseUrl, window.location.origin)
-    parsed.searchParams.set('shareToken', shareToken)
-    return `${parsed.pathname}${parsed.search}`
+    return new URL(raw, window.location.href).href
   } catch {
-    return baseUrl
+    return raw
   }
+}
+
+function collectGalleryImages(
+  host: HTMLElement | null,
+  clicked: { url: string; alt?: string | null },
+): { images: LightboxImage[]; index: number } {
+  const imgs: LightboxImage[] = []
+  let activeIndex = -1
+  const clickedHref = normalizeHrefForMatch(clicked.url)
+  if (host) {
+    const nodes = host.querySelectorAll<HTMLImageElement>('.ProseMirror .mdw-image[data-mdw-image-state="loaded"] .mdw-image-frame > img')
+    nodes.forEach(img => {
+      const src = img.currentSrc || img.src
+      if (!src) return
+      const name = img.alt?.trim() || src.split('/').pop()?.split('?')[0] || 'Image'
+      if (
+        activeIndex < 0
+        && (normalizeHrefForMatch(src) === clickedHref || normalizeHrefForMatch(img.getAttribute('src') ?? '') === clickedHref)
+      ) {
+        activeIndex = imgs.length
+      }
+      imgs.push({ src, name, alt: img.alt || name })
+    })
+  }
+  if (activeIndex < 0) {
+    const name = clicked.alt?.trim() || clicked.url.split('/').pop()?.split('?')[0] || 'Image'
+    activeIndex = imgs.length
+    imgs.push({ src: clicked.url, name, alt: name })
+  }
+  return { images: imgs, index: activeIndex }
 }
 
 export function FolioEditor({
@@ -223,6 +272,7 @@ export function FolioEditor({
   onCountsChange,
   onEpochResync,
   onRequestOpenComments,
+  onAttachmentUploaded,
 }: {
   ref?: Ref<FolioEditorHandle>
   documentId: string
@@ -231,7 +281,7 @@ export function FolioEditor({
   initialMarkdown: string
   shareToken?: string
   sharePassword?: string
-  currentUser: { id?: string; name: string; username: string }
+  currentUser: { id?: string; name: string; username: string; avatar?: string }
   mode: EditorMode
   sourceMode: boolean
   commentsContainer: HTMLDivElement | null
@@ -246,16 +296,22 @@ export function FolioEditor({
   onCountsChange: (counts: { openComments: number; suggestions: number }) => void
   onEpochResync: () => void
   onRequestOpenComments?: () => void
+  onAttachmentUploaded?: () => void
 }) {
   const frameRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   const sourceAreaRef = useRef<HTMLTextAreaElement>(null)
   const findInputRef = useRef<HTMLInputElement>(null)
+  const imageInputRef = useRef<HTMLInputElement>(null)
+  const videoInputRef = useRef<HTMLInputElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const uploadKindByFileRef = useRef(new WeakMap<File, AttachmentKind>())
   const editorRef = useRef<MarkdownEditor | null>(null)
   const openLinkFnRef = useRef<((view: MarkdownEditor['view']) => void) | null>(null)
   const commentsExtRef = useRef<ReturnType<typeof createCommentsExtension> | null>(null)
   const commentsPanelRef = useRef<CommentsPanelHandle | null>(null)
   const suggestionsExtRef = useRef<ReturnType<typeof createSuggestionsExtension> | null>(null)
+  const attachmentsExtRef = useRef<ReturnType<typeof createFolioAttachmentExtension> | null>(null)
   const collabExtRef = useRef<ReturnType<typeof createCollabExtension> | null>(null)
 
   const onSaveRef = useRef(onSaveMarkdown)
@@ -265,8 +321,10 @@ export function FolioEditor({
   const onCountsRef = useRef(onCountsChange)
   const onEpochResyncRef = useRef(onEpochResync)
   const onOpenCommentsRef = useRef(onRequestOpenComments)
+  const onAttachmentUploadedRef = useRef(onAttachmentUploaded)
   const userRef = useRef(currentUser)
   const sourceModeRef = useRef(sourceMode)
+  const modeRef = useRef(mode)
 
   useEffect(() => {
     onSaveRef.current = onSaveMarkdown
@@ -276,8 +334,10 @@ export function FolioEditor({
     onCountsRef.current = onCountsChange
     onEpochResyncRef.current = onEpochResync
     onOpenCommentsRef.current = onRequestOpenComments
+    onAttachmentUploadedRef.current = onAttachmentUploaded
     userRef.current = currentUser
     sourceModeRef.current = sourceMode
+    modeRef.current = mode
   })
 
   const [rawSource, setRawSource] = useState(initialMarkdown)
@@ -285,7 +345,9 @@ export function FolioEditor({
   const [floatingRect, setFloatingRect] = useState<{ top: number; left: number; text: string; from: number; to: number } | null>(null)
   const [aiOpen, setAiOpen] = useState(false)
   const [aiSelection, setAiSelection] = useState<{ text: string; from: number; to: number }>({ text: '', from: 0, to: 0 })
-  const [uploadNotice, setUploadNotice] = useState<{ id: string; label: string; state: 'uploading' | 'failed'; error?: string } | null>(null)
+  const [activeUploads, setActiveUploads] = useState<readonly MarkdownEditorAssetUploadSnapshot[]>([])
+  const [uploadAlert, setUploadAlert] = useState<string | null>(null)
+  const [lightbox, setLightbox] = useState<{ images: LightboxImage[]; index: number | null }>({ images: [], index: null })
   const pluginToolbarActions = useHookValue('editor.toolbarActions', [] as RenderItem[], items => items)
   const [findOpen, setFindOpen] = useState(false)
   const [findQuery, setFindQuery] = useState('')
@@ -365,6 +427,7 @@ export function FolioEditor({
         id: userRef.current.id,
         name: userRef.current.name,
         color: userColor,
+        avatar: userRef.current.avatar,
       },
       cursors: { labelBehavior: 'auto', showCodeBlockCursors: true },
       onPeersChange: peers => onPeersRef.current(peers),
@@ -455,6 +518,15 @@ export function FolioEditor({
       items: fetchMentions,
     })
 
+    const attachments = createFolioAttachmentExtension({
+      allowVideoPlayer: true,
+      resolveHref: url => appendShareToken(url, shareToken),
+      resolveDownloadHref: url => attachmentDownloadHref(url, shareToken),
+      extractAttachmentId: extractAttachmentIdFromHref,
+      getCachedMeta: getCachedAttachmentMeta,
+      loadMeta: id => loadAttachmentMeta(id, { shareToken, sharePassword }),
+    })
+
     const findHighlight = createFindHighlightExtension()
     const markoraUi = createFolioMarkoraUi()
     openLinkFnRef.current = markoraUi.openLinkAtSelection
@@ -462,6 +534,7 @@ export function FolioEditor({
     collabExtRef.current = collab
     commentsExtRef.current = comments
     suggestionsExtRef.current = suggestions
+    attachmentsExtRef.current = attachments
 
     const baseOptions: CreateEditorOptions = {
       element: el,
@@ -489,41 +562,70 @@ export function FolioEditor({
               setAiOpen(true)
             },
           },
+          ...(canWrite
+            ? [
+                {
+                  id: 'folio-upload-image',
+                  label: 'Upload Image',
+                  description: 'Insert a PNG, JPEG, WebP, GIF, or AVIF image',
+                  group: 'Media & Files',
+                  keywords: ['image', 'photo', 'picture', 'upload', 'screenshot'],
+                  run: () => {
+                    imageInputRef.current?.click()
+                  },
+                },
+                {
+                  id: 'folio-upload-video',
+                  label: 'Upload Video',
+                  description: 'Embed an inline MP4, WebM, Ogg, or MOV video player',
+                  group: 'Media & Files',
+                  keywords: ['video', 'movie', 'clip', 'mp4', 'webm', 'upload'],
+                  run: () => {
+                    videoInputRef.current?.click()
+                  },
+                },
+                {
+                  id: 'folio-upload-file',
+                  label: 'Attach File / HTML',
+                  description: 'Upload a PDF, interactive HTML page, archive, or document',
+                  group: 'Media & Files',
+                  keywords: ['file', 'attachment', 'pdf', 'html', 'zip', 'upload'],
+                  run: () => {
+                    fileInputRef.current?.click()
+                  },
+                },
+              ]
+            : []),
         ],
       },
-      extensions: [collab, comments, suggestions, mentions, findHighlight],
+      extensions: [collab, comments, suggestions, mentions, attachments, findHighlight],
       resources: {
         links: { target: '_blank' },
-        resolveUrl: ({ url }) => appendShareParams(url, shareToken),
+        resolveUrl: ({ url }) => appendShareToken(url, shareToken),
+        onClick(request) {
+          if (request.kind !== 'image' || request.loadState !== 'loaded') return false
+          const isViewing = modeRef.current === 'viewing' || !canWrite
+          if (!isViewing && !(request.event.metaKey || request.event.ctrlKey)) return false
+          const gallery = collectGalleryImages(hostRef.current, { url: request.url, alt: request.label || request.title })
+          setLightbox(gallery)
+          return true
+        },
         assets: {
-          allowedMimeTypes: [
-            'image/*',
-            'video/mp4',
-            'video/webm',
-            'application/pdf',
-            'application/zip',
-            'application/json',
-            'text/plain',
-            'text/markdown',
-            'text/csv',
-          ],
-          maxFileBytes: 25 * 1024 * 1024,
-          async upload({ file, signal, reportProgress }) {
-            reportProgress?.(0.2)
-            const qs = new URLSearchParams({ documentId })
-            if (shareToken) qs.set('shareToken', shareToken)
-            const headers: Record<string, string> = {
-              'Content-Type': file.type || 'application/octet-stream',
-              'X-Attachment-Filename': encodeURIComponent(file.name),
-            }
-            if (sharePassword) headers['X-Share-Password'] = sharePassword
-            const uploaded = await api<UploadedAttachment>(`${ATTACHMENTS_PATH}?${qs.toString()}`, {
-              method: 'POST',
-              body: file,
-              headers,
+          allowedMimeTypes: ['*/*'],
+          maxFileBytes: ATTACHMENT_FILE_MAX_BYTES,
+          maxFiles: ATTACHMENT_MAX_FILES,
+          async upload({ file, source, signal, reportProgress }) {
+            const forcedKind = source === 'upload' ? uploadKindByFileRef.current.get(file) : undefined
+            const uploaded = await uploadAttachment(file, {
+              kind: forcedKind,
+              documentId,
+              shareToken,
+              sharePassword,
               signal,
+              onProgress: reportProgress,
             })
-            reportProgress?.(1)
+            primeAttachmentMeta(uploaded, documentId)
+            onAttachmentUploadedRef.current?.()
             return uploaded.kind === 'image'
               ? { kind: 'image', url: uploaded.url, alt: uploaded.filename }
               : { kind: 'link', url: uploaded.url, label: uploaded.filename }
@@ -673,31 +775,9 @@ export function FolioEditor({
       setToolbar(readToolbarState(editor))
     })
 
-    // Clear active comment highlight when the user moves the caret away, selects other text,
-    // or clicks plain text outside a highlight (idempotent alongside the upstream Markora fix).
-    const commentsApi = editor.extensions.get(comments)
-    const clearActiveIfOutside = (from: number, to: number) => {
-      const active = commentsApi.state.getActiveThread()
-      if (!active) return
-      const inside = !active.orphaned && active.to > active.from
-        && (from === to ? from >= active.from && from <= active.to : from < active.to && to > active.from)
-      if (!inside) commentsApi.commands.setActiveThread(null)
-    }
-    const onEditorClick = (event: MouseEvent) => {
-      if (event.button !== 0 || editor.isDestroyed) return
-      const target = event.target as Element | null
-      if (target?.closest('.mdw-highlight[data-mdw-highlight-ids]')) return
-      if (commentsApi.state.getActiveThreadId() !== null) {
-        commentsApi.commands.setActiveThread(null)
-      }
-    }
-    editor.view.dom.addEventListener('click', onEditorClick)
-
     const unsubSel = editor.subscribe('selection', () => {
       setToolbar(readToolbarState(editor))
       updateFloatingPosition(editor)
-      const { from, to } = editor.view.state.selection
-      clearActiveIfOutside(from, to)
     })
 
     let blurTimer: ReturnType<typeof setTimeout> | null = null
@@ -707,18 +787,23 @@ export function FolioEditor({
     })
 
     const unsubAsset = editor.subscribe('asset', event => {
-      const { upload } = event
-      if (upload.status === 'uploading') {
-        setUploadNotice({ id: upload.id, label: `Uploading ${upload.file.name || 'file'}…`, state: 'uploading' })
-      } else if (upload.status === 'failed' || upload.status === 'rejected') {
-        setUploadNotice({
-          id: upload.id,
-          label: `Upload failed: ${upload.file.name || 'file'}`,
-          state: 'failed',
-          error: upload.error?.message,
-        })
-      } else {
-        setUploadNotice(curr => (curr?.id === upload.id ? null : curr))
+      const uploads = editor.assets.getUploads().filter(item => item.status === 'uploading' || item.status === 'failed')
+      setActiveUploads(uploads)
+      if (event.reason === 'started' || event.reason === 'retried' || event.reason === 'completed') {
+        setUploadAlert(null)
+      } else if (event.reason === 'rejected' && event.upload.error) {
+        const name = event.upload.file.name || 'file'
+        switch (event.upload.error.code) {
+          case 'too-many-files':
+            setUploadAlert(`You can upload at most ${ATTACHMENT_MAX_FILES} files at once.`)
+            break
+          case 'file-too-large':
+            setUploadAlert(`"${name}" exceeds the inline upload size limit (${Math.round(ATTACHMENT_FILE_MAX_BYTES / (1024 * 1024))} MB). Use the Attachments panel for files up to 500 MB.`)
+            break
+          default:
+            setUploadAlert(event.upload.error.message || `Could not upload "${name}".`)
+            break
+        }
       }
     })
 
@@ -737,7 +822,6 @@ export function FolioEditor({
       flushCommentSync()
       if (blurTimer) clearTimeout(blurTimer)
       el.removeEventListener('focusout', onFocusOut)
-      editor.view.dom.removeEventListener('click', onEditorClick)
       window.removeEventListener('scroll', onScrollOrResize, true)
       window.removeEventListener('resize', onScrollOrResize)
       if (!editor.isDestroyed) editor.flushChange()
@@ -780,8 +864,9 @@ export function FolioEditor({
       id: currentUser.id,
       name: currentUser.name,
       color: pickCollabColor(currentUser.username || currentUser.name),
+      avatar: currentUser.avatar,
     })
-  }, [currentUser.id, currentUser.name, currentUser.username])
+  }, [currentUser.id, currentUser.name, currentUser.username, currentUser.avatar])
 
   // Keep Markora's Comments panel persistently mounted inside the rail container (toggled via hidden)
   useEffect(() => {
@@ -1132,6 +1217,24 @@ export function FolioEditor({
       setFindOpen(true)
       requestAnimationFrame(() => findInputRef.current?.focus())
     },
+    insertAttachment({ url, name, kind }) {
+      const editor = editorRef.current
+      if (!editor || editor.isDestroyed || !canWrite) return
+      const safeName = name.replace(/[\\[\]]/g, ch => `\\${ch}`)
+      if (kind === 'image') {
+        editor.focus()
+        editor.commands.pasteMarkdown(`![${safeName}](${url})`)
+        return
+      }
+      const ext = attachmentsExtRef.current
+      if (ext) {
+        editor.focus()
+        const ok = editor.extensions.get(ext).commands.insertAttachment({ url, name })
+        if (ok) return
+      }
+      editor.focus()
+      editor.commands.pasteMarkdown(`[${safeName}](${url})`)
+    },
     flush() {
       if (editorRef.current && !editorRef.current.isDestroyed) {
         editorRef.current.flushChange()
@@ -1197,8 +1300,52 @@ export function FolioEditor({
     }
   }
 
+  const uploadSelectedFiles = (event: ChangeEvent<HTMLInputElement>, forcedKind: AttachmentKind) => {
+    const files = Array.from(event.target.files ?? [])
+    event.target.value = ''
+    if (files.length === 0 || !editorRef.current || editorRef.current.isDestroyed) return
+    for (const file of files) {
+      uploadKindByFileRef.current.set(file, forcedKind)
+    }
+    editorRef.current.focus()
+    void editorRef.current.assets.upload(files)
+  }
+
   return (
-    <div ref={frameRef} className="fl-studio__editor-frame">
+    <div ref={frameRef} className="fl-studio__editor-frame" data-editor-mode={mode}>
+      {canWrite && (
+        <>
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept={ATTACHMENT_IMAGE_ACCEPT}
+            multiple
+            tabIndex={-1}
+            aria-hidden="true"
+            className="fl-sr-only"
+            onChange={e => uploadSelectedFiles(e, 'image')}
+          />
+          <input
+            ref={videoInputRef}
+            type="file"
+            accept={ATTACHMENT_VIDEO_ACCEPT}
+            multiple
+            tabIndex={-1}
+            aria-hidden="true"
+            className="fl-sr-only"
+            onChange={e => uploadSelectedFiles(e, 'file')}
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            tabIndex={-1}
+            aria-hidden="true"
+            className="fl-sr-only"
+            onChange={e => uploadSelectedFiles(e, 'file')}
+          />
+        </>
+      )}
       {canWrite && !sourceMode && mode !== 'viewing' && (
         <div className="fl-editor-toolbar" role="toolbar" aria-label="Document formatting">
           <IconButton icon="undo" label="Undo" size="sm" disabled={!toolbar.canUndo} onClick={() => editorRef.current?.commands.undo()} />
@@ -1235,6 +1382,10 @@ export function FolioEditor({
               <button type="button" className="fl-editor-toolbar__btn" onClick={() => editorRef.current?.commands.deleteTable()}>Del Table</button>
             </>
           )}
+          <span className="fl-editor-toolbar__sep" />
+          <IconButton icon="image" label="Upload image" size="sm" onClick={() => imageInputRef.current?.click()} />
+          <IconButton icon="video" label="Upload video" size="sm" onClick={() => videoInputRef.current?.click()} />
+          <IconButton icon="paperclip" label="Attach file or HTML" size="sm" onClick={() => fileInputRef.current?.click()} />
           <span className="fl-editor-toolbar__sep" />
           <IconButton icon="search" label="Find in document (Ctrl/Cmd+F)" size="sm" aria-pressed={findOpen} onClick={() => (findOpen ? closeFindBar() : setFindOpen(true))} />
           {pluginToolbarActions.map(item => (
@@ -1314,18 +1465,36 @@ export function FolioEditor({
         </div>
       )}
 
-      {uploadNotice && (
-        <div className={cx('fl-upload-status', uploadNotice.state === 'failed' && 'fl-upload-status--failed')} role="status">
-          {uploadNotice.state === 'uploading' ? <span className="fl-spinner" aria-hidden="true" /> : <Icon name="alert" size={14} />}
-          <span>{uploadNotice.label}{uploadNotice.error ? ` (${uploadNotice.error})` : ''}</span>
-          {uploadNotice.state === 'failed' && (
+      {uploadAlert && (
+        <div className="fl-upload-status fl-upload-status--failed" role="alert">
+          <Icon name="alert" size={14} />
+          <span>{uploadAlert}</span>
+          <Button size="sm" variant="ghost" onClick={() => setUploadAlert(null)}>Dismiss</Button>
+        </div>
+      )}
+
+      {activeUploads.map(item => (
+        <div
+          key={item.id}
+          className={cx('fl-upload-status', item.status === 'failed' && 'fl-upload-status--failed')}
+          role={item.status === 'failed' ? 'alert' : 'status'}
+        >
+          {item.status === 'uploading' ? <span className="fl-spinner" aria-hidden="true" /> : <Icon name="alert" size={14} />}
+          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {item.status === 'uploading'
+              ? `Uploading ${item.file.name || 'file'}${typeof item.progress === 'number' ? ` (${Math.round(item.progress * 100)}%)` : '…'}`
+              : `Upload failed: ${item.file.name || 'file'}${item.error?.message ? ` — ${item.error.message}` : ''}`}
+          </span>
+          {item.status === 'uploading' ? (
+            <Button size="sm" variant="ghost" onClick={() => editorRef.current?.assets.cancel(item.id)}>Cancel</Button>
+          ) : (
             <>
-              <Button size="sm" onClick={() => editorRef.current?.assets.retry(uploadNotice.id)}>Retry</Button>
-              <Button size="sm" variant="ghost" onClick={() => { editorRef.current?.assets.cancel(uploadNotice.id); setUploadNotice(null) }}>Dismiss</Button>
+              <Button size="sm" onClick={() => editorRef.current?.assets.retry(item.id)}>Retry</Button>
+              <Button size="sm" variant="ghost" onClick={() => editorRef.current?.assets.cancel(item.id)}>Dismiss</Button>
             </>
           )}
         </div>
-      )}
+      ))}
 
       <div style={{ display: sourceMode ? 'none' : 'block' }}>
         <div ref={hostRef} className="fl-studio__editor-host" />
@@ -1403,6 +1572,12 @@ export function FolioEditor({
         canSuggest={canSuggest}
         canWrite={canWrite}
         onApply={applyInlineAi}
+      />
+
+      <ImageLightbox
+        images={lightbox.images}
+        index={lightbox.index}
+        onIndexChange={next => setLightbox(prev => ({ ...prev, index: next }))}
       />
     </div>
   )

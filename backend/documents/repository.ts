@@ -155,6 +155,7 @@ export function createDocumentRepository(
   db: Database,
   hooks: {
     attachmentsDir?: string
+    deleteAttachmentObject?: (storageKey: string) => Promise<void>
     onDocsChanged?: (event: DocumentChangeEvent) => void
     onDocEpochBumped?: (docId: string, epoch: number) => void
     onDocsEvicted?: (docIds: string[], reason: string) => void
@@ -799,7 +800,11 @@ export function createDocumentRepository(
         return filesRes.rows.map(r => r.storageKey)
       })
       hooks.onDocsEvicted?.([docId], 'Document permanently deleted')
-      if (hooks.attachmentsDir) {
+      if (hooks.deleteAttachmentObject) {
+        for (const key of storageKeys) {
+          await hooks.deleteAttachmentObject(key).catch(() => undefined)
+        }
+      } else if (hooks.attachmentsDir) {
         for (const key of storageKeys) {
           await unlink(join(hooks.attachmentsDir, key)).catch(() => undefined)
         }

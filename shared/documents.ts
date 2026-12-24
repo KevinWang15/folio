@@ -206,6 +206,7 @@ export const docContentPath = (id: string) => `${docPath(id)}/content`
 export const docVersionsPath = (id: string) => `${docPath(id)}/versions`
 export const docCommentsPath = (id: string) => `${docPath(id)}/comments`
 export const docSharesPath = (id: string) => `${docPath(id)}/shares`
+export const docAttachmentsPath = (id: string) => `${docPath(id)}/attachments`
 export const TEMPLATES_PATH = '/api/templates'
 export const FAVORITES_PATH = '/api/favorites'
 export const SHARES_RESOLVE_PATH = '/api/shares'

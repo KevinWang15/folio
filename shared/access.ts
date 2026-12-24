@@ -38,6 +38,7 @@ export interface GroupView {
   id: string
   name: string
   description: string
+  avatar?: string
   memberCount: number
   managerIds: string[]
   members?: GroupMemberView[]
@@ -115,6 +116,7 @@ export interface ExplainResponse {
 export const ORG_PATH = '/api/org'
 export const ROLES_PATH = '/api/access/roles'
 export const GROUPS_PATH = '/api/access/groups'
+export const groupAvatarPath = (id: string) => `${GROUPS_PATH}/${encodeURIComponent(id)}/avatar`
 export const BINDINGS_PATH = '/api/access/bindings'
 export const USERS_PATH = '/api/access/users'
 export const PEOPLE_PATH = '/api/access/people'

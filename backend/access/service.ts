@@ -51,6 +51,7 @@ export interface AccessHooks {
   onOrgChanged?: (event?: { deletedIds?: string[]; cascade?: boolean }) => void
   onAccessChanged?: (userId?: string) => void
   onDocsChanged?: (docIds: string[]) => void
+  deleteAttachmentObject?: (storageKey: string) => Promise<void>
 }
 
 export interface AccessService {
@@ -312,10 +313,11 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
       id: string
       name: string
       description: string
+      avatarId: string | null
       managerIds: string[]
       members: Array<{ id: string; name: string; username: string; avatarId: string | null }>
     }>(
-      `SELECT g.id, g.name, g.description,
+      `SELECT g.id, g.name, g.description, g.avatar_id AS "avatarId",
               COALESCE(
                 (SELECT json_agg(gm2.user_id) FROM group_managers gm2 WHERE gm2.group_id = g.id),
                 '[]'::json
@@ -348,6 +350,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         id: row.id,
         name: row.name,
         description: row.description,
+        ...(row.avatarId && { avatar: attachmentUrl(row.avatarId) }),
         memberCount: members.length,
         managerIds: [...managerSet],
         members,
@@ -770,13 +773,21 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     },
 
     async deleteGroup(actorId, id, auditActor) {
-      await withAccessLock(db, async client => {
+      const removedAvatarKey = await withAccessLock(db, async client => {
         const reader = await loadReader(client, actorId)
         authorize(reader, 'group.write')
-        const { rows: [existing] } = await client.query<{ name: string; bindingCount: string }>(
+        const { rows: [existing] } = await client.query<{
+          name: string
+          avatarId: string | null
+          avatarStorageKey: string | null
+          bindingCount: string
+        }>(
           `SELECT g.name,
+                  g.avatar_id AS "avatarId",
+                  a.storage_key AS "avatarStorageKey",
                   (SELECT count(*)::text FROM bindings b WHERE b.group_id = g.id) AS "bindingCount"
              FROM groups g
+             LEFT JOIN attachments a ON a.id = g.avatar_id
             WHERE g.id = $1`,
           [id],
         )
@@ -790,13 +801,20 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           if (isFkOrRestrictViolation(err)) throw new ApiProblem('groupInUse')
           throw err
         }
+        if (existing.avatarId) {
+          await client.query('DELETE FROM attachments WHERE id = $1', [existing.avatarId])
+        }
         await writeAudit(client, actorOf(actorId, auditActor), {
           action: 'rbac.group_delete',
           targetType: 'Group',
           targetId: id,
           before: { name: existing.name },
         })
+        return existing.avatarStorageKey
       }, auditActor)
+      if (removedAvatarKey) {
+        await hooks.deleteAttachmentObject?.(removedAvatarKey).catch(() => undefined)
+      }
     },
 
     async setGroupMember(actorId, groupId, userId, present, auditActor) {
@@ -1285,7 +1303,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     },
 
     async deleteUser(actorId, userId, auditActor) {
-      await withAccessLock(db, async client => {
+      const cascadedStorageKeys = await withAccessLock(db, async client => {
         const reader = await loadReader(client, actorId)
         authorize(reader, 'user.write')
         if (actorId === userId) {
@@ -1295,6 +1313,10 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         if (!existing) throw new ApiProblem('personNotFound')
         const targetPrincipal = await loadPrincipal(client, userId)
         if (isPrivilegedAccount(reader.tree, targetPrincipal)) assertAdminAuthority(reader)
+        const filesRes = await client.query<{ storageKey: string }>(
+          'SELECT storage_key AS "storageKey" FROM attachments WHERE owner_id = $1',
+          [userId],
+        )
         try {
           await client.query('DELETE FROM users WHERE id = $1', [userId])
         } catch (err: unknown) {
@@ -1309,7 +1331,11 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           targetId: userId,
           before: { username: existing.username, name: existing.name },
         })
+        return filesRes.rows.map(r => r.storageKey)
       }, auditActor)
+      for (const key of cascadedStorageKeys) {
+        await hooks.deleteAttachmentObject?.(key).catch(() => undefined)
+      }
       hooks.onAccessChanged?.(userId)
     },
 
@@ -1388,9 +1414,9 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           [pattern, prefixPattern, options.excludeGroupId ?? null, cleaned],
         ),
         options.excludeGroupId
-          ? Promise.resolve({ rows: [] as Array<{ id: string; name: string; description: string }> })
-          : db.query<{ id: string; name: string; description: string }>(
-              `SELECT id, name, description
+          ? Promise.resolve({ rows: [] as Array<{ id: string; name: string; description: string; avatarId: string | null }> })
+          : db.query<{ id: string; name: string; description: string; avatarId: string | null }>(
+              `SELECT id, name, description, avatar_id AS "avatarId"
                  FROM groups
                 WHERE lower(name) LIKE $1 ESCAPE '\\'
                 ORDER BY (lower(name) LIKE $2 ESCAPE '\\') DESC, name ASC
@@ -1413,6 +1439,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           name: g.name,
           handle: g.name,
           subtitle: g.description || 'Group',
+          ...(g.avatarId && { avatar: attachmentUrl(g.avatarId) }),
         })),
       ]
     },

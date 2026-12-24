@@ -18,19 +18,12 @@ export interface NotificationsResponse {
 
 export const NOTIFICATIONS_PATH = '/api/notifications'
 
-export type AttachmentKind = 'image' | 'video' | 'file' | 'avatar'
-
-export const ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024
-export const ATTACHMENT_IMAGE_MAX_BYTES = 10 * 1024 * 1024
-
-export interface UploadedAttachment {
-  id: string
-  kind: AttachmentKind
-  filename: string
-  mimeType: string
-  sizeBytes: number
-  url: string
-}
-
-export const ATTACHMENTS_PATH = '/api/attachments'
-export const attachmentUrl = (id: string) => `${ATTACHMENTS_PATH}/${encodeURIComponent(id)}`
+export {
+  ATTACHMENT_IMAGE_MAX_BYTES,
+  ATTACHMENT_MAX_BYTES,
+  ATTACHMENTS_PATH,
+  attachmentUrl,
+  type AttachmentKind,
+  type AttachmentMetadata,
+  type UploadedAttachment,
+} from './attachments.ts'
