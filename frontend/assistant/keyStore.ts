@@ -8,7 +8,7 @@ import {
 } from '#shared/ai.ts'
 import { api } from '../api.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { findModel, type KeyProblem } from './gateway.ts'
+import { findModel, type KeyProblem } from './probe.ts'
 
 export type KeyState =
   | { status: 'idle' }
@@ -77,10 +77,12 @@ function createKeyController(username: string): KeyController {
       key = res.key
     } catch (error) {
       if (runId !== generation) return state
+      syncToByok(null)
       return { status: 'failed', failure: { stage: 'load', error: error instanceof Error ? error : new Error(String(error)) } }
     }
     if (runId !== generation) return state
     if (!key) {
+      syncToByok(null)
       return { status: 'empty' }
     }
     if (key.model) {

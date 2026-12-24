@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import { PLUGIN_API_VERSION, PLUGIN_HOOK_NAMES } from '#shared/plugins.ts'
+import { withBase } from '../lib/base.ts'
+import { notify } from '../lib/notify.ts'
 import { hasScopedHook, renderScopedHook, usePluginHostSnapshot } from '../plugins/registry.ts'
 import {
   disableAllPlugins,
@@ -38,9 +39,9 @@ export function PluginsPage() {
     setInstalling(true)
     try {
       const res = await installAndActivatePluginZip(file)
-      toast.success(`${res.upgraded ? 'Updated' : 'Installed'} plugin "${res.record.manifest.name}"`)
+      notify.success(`${res.upgraded ? 'Updated' : 'Installed'} plugin "${res.record.manifest.name}"`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Plugin installation failed')
+      notify.error(err instanceof Error ? err.message : 'Plugin installation failed')
     } finally {
       setInstalling(false)
       if (fileRef.current) fileRef.current.value = ''
@@ -54,7 +55,7 @@ export function PluginsPage() {
     const [moved] = next.splice(index, 1)
     next.splice(target, 0, moved!)
     await reorderActivePlugins(next.map(e => e.id))
-    toast.success('Plugin load order updated')
+    notify.success('Plugin load order updated')
   }
 
   return (
@@ -74,7 +75,7 @@ export function PluginsPage() {
                 })
                 if (!ok) return
                 await disableAllPlugins()
-                toast.success('All plugins disabled')
+                notify.success('All plugins disabled')
               }}
             >
               Disable All
@@ -86,7 +87,7 @@ export function PluginsPage() {
         </div>
       }
     >
-      <div className="fl-page">
+      <div className="fl-page" data-plugins-page="true">
         <div className="fl-page__inner" style={{ maxWidth: 920 }}>
           <div>
             <h1>Client-Side Plugin Runtime (API v{PLUGIN_API_VERSION})</h1>
@@ -103,7 +104,7 @@ export function PluginsPage() {
             <Alert tone="warning">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
                 <span><strong>Safe Mode Active:</strong> All plugins are paused for this session.</span>
-                <Button size="sm" onClick={() => { window.location.href = '/plugins' }}>Exit Safe Mode</Button>
+                <Button size="sm" onClick={() => { window.location.href = withBase('/plugins') }}>Exit Safe Mode</Button>
               </div>
             </Alert>
           )}
@@ -195,7 +196,7 @@ export function PluginsPage() {
                             })
                             if (!ok) return
                             await uninstallPlugin(entry.id)
-                            toast.success(`Uninstalled ${entry.manifest.name}`)
+                            notify.success(`Uninstalled ${entry.manifest.name}`)
                           }}
                         >
                           Uninstall

@@ -30,6 +30,8 @@ export function AuditPage() {
   const [entries, setEntries] = useState<AuditEntryView[]>([])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [actionFilter, setActionFilter] = useState('')
+  const [targetTypeFilter, setTargetTypeFilter] = useState('')
+  const [targetIdFilter, setTargetIdFilter] = useState('')
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -56,6 +58,8 @@ export function AuditPage() {
     try {
       const qs = new URLSearchParams({ limit: '50' })
       if (actionFilter) qs.set('action', actionFilter)
+      if (targetTypeFilter) qs.set('targetType', targetTypeFilter)
+      if (targetIdFilter.trim()) qs.set('targetId', targetIdFilter.trim())
       if (cursor) qs.set('cursor', cursor)
       const res = await api<AuditLogResponse>(`${AUDIT_PATH}?${qs.toString()}`, { signal: abort.signal })
       if (abort.signal.aborted) return
@@ -71,7 +75,7 @@ export function AuditPage() {
         setLoadingMore(false)
       }
     }
-  }, [canReadAudit, actionFilter])
+  }, [canReadAudit, actionFilter, targetTypeFilter, targetIdFilter])
 
   useEffect(() => {
     let active = true
@@ -100,17 +104,45 @@ export function AuditPage() {
                 Append-only record of authentication, impersonation, RBAC mutations, token lifecycle, share links, and destructive document actions.
               </p>
             </div>
-            <select
-              aria-label="Filter by event category"
-              className="fl-select"
-              style={{ width: 250 }}
-              value={actionFilter}
-              onChange={e => setActionFilter(e.target.value)}
-            >
-              {ACTION_FILTERS.map(f => (
-                <option key={f.value} value={f.value}>{f.label}</option>
-              ))}
-            </select>
+            <div className="fl-row" style={{ flexWrap: 'wrap' }}>
+              <select
+                aria-label="Filter by event category"
+                className="fl-select"
+                style={{ width: 220 }}
+                value={actionFilter}
+                onChange={e => setActionFilter(e.target.value)}
+              >
+                {ACTION_FILTERS.map(f => (
+                  <option key={f.value} value={f.value}>{f.label}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Filter by target type"
+                className="fl-select"
+                style={{ width: 155 }}
+                value={targetTypeFilter}
+                onChange={e => setTargetTypeFilter(e.target.value)}
+              >
+                <option value="">All target types</option>
+                <option value="User">User</option>
+                <option value="Document">Document</option>
+                <option value="Space">Space</option>
+                <option value="Binding">Binding</option>
+                <option value="Role">Role</option>
+                <option value="Group">Group</option>
+                <option value="OrgNode">OrgNode</option>
+                <option value="ShareLink">ShareLink</option>
+                <option value="PersonalAccessToken">Token</option>
+              </select>
+              <input
+                aria-label="Filter by target ID"
+                className="fl-input"
+                style={{ width: 190 }}
+                placeholder="Target ID…"
+                value={targetIdFilter}
+                onChange={e => setTargetIdFilter(e.target.value)}
+              />
+            </div>
           </div>
 
           {!canReadAudit ? (

@@ -19,7 +19,9 @@ async function resolveConnection(session: Session, signal?: AbortSignal): Promis
   const matchSaved = () => {
     const saved = loadSavedConnection(username)
     if (!saved) return null
-    const provider = providers.find(p => p.id === saved.providerId) ?? providers.at(-1)
+    const provider = providers.find(p => p.id === saved.providerId)
+      ?? providers.find(p => p.id === 'compatible')
+      ?? providers[0]
     if (!provider || !saved.values.model) return null
     return { provider, values: saved.values }
   }

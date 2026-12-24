@@ -3,7 +3,7 @@ import { useAskAI, type ProviderValues } from '@kevinwang15/byok-ai'
 import { useSession } from '../session/SessionProvider.tsx'
 import { Button, Icon, IconButton } from '../ui/index.ts'
 import { useAssistant } from './config.ts'
-import { endpointOf, findModel, formatKeyProblem, type AssistantProvider } from './gateway.ts'
+import { endpointOf, findModel, formatKeyProblem, listedModels, type AssistantProvider } from './gateway.ts'
 import { useAiKeyStore } from './keyStore.ts'
 
 /**
@@ -28,6 +28,8 @@ export function Setup() {
   })
   const [revealed, setRevealed] = useState<Record<string, boolean>>({})
   const [checking, setChecking] = useState(false)
+  const [discovering, setDiscovering] = useState(false)
+  const [discoveredModels, setDiscoveredModels] = useState<string[]>([])
   const [error, setError] = useState<{ message: string; detail?: string } | null>(null)
   const probeAbort = useRef<AbortController | null>(null)
   const id = useId()
@@ -43,7 +45,24 @@ export function Setup() {
         : { ...provider?.defaultValues },
     )
     setRevealed({})
+    setDiscoveredModels([])
     setError(null)
+  }
+
+  const discover = async () => {
+    if (!selected?.supportsOpenAiProbe) return
+    const baseUrl = selected.baseUrlOf(values)
+    if (!baseUrl) return
+    setDiscovering(true)
+    try {
+      const models = await listedModels(baseUrl, (values.apiKey ?? '').trim(), AbortSignal.timeout(8_000))
+      setDiscoveredModels(models.slice(0, 40))
+      if (models.length > 0 && !(values.model ?? '').trim()) {
+        setValues(prev => ({ ...prev, model: models[0]! }))
+      }
+    } finally {
+      setDiscovering(false)
+    }
   }
 
   const destination = selected?.destination(values)
@@ -61,7 +80,7 @@ export function Setup() {
     const apiKey = (values.apiKey ?? '').trim()
     let resolvedModel = (values.model ?? '').trim()
 
-    if (!skipProbe || !resolvedModel) {
+    if (selected.supportsOpenAiProbe && (!skipProbe || !resolvedModel)) {
       probeAbort.current?.abort()
       const abort = new AbortController()
       probeAbort.current = abort
@@ -79,6 +98,9 @@ export function Setup() {
       } finally {
         setChecking(false)
       }
+    } else if (!resolvedModel) {
+      setError({ message: 'Enter a model ID.' })
+      return
     }
 
     const finalValues: ProviderValues = { ...values, baseURL: baseUrl, apiKey, model: resolvedModel }
@@ -116,6 +138,22 @@ export function Setup() {
         <p className="fl-muted fl-small">Loading your saved AI connection…</p>
       )}
 
+      {keyState.status === 'failed' && !connection && (
+        <div className="fl-ai-error" role="alert">
+          <div className="fl-between">
+            <span>
+              {keyState.failure.stage === 'load'
+                ? `Could not load your saved AI key: ${keyState.failure.error.message}`
+                : formatKeyProblem(
+                    keyState.failure.problem,
+                    endpointOf(keyState.failure.key.baseUrl)?.host ?? keyState.failure.key.baseUrl,
+                  )}
+            </span>
+            <Button size="sm" onClick={() => controller.retry(canPersistKey)}>Retry</Button>
+          </div>
+        </div>
+      )}
+
       {selected ? (
         <form
           onSubmit={event => {
@@ -129,6 +167,8 @@ export function Setup() {
             {selected.fields?.map(field => {
               const inputId = `${id}-${field.name}`
               const secret = field.type === 'password'
+              const isModelField = field.name === 'model' && selected.supportsOpenAiProbe
+              const listId = isModelField ? `${id}-models` : undefined
               return (
                 <div key={field.name} className="fl-field">
                   <label htmlFor={inputId} className="fl-field__label">
@@ -141,12 +181,24 @@ export function Setup() {
                       className="fl-ai-input__bare"
                       autoComplete="off"
                       spellCheck={false}
+                      list={listId}
                       required={field.required}
                       placeholder={field.placeholder}
                       type={secret && revealed[field.name] ? 'text' : field.type ?? 'text'}
                       value={values[field.name] ?? ''}
                       onChange={e => setValues({ ...values, [field.name]: e.target.value })}
                     />
+                    {isModelField && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        busy={discovering}
+                        onClick={() => void discover()}
+                        title="Query /models on this endpoint"
+                      >
+                        List
+                      </Button>
+                    )}
                     {secret && (
                       <IconButton
                         icon={revealed[field.name] ? 'eyeOff' : 'eye'}
@@ -157,6 +209,11 @@ export function Setup() {
                       />
                     )}
                   </span>
+                  {listId && discoveredModels.length > 0 && (
+                    <datalist id={listId}>
+                      {discoveredModels.map(m => <option key={m} value={m} />)}
+                    </datalist>
+                  )}
                 </div>
               )
             })}

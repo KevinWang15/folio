@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { toast } from 'sonner'
+import { notify } from '../lib/notify.ts'
 import { BINDINGS_PATH, PEOPLE_PATH, ROLES_PATH, type BindingView, type PersonLookupItem, type RoleView } from '#shared/access.ts'
 import { docSharesPath, type CreatedShareLinkResponse, type ShareLinkRole, type ShareLinkScope, type ShareLinkView } from '#shared/documents.ts'
 import { api, ApiError } from '../api.ts'
@@ -104,7 +104,7 @@ export function ShareModal({
           scope: { kind: 'document', documentId },
         },
       })
-      toast.success(`Granted access to ${selectedPerson.name}`)
+      notify.success(`Granted access to ${selectedPerson.name}`)
       setSelectedPerson(null)
       setPeopleQuery('')
       await loadData()
@@ -136,7 +136,7 @@ export function ShareModal({
       })
       setJustCreated(res)
       setNewPassword('')
-      toast.success('Share link created')
+      notify.success('Share link created')
       await loadData()
     } catch (err) {
       setModalError(err instanceof ApiError ? err.message : 'Failed to create share link.')
@@ -252,7 +252,7 @@ export function ShareModal({
                               if (!ok) return
                               try {
                                 await api(`${BINDINGS_PATH}/${b.id}`, { method: 'DELETE' })
-                                toast.success('Binding removed')
+                                notify.success('Binding removed')
                                 await loadData()
                               } catch (err) {
                                 setModalError(err instanceof ApiError ? err.message : 'Failed to remove binding.')
@@ -368,7 +368,7 @@ export function ShareModal({
                               if (!ok) return
                               try {
                                 await api(`${docSharesPath(documentId)}/${link.id}`, { method: 'DELETE' })
-                                toast.success('Share link revoked')
+                                notify.success('Share link revoked')
                                 await loadData()
                               } catch (err) {
                                 setModalError(err instanceof ApiError ? err.message : 'Failed to revoke share link.')

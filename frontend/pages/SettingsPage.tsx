@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { toast } from 'sonner'
 import { CHANGE_PASSWORD_PATH, PASSWORD_LOGIN_LIMITS } from '#shared/session.ts'
 import {
   TOKEN_RESOURCES,
@@ -13,6 +12,8 @@ import {
 import { api, ApiError } from '../api.ts'
 import { useAskHost } from '../assistant/askHost.ts'
 import { useAiKeyStore } from '../assistant/keyStore.ts'
+import { withBase } from '../lib/base.ts'
+import { notify } from '../lib/notify.ts'
 import { ACCENTS, switchAccent, switchTheme, useAccent, useTheme } from '../lib/theme.ts'
 import { formatDateTime, formatRelativeTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
@@ -52,6 +53,9 @@ export function SettingsPage() {
   const [editTokenDesc, setEditTokenDesc] = useState('')
   const [editTokenPerms, setEditTokenPerms] = useState<TokenPermissions>({})
   const [editTokenError, setEditTokenError] = useState<string | null>(null)
+  const [editorWidth, setEditorWidth] = useState<'normal' | 'wide'>(() => {
+    try { return localStorage.getItem('folio.editorWidth') === 'wide' ? 'wide' : 'normal' } catch { return 'normal' }
+  })
 
   useEffect(() => {
     document.title = 'Settings — Folio'
@@ -100,7 +104,7 @@ export function SettingsPage() {
       setCurrentPassword('')
       setNewPassword('')
       setConfirmPassword('')
-      toast.success('Password updated')
+      notify.success('Password updated')
     } catch (err) {
       setPwError(err instanceof ApiError ? err.message : 'Failed to update password.')
     } finally {
@@ -128,7 +132,7 @@ export function SettingsPage() {
       setCreatedSecret(res.secret)
       setTokenName('')
       setTokenDesc('')
-      toast.success('Personal access token created')
+      notify.success('Personal access token created')
       await loadTokens()
     } catch (err) {
       setTokenError(err instanceof ApiError ? err.message : 'Failed to create token.')
@@ -152,7 +156,7 @@ export function SettingsPage() {
         },
       })
       setEditingToken(null)
-      toast.success('Token updated')
+      notify.success('Token updated')
       await loadTokens()
     } catch (err) {
       setEditTokenError(err instanceof ApiError ? err.message : 'Could not update token.')
@@ -196,6 +200,25 @@ export function SettingsPage() {
                   }}
                 />
               ))}
+            </div>
+            <div>
+              <div className="fl-field__label" style={{ marginBottom: 6 }}>Default Document Canvas Width</div>
+              <div className="fl-row">
+                {(['normal', 'wide'] as const).map(w => (
+                  <Button
+                    key={w}
+                    size="sm"
+                    variant={editorWidth === w ? 'primary' : 'default'}
+                    onClick={() => {
+                      setEditorWidth(w)
+                      try { localStorage.setItem('folio.editorWidth', w) } catch { /* ignore */ }
+                      void api('/api/settings', { method: 'PATCH', body: { editorWidth: w } }).catch(() => undefined)
+                    }}
+                  >
+                    {w === 'normal' ? 'Standard (reading)' : 'Wide (tables & specs)'}
+                  </Button>
+                ))}
+              </div>
             </div>
           </section>
 
@@ -247,7 +270,7 @@ export function SettingsPage() {
                       })
                       if (!ok) return
                       await aiKeyController.remove()
-                      toast.success('AI provider disconnected')
+                      notify.success('AI provider disconnected')
                     }}
                   >
                     Disconnect
@@ -313,7 +336,7 @@ export function SettingsPage() {
               <div>
                 <h2>Personal Access Tokens &amp; MCP Server</h2>
                 <p className="fl-muted fl-small">
-                  Generate scoped <code>flpat_</code> tokens for REST automation or connecting AI coding agents to Folio&apos;s MCP endpoint at <code>{window.location.origin}/mcp</code>.
+                  Generate scoped <code>flpat_</code> tokens for REST automation or connecting AI coding agents to Folio&apos;s MCP endpoint at <code>{`${window.location.origin}${withBase('/mcp')}`}</code>.
                 </p>
               </div>
 
@@ -394,6 +417,44 @@ export function SettingsPage() {
                 </Alert>
               )}
 
+              <details className="fl-card" style={{ padding: '10px 12px', background: 'var(--fl-bg-subtle)' }}>
+                <summary className="fl-small" style={{ cursor: 'pointer', fontWeight: 600 }}>
+                  Connect MCP Client (Claude Code, Codex, Cursor)
+                </summary>
+                {(() => {
+                  const mcpUrl = `${window.location.origin}${withBase('/mcp')}`
+                  const tok = createdSecret ?? '<YOUR_FOLIO_PAT>'
+                  const cliCmd = `claude mcp add --transport http folio ${mcpUrl} --header "Authorization: Bearer ${tok}"`
+                  const jsonSnippet = JSON.stringify({
+                    mcpServers: {
+                      folio: {
+                        type: 'http',
+                        url: mcpUrl,
+                        headers: { Authorization: `Bearer ${tok}` },
+                      },
+                    },
+                  }, null, 2)
+                  return (
+                    <div className="fl-stack" style={{ marginTop: 10, gap: 10 }}>
+                      <div>
+                        <div className="fl-between" style={{ marginBottom: 4 }}>
+                          <span className="fl-faint fl-small">CLI command</span>
+                          <CopyButton value={cliCmd} label="Copy CLI" />
+                        </div>
+                        <pre className="fl-md__pre"><code>{cliCmd}</code></pre>
+                      </div>
+                      <div>
+                        <div className="fl-between" style={{ marginBottom: 4 }}>
+                          <span className="fl-faint fl-small">mcpServers JSON</span>
+                          <CopyButton value={jsonSnippet} label="Copy JSON" />
+                        </div>
+                        <pre className="fl-md__pre"><code>{jsonSnippet}</code></pre>
+                      </div>
+                    </div>
+                  )
+                })()}
+              </details>
+
               <div className="fl-table-wrap">
                 <table className="fl-table">
                   <thead>
@@ -455,10 +516,10 @@ export function SettingsPage() {
                                     try {
                                       const res = await api<CreatedTokenResponse>(tokenRegeneratePath(tok.id), { method: 'POST' })
                                       setCreatedSecret(res.secret)
-                                      toast.success('Token regenerated')
+                                      notify.success('Token regenerated')
                                       await loadTokens()
                                     } catch (err) {
-                                      toast.error(err instanceof Error ? err.message : 'Could not regenerate token')
+                                      notify.error(err instanceof Error ? err.message : 'Could not regenerate token')
                                     }
                                   }}
                                 >
@@ -477,10 +538,10 @@ export function SettingsPage() {
                                     if (!ok) return
                                     try {
                                       await api(tokenPath(tok.id), { method: 'DELETE' })
-                                      toast.success('Token revoked')
+                                      notify.success('Token revoked')
                                       await loadTokens()
                                     } catch (err) {
-                                      toast.error(err instanceof Error ? err.message : 'Revoke failed')
+                                      notify.error(err instanceof Error ? err.message : 'Revoke failed')
                                     }
                                   }}
                                 >

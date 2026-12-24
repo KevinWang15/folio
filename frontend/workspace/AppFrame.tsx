@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { toast } from 'sonner'
 import { docPath, type DocumentTreeNode } from '#shared/documents.ts'
 import { NOTIFICATIONS_PATH } from '#shared/notifications.ts'
 import { api } from '../api.ts'
 import { useAskHost } from '../assistant/askHost.ts'
+import { withBase } from '../lib/base.ts'
+import { notify } from '../lib/notify.ts'
 import { ACCENTS, switchAccent, switchTheme, useAccent, useTheme } from '../lib/theme.ts'
 import { cx, formatRelativeTime } from '../lib/utils.ts'
 import { renderHook, useHookValue } from '../plugins/registry.ts'
@@ -12,15 +13,19 @@ import type { RenderItem, SidebarNavItem } from '../plugins/types.ts'
 import { GlobalSearchDialog } from '../search/GlobalSearchDialog.tsx'
 import { ImpersonationBanner } from '../session/ImpersonationBanner.tsx'
 import { useSession } from '../session/SessionProvider.tsx'
+import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
 import { Avatar, Badge, Button, confirm, EmptyState, FloatingMenu, FolioMark, Icon, IconButton, Modal, type MenuEntry } from '../ui/index.ts'
 import { useWorkspace } from './WorkspaceProvider.tsx'
 
 const IS_APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
 const SEARCH_KBD = IS_APPLE ? '⌘K' : 'Ctrl K'
+const ASK_KBD = IS_APPLE ? '⌘⇧A' : 'Ctrl+Shift+A'
+const FIND_KBD = IS_APPLE ? '⌘F' : 'Ctrl+F'
 
 function readStoredCollapsed(): boolean {
   try {
-    return localStorage.getItem('folio.sidebar') === '1'
+    const val = localStorage.getItem('folio.sidebar')
+    return val === '1' || val === 'collapsed'
   } catch {
     return false
   }
@@ -171,11 +176,28 @@ export function AppFrame({
   const [menuState, setMenuState] = useState<{ anchor: { x: number; y: number; element?: Element | null }; node: DocumentTreeNode } | null>(null)
   const [notifOpen, setNotifOpen] = useState(false)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
-  const dragCleanupRef = useRef<(() => void) | null>(null)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const treeRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => () => {
-    dragCleanupRef.current?.()
-    dragCleanupRef.current = null
+  useEffect(() => {
+    const onHydrated = () => setCollapsed(readStoredCollapsed())
+    window.addEventListener('folio:settings-hydrated', onHydrated)
+    return () => window.removeEventListener('folio:settings-hydrated', onHydrated)
+  }, [])
+
+  // Global `?` shortcut for Keyboard Shortcuts cheatsheet (when not editing text).
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== '?' || e.metaKey || e.ctrlKey || e.altKey) return
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+        return
+      }
+      e.preventDefault()
+      setShortcutsOpen(v => !v)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
   }, [])
 
   // Auto-expand the containing space & ancestor nodes for the active document.
@@ -208,27 +230,90 @@ export function AppFrame({
   const toggleCollapsed = () => {
     setCollapsed(prev => {
       const next = !prev
-      try { localStorage.setItem('folio.sidebar', next ? '1' : '0') } catch { /* ignore */ }
+      try { localStorage.setItem('folio.sidebar', next ? 'collapsed' : 'open') } catch { /* ignore */ }
+      if (session?.user) {
+        void api('/api/settings', { method: 'PATCH', body: { sidebarCollapsed: next } }).catch(() => undefined)
+      }
       return next
     })
   }
 
-  const startResize = (e: MouseEvent) => {
+  const onResizePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.preventDefault()
-    dragCleanupRef.current?.()
+    e.currentTarget.setPointerCapture(e.pointerId)
     setDragging(true)
-    const onMove = (ev: globalThis.MouseEvent) => {
-      setSidebarWidth(ev.clientX)
-    }
-    const cleanup = () => {
+  }
+
+  const onResizePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragging) return
+    setSidebarWidth(e.clientX)
+  }
+
+  const onResizePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (dragging) {
       setDragging(false)
-      window.removeEventListener('mousemove', onMove)
-      window.removeEventListener('mouseup', cleanup)
-      dragCleanupRef.current = null
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId)
+      }
     }
-    dragCleanupRef.current = cleanup
-    window.addEventListener('mousemove', onMove)
-    window.addEventListener('mouseup', cleanup)
+  }
+
+  const onResizeKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? 32 : 12
+    if (e.key === 'ArrowLeft') { e.preventDefault(); setSidebarWidth(sidebarWidth - step) }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); setSidebarWidth(sidebarWidth + step) }
+    else if (e.key === 'Home') { e.preventDefault(); setSidebarWidth(200) }
+    else if (e.key === 'End') { e.preventDefault(); setSidebarWidth(420) }
+    else if (e.key === 'Enter') { e.preventDefault(); toggleCollapsed() }
+  }
+
+  // WAI-ARIA TreeView keyboard navigation (ArrowUp/Down/Left/Right/Home/End) on Knowledge Spaces tree.
+  const onTreeKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const root = treeRef.current
+    if (!root) return
+    const target = e.target as HTMLElement | null
+    if (!target) return
+    const links = Array.from(root.querySelectorAll<HTMLAnchorElement>('a.fl-tree__label'))
+    const currentItem = target.closest<HTMLElement>('[role="treeitem"]')
+    const currentLink = currentItem?.querySelector<HTMLAnchorElement>(':scope > .fl-tree__row > a.fl-tree__label') ?? null
+    const idx = currentLink ? links.indexOf(currentLink) : -1
+    if (idx < 0) return
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      links[Math.min(links.length - 1, idx + 1)]?.focus()
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      links[Math.max(0, idx - 1)]?.focus()
+    } else if (e.key === 'Home') {
+      e.preventDefault()
+      links[0]?.focus()
+    } else if (e.key === 'End') {
+      e.preventDefault()
+      links[links.length - 1]?.focus()
+    } else if (e.key === 'ArrowRight' && currentItem) {
+      const expandedState = currentItem.getAttribute('aria-expanded')
+      if (expandedState === 'false') {
+        e.preventDefault()
+        currentItem.querySelector<HTMLButtonElement>(':scope > .fl-tree__row > .fl-tree__caret')?.click()
+      } else if (expandedState === 'true') {
+        e.preventDefault()
+        links[Math.min(links.length - 1, idx + 1)]?.focus()
+      }
+    } else if (e.key === 'ArrowLeft' && currentItem) {
+      const expandedState = currentItem.getAttribute('aria-expanded')
+      if (expandedState === 'true') {
+        e.preventDefault()
+        currentItem.querySelector<HTMLButtonElement>(':scope > .fl-tree__row > .fl-tree__caret')?.click()
+      } else {
+        const parentItem = currentItem.parentElement?.closest<HTMLElement>('[role="treeitem"]')
+        const parentLink = parentItem?.querySelector<HTMLAnchorElement>(':scope > .fl-tree__row > a.fl-tree__label')
+        if (parentLink) {
+          e.preventDefault()
+          parentLink.focus()
+        }
+      }
+    }
   }
 
   const isSpaceOpen = useCallback(
@@ -253,9 +338,9 @@ export function AppFrame({
       if (parentId) setExpandedDocs(prev => new Set(prev).add(parentId))
       setSpaceOpenOverrides(prev => ({ ...prev, [spaceId]: true }))
       navigate(`/docs/${doc.id}`)
-      toast.success('Created new document')
+      notify.success('Created new document')
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not create document')
+      notify.error(err instanceof Error ? err.message : 'Could not create document')
     }
   }
 
@@ -278,9 +363,9 @@ export function AppFrame({
               const copy = await api<{ id: string }>(`${docPath(menuState.node.id)}/duplicate`, { method: 'POST' })
               await loadTree(menuState.node.spaceId)
               navigate(`/docs/${copy.id}`)
-              toast.success('Document duplicated')
+              notify.success('Document duplicated')
             } catch (err) {
-              toast.error(err instanceof Error ? err.message : 'Failed to duplicate')
+              notify.error(err instanceof Error ? err.message : 'Failed to duplicate')
             }
           },
         },
@@ -290,7 +375,7 @@ export function AppFrame({
           label: 'Export Markdown (.md)',
           icon: 'download',
           onSelect: () => {
-            window.open(`${docPath(menuState.node.id)}/export?format=md`, '_blank', 'noopener,noreferrer')
+            window.open(withBase(`${docPath(menuState.node.id)}/export?format=md`), '_blank', 'noopener,noreferrer')
           },
         },
         { kind: 'sep', id: 'sep1' },
@@ -312,10 +397,10 @@ export function AppFrame({
             try {
               await api(docPath(target.id), { method: 'DELETE' })
               await loadTree(target.spaceId)
-              toast.success('Moved to Trash')
+              notify.success('Moved to Trash')
               if (activeDocId === target.id) navigate('/')
             } catch (err) {
-              toast.error(err instanceof Error ? err.message : 'Failed to delete')
+              notify.error(err instanceof Error ? err.message : 'Failed to delete')
             }
           },
         },
@@ -404,7 +489,13 @@ export function AppFrame({
             <div className="fl-sidebar__group-title">
               <span>Knowledge Spaces</span>
             </div>
-            <div role="tree" aria-label="Knowledge Spaces" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div
+              ref={treeRef}
+              role="tree"
+              aria-label="Knowledge Spaces"
+              onKeyDown={onTreeKeyDown}
+              style={{ display: 'flex', flexDirection: 'column', gap: 4 }}
+            >
               {spaces.map(sp => {
                 const open = isSpaceOpen(sp.id, sp.kind)
                 const nodes = treesBySpace[sp.id] ?? []
@@ -534,7 +625,11 @@ export function AppFrame({
       </div>
       <div className="fl-topbar__right">
         {topbarRight}
-        {extraTopbarActions.map(item => <div key={item.id}>{item.render()}</div>)}
+        {extraTopbarActions.map(item => (
+          <ErrorBoundary key={item.id} label={`plugin-topbar:${item.id}`} fallback={() => null}>
+            <div>{item.render()}</div>
+          </ErrorBoundary>
+        ))}
         {showAskFloatingButton && (
           <Button
             ref={el => askHost.setLauncherElement(el)}
@@ -598,10 +693,19 @@ export function AppFrame({
         {!collapsed && (
           <div
             role="separator"
+            tabIndex={0}
             aria-orientation="vertical"
             aria-label="Resize sidebar"
+            aria-valuenow={sidebarWidth}
+            aria-valuemin={200}
+            aria-valuemax={420}
             className={cx('fl-resize-handle', dragging && 'is-dragging')}
-            onMouseDown={startResize}
+            onPointerDown={onResizePointerDown}
+            onPointerMove={onResizePointerMove}
+            onPointerUp={onResizePointerUp}
+            onPointerCancel={onResizePointerUp}
+            onKeyDown={onResizeKeyDown}
+            onDoubleClick={() => setSidebarWidth(264)}
           />
         )}
 
@@ -637,7 +741,7 @@ export function AppFrame({
                   await api(`${NOTIFICATIONS_PATH}/read-all`, { method: 'POST' })
                   await refreshNotifications()
                 } catch (err) {
-                  toast.error(err instanceof Error ? err.message : 'Failed to mark notifications read.')
+                  notify.error(err instanceof Error ? err.message : 'Failed to mark notifications read.')
                 }
               }}
             >
@@ -654,11 +758,16 @@ export function AppFrame({
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {notifications.notifications.map(n => (
-              <div
+              <button
                 key={n.id}
+                type="button"
                 className="fl-card"
                 style={{
                   padding: 12,
+                  width: '100%',
+                  textAlign: 'left',
+                  font: 'inherit',
+                  color: 'inherit',
                   cursor: n.documentId ? 'pointer' : 'default',
                   borderColor: n.readAt ? 'var(--fl-border)' : 'var(--fl-accent)',
                 }}
@@ -678,7 +787,7 @@ export function AppFrame({
                   <span className="fl-faint">{formatRelativeTime(n.createdAt)}</span>
                 </div>
                 <p style={{ marginTop: 6, fontSize: '0.86rem' }}>{n.message}</p>
-              </div>
+              </button>
             ))}
           </div>
         )}
@@ -730,7 +839,29 @@ export function AppFrame({
         </div>
       </Modal>
 
-      {pluginOverlays.map(item => <div key={item.id}>{item.render()}</div>)}
+      <Modal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} title="Keyboard Shortcuts">
+        <div className="fl-stack" style={{ gap: 8 }}>
+          {[
+            [SEARCH_KBD, 'Open global hybrid & semantic search'],
+            [ASK_KBD, 'Toggle floating Ask AI assistant'],
+            [FIND_KBD, 'Find & replace in active document'],
+            ['/', 'Open Markdown slash command menu'],
+            ['/ai', 'Open Inline AI Writing Copilot'],
+            ['?', 'Toggle this shortcuts reference'],
+          ].map(([keys, desc]) => (
+            <div key={keys} className="fl-between" style={{ padding: '4px 0', borderBottom: '1px solid var(--fl-border)' }}>
+              <span className="fl-small">{desc}</span>
+              <kbd className="fl-kbd">{keys}</kbd>
+            </div>
+          ))}
+        </div>
+      </Modal>
+
+      {pluginOverlays.map(item => (
+        <ErrorBoundary key={item.id} label={`plugin-overlay:${item.id}`} fallback={() => null}>
+          <div>{item.render()}</div>
+        </ErrorBoundary>
+      ))}
     </div>
   )
 

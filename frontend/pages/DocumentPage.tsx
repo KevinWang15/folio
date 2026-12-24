@@ -1,23 +1,44 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import type { CollabPeer } from 'markora/collab'
 import type { OverlappingHighlightPolicy } from 'markora/comments'
-import { toast } from 'sonner'
 import { docContentPath, docPath, FAVORITES_PATH, type DocumentDetail } from '#shared/documents.ts'
 import { api, ApiError, rawFetch } from '../api.ts'
+import { notify } from '../lib/notify.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
+import { pagePartsContext } from '../lib/pageParts.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
 import { useHookValue } from '../plugins/registry.ts'
 import type { RenderItem } from '../plugins/types.ts'
 import { useSession } from '../session/SessionProvider.tsx'
+import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
 import { AvatarGroup, Badge, Button, confirm, FloatingMenu, Icon, IconButton, Segmented, SyncBadge, type MenuEntry } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
-import { FolioEditor, OutlineList, type EditorMode, type FolioEditorHandle, type OutlineHeading } from '../editor/FolioEditor.tsx'
+import { FolioEditor, OutlineList, type CollabWsStatus, type EditorMode, type FolioEditorHandle, type OutlineHeading } from '../editor/FolioEditor.tsx'
 import { ShareModal } from '../editor/ShareModal.tsx'
 import { VersionHistoryDrawer } from '../editor/VersionHistoryDrawer.tsx'
 
 type RightRail = null | 'outline' | 'comments' | 'suggestions'
+
+function countMarkdownWords(markdown: string): number {
+  const cjk = (markdown.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) ?? []).length
+  const latin = markdown
+    .replace(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g, ' ')
+    .replace(/[#*_`~[\]()>!|-]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length
+  return cjk + latin
+}
+
+function readStoredWideCanvas(): boolean {
+  try {
+    return localStorage.getItem('folio.editorWidth') === 'wide'
+  } catch {
+    return false
+  }
+}
 
 export function DocumentPage({
   forcedDocId,
@@ -46,7 +67,11 @@ export function DocumentPage({
   const [syncState, setSyncState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [mode, setMode] = useState<EditorMode>('editing')
   const [sourceMode, setSourceMode] = useState(false)
-  const [wideCanvas, setWideCanvas] = useState(false)
+  const [wideCanvas, setWideCanvas] = useState(readStoredWideCanvas)
+  const [wsStatus, setWsStatus] = useState<CollabWsStatus>('connecting')
+  const [activeHeadingPos, setActiveHeadingPos] = useState<number | null>(null)
+  const canvasScrollRef = useRef<HTMLDivElement>(null)
+  const titleInputRef = useRef<HTMLTextAreaElement>(null)
   const [rail, setRail] = useState<RightRail>(() =>
     targetCommentId ? 'comments' : (typeof window !== 'undefined' && window.innerWidth <= 1024 ? null : 'outline'),
   )
@@ -60,7 +85,7 @@ export function DocumentPage({
 
   const [shareOpen, setShareOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
-  const [moreAnchor, setMoreAnchor] = useState<{ x: number; y: number } | null>(null)
+  const [moreAnchor, setMoreAnchor] = useState<{ x: number; y: number; element?: Element | null } | null>(null)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingSaveRef = useRef<{
     docId: string
@@ -77,6 +102,58 @@ export function DocumentPage({
 
   useEffect(() => { activeDocIdRef.current = docId }, [docId])
   useEffect(() => { titleRef.current = title }, [title])
+
+  // Sync hydrated server editorWidth preference
+  useEffect(() => {
+    const onHydrated = () => setWideCanvas(readStoredWideCanvas())
+    window.addEventListener('folio:settings-hydrated', onHydrated)
+    return () => window.removeEventListener('folio:settings-hydrated', onHydrated)
+  }, [])
+
+  const toggleWideCanvas = useCallback(() => {
+    setWideCanvas(prev => {
+      const next = !prev
+      const width = next ? 'wide' : 'normal'
+      try { localStorage.setItem('folio.editorWidth', width) } catch { /* ignore */ }
+      if (session?.user) {
+        void api('/api/settings', { method: 'PATCH', body: { editorWidth: width } }).catch(() => undefined)
+      }
+      return next
+    })
+  }, [session?.user])
+
+  // Auto-grow document title textarea in browsers without CSS `field-sizing: content` (Firefox).
+  useEffect(() => {
+    const el = titleInputRef.current
+    if (!el) return
+    if (typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [title, doc?.id])
+
+  // Outline scroll-spy: track which heading is currently nearest the top of the reading canvas.
+  useEffect(() => {
+    const container = canvasScrollRef.current
+    if (!container || headings.length === 0) return
+    const updateActive = () => {
+      const top = container.getBoundingClientRect().top + 96
+      const headingEls = container.querySelectorAll<HTMLElement>('.ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4, .ProseMirror h5, .ProseMirror h6')
+      let activeIndex = 0
+      headingEls.forEach((el, idx) => {
+        if (el.getBoundingClientRect().top <= top) activeIndex = idx
+      })
+      const target = headings[activeIndex]
+      if (target) setActiveHeadingPos(target.pos)
+    }
+    updateActive()
+    container.addEventListener('scroll', updateActive, { passive: true })
+    return () => container.removeEventListener('scroll', updateActive)
+  }, [headings])
+
+  const liveWordCount = useMemo(
+    () => (liveMarkdown ? countMarkdownWords(liveMarkdown) : (doc?.wordCount ?? 0)),
+    [liveMarkdown, doc?.wordCount],
+  )
 
   const loadDocument = useCallback(async () => {
     if (!docId) return
@@ -158,7 +235,7 @@ export function DocumentPage({
       .catch(err => {
         if (activeDocIdRef.current !== pending.docId) return
         if (err instanceof ApiError && err.code === 'conflict') {
-          toast.info('Document was updated elsewhere — reloading latest version…')
+          notify.info('Document was updated elsewhere — reloading latest version…')
           void loadDocument()
           return
         }
@@ -223,7 +300,7 @@ export function DocumentPage({
       getMarkdown: () => editorRef.current?.getMarkdown() ?? doc.markdown,
       setMarkdown: (md: string) => {
         editorRef.current?.setMarkdown(md)
-        toast.success('Document updated by Folio AI')
+        notify.success('Document updated by Folio AI')
       },
       setTitle: (nextTitle: string) => {
         const trimmed = nextTitle.trim() || 'Untitled'
@@ -242,7 +319,7 @@ export function DocumentPage({
       },
       applyPatch: (patch, asSuggestion) => {
         const ok = editorRef.current?.applyAiPatch(patch, asSuggestion) ?? false
-        if (ok) toast.success(asSuggestion ? 'Folio AI proposed Tracked Suggestions' : 'Folio AI edited the document')
+        if (ok) notify.success(asSuggestion ? 'Folio AI proposed Tracked Suggestions' : 'Folio AI edited the document')
         return ok
       },
     })
@@ -334,9 +411,9 @@ export function DocumentPage({
     try {
       await api(`${FAVORITES_PATH}/doc/${targetDocId}`, { method: next ? 'PUT' : 'DELETE' })
       setDoc(prev => (prev && prev.id === targetDocId ? { ...prev, isFavorite: next } : prev))
-      toast.success(next ? 'Added to favorites' : 'Removed from favorites')
+      notify.success(next ? 'Added to favorites' : 'Removed from favorites')
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to update favorite.')
+      notify.error(err instanceof Error ? err.message : 'Failed to update favorite.')
     }
   }
 
@@ -363,7 +440,7 @@ export function DocumentPage({
       a.remove()
       setTimeout(() => URL.revokeObjectURL(url), 5_000)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Export failed.')
+      notify.error(err instanceof Error ? err.message : 'Export failed.')
     }
   }
 
@@ -375,7 +452,7 @@ export function DocumentPage({
         { kind: 'item', id: 'find', label: 'Find in document (Ctrl/Cmd+F)', icon: 'search', onSelect: () => editorRef.current?.openFindBar() },
         { kind: 'item', id: 'outline', label: rail === 'outline' ? 'Hide outline' : 'Show outline', icon: 'outline', onSelect: () => setRail(r => (r === 'outline' ? null : 'outline')) },
         { kind: 'item', id: 'history', label: 'Version history', icon: 'history', onSelect: () => setHistoryOpen(true) },
-        { kind: 'item', id: 'wide', label: wideCanvas ? 'Standard page width' : 'Wide page width', icon: 'sidebar', onSelect: () => setWideCanvas(w => !w) },
+        { kind: 'item', id: 'wide', label: wideCanvas ? 'Standard page width' : 'Wide page width', icon: 'sidebar', onSelect: toggleWideCanvas },
         { kind: 'item', id: 'source', label: sourceMode ? 'Switch to Visual editor' : 'Switch to Markdown source', icon: 'code', onSelect: () => setSourceMode(s => !s) },
         { kind: 'sep', id: 's1' },
         { kind: 'item', id: 'export-md', label: 'Export Markdown (.md)', icon: 'download', onSelect: () => void exportDocument('md') },
@@ -399,7 +476,7 @@ export function DocumentPage({
                   if (!ok) return
                   await api(docPath(doc.id), { method: 'DELETE' })
                   await loadTree(doc.spaceId)
-                  toast.success('Moved to Trash')
+                  notify.success('Moved to Trash')
                   navigate('/')
                 },
               },
@@ -501,9 +578,11 @@ export function DocumentPage({
         icon="more"
         label="More options"
         size="sm"
+        aria-haspopup="menu"
+        aria-expanded={Boolean(moreAnchor)}
         onClick={e => {
           const rect = e.currentTarget.getBoundingClientRect()
-          setMoreAnchor({ x: rect.left, y: rect.bottom + 6 })
+          setMoreAnchor({ x: rect.left, y: rect.bottom + 6, element: e.currentTarget })
         }}
       />
       <span className="fl-topbar__sep" />
@@ -527,13 +606,14 @@ export function DocumentPage({
           </div>
         </div>
       ) : (
-        <div className="fl-studio">
-          <div className="fl-studio__canvas-scroll">
+        <div className="fl-studio" {...pagePartsContext(`Document studio: ${title || doc.title}`)}>
+          <div ref={canvasScrollRef} className="fl-studio__canvas-scroll">
             <div
               className={`fl-studio__doc ${wideCanvas ? 'fl-studio__doc--wide' : ''}`}
               {...pageDataContext(`Document: ${title || doc.title}`, docContextKey)}
             >
               <textarea
+                ref={titleInputRef}
                 rows={1}
                 className="fl-studio__title-input"
                 aria-label="Document title"
@@ -553,11 +633,12 @@ export function DocumentPage({
               <div className="fl-studio__meta">
                 <span>Owner: <strong>{doc.ownerName}</strong></span>
                 <span>Updated {formatRelativeTime(doc.updatedAt)} by {doc.updatedByName}</span>
-                <span>{doc.wordCount} words</span>
+                <span>{liveWordCount} words</span>
                 <Badge tone={mode === 'suggesting' ? 'warning' : mode === 'viewing' ? 'neutral' : 'accent'}>
                   {mode === 'suggesting' ? 'Suggesting mode (Track Changes)' : mode === 'viewing' ? 'Read-only review' : 'Editing'}
                 </Badge>
-                {peers.length > 0 && <Badge tone="success">{peers.length + 1} live</Badge>}
+                {wsStatus === 'disconnected' && <Badge tone="warning">Offline · reconnecting…</Badge>}
+                {wsStatus === 'connected' && peers.length > 0 && <Badge tone="success">{peers.length + 1} live</Badge>}
                 <button
                   type="button"
                   className="fl-btn fl-btn--sm fl-btn--ghost"
@@ -568,33 +649,36 @@ export function DocumentPage({
                 </button>
               </div>
 
-              <FolioEditor
-                ref={editorRef}
-                documentId={doc.id}
-                documentTitle={title || doc.title}
-                yjsEpoch={doc.yjsEpoch}
-                initialMarkdown={doc.markdown}
-                shareToken={shareToken}
-                sharePassword={sharePassword}
-                currentUser={{
-                  id: session?.user?.id,
-                  name: session?.user?.name ?? 'Guest Reviewer',
-                  username: session?.user?.username ?? 'guest',
-                }}
-                mode={mode}
-                sourceMode={sourceMode}
-                commentsContainer={commentsEl}
-                suggestionsContainer={suggestionsEl}
-                canWrite={doc.capabilities.canWrite}
-                canComment={doc.capabilities.canComment}
-                canSuggest={doc.capabilities.canSuggest}
-                onSaveMarkdown={persistMarkdown}
-                onPeersChange={setPeers}
-                onHeadingsChange={setHeadings}
-                onCountsChange={setCounts}
-                onEpochResync={() => void loadDocument()}
-                onRequestOpenComments={() => setRail('comments')}
-              />
+              <ErrorBoundary label="editor">
+                <FolioEditor
+                  ref={editorRef}
+                  documentId={doc.id}
+                  documentTitle={title || doc.title}
+                  yjsEpoch={doc.yjsEpoch}
+                  initialMarkdown={doc.markdown}
+                  shareToken={shareToken}
+                  sharePassword={sharePassword}
+                  currentUser={{
+                    id: session?.user?.id,
+                    name: session?.user?.name ?? 'Guest Reviewer',
+                    username: session?.user?.username ?? 'guest',
+                  }}
+                  mode={mode}
+                  sourceMode={sourceMode}
+                  commentsContainer={commentsEl}
+                  suggestionsContainer={suggestionsEl}
+                  canWrite={doc.capabilities.canWrite}
+                  canComment={doc.capabilities.canComment}
+                  canSuggest={doc.capabilities.canSuggest}
+                  onSaveMarkdown={persistMarkdown}
+                  onPeersChange={setPeers}
+                  onWsStatusChange={setWsStatus}
+                  onHeadingsChange={setHeadings}
+                  onCountsChange={setCounts}
+                  onEpochResync={() => void loadDocument()}
+                  onRequestOpenComments={() => setRail('comments')}
+                />
+              </ErrorBoundary>
             </div>
           </div>
 
@@ -617,7 +701,14 @@ export function DocumentPage({
 
             <div className="fl-studio__rail-body">
               <div hidden={rail !== 'outline'}>
-                <OutlineList headings={headings} onJump={pos => editorRef.current?.jumpToHeading(pos)} />
+                <OutlineList
+                  headings={headings}
+                  activePos={activeHeadingPos}
+                  onJump={pos => {
+                    setActiveHeadingPos(pos)
+                    editorRef.current?.jumpToHeading(pos)
+                  }}
+                />
               </div>
 
               <div hidden={rail !== 'comments'} style={{ display: rail === 'comments' ? 'flex' : 'none', flexDirection: 'column', gap: 10 }}>
@@ -660,13 +751,21 @@ export function DocumentPage({
                 <div ref={setSuggestionsEl} />
               </div>
 
-              {pluginSidebarPanels.map(item => <Fragment key={item.id}>{item.render()}</Fragment>)}
+              {pluginSidebarPanels.map(item => (
+                <ErrorBoundary key={item.id} label={`plugin-sidebar:${item.id}`} fallback={() => null}>
+                  <Fragment>{item.render()}</Fragment>
+                </ErrorBoundary>
+              ))}
             </div>
           </aside>
         </div>
       )}
 
-      <FloatingMenu anchor={moreAnchor} entries={moreEntries} onClose={() => setMoreAnchor(null)} />
+      <FloatingMenu
+        anchor={moreAnchor}
+        entries={moreEntries}
+        onClose={() => setMoreAnchor(null)}
+      />
 
       {doc && (
         <>

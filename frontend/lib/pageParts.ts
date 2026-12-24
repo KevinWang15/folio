@@ -1,6 +1,11 @@
-import { byName, CONTEXT_ATTRIBUTES, type PageSource } from './pageContext.ts'
+import { byName, CONTEXT_ATTRIBUTES, pageContext, type PageSource } from './pageContext.ts'
 
 export const PAGE_PARTS_READER = 'page-parts'
+
+/** Marks a container element so picking it in Ask AI composes all nested `[data-ai-context]` regions. */
+export function pagePartsContext(description: string) {
+  return pageContext(description, { reader: PAGE_PARTS_READER })
+}
 
 interface ReadContext {
   element: Element

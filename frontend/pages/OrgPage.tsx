@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { toast } from 'sonner'
+import { notify } from '../lib/notify.ts'
 import { ORG_PATH, type OrgNodeView, type OrgTreeView } from '#shared/access.ts'
 import { api, ApiError } from '../api.ts'
 import { useSession } from '../session/SessionProvider.tsx'
@@ -174,10 +174,10 @@ export function OrgPage() {
                     if (!ok) return
                     try {
                       await api(`${ORG_PATH}/nodes/${branch.node.id}`, { method: 'DELETE' })
-                      toast.success(`Deleted ${branch.node.name}`)
+                      notify.success(`Deleted ${branch.node.name}`)
                       await load()
                     } catch (err) {
-                      toast.error(err instanceof Error ? err.message : 'Cannot delete org node')
+                      notify.error(err instanceof Error ? err.message : 'Cannot delete org node')
                     }
                   }}
                 >
@@ -230,7 +230,7 @@ export function OrgPage() {
                     body: { parentId: createParent.id, name: newName.trim() },
                   })
                   setCreateParent(null)
-                  toast.success('Department created')
+                  notify.success('Department created')
                   await load()
                 } catch (err) {
                   setCreateError(err instanceof ApiError ? err.message : 'Failed to create department.')
@@ -267,7 +267,7 @@ export function OrgPage() {
                     body: { name: renameVal.trim() },
                   })
                   setRenameNode(null)
-                  toast.success('Department renamed')
+                  notify.success('Department renamed')
                   await load()
                 } catch (err) {
                   setRenameError(err instanceof ApiError ? err.message : 'Rename failed.')
@@ -304,7 +304,7 @@ export function OrgPage() {
                     body: { parentId: moveTargetId },
                   })
                   setMoveBranch(null)
-                  toast.success('Department moved')
+                  notify.success('Department moved')
                   await load()
                 } catch (err) {
                   setMoveError(err instanceof ApiError ? err.message : 'Move failed.')

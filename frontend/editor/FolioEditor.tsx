@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { diffLines } from 'diff'
 import { createEditor, type CreateEditorOptions, type MarkdownEditor } from 'markora'
 import {
   Awareness,
@@ -16,6 +17,14 @@ import {
   type OverlappingHighlightPolicy,
   type SerializedCommentThread,
 } from 'markora/comments'
+import {
+  Decoration,
+  DecorationSet,
+  defineMarkdownEditorExtension,
+  MARKORA_EXTENSION_API_VERSION,
+  Plugin,
+  PluginKey,
+} from 'markora/extension-api'
 import { createMentionsExtension, type MentionItem } from 'markora/mentions'
 import {
   createSuggestionsExtension,
@@ -26,20 +35,78 @@ import 'markora/collab.css'
 import 'markora/comments.css'
 import 'markora/suggestions.css'
 import 'markora/mentions.css'
-import { toast } from 'sonner'
 import { PEOPLE_PATH, type PersonLookupItem } from '#shared/access.ts'
 import { docCommentsPath, type CommentThreadView } from '#shared/documents.ts'
 import { ATTACHMENTS_PATH, type UploadedAttachment } from '#shared/notifications.ts'
 import { applyPatch } from '#shared/textPatch.ts'
 import { api } from '../api.ts'
+import { withBase } from '../lib/base.ts'
+import { notify } from '../lib/notify.ts'
 import { changedBlocks, revealChanged } from '../lib/reveal.ts'
 import { cx } from '../lib/utils.ts'
 import { hasHooks, runHook, useHookValue } from '../plugins/registry.ts'
 import type { RenderItem } from '../plugins/types.ts'
+import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
 import { Button, Icon, IconButton } from '../ui/index.ts'
 import { InlineAICopilot } from './InlineAICopilot.tsx'
+import { createFolioMarkoraUi } from './markoraUi.ts'
 
 export type EditorMode = 'editing' | 'suggesting' | 'viewing'
+export type CollabWsStatus = 'connecting' | 'connected' | 'disconnected'
+
+interface FindHighlightState {
+  matches: ReadonlyArray<{ from: number; to: number }>
+  activeIndex: number
+}
+
+const findHighlightKey = new PluginKey<FindHighlightState>('folio-find-highlight')
+
+function createFindHighlightExtension() {
+  return defineMarkdownEditorExtension({
+    name: 'folio-find-highlight',
+    version: '1.0.0',
+    compatibility: { extensionApi: MARKORA_EXTENSION_API_VERSION, markora: '^0.1.0' },
+    createRuntime: () => ({
+      plugins: [
+        {
+          id: 'find-highlight',
+          create: () => new Plugin<FindHighlightState>({
+            key: findHighlightKey,
+            state: {
+              init: () => ({ matches: [], activeIndex: -1 }),
+              apply(tr, prev) {
+                const meta = tr.getMeta(findHighlightKey) as FindHighlightState | undefined
+                if (meta) return meta
+                if (!tr.docChanged || prev.matches.length === 0) return prev
+                return {
+                  activeIndex: prev.activeIndex,
+                  matches: prev.matches
+                    .map(m => ({ from: tr.mapping.map(m.from), to: tr.mapping.map(m.to) }))
+                    .filter(m => m.to > m.from),
+                }
+              },
+            },
+            props: {
+              decorations(state) {
+                const cur = findHighlightKey.getState(state)
+                if (!cur || cur.matches.length === 0) return DecorationSet.empty
+                const maxPos = state.doc.content.size
+                const decos = cur.matches
+                  .filter(m => m.from >= 0 && m.to <= maxPos && m.to > m.from)
+                  .map((m, idx) =>
+                    Decoration.inline(m.from, m.to, {
+                      class: idx === cur.activeIndex ? 'fl-find-match fl-find-match--active' : 'fl-find-match',
+                    }),
+                  )
+                return DecorationSet.create(state.doc, decos)
+              },
+            },
+          }),
+        },
+      ],
+    }),
+  })
+}
 
 export interface OutlineHeading {
   pos: number
@@ -122,13 +189,14 @@ function readToolbarState(editor: MarkdownEditor): ToolbarState {
 }
 
 function appendShareParams(url: string, shareToken?: string): string {
-  if (!shareToken || !url.startsWith('/api/attachments/')) return url
+  const baseUrl = url.startsWith('/api/attachments/') ? withBase(url) : url
+  if (!shareToken || !url.startsWith('/api/attachments/')) return baseUrl
   try {
-    const parsed = new URL(url, window.location.origin)
+    const parsed = new URL(baseUrl, window.location.origin)
     parsed.searchParams.set('shareToken', shareToken)
     return `${parsed.pathname}${parsed.search}`
   } catch {
-    return url
+    return baseUrl
   }
 }
 
@@ -150,6 +218,7 @@ export function FolioEditor({
   canSuggest,
   onSaveMarkdown,
   onPeersChange,
+  onWsStatusChange,
   onHeadingsChange,
   onCountsChange,
   onEpochResync,
@@ -172,6 +241,7 @@ export function FolioEditor({
   canSuggest: boolean
   onSaveMarkdown: (markdown: string) => void
   onPeersChange: (peers: readonly CollabPeer[]) => void
+  onWsStatusChange?: (status: CollabWsStatus) => void
   onHeadingsChange: (headings: OutlineHeading[]) => void
   onCountsChange: (counts: { openComments: number; suggestions: number }) => void
   onEpochResync: () => void
@@ -179,7 +249,10 @@ export function FolioEditor({
 }) {
   const frameRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
+  const sourceAreaRef = useRef<HTMLTextAreaElement>(null)
+  const findInputRef = useRef<HTMLInputElement>(null)
   const editorRef = useRef<MarkdownEditor | null>(null)
+  const openLinkFnRef = useRef<((view: MarkdownEditor['view']) => void) | null>(null)
   const commentsExtRef = useRef<ReturnType<typeof createCommentsExtension> | null>(null)
   const commentsPanelRef = useRef<CommentsPanelHandle | null>(null)
   const suggestionsExtRef = useRef<ReturnType<typeof createSuggestionsExtension> | null>(null)
@@ -187,6 +260,7 @@ export function FolioEditor({
 
   const onSaveRef = useRef(onSaveMarkdown)
   const onPeersRef = useRef(onPeersChange)
+  const onWsStatusRef = useRef(onWsStatusChange)
   const onHeadingsRef = useRef(onHeadingsChange)
   const onCountsRef = useRef(onCountsChange)
   const onEpochResyncRef = useRef(onEpochResync)
@@ -197,6 +271,7 @@ export function FolioEditor({
   useEffect(() => {
     onSaveRef.current = onSaveMarkdown
     onPeersRef.current = onPeersChange
+    onWsStatusRef.current = onWsStatusChange
     onHeadingsRef.current = onHeadingsChange
     onCountsRef.current = onCountsChange
     onEpochResyncRef.current = onEpochResync
@@ -214,6 +289,9 @@ export function FolioEditor({
   const pluginToolbarActions = useHookValue('editor.toolbarActions', [] as RenderItem[], items => items)
   const [findOpen, setFindOpen] = useState(false)
   const [findQuery, setFindQuery] = useState('')
+  const [findCaseSensitive, setFindCaseSensitive] = useState(false)
+  const [replaceQuery, setReplaceQuery] = useState('')
+  const [showReplace, setShowReplace] = useState(false)
   const [findMatches, setFindMatches] = useState<Array<{ from: number; to: number }>>([])
   const [findIdx, setFindIdx] = useState(0)
 
@@ -320,7 +398,7 @@ export function FolioEditor({
         headers,
         body: { threads: payload },
       }).catch(err => {
-        toast.error(err instanceof Error ? err.message : 'Failed to sync comments.')
+        notify.error(err instanceof Error ? err.message : 'Failed to sync comments.')
       })
     }
 
@@ -377,6 +455,10 @@ export function FolioEditor({
       items: fetchMentions,
     })
 
+    const findHighlight = createFindHighlightExtension()
+    const markoraUi = createFolioMarkoraUi()
+    openLinkFnRef.current = markoraUi.openLinkAtSelection
+
     collabExtRef.current = collab
     commentsExtRef.current = comments
     suggestionsExtRef.current = suggestions
@@ -386,6 +468,7 @@ export function FolioEditor({
       ariaLabel: documentTitle || 'Document editor',
       editable: mode !== 'viewing' && (canWrite || canSuggest),
       placeholder: 'Start writing Markdown, type "/" for commands or "/ai" for AI copilot…',
+      ui: markoraUi.ui,
       callouts: true,
       virtualization: true,
       typing: {
@@ -408,7 +491,7 @@ export function FolioEditor({
           },
         ],
       },
-      extensions: [collab, comments, suggestions, mentions],
+      extensions: [collab, comments, suggestions, mentions, findHighlight],
       resources: {
         links: { target: '_blank' },
         resolveUrl: ({ url }) => appendShareParams(url, shareToken),
@@ -521,9 +604,10 @@ export function FolioEditor({
     // Connect authenticated Yjs WebSocket with epoch verification and terminal handling for 4001/4003.
     // Password-protected share links authenticate via the HttpOnly share-unlock cookie set on resolve (never in URL).
     const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const wsUrl = new URL(`${wsProto}//${window.location.host}/ws/docs/${encodeURIComponent(documentId)}`)
+    const wsUrl = new URL(`${wsProto}//${window.location.host}${withBase(`/ws/docs/${encodeURIComponent(documentId)}`)}`)
     wsUrl.searchParams.set('epoch', String(yjsEpoch))
     if (shareToken) wsUrl.searchParams.set('shareToken', shareToken)
+    onWsStatusRef.current?.('connecting')
 
     let wsHandle: ReturnType<typeof createWebSocketSync> | null = null
     let seeded = false
@@ -538,10 +622,10 @@ export function FolioEditor({
             // Destroy sync transport immediately so stale Y.Doc NEVER reconnects over a restored version!
             wsHandle?.destroy()
             if (event.code === 4001) {
-              toast.info('Document was updated — reloading latest version…')
+              notify.info('Document was updated — reloading latest version…')
               onEpochResyncRef.current()
             } else {
-              toast.error('Your access to this document changed.')
+              notify.error('Your access to this document changed.')
               onEpochResyncRef.current()
             }
           }
@@ -563,6 +647,7 @@ export function FolioEditor({
         }
       },
       onStatusChange(status) {
+        onWsStatusRef.current?.(status)
         // Only seed offline fallback if WS explicitly fails/disconnects before first sync (no 900ms race timer!)
         if (status === 'disconnected' && !seeded && !resyncing && !editor.isDestroyed) {
           seeded = true
@@ -617,7 +702,7 @@ export function FolioEditor({
 
     const unsubError = editor.subscribe('error', err => {
       const detail = err.error instanceof Error ? err.error.message : err.code
-      toast.error(detail || 'Editor error')
+      notify.error(detail || 'Editor error')
     })
 
     const onScrollOrResize = () => {
@@ -734,42 +819,157 @@ export function FolioEditor({
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const runInDocFind = useCallback((query: string) => {
-    setFindQuery(query)
+  const scrollMatchIntoView = useCallback((match: { from: number; to: number }) => {
     const editor = editorRef.current
-    if (!editor || editor.isDestroyed || !query.trim()) {
-      setFindMatches([])
-      setFindIdx(0)
-      return
-    }
-    const needle = query.trim().toLowerCase()
+    if (!editor || editor.isDestroyed) return
+    try {
+      const domPos = editor.view.domAtPos(match.from)
+      const target = domPos.node instanceof Element ? domPos.node : domPos.node.parentElement
+      target?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    } catch { /* ignore */ }
+  }, [])
+
+  const applyFindHighlights = useCallback((matches: Array<{ from: number; to: number }>, activeIndex: number) => {
+    const editor = editorRef.current
+    if (!editor || editor.isDestroyed) return
+    const tr = editor.view.state.tr.setMeta(findHighlightKey, { matches, activeIndex } satisfies FindHighlightState)
+    editor.view.dispatch(tr)
+  }, [])
+
+  const computeFindMatches = useCallback((query: string, caseSensitive: boolean, inSource: boolean, sourceText: string) => {
+    if (!query) return []
+    const needle = caseSensitive ? query : query.toLowerCase()
     const matches: Array<{ from: number; to: number }> = []
+    if (inSource) {
+      const hay = caseSensitive ? sourceText : sourceText.toLowerCase()
+      let idx = hay.indexOf(needle)
+      while (idx >= 0) {
+        matches.push({ from: idx, to: idx + needle.length })
+        idx = hay.indexOf(needle, idx + needle.length)
+      }
+      return matches
+    }
+    const editor = editorRef.current
+    if (!editor || editor.isDestroyed) return []
     editor.view.state.doc.descendants((node, pos) => {
       if (!node.isText || !node.text) return true
-      const lower = node.text.toLowerCase()
-      let idx = lower.indexOf(needle)
+      const hay = caseSensitive ? node.text : node.text.toLowerCase()
+      let idx = hay.indexOf(needle)
       while (idx >= 0) {
         matches.push({ from: pos + idx, to: pos + idx + needle.length })
-        idx = lower.indexOf(needle, idx + needle.length)
+        idx = hay.indexOf(needle, idx + needle.length)
       }
       return true
     })
+    return matches
+  }, [])
+
+  const runInDocFind = useCallback((query: string, nextCaseSensitive = findCaseSensitive) => {
+    setFindQuery(query)
+    setFindCaseSensitive(nextCaseSensitive)
+    const matches = computeFindMatches(query, nextCaseSensitive, sourceMode, rawSource)
     setFindMatches(matches)
     setFindIdx(0)
-    if (matches[0]) {
-      editor.focus({ anchor: matches[0].from, head: matches[0].to })
+    if (!sourceMode) {
+      // Never call editor.focus() while typing in Find — paint ProseMirror decorations and scroll only!
+      applyFindHighlights(matches, matches.length > 0 ? 0 : -1)
+      if (matches[0]) scrollMatchIntoView(matches[0])
     }
-  }, [])
+  }, [findCaseSensitive, computeFindMatches, sourceMode, rawSource, applyFindHighlights, scrollMatchIntoView])
+
+  const closeFindBar = useCallback(() => {
+    setFindOpen(false)
+    applyFindHighlights([], -1)
+    editorRef.current?.focus()
+  }, [applyFindHighlights])
 
   const jumpFind = (delta: number) => {
     if (findMatches.length === 0) return
     const next = (findIdx + delta + findMatches.length) % findMatches.length
     setFindIdx(next)
     const match = findMatches[next]
-    if (match && editorRef.current && !editorRef.current.isDestroyed) {
-      editorRef.current.focus({ anchor: match.from, head: match.to })
+    if (!match) return
+    if (sourceMode) {
+      const area = sourceAreaRef.current
+      if (area) {
+        area.setSelectionRange(match.from, match.to)
+      }
+    } else {
+      applyFindHighlights(findMatches, next)
+      scrollMatchIntoView(match)
     }
   }
+
+  const replaceCurrent = () => {
+    if (!canWrite || mode !== 'editing' || findMatches.length === 0) return
+    const match = findMatches[findIdx]
+    if (!match) return
+    if (sourceMode) {
+      const nextText = rawSource.slice(0, match.from) + replaceQuery + rawSource.slice(match.to)
+      setRawSource(nextText)
+      const editor = editorRef.current
+      if (editor && !editor.isDestroyed) editor.commands.reconcileMarkdown(nextText, { emitChange: false })
+      onSaveRef.current(nextText)
+      const nextMatches = computeFindMatches(findQuery, findCaseSensitive, true, nextText)
+      setFindMatches(nextMatches)
+      setFindIdx(nextMatches.length > 0 ? Math.min(findIdx, nextMatches.length - 1) : 0)
+      return
+    }
+    const editor = editorRef.current
+    if (!editor || editor.isDestroyed) return
+    const tr = editor.view.state.tr.insertText(replaceQuery, match.from, match.to)
+    editor.view.dispatch(tr)
+    const nextMatches = computeFindMatches(findQuery, findCaseSensitive, false, rawSource)
+    const nextIdx = nextMatches.length > 0 ? Math.min(findIdx, nextMatches.length - 1) : 0
+    setFindMatches(nextMatches)
+    setFindIdx(nextIdx)
+    applyFindHighlights(nextMatches, nextMatches.length > 0 ? nextIdx : -1)
+  }
+
+  const replaceAll = () => {
+    if (!canWrite || mode !== 'editing' || findMatches.length === 0) return
+    if (sourceMode) {
+      let nextText = rawSource
+      for (let i = findMatches.length - 1; i >= 0; i--) {
+        const m = findMatches[i]!
+        nextText = nextText.slice(0, m.from) + replaceQuery + nextText.slice(m.to)
+      }
+      setRawSource(nextText)
+      const editor = editorRef.current
+      if (editor && !editor.isDestroyed) editor.commands.reconcileMarkdown(nextText, { emitChange: false })
+      onSaveRef.current(nextText)
+      setFindMatches([])
+      setFindIdx(0)
+      notify.success(`Replaced ${findMatches.length} occurrence${findMatches.length === 1 ? '' : 's'}`)
+      return
+    }
+    const editor = editorRef.current
+    if (!editor || editor.isDestroyed) return
+    let tr = editor.view.state.tr
+    for (let i = findMatches.length - 1; i >= 0; i--) {
+      const m = findMatches[i]!
+      tr = tr.insertText(replaceQuery, m.from, m.to)
+    }
+    editor.view.dispatch(tr)
+    setFindMatches([])
+    setFindIdx(0)
+    applyFindHighlights([], -1)
+    notify.success(`Replaced ${findMatches.length} occurrence${findMatches.length === 1 ? '' : 's'}`)
+  }
+
+  // Re-run find highlights cleanly when switching Visual <-> Source while Find bar is open.
+  useEffect(() => {
+    if (!findOpen || !findQuery) return
+    let active = true
+    queueMicrotask(() => {
+      if (!active) return
+      const matches = computeFindMatches(findQuery, findCaseSensitive, sourceMode, rawSource)
+      setFindMatches(matches)
+      setFindIdx(0)
+      if (!sourceMode) applyFindHighlights(matches, matches.length > 0 ? 0 : -1)
+    })
+    return () => { active = false }
+  }, [findOpen, sourceMode]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useImperativeHandle(ref, () => ({
     getMarkdown() {
@@ -808,48 +1008,73 @@ export function FolioEditor({
       const before = editor.getMarkdown()
       const applied = applyPatch(before, patch)
       if (!applied.ok) {
-        toast.error(applied.error)
+        notify.error(applied.error)
         return false
       }
       if (asSuggestion && sug) {
         if (!editor.view.editable) {
-          toast.error('Switch to Edit or Suggest mode before applying Tracked Suggestions.')
+          notify.error('Switch to Edit or Suggest mode before applying Tracked Suggestions.')
           return false
         }
-        // Compute exact changed character span and map via Markora's source map for surgical tracked suggestions!
+        // Compute per-hunk spans via line diff and apply in reverse document order so untouched
+        // middle paragraphs between multiple hunks stay intact!
         const map = editor.getMarkdownWithSourceMap()
-        const after = applied.text
-        let start = 0
-        while (start < before.length && start < after.length && before[start] === after[start]) start++
-        let end = 0
-        while (
-          end < before.length - start
-          && end < after.length - start
-          && before[before.length - 1 - end] === after[after.length - 1 - end]
-        ) {
-          end++
+        const changes = diffLines(before, applied.text)
+        const hunks: Array<{ start: number; end: number; replacement: string }> = []
+        let offset = 0
+        for (let i = 0; i < changes.length; i++) {
+          const part = changes[i]!
+          if (!part.added && !part.removed) {
+            offset += part.value.length
+            continue
+          }
+          if (part.removed) {
+            const start = offset
+            const end = offset + part.value.length
+            offset = end
+            const next = changes[i + 1]
+            if (next?.added) {
+              hunks.push({ start, end, replacement: next.value })
+              i++
+            } else {
+              hunks.push({ start, end, replacement: '' })
+            }
+          } else if (part.added) {
+            hunks.push({ start: offset, end: offset, replacement: part.value })
+          }
         }
-        const from = map.markdownOffsetToPos(Math.min(start, map.markdown.length))
-        const to = map.markdownOffsetToPos(Math.min(before.length - end, map.markdown.length))
-        const replacement = after.slice(start, after.length - end)
         const sugCmds = editor.extensions.get(sug).commands
-        let changed = false
-        if (to > from && replacement.length > 0) {
-          changed = Boolean(sugCmds.suggestReplace(from, to, replacement))
-        } else if (to > from) {
-          changed = Boolean(sugCmds.suggestDelete(from, to))
-        } else if (replacement.length > 0) {
-          changed = Boolean(sugCmds.suggestInsert(replacement, { pos: from }))
+        let anyChanged = false
+        let firstFrom = -1
+        for (let idx = hunks.length - 1; idx >= 0; idx--) {
+          const h = hunks[idx]!
+          const from = map.markdownOffsetToPos(Math.min(h.start, map.markdown.length))
+          const to = map.markdownOffsetToPos(Math.min(h.end, map.markdown.length))
+          const replacement = h.replacement.replace(/\n$/, '')
+          let changed = false
+          if (to > from && replacement.length > 0) {
+            changed = Boolean(sugCmds.suggestReplace(from, to, replacement))
+          } else if (to > from) {
+            changed = Boolean(sugCmds.suggestDelete(from, to))
+          } else if (replacement.length > 0) {
+            changed = Boolean(sugCmds.suggestInsert(replacement, { pos: from }))
+          }
+          if (changed) {
+            anyChanged = true
+            firstFrom = from
+          }
         }
-        if (!changed) {
-          toast.error('Could not apply Tracked Suggestions in the current editor state.')
+        if (!anyChanged) {
+          notify.error('Could not apply Tracked Suggestions in the current editor state.')
           return false
         }
-        const dom = editor.view.nodeDOM(Math.max(0, from - 1))
-        if (dom instanceof Element) revealChanged([dom], { overlayIn: frameRef.current ?? undefined })
+        if (firstFrom >= 0) {
+          const dom = editor.view.nodeDOM(Math.max(0, firstFrom - 1))
+          if (dom instanceof Element) revealChanged([dom], { overlayIn: frameRef.current ?? undefined })
+        }
       } else {
         if (!canWrite) {
-          toast.error('You do not have permission to edit this document directly.')
+          notify.error('You do not have permission to edit this document directly.')
           return false
         }
         editor.commands.reconcileMarkdown(applied.text, { emitChange: true })
@@ -882,6 +1107,7 @@ export function FolioEditor({
     },
     openFindBar() {
       setFindOpen(true)
+      requestAnimationFrame(() => findInputRef.current?.focus())
     },
     flush() {
       if (editorRef.current && !editorRef.current.isDestroyed) {
@@ -900,7 +1126,7 @@ export function FolioEditor({
 
     if (applyMode === 'suggest' && sug) {
       if (!editor.view.editable) {
-        toast.error('Switch out of Read-only View mode before applying Tracked Suggestions.')
+        notify.error('Switch out of Read-only View mode before applying Tracked Suggestions.')
         return false
       }
       const apiSug = editor.extensions.get(sug).commands
@@ -908,7 +1134,7 @@ export function FolioEditor({
         ? Boolean(apiSug.suggestReplace(safeFrom, safeTo, text))
         : Boolean(apiSug.suggestInsert(text, { pos: safeFrom }))
       if (!ok) {
-        toast.error('Could not apply Tracked Suggestion.')
+        notify.error('Could not apply Tracked Suggestion.')
         return false
       }
       return true
@@ -924,15 +1150,14 @@ export function FolioEditor({
     return true
   }
 
-  const promptInsertLink = () => {
+  const openInsertLink = () => {
     const editor = editorRef.current
     if (!editor || editor.isDestroyed) return
     if (toolbar.link) {
       editor.commands.removeLink()
       return
     }
-    const href = window.prompt('Enter link URL (https:// or /docs/...):', 'https://')
-    if (href && href.trim()) editor.commands.setLink(href.trim())
+    openLinkFnRef.current?.(editor.view)
   }
 
   const triggerCreateComment = () => {
@@ -964,7 +1189,7 @@ export function FolioEditor({
           <IconButton icon="italic" label="Italic" size="sm" aria-pressed={toolbar.italic} onClick={() => editorRef.current?.commands.toggleMark('em')} />
           <IconButton icon="strike" label="Strikethrough" size="sm" aria-pressed={toolbar.strike} onClick={() => editorRef.current?.commands.toggleMark('strike')} />
           <IconButton icon="code" label="Inline code" size="sm" aria-pressed={toolbar.code} onClick={() => editorRef.current?.commands.toggleMark('code')} />
-          <IconButton icon="link" label={toolbar.link ? 'Remove link' : 'Insert link'} size="sm" aria-pressed={toolbar.link} onClick={promptInsertLink} />
+          <IconButton icon="link" label={toolbar.link ? 'Remove link' : 'Insert link'} size="sm" aria-pressed={toolbar.link} onClick={openInsertLink} />
           <span className="fl-editor-toolbar__sep" />
           <button type="button" className={`fl-editor-toolbar__btn ${toolbar.bulletList ? 'is-active' : ''}`} aria-pressed={toolbar.bulletList} onClick={() => editorRef.current?.commands.toggleBulletList()} title="Bullet list">• List</button>
           <button type="button" className={`fl-editor-toolbar__btn ${toolbar.orderedList ? 'is-active' : ''}`} aria-pressed={toolbar.orderedList} onClick={() => editorRef.current?.commands.toggleOrderedList()} title="Numbered list">1. List</button>
@@ -988,15 +1213,20 @@ export function FolioEditor({
             </>
           )}
           <span className="fl-editor-toolbar__sep" />
-          <IconButton icon="search" label="Find in document (Ctrl/Cmd+F)" size="sm" aria-pressed={findOpen} onClick={() => setFindOpen(v => !v)} />
-          {pluginToolbarActions.map(item => <Fragment key={item.id}>{item.render()}</Fragment>)}
+          <IconButton icon="search" label="Find in document (Ctrl/Cmd+F)" size="sm" aria-pressed={findOpen} onClick={() => (findOpen ? closeFindBar() : setFindOpen(true))} />
+          {pluginToolbarActions.map(item => (
+            <ErrorBoundary key={item.id} label={`plugin-toolbar:${item.id}`} fallback={() => null}>
+              <Fragment>{item.render()}</Fragment>
+            </ErrorBoundary>
+          ))}
         </div>
       )}
 
-      {findOpen && !sourceMode && (
+      {findOpen && (
         <div className="fl-find-bar" role="search" aria-label="Find in document">
           <Icon name="search" size={14} />
           <input
+            ref={findInputRef}
             className="fl-input fl-input--sm"
             autoFocus
             placeholder="Find in document…"
@@ -1007,16 +1237,57 @@ export function FolioEditor({
                 e.preventDefault()
                 jumpFind(e.shiftKey ? -1 : 1)
               } else if (e.key === 'Escape') {
-                setFindOpen(false)
+                e.preventDefault()
+                closeFindBar()
               }
             }}
           />
-          <span className="fl-muted fl-small">
-            {findMatches.length > 0 ? `${findIdx + 1} / ${findMatches.length}` : findQuery.trim() ? '0 matches' : ''}
+          <button
+            type="button"
+            className={cx('fl-editor-toolbar__btn', findCaseSensitive && 'is-active')}
+            aria-pressed={findCaseSensitive}
+            title="Match case"
+            onClick={() => runInDocFind(findQuery, !findCaseSensitive)}
+          >
+            Aa
+          </button>
+          <span className="fl-muted fl-small" role="status" aria-live="polite" style={{ minWidth: 56, textAlign: 'center' }}>
+            {findMatches.length > 0 ? `${findIdx + 1} / ${findMatches.length}` : findQuery ? '0 matches' : ''}
           </span>
           <IconButton icon="chevronLeft" label="Previous match" size="sm" disabled={findMatches.length === 0} onClick={() => jumpFind(-1)} />
           <IconButton icon="chevronRight" label="Next match" size="sm" disabled={findMatches.length === 0} onClick={() => jumpFind(1)} />
-          <IconButton icon="close" label="Close find bar" size="sm" onClick={() => setFindOpen(false)} />
+          {canWrite && mode === 'editing' && (
+            <button
+              type="button"
+              className={cx('fl-editor-toolbar__btn', showReplace && 'is-active')}
+              aria-pressed={showReplace}
+              onClick={() => setShowReplace(v => !v)}
+            >
+              Replace
+            </button>
+          )}
+          <IconButton icon="close" label="Close find bar" size="sm" onClick={closeFindBar} />
+          {showReplace && canWrite && mode === 'editing' && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', paddingTop: 4 }}>
+              <input
+                className="fl-input fl-input--sm"
+                placeholder="Replace with…"
+                value={replaceQuery}
+                onChange={e => setReplaceQuery(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    replaceCurrent()
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault()
+                    closeFindBar()
+                  }
+                }}
+              />
+              <Button size="sm" disabled={findMatches.length === 0} onClick={replaceCurrent}>Replace</Button>
+              <Button size="sm" disabled={findMatches.length === 0} onClick={replaceAll}>All</Button>
+            </div>
+          )}
         </div>
       )}
 
@@ -1039,6 +1310,7 @@ export function FolioEditor({
 
       {sourceMode && (
         <textarea
+          ref={sourceAreaRef}
           className="fl-studio__source-area"
           aria-label={`${documentTitle || 'Document'} Markdown source`}
           spellCheck={false}
@@ -1115,9 +1387,11 @@ export function FolioEditor({
 
 export function OutlineList({
   headings,
+  activePos,
   onJump,
 }: {
   headings: readonly OutlineHeading[]
+  activePos?: number | null
   onJump: (pos: number) => void
 }) {
   if (headings.length === 0) {
@@ -1134,7 +1408,8 @@ export function OutlineList({
         <button
           key={`${h.pos}-${i}`}
           type="button"
-          className="fl-outline-item"
+          className={cx('fl-outline-item', activePos === h.pos && 'is-active')}
+          aria-current={activePos === h.pos ? 'location' : undefined}
           style={{ paddingLeft: 8 + (h.level - 1) * 12 }}
           onClick={() => onJump(h.pos)}
         >

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { toast } from 'sonner'
+import { notify } from '../lib/notify.ts'
 import { Icon } from '../ui/index.ts'
 import { useSession } from './SessionProvider.tsx'
 
@@ -25,10 +25,10 @@ export function ImpersonationBanner() {
         onClick={() => {
           setStopping(true)
           void stopImpersonating()
-            .then(() => toast.success('Stopped impersonating'))
+            .then(() => notify.success('Stopped impersonating'))
             .catch(() => {
               setStopping(false)
-              toast.error('Failed to stop impersonation')
+              notify.error('Failed to stop impersonation')
             })
         }}
       >

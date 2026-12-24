@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { toast } from 'sonner'
+import { notify } from '../lib/notify.ts'
 import {
   docVersionsPath,
   type DocumentVersionDetail,
@@ -127,7 +127,7 @@ export function VersionHistoryDrawer({
     try {
       await api(`${docVersionsPath(documentId)}/${selectedId}/restore`, { method: 'POST' })
       onClose()
-      toast.success('Restored document version')
+      notify.success('Restored document version')
       onRestored()
     } catch (err) {
       setDrawerError(err instanceof Error ? err.message : 'Failed to restore version')

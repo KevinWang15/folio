@@ -34,7 +34,7 @@
     "@fastify/static": "^10.1.12",
     "@fontsource-variable/inter": "^5.2.5",
     "@fontsource-variable/jetbrains-mono": "^5.2.5",
-    "@kevinwang15/byok-ai": "^0.11.2",
+    "@kevinwang15/byok-ai": "^0.13.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "ai": "^7.0.0",
     "diff": "^8.0.2",

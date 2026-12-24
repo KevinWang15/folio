@@ -9,10 +9,10 @@ function ensurePluginsPageFallbackStyles(): void {
   const style = document.createElement('style')
   style.id = 'fl-plugins-rescue-css'
   style.textContent = `
-    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #18181b; }
-    .fl-page { padding: 24px; max-width: 960px; margin: 0 auto; }
-    .fl-card { border: 1px solid #d4d4d8; border-radius: 8px; padding: 14px; margin-bottom: 12px; }
-    .fl-btn { padding: 6px 12px; border: 1px solid #a1a1aa; border-radius: 6px; background: #f4f4f5; cursor: pointer; }
+    [data-plugins-page] { font-family: system-ui, -apple-system, sans-serif; color: #18181b; background: #fff; min-height: 100dvh; }
+    [data-plugins-page] .fl-page { padding: 24px; max-width: 960px; margin: 0 auto; }
+    [data-plugins-page] .fl-card { border: 1px solid #d4d4d8; border-radius: 8px; padding: 14px; margin-bottom: 12px; }
+    [data-plugins-page] .fl-btn { padding: 6px 12px; border: 1px solid #a1a1aa; border-radius: 6px; background: #f4f4f5; cursor: pointer; }
   `
   document.head.appendChild(style)
 }

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import type { InlineAiAction } from '#shared/ai.ts'
 import type { AiRun } from '../ai/run.ts'
 import { useAskHost } from '../assistant/askHost.ts'
 import { loadSavedConnection, useAiKeyStore } from '../assistant/keyStore.ts'
+import { notify } from '../lib/notify.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { Alert, Button, CopyButton, MarkdownText, Modal } from '../ui/index.ts'
 
@@ -20,17 +20,7 @@ const QUICK_ACTIONS: readonly { id: InlineAiAction; label: string; instruction: 
   { id: 'outline', label: 'Generate outline', instruction: 'Generate a clean, well-structured Markdown outline with headings and brief bullet points. Match the document language.' },
 ]
 
-export function InlineAICopilot({
-  open,
-  onClose,
-  documentTitle,
-  selectedText,
-  surroundingText,
-  canSuggest,
-  canWrite,
-  onApply,
-}: {
-  open: boolean
+interface CopilotBodyProps {
   onClose: () => void
   documentTitle: string
   selectedText: string
@@ -38,34 +28,46 @@ export function InlineAICopilot({
   canSuggest: boolean
   canWrite: boolean
   onApply: (text: string, mode: 'suggest' | 'replace' | 'insert') => boolean | void
-}) {
-  const { session } = useSession()
+}
+
+function InlineAICopilotBody({
+  onClose,
+  documentTitle,
+  selectedText,
+  surroundingText,
+  canSuggest,
+  canWrite,
+  onApply,
+}: CopilotBodyProps) {
+  const { session, canGlobal } = useSession()
   const { openFloating } = useAskHost()
-  const { state: keyState } = useAiKeyStore()
+  const { state: keyState, controller: keyController } = useAiKeyStore()
   const [customPrompt, setCustomPrompt] = useState('')
   const [output, setOutput] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [streaming, setStreaming] = useState(false)
+  const [lastRun, setLastRun] = useState<{ action: InlineAiAction; prompt?: string } | null>(null)
   const runRef = useRef<AiRun | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
+  const canUseAi = Boolean(session?.user && canGlobal('ai.use'))
   const username = session?.user?.username ?? null
-  const hasSavedModel = Boolean(
-    (keyState.status === 'ready' && keyState.key.model)
-    || loadSavedConnection(username)?.values?.model,
-  )
 
+  // Hydrate server-stored AI keys on fresh browsers even if the user hasn't opened Ask AI yet.
   useEffect(() => {
-    if (!open) {
-      abortRef.current?.abort()
-      runRef.current?.cancel()
-    }
-  }, [open])
+    if (canUseAi) keyController.start(true)
+  }, [canUseAi, keyController])
 
   useEffect(() => () => {
     abortRef.current?.abort()
     runRef.current?.cancel()
   }, [])
+
+  const keysLoading = keyState.status === 'loading' || (canUseAi && keyState.status === 'idle')
+  const hasSavedModel = Boolean(
+    (keyState.status === 'ready' && keyState.key.model)
+    || loadSavedConnection(username)?.values?.model,
+  )
 
   const stopGeneration = () => {
     abortRef.current?.abort()
@@ -78,6 +80,7 @@ export function InlineAICopilot({
     runRef.current?.cancel()
     const controller = new AbortController()
     abortRef.current = controller
+    setLastRun({ action, prompt: promptText })
     setStreaming(true)
     setError(null)
     setOutput('')
@@ -136,10 +139,10 @@ export function InlineAICopilot({
   }
 
   return (
-    <Modal open={open} onClose={() => { stopGeneration(); onClose() }} title="Inline AI Writing Copilot" wide>
-      {!hasSavedModel && (
+    <>
+      {!keysLoading && !hasSavedModel && (
         <Alert tone="info">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+          <div className="fl-between">
             <span>Connect a model once in Folio AI Setup to power Ask AI, Inline Copilot, and plugins directly from your browser.</span>
             <Button
               size="sm"
@@ -175,7 +178,7 @@ export function InlineAICopilot({
         ))}
       </div>
 
-      <div style={{ display: 'flex', gap: 8 }}>
+      <div className="fl-row">
         <input
           className="fl-input"
           placeholder="Or describe what to write, rewrite, or translate…"
@@ -203,7 +206,18 @@ export function InlineAICopilot({
         )}
       </div>
 
-      {error && <Alert tone="danger">{error}</Alert>}
+      {error && (
+        <Alert tone="danger">
+          <div className="fl-between">
+            <span>{error}</span>
+            {lastRun && (
+              <Button size="sm" onClick={() => void runAction(lastRun.action, lastRun.prompt)}>
+                Retry
+              </Button>
+            )}
+          </div>
+        </Alert>
+      )}
 
       {(streaming || output) && (
         <div className="fl-card" style={{ maxHeight: 320, overflowY: 'auto' }}>
@@ -216,7 +230,12 @@ export function InlineAICopilot({
       )}
 
       {output && !streaming && (
-        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+        <div className="fl-btn-row">
+          {lastRun && (
+            <Button size="sm" variant="ghost" icon="refresh" onClick={() => void runAction(lastRun.action, lastRun.prompt)}>
+              Regenerate
+            </Button>
+          )}
           <CopyButton value={output} />
           {canSuggest && (
             <Button
@@ -224,7 +243,7 @@ export function InlineAICopilot({
               icon="suggest"
               onClick={() => {
                 if (onApply(output, 'suggest') !== false) {
-                  toast.success('Applied as Tracked Suggestion')
+                  notify.success('Applied as Tracked Suggestion')
                   onClose()
                 }
               }}
@@ -236,7 +255,7 @@ export function InlineAICopilot({
             <Button
               onClick={() => {
                 if (onApply(output, 'replace') !== false) {
-                  toast.success('Replaced selection')
+                  notify.success('Replaced selection')
                   onClose()
                 }
               }}
@@ -248,7 +267,7 @@ export function InlineAICopilot({
             <Button
               onClick={() => {
                 if (onApply(output, 'insert') !== false) {
-                  toast.success('Inserted into document')
+                  notify.success('Inserted into document')
                   onClose()
                 }
               }}
@@ -258,6 +277,16 @@ export function InlineAICopilot({
           )}
         </div>
       )}
+    </>
+  )
+}
+
+export function InlineAICopilot(props: CopilotBodyProps & { open: boolean }) {
+  const { open, onClose, ...rest } = props
+  // Mounting the inner body only while open guarantees fresh output/error/prompt state on every open.
+  return (
+    <Modal open={open} onClose={onClose} title="Inline AI Writing Copilot" wide>
+      {open && <InlineAICopilotBody onClose={onClose} {...rest} />}
     </Modal>
   )
 }

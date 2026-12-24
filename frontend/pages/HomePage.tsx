@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { toast } from 'sonner'
+import { notify } from '../lib/notify.ts'
 import {
   DOCS_PATH,
   docPath,
@@ -123,14 +123,14 @@ export function HomePage() {
 
   const handleQuickCreate = async (templateId?: string) => {
     if (!defaultSpaceId) {
-      toast.error('No writable space available')
+      notify.error('No writable space available')
       return
     }
     try {
       const created = await createDoc({ spaceId: defaultSpaceId, templateId })
       navigate(`/docs/${created.id}`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to create document')
+      notify.error(err instanceof Error ? err.message : 'Failed to create document')
     }
   }
 
@@ -140,10 +140,10 @@ export function HomePage() {
     const title = file.name.replace(/\.(md|markdown|txt)$/i, '') || 'Imported Document'
     try {
       const created = await createDoc({ spaceId: defaultSpaceId, title, markdown: text })
-      toast.success(`Imported "${title}"`)
+      notify.success(`Imported "${title}"`)
       navigate(`/docs/${created.id}`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Import failed')
+      notify.error(err instanceof Error ? err.message : 'Import failed')
     }
   }
 
@@ -167,7 +167,7 @@ export function HomePage() {
       setSpaceName('')
       setSpaceDesc('')
       await refreshSpaces()
-      toast.success('Created Wiki space')
+      notify.success('Created Wiki space')
       navigate(`/spaces/${sp.id}`)
     } catch (err) {
       setSpaceModalError(err instanceof Error ? err.message : 'Failed to create space')
@@ -330,10 +330,10 @@ export function HomePage() {
                                     onClick={async () => {
                                       try {
                                         await api(`${docPath(doc.id)}/restore`, { method: 'POST' })
-                                        toast.success('Document restored')
+                                        notify.success('Document restored')
                                         await Promise.all([loadList(), loadTree(doc.spaceId).catch(() => undefined)])
                                       } catch (err) {
-                                        toast.error(err instanceof Error ? err.message : 'Restore failed')
+                                        notify.error(err instanceof Error ? err.message : 'Restore failed')
                                       }
                                     }}
                                   >
@@ -354,10 +354,10 @@ export function HomePage() {
                                       if (!ok) return
                                       try {
                                         await api(`${docPath(doc.id)}?purge=1`, { method: 'DELETE' })
-                                        toast.success('Permanently deleted')
+                                        notify.success('Permanently deleted')
                                         await Promise.all([loadList(), loadTree(doc.spaceId).catch(() => undefined)])
                                       } catch (err) {
-                                        toast.error(err instanceof Error ? err.message : 'Delete failed')
+                                        notify.error(err instanceof Error ? err.message : 'Delete failed')
                                       }
                                     }}
                                   />
@@ -373,7 +373,7 @@ export function HomePage() {
                                       await api(`${FAVORITES_PATH}/doc/${doc.id}`, { method: doc.isFavorite ? 'DELETE' : 'PUT' })
                                       await loadList()
                                     } catch (err) {
-                                      toast.error(err instanceof Error ? err.message : 'Could not update star')
+                                      notify.error(err instanceof Error ? err.message : 'Could not update star')
                                     }
                                   }}
                                 />

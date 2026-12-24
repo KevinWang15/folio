@@ -54,6 +54,51 @@ export function listHookKey(name: PluginHookName): 'id' | 'path' | undefined {
   return 'key' in spec ? spec.key : undefined
 }
 
+/**
+ * Deduplicate list-hook results by their declared key (`id` or `path`).
+ * When a plugin prepends or injects an item sharing a key with a built-in host
+ * item from `baseInput`, the host item wins so built-in routes and slots cannot
+ * be hijacked; otherwise the first plugin item wins.
+ */
+export function dedupeListResult<T>(name: PluginHookName, result: T, baseInput?: unknown): T {
+  const key = listHookKey(name)
+  if (!key || !Array.isArray(result)) return result
+
+  const hostByKey = new Map<string, unknown>()
+  if (Array.isArray(baseInput)) {
+    for (const item of baseInput) {
+      if (!isPlainRecord(item)) continue
+      const k = item[key]
+      if (typeof k === 'string' && k.length > 0 && !hostByKey.has(k)) {
+        hostByKey.set(k, item)
+      }
+    }
+  }
+
+  const seen = new Set<string>()
+  const deduped: unknown[] = []
+  for (const item of result) {
+    if (!isPlainRecord(item)) {
+      deduped.push(item)
+      continue
+    }
+    const k = item[key]
+    if (typeof k !== 'string' || k.length === 0) {
+      deduped.push(item)
+      continue
+    }
+    if (seen.has(k)) continue
+    seen.add(k)
+    deduped.push(hostByKey.has(k) ? hostByKey.get(k) : item)
+  }
+
+  if (name === 'router.routes' && hostByKey.has('/plugins') && !seen.has('/plugins')) {
+    deduped.push(hostByKey.get('/plugins'))
+  }
+
+  return deduped as T
+}
+
 export function hookLocation(name: PluginHookName): { domain: string; exportName: string } {
   const dot = name.indexOf('.')
   return { domain: name.slice(0, dot), exportName: name.slice(dot + 1) }

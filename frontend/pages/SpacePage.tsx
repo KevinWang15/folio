@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { toast } from 'sonner'
+import { notify } from '../lib/notify.ts'
 import type { DocumentTreeNode } from '#shared/documents.ts'
 import { spacePath, type SpaceSummary } from '#shared/spaces.ts'
 import { api, ApiError } from '../api.ts'
@@ -99,7 +99,7 @@ export function SpacePage() {
       const created = await createDoc({ spaceId: space.id, title: 'Untitled' })
       navigate(`/docs/${created.id}`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to create document')
+      notify.error(err instanceof Error ? err.message : 'Failed to create document')
     }
   }
 
@@ -114,7 +114,7 @@ export function SpacePage() {
       })
       setEditOpen(false)
       await Promise.all([load(), refreshSpaces()])
-      toast.success('Space updated')
+      notify.success('Space updated')
     } catch (err) {
       setEditError(err instanceof Error ? err.message : 'Failed to update space')
     } finally {
@@ -180,10 +180,10 @@ export function SpacePage() {
                         try {
                           await api(spacePath(space.id), { method: 'DELETE' })
                           await refreshSpaces()
-                          toast.success('Space deleted')
+                          notify.success('Space deleted')
                           navigate('/')
                         } catch (err) {
-                          toast.error(err instanceof Error ? err.message : 'Could not delete space')
+                          notify.error(err instanceof Error ? err.message : 'Could not delete space')
                         }
                       }}
                     >

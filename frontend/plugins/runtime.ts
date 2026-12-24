@@ -137,6 +137,7 @@ function createInstance(record: StoredPluginRecord, files: Map<string, Extracted
   const addStyles = async () => {
     if (stylesAdded) return
     stylesAdded = true
+    const loads: Array<Promise<void>> = []
     for (const stylePath of record.manifest.styles ?? []) {
       const file = getFile(stylePath)
       const rewritten = rewritePluginCssUrls(decoder.decode(file.bytes), file.path, target => (files.has(target) ? getAssetUrl(target) : null))
@@ -145,9 +146,17 @@ function createInstance(record: StoredPluginRecord, files: Map<string, Extracted
       link.rel = 'stylesheet'
       link.href = cssUrl
       link.dataset.flPlugin = record.id
+      const loaded = new Promise<void>(resolve => {
+        const timer = setTimeout(resolve, 4_000)
+        const done = () => { clearTimeout(timer); resolve() }
+        link.addEventListener('load', done, { once: true })
+        link.addEventListener('error', done, { once: true })
+      })
       document.head.appendChild(link)
+      loads.push(loaded)
       disposers.push(() => { link.remove(); URL.revokeObjectURL(cssUrl) })
     }
+    if (loads.length > 0) await Promise.all(loads)
   }
 
   const ctx: PluginContext = {

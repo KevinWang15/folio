@@ -84,7 +84,7 @@ export interface PluginHookMap {
   'editor.toolbarActions': HookMiddleware<RenderItem[], RenderItem[]>
   'doc.sidebarPanels': HookMiddleware<RenderItem[], RenderItem[]>
   'ask.systemPrompt': HookMiddleware<string, string>
-  'notices.toast': HookMiddleware<{ message: string; tone?: 'info' | 'success' | 'error' }, void>
+  'notices.toast': HookMiddleware<{ message: string; tone?: 'info' | 'success' | 'warning' | 'error' }, void>
   'plugin.settings': HookMiddleware<PluginSettingsProps, ReactNode>
 }
 

@@ -1,10 +1,13 @@
-import type { ProviderPreset, ProviderValues } from '@kevinwang15/byok-ai/agent'
+import {
+  agentProblem,
+  runAgentLoop,
+  type ProviderPreset,
+  type ProviderValues,
+} from '@kevinwang15/byok-ai/agent'
 import {
   jsonSchema,
   NoObjectGeneratedError,
   Output,
-  stepCountIs,
-  streamText,
   tool,
   type ToolExecutionOptions,
   type ToolSet,
@@ -12,8 +15,9 @@ import {
 
 /**
  * Browser-direct single AI run for Inline AI Copilot and plugins (`ctx.ai.run`).
- * Connects directly from the browser using the reader's saved BYOK provider/model
- * via the AI SDK's `streamText` agent loop under strict step, tool, and token caps.
+ * Runs on `@kevinwang15/byok-ai/agent`'s `runAgentLoop` + `agentProblem` so tool-budget
+ * final answer forcing, empty-response retry, `maxRetries: 0`, and credential-redacted
+ * error extraction stay consistent with Ask AI.
  */
 
 export interface AiConnection {
@@ -152,20 +156,11 @@ function eventQueue() {
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-function redactKey(text: string, apiKey: string | undefined): string {
-  return apiKey && apiKey.length >= 6 ? text.replaceAll(apiKey, '[redacted]') : text
-}
-
 function failure(error: unknown, connection: AiConnection): string {
   if (NoObjectGeneratedError.isInstance(error)) return 'The answer was not valid JSON.'
-  const raw = errorMessage(error)
-  const status = typeof (error as { statusCode?: unknown })?.statusCode === 'number'
-    ? (error as { statusCode: number }).statusCode
-    : undefined
-  const safe = redactKey(raw, connection.values.apiKey)
-  if (status === 401 || status === 403) return `The AI provider rejected the API key (HTTP ${status}).`
-  if (status) return `${safe} (HTTP ${status})`
-  return safe || 'The request to the AI provider failed.'
+  const problem = agentProblem(error, { provider: connection.provider, values: connection.values })
+  if (problem.reason === 'connectionLost') return 'Connection to the AI provider was lost.'
+  return problem.detail || 'The request to the AI provider failed.'
 }
 
 export function endedRun(outcome: Omit<AiResult, 'text' | 'toolCalls'> & { text?: string }): AiRun {
@@ -275,56 +270,62 @@ export function startAiRun(connection: AiConnection, options: AiRunOptions, foli
     const outputSchema = options.output?.schema
 
     try {
-      const stream = streamText({
+      const loop = runAgentLoop({
         model: connection.provider.createModel(connection.values),
         ...(options.instructions && { system: options.instructions }),
         messages: [{ role: 'user', content: prompt }],
         ...(hasTools && { tools }),
-        stopWhen: stepCountIs(maxSteps),
+        maxSteps,
+        ...(hasTools && { maxToolCalls }),
         maxOutputTokens,
         abortSignal: signal,
         ...(outputSchema && { output: Output.object({ schema: jsonSchema(outputSchema) }) }),
       })
 
-      let text = ''
-      for await (const part of stream.fullStream) {
+      let next = await loop.next()
+      while (!next.done) {
         if (signal.aborted) return finish({ status: 'cancelled' })
-        if (part.type === 'text-delta') {
-          text += part.text
-          if (!outputSchema) emit({ type: 'text-delta', text: part.text })
-        } else if (part.type === 'tool-call') {
-          emit({ type: 'tool-start', id: part.toolCallId, name: part.toolName, input: part.input })
-        } else if (part.type === 'tool-result') {
-          emit({ type: 'tool-end', id: part.toolCallId, name: part.toolName, output: part.output })
-        } else if (part.type === 'tool-error') {
-          emit({ type: 'tool-end', id: part.toolCallId, name: part.toolName, error: errorMessage(part.error) })
-        } else if (part.type === 'error') {
-          throw part.error
+        const ev = next.value
+        if (ev.type === 'text-delta') {
+          if (!outputSchema) emit({ type: 'text-delta', text: ev.text })
+        } else if (ev.type === 'tool-call') {
+          emit({ type: 'tool-start', id: ev.toolCallId, name: ev.toolName, input: ev.input })
+        } else if (ev.type === 'tool-result') {
+          emit({ type: 'tool-end', id: ev.toolCallId, name: ev.toolName, output: ev.output })
+        } else if (ev.type === 'tool-error') {
+          emit({ type: 'tool-end', id: ev.toolCallId, name: ev.toolName, error: errorMessage(ev.error) })
         }
+        next = await loop.next()
       }
 
       if (signal.aborted) return finish({ status: 'cancelled' })
-      const finishReason = await stream.finishReason
-      const totalUsage = await stream.totalUsage
+      const final = next.value
       const usage = {
-        ...(totalUsage.inputTokens !== undefined && { inputTokens: totalUsage.inputTokens }),
-        ...(totalUsage.outputTokens !== undefined && { outputTokens: totalUsage.outputTokens }),
+        ...(final.usage.inputTokens !== undefined && { inputTokens: final.usage.inputTokens }),
+        ...(final.usage.outputTokens !== undefined && { outputTokens: final.usage.outputTokens }),
       }
 
       if (outputSchema) {
-        const parsedOutput = await stream.output
-        const mismatch = checkJson(parsedOutput, outputSchema, 'output')
+        const mismatch = checkJson(final.output, outputSchema, 'output')
         if (mismatch) {
-          return finish({ status: 'failed', text, error: `The answer did not match the output schema: ${mismatch}.`, usage })
+          return finish({ status: 'failed', text: final.text, error: `The answer did not match the output schema: ${mismatch}.`, usage })
         }
-        return finish({ status: finishReason === 'length' ? 'limit' : 'done', text, output: parsedOutput, usage })
+        return finish({
+          status: final.outcome === 'length' || final.outcome === 'steps' ? 'limit' : 'done',
+          text: final.text,
+          output: final.output,
+          usage,
+        })
       }
 
-      const finalText = text || (await stream.text)
-      if (!finalText) {
+      if (final.outcome === 'empty' || !final.text) {
         return finish({ status: 'failed', error: 'The model finished without an answer.', usage })
       }
-      return finish({ status: finishReason === 'length' ? 'limit' : 'done', text: finalText, usage })
+      return finish({
+        status: final.outcome === 'length' || final.outcome === 'steps' ? 'limit' : 'done',
+        text: final.text,
+        usage,
+      })
     } catch (error) {
       if (signal.aborted) return finish({ status: 'cancelled' })
       return finish({ status: 'failed', error: failure(error, connection) })

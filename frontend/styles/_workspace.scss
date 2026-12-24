@@ -385,6 +385,50 @@
   &__sep { width: 1px; height: 18px; background: var(--fl-border); margin: 0 3px; }
 }
 
+// Markora inline popovers (link, image, code block language, floating table toolbar)
+.fl-md-popover {
+  position: fixed;
+  z-index: var(--fl-layer-menu);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--fl-radius);
+  border: 1px solid var(--fl-border);
+  background: var(--fl-bg-elevated);
+  box-shadow: var(--fl-shadow-lg);
+  animation: fl-pop-in 0.12s mixins.$ease-out;
+
+  &--col {
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 280px;
+  }
+}
+
+.fl-md-table-bar {
+  padding: 4px 6px;
+  gap: 2px;
+  flex-wrap: wrap;
+  max-width: min(92vw, 560px);
+
+  .fl-editor-toolbar__btn.is-danger {
+    color: var(--fl-danger);
+    &:hover { background: var(--fl-danger-soft); }
+  }
+}
+
+// ProseMirror in-document Find decoration highlights (non-focus-stealing)
+.fl-find-match {
+  background: color-mix(in srgb, var(--fl-warning) 28%, transparent);
+  border-radius: 2px;
+}
+
+.fl-find-match--active {
+  background: color-mix(in srgb, var(--fl-warning) 58%, transparent);
+  box-shadow: 0 0 0 1px var(--fl-warning);
+}
+
 // Diff viewer (Version History Show Changes)
 .fl-diff {
   font-family: var(--fl-mono);

@@ -43,8 +43,7 @@ export function Modal({
     }
   }, [open])
 
-  if (!open) return null
-
+  // Keep `<dialog>` mounted so closing invokes native `dialog.close()` and restores focus to the trigger.
   return (
     <dialog
       ref={ref}
@@ -70,16 +69,18 @@ export function Modal({
         if (variant !== 'search') dirtyRef.current = true
       }}
     >
-      <div className="fl-dialog__shell">
-        {title && (
-          <header className="fl-dialog__head">
-            <h2 id={titleId} className="fl-dialog__title">{title}</h2>
-            <IconButton icon="close" label="Close" size="sm" onClick={onClose} />
-          </header>
-        )}
-        <div className="fl-dialog__body">{children}</div>
-        {footer && <footer className="fl-dialog__foot">{footer}</footer>}
-      </div>
+      {open && (
+        <div className="fl-dialog__shell">
+          {title && (
+            <header className="fl-dialog__head">
+              <h2 id={titleId} className="fl-dialog__title">{title}</h2>
+              <IconButton icon="close" label="Close" size="sm" onClick={onClose} />
+            </header>
+          )}
+          <div className="fl-dialog__body">{children}</div>
+          {footer && <footer className="fl-dialog__foot">{footer}</footer>}
+        </div>
+      )}
     </dialog>
   )
 }
@@ -92,27 +93,55 @@ export type MenuEntry =
 function FloatingMenuBody({
   anchor,
   entries,
+  returnFocusTo,
   onClose,
 }: {
   anchor: { x: number; y: number; element?: Element | null }
   entries: readonly MenuEntry[]
+  returnFocusTo?: HTMLElement | null
   onClose: () => void
 }) {
   const menuRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLElement | null>(null)
 
   useLayoutEffect(() => {
-    const el = menuRef.current
-    if (!el) return
-    const width = el.offsetWidth || 220
-    const height = el.offsetHeight || 240
-    const pad = 8
-    const left = Math.max(pad, Math.min(anchor.x, window.innerWidth - width - pad))
-    let top = anchor.y
-    if (top + height > window.innerHeight - pad) {
-      top = Math.max(pad, anchor.y - height)
+    const fallbackEl = anchor.element instanceof HTMLElement
+      ? anchor.element
+      : document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+    triggerRef.current = returnFocusTo ?? fallbackEl
+  }, [returnFocusTo, anchor.element])
+
+  useLayoutEffect(() => {
+    const position = () => {
+      const el = menuRef.current
+      if (!el) return
+      const width = el.offsetWidth || 220
+      const height = el.offsetHeight || 240
+      const pad = 8
+      let baseX = anchor.x
+      let baseY = anchor.y
+      if (anchor.element && anchor.element.isConnected) {
+        const rect = anchor.element.getBoundingClientRect()
+        baseX = rect.left
+        baseY = rect.bottom + 4
+      }
+      const left = Math.max(pad, Math.min(baseX, window.innerWidth - width - pad))
+      let top = baseY
+      if (top + height > window.innerHeight - pad) {
+        top = Math.max(pad, baseY - height)
+      }
+      el.style.left = `${left}px`
+      el.style.top = `${Math.max(pad, Math.min(top, window.innerHeight - height - pad))}px`
     }
-    el.style.left = `${left}px`
-    el.style.top = `${Math.max(pad, Math.min(top, window.innerHeight - height - pad))}px`
+    position()
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, true)
+    return () => {
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position, true)
+    }
   }, [anchor, entries.length])
 
   const onCloseRef = useRef(onClose)
@@ -125,6 +154,13 @@ function FloatingMenuBody({
 
     items()[0]?.focus()
 
+    const restoreFocus = () => {
+      const target = triggerRef.current
+      if (target && target.isConnected) {
+        requestAnimationFrame(() => target.focus())
+      }
+    }
+
     const onPointerDown = (e: PointerEvent) => {
       if (menu && !menu.contains(e.target as Node)) onCloseRef.current()
     }
@@ -132,6 +168,11 @@ function FloatingMenuBody({
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
+        onCloseRef.current()
+        restoreFocus()
+        return
+      }
+      if (e.key === 'Tab') {
         onCloseRef.current()
         return
       }
@@ -196,12 +237,14 @@ function FloatingMenuBody({
 export function FloatingMenu({
   anchor,
   entries,
+  returnFocusTo,
   onClose,
 }: {
   anchor: { x: number; y: number; element?: Element | null } | null
   entries: readonly MenuEntry[]
+  returnFocusTo?: HTMLElement | null
   onClose: () => void
 }) {
   if (!anchor) return null
-  return <FloatingMenuBody anchor={anchor} entries={entries} onClose={onClose} />
+  return <FloatingMenuBody anchor={anchor} entries={entries} returnFocusTo={returnFocusTo} onClose={onClose} />
 }

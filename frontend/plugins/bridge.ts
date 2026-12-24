@@ -5,16 +5,30 @@ import * as ReactRouter from 'react-router'
 import { toast } from 'sonner'
 import * as api from '../api.ts'
 import { useAskHost } from '../assistant/askHost.ts'
+import { withBase } from '../lib/base.ts'
 import { useAccent, useTheme } from '../lib/theme.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import * as ui from '../ui/index.ts'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 import { notifyToast, renderHook, useHookValue, usePluginRegistryVersion } from './registry.ts'
 
+let routerNavigate: ((to: string) => void) | null = null
+
+export function setPluginNavigate(fn: ((to: string) => void) | null): void {
+  routerNavigate = fn
+}
+
 export const hostModules = {
   toast,
   notify: notifyToast,
   confirm: ui.confirm,
+  navigate(to: string) {
+    if (routerNavigate) routerNavigate(to)
+    else window.location.assign(withBase(to))
+  },
+  getLocation: () => ({ pathname: window.location.pathname, search: window.location.search, hash: window.location.hash }),
+  docPath: (id: string) => `/docs/${id}`,
+  spacePath: (id: string) => `/spaces/${id}`,
   useSession,
   useWorkspace,
   useAskHost,

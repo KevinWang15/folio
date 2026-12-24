@@ -56,10 +56,39 @@ const STATES: Record<CallState, { label: string; icon: IconName | null }> = {
   stopped: { label: 'Stopped', icon: 'stop' },
 }
 
+function PatchPreview({ patch }: { patch: string }) {
+  const lines = patch.split('\n')
+  return (
+    <div className="fl-diff" style={{ maxHeight: 220 }}>
+      {lines.map((line, i) => {
+        const kind = line.startsWith('+') && !line.startsWith('+++')
+          ? 'added'
+          : line.startsWith('-') && !line.startsWith('---')
+            ? 'removed'
+            : 'same'
+        const sigil = kind === 'added' ? '+' : kind === 'removed' ? '-' : ' '
+        const text = kind === 'same' ? line : line.slice(1)
+        return (
+          <div key={i} className={`fl-diff__line${kind !== 'same' ? ` fl-diff__line--${kind}` : ''}`}>
+            <span className="fl-diff__ln">{i + 1}</span>
+            <span className="fl-diff__ln" />
+            <span className="fl-diff__sigil">{sigil}</span>
+            <span>{text}</span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 function ToolCall({ toolName, args, argsText, result, isError, status }: ToolCallMessagePartProps) {
   const { config } = useAssistant()
   const { label, icon } = STATES[callState({ result, isError }, status.type === 'running')]
-  const summary = argsSummary(args as Record<string, unknown>)
+  const parsedArgs = args as Record<string, unknown> | undefined
+  const summary = argsSummary(parsedArgs)
+  const patchArg = (toolName === 'edit_body' || toolName === 'suggest_body_edit') && typeof parsedArgs?.patch === 'string'
+    ? parsedArgs.patch
+    : null
   return (
     <details className="fl-ai-tool">
       <summary className="fl-ai-tool-row">
@@ -70,8 +99,8 @@ function ToolCall({ toolName, args, argsText, result, isError, status }: ToolCal
         <Icon name="chevronRight" size={14} className="fl-ai-chevron" />
       </summary>
       <div className="fl-ai-tool-detail">
-        <span>Input</span>
-        <pre>{argsText || '{}'}</pre>
+        <span>{patchArg ? 'Patch' : 'Input'}</span>
+        {patchArg ? <PatchPreview patch={patchArg} /> : <pre>{argsText || '{}'}</pre>}
         <span>Result</span>
         <pre>{result === undefined ? 'No result yet.' : resultText(result)}</pre>
       </div>

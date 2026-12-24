@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { toast } from 'sonner'
+import { notify } from '../lib/notify.ts'
 import {
   BINDINGS_PATH,
   EXPLAIN_PATH,
@@ -180,6 +180,46 @@ export function AccessPage() {
   const [expResult, setExpResult] = useState<ExplainResponse | null>(null)
   const [expError, setExpError] = useState<string | null>(null)
   const [explaining, setExplaining] = useState(false)
+  const [userSearch, setUserSearch] = useState('')
+  const [bindingSearch, setBindingSearch] = useState('')
+  const [transferTargetId, setTransferTargetId] = useState('')
+
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase()
+    if (!q) return users
+    return users.filter(u =>
+      u.name.toLowerCase().includes(q)
+      || u.username.toLowerCase().includes(q)
+      || (u.email?.toLowerCase().includes(q) ?? false)
+      || u.orgPath.join(' / ').toLowerCase().includes(q),
+    )
+  }, [users, userSearch])
+
+  const filteredBindings = useMemo(() => {
+    const q = bindingSearch.trim().toLowerCase()
+    if (!q) return bindings
+    return bindings.filter(b => {
+      const sub = b.subject.type === 'user'
+        ? `${b.subject.name} ${b.subject.username}`
+        : b.subject.type === 'group'
+          ? b.subject.name
+          : 'anyone public'
+      return `${sub} ${b.role.name} ${b.scopeLabel}`.toLowerCase().includes(q)
+    })
+  }, [bindings, bindingSearch])
+
+  const describeScope = useCallback((scope: BindingScope): string => {
+    if (scope.kind === 'global') return 'Global'
+    if (scope.kind === 'organization') {
+      const node = orgTree?.nodes.find(n => n.id === scope.nodeId)
+      return `Org: ${node ? node.path.join(' / ') : scope.nodeId} (${scope.reach})`
+    }
+    if (scope.kind === 'space') {
+      const sp = spaces.find(s => s.id === scope.spaceId)
+      return `Space: ${sp ? sp.name : scope.spaceId}`
+    }
+    return `Document: ${scope.documentId.slice(0, 8)}…`
+  }, [orgTree, spaces])
 
   const canImpersonate = canGlobal('user.impersonate') && !session?.impersonator
   const canWriteUsers = canGlobal('user.write')
@@ -271,7 +311,7 @@ export function AccessPage() {
     try {
       await impersonate(user.id)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not impersonate user')
+      notify.error(err instanceof Error ? err.message : 'Could not impersonate user')
     }
   }
 
@@ -287,10 +327,10 @@ export function AccessPage() {
     if (!ok) return
     try {
       await api(`${USERS_PATH}/${user.id}/admin`, { method: 'PUT', body: { admin: !user.isFullAdmin } })
-      toast.success(user.isFullAdmin ? `Revoked admin from ${user.name}` : `Promoted ${user.name} to Full Admin`)
+      notify.success(user.isFullAdmin ? `Revoked admin from ${user.name}` : `Promoted ${user.name} to Full Admin`)
       await loadAll()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to update admin status')
+      notify.error(err instanceof Error ? err.message : 'Failed to update admin status')
     }
   }
 
@@ -316,7 +356,7 @@ export function AccessPage() {
       setNewUsername('')
       setNewUserEmail('')
       setNewUserPassword('')
-      toast.success('User account created')
+      notify.success('User account created')
       await loadAll()
     } catch (err) {
       setUserModalError(err instanceof ApiError ? err.message : 'Could not create user.')
@@ -350,7 +390,7 @@ export function AccessPage() {
         },
       })
       setEditingUser(null)
-      toast.success('User account updated')
+      notify.success('User account updated')
       await loadAll()
     } catch (err) {
       setEditUserError(err instanceof ApiError ? err.message : 'Could not update user.')
@@ -397,13 +437,13 @@ export function AccessPage() {
           method: 'PATCH',
           body: { name: roleName.trim(), description: roleDesc.trim(), permissions },
         })
-        toast.success('Custom role updated')
+        notify.success('Custom role updated')
       } else {
         await api(ROLES_PATH, {
           method: 'POST',
           body: { name: roleName.trim(), description: roleDesc.trim(), permissions },
         })
-        toast.success('Custom role created')
+        notify.success('Custom role created')
       }
       setRoleModal(false)
       await loadAll()
@@ -432,7 +472,7 @@ export function AccessPage() {
     try {
       await api(BINDINGS_PATH, { method: 'POST', body: { subject, roleId: bindRoleId, scope } })
       setBindingModal(false)
-      toast.success('Role binding created')
+      notify.success('Role binding created')
       await loadAll()
     } catch (err) {
       setBindingModalError(err instanceof ApiError ? err.message : 'Could not create binding.')
@@ -461,9 +501,9 @@ export function AccessPage() {
     try {
       const res = await api<{ ok: boolean; semanticEnabled: boolean }>(`${SEARCH_PATH}/reindex`, { method: 'POST' })
       setSearchStatus(prev => ({ configured: prev?.configured ?? true, semanticEnabled: res.semanticEnabled }))
-      toast.success('Search index rebuilt')
+      notify.success('Search index rebuilt')
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Reindex failed')
+      notify.error(err instanceof Error ? err.message : 'Reindex failed')
     } finally {
       setReindexing(false)
     }
@@ -528,71 +568,88 @@ export function AccessPage() {
           {loading ? (
             <div style={{ padding: 24 }} className="fl-muted">Loading access control state…</div>
           ) : tab === 'users' ? (
-            <div className="fl-table-wrap">
-              <table className="fl-table">
-                <thead>
-                  <tr>
-                    <th>User</th>
-                    <th>Organization</th>
-                    <th>Auth &amp; Sessions</th>
-                    <th>Role</th>
-                    <th>Last Active</th>
-                    <th className="fl-table__actions" style={{ width: 280 }}>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {users.map(user => (
-                    <tr key={user.id}>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <Avatar name={user.name} src={user.avatar} size={28} />
-                          <div>
-                            <div style={{ fontWeight: 560 }}>{user.name}</div>
-                            <div className="fl-faint" style={{ fontSize: '0.76rem' }}>
-                              @{user.username}{user.email ? ` · ${user.email}` : ''}
+            <div className="fl-stack">
+              <div className="fl-between">
+                <input
+                  className="fl-input"
+                  style={{ maxWidth: 320 }}
+                  aria-label="Filter users"
+                  placeholder="Filter users by name, @username, email, or org…"
+                  value={userSearch}
+                  onChange={e => setUserSearch(e.target.value)}
+                />
+                <span className="fl-faint fl-small">{filteredUsers.length} of {users.length} users</span>
+              </div>
+              <div className="fl-table-wrap">
+                <table className="fl-table">
+                  <thead>
+                    <tr>
+                      <th>User</th>
+                      <th>Organization</th>
+                      <th>Auth &amp; Sessions</th>
+                      <th>Status &amp; Role</th>
+                      <th>Last Active</th>
+                      <th className="fl-table__actions" style={{ width: 280 }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredUsers.map(user => (
+                      <tr key={user.id} style={user.disabledAt ? { opacity: 0.65 } : undefined}>
+                        <td>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <Avatar name={user.name} src={user.avatar} size={28} />
+                            <div>
+                              <div style={{ fontWeight: 560 }}>{user.name}</div>
+                              <div className="fl-faint" style={{ fontSize: '0.76rem' }}>
+                                @{user.username}{user.email ? ` · ${user.email}` : ''}
+                                {typeof user.ownedDocCount === 'number' && user.ownedDocCount > 0 ? ` · ${user.ownedDocCount} docs` : ''}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      </td>
-                      <td className="fl-small">{user.orgPath.join(' / ')}</td>
-                      <td>
-                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                          {user.hasPassword && <Badge>Password</Badge>}
-                          {user.hasOidc && <Badge tone="accent">SSO</Badge>}
-                          {typeof user.activeSessions === 'number' && user.activeSessions > 0 && (
-                            <Badge tone="success">{user.activeSessions} active</Badge>
-                          )}
-                        </div>
-                      </td>
-                      <td>
-                        {user.isFullAdmin ? <Badge tone="warning">Full Admin</Badge> : <Badge>Member</Badge>}
-                      </td>
-                      <td className="fl-small fl-muted">
-                        {user.lastActiveAt ? formatRelativeTime(user.lastActiveAt) : 'Never'}
-                      </td>
-                      <td className="fl-table__actions">
-                        <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                          {canWriteUsers && (
-                            <Button size="sm" variant="ghost" onClick={() => openEditUser(user)}>
-                              Edit
-                            </Button>
-                          )}
-                          {canImpersonate && user.id !== session?.user?.id && (
-                            <Button size="sm" icon="eye" onClick={() => void handleImpersonate(user)}>
-                              Impersonate
-                            </Button>
-                          )}
-                          {canWriteUsers && user.id !== session?.user?.id && (
-                            <Button size="sm" variant="ghost" onClick={() => void handleToggleAdmin(user)}>
-                              {user.isFullAdmin ? 'Demote' : 'Make Admin'}
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                        </td>
+                        <td className="fl-small">{user.orgPath.join(' / ')}</td>
+                        <td>
+                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                            {user.hasPassword && <Badge>Password</Badge>}
+                            {user.hasOidc && <Badge tone="accent">SSO</Badge>}
+                            {typeof user.activeSessions === 'number' && user.activeSessions > 0 && (
+                              <Badge tone="success">{user.activeSessions} active</Badge>
+                            )}
+                          </div>
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                            {user.disabledAt && <Badge tone="danger">Disabled</Badge>}
+                            {user.isFullAdmin ? <Badge tone="warning">Full Admin</Badge> : <Badge>Member</Badge>}
+                          </div>
+                        </td>
+                        <td className="fl-small fl-muted">
+                          {user.lastActiveAt ? formatRelativeTime(user.lastActiveAt) : 'Never'}
+                        </td>
+                        <td className="fl-table__actions">
+                          <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                            {canWriteUsers && (
+                              <Button size="sm" variant="ghost" onClick={() => { setTransferTargetId(''); openEditUser(user) }}>
+                                Edit
+                              </Button>
+                            )}
+                            {canImpersonate && !user.disabledAt && user.id !== session?.user?.id && (
+                              <Button size="sm" icon="eye" onClick={() => void handleImpersonate(user)}>
+                                Impersonate
+                              </Button>
+                            )}
+                            {canWriteUsers && user.id !== session?.user?.id && (
+                              <Button size="sm" variant="ghost" onClick={() => void handleToggleAdmin(user)}>
+                                {user.isFullAdmin ? 'Demote' : 'Make Admin'}
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           ) : tab === 'roles' ? (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 12 }}>
@@ -623,10 +680,10 @@ export function AccessPage() {
                             if (!ok) return
                             try {
                               await api(`${ROLES_PATH}/${role.id}`, { method: 'DELETE' })
-                              toast.success(`Deleted role ${role.name}`)
+                              notify.success(`Deleted role ${role.name}`)
                               await loadAll()
                             } catch (err) {
-                              toast.error(err instanceof Error ? err.message : 'Cannot delete role')
+                              notify.error(err instanceof Error ? err.message : 'Cannot delete role')
                             }
                           }}
                         >
@@ -653,66 +710,79 @@ export function AccessPage() {
             bindings.length === 0 ? (
               <EmptyState icon="shield" title="No bindings visible" description="Add role bindings to grant access across global, org, space, or document scopes." />
             ) : (
-              <div className="fl-table-wrap">
-                <table className="fl-table">
-                  <thead>
-                    <tr>
-                      <th>Subject</th>
-                      <th>Role</th>
-                      <th>Scope</th>
-                      <th className="fl-table__actions" style={{ width: 90 }}>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {bindings.map(b => (
-                      <tr key={b.id}>
-                        <td>
-                          {b.subject.type === 'user' ? (
-                            <span><strong>{b.subject.name}</strong> <span className="fl-faint">@{b.subject.username}</span></span>
-                          ) : b.subject.type === 'group' ? (
-                            <span><Badge tone="accent">Group</Badge> <strong>{b.subject.name}</strong></span>
-                          ) : (
-                            <Badge tone="warning">Anyone (incl. public)</Badge>
-                          )}
-                        </td>
-                        <td>
-                          <strong>{b.role.name}</strong>{' '}
-                          <Badge>{SCOPE_LABELS[b.role.scope]}</Badge>
-                        </td>
-                        <td className="fl-small">
-                          {b.scopeLabel}
-                          {b.inherited && <> <Badge>Inherited</Badge></>}
-                        </td>
-                        <td className="fl-table__actions">
-                          {b.removable !== false && (
-                            <Button
-                              size="sm"
-                              variant="danger"
-                              onClick={async () => {
-                                const ok = await confirm({
-                                  title: 'Remove role binding',
-                                  message: `Remove ${b.role.name} binding on ${b.scopeLabel}?`,
-                                  confirmLabel: 'Remove',
-                                  tone: 'danger',
-                                })
-                                if (!ok) return
-                                try {
-                                  await api(`${BINDINGS_PATH}/${b.id}`, { method: 'DELETE' })
-                                  toast.success('Binding removed')
-                                  await loadAll()
-                                } catch (err) {
-                                  toast.error(err instanceof Error ? err.message : 'Could not delete binding')
-                                }
-                              }}
-                            >
-                              Remove
-                            </Button>
-                          )}
-                        </td>
+              <div className="fl-stack">
+                <div className="fl-between">
+                  <input
+                    className="fl-input"
+                    style={{ maxWidth: 320 }}
+                    aria-label="Filter bindings"
+                    placeholder="Filter bindings by user, group, role, or scope…"
+                    value={bindingSearch}
+                    onChange={e => setBindingSearch(e.target.value)}
+                  />
+                  <span className="fl-faint fl-small">{filteredBindings.length} of {bindings.length} bindings</span>
+                </div>
+                <div className="fl-table-wrap">
+                  <table className="fl-table">
+                    <thead>
+                      <tr>
+                        <th>Subject</th>
+                        <th>Role</th>
+                        <th>Scope</th>
+                        <th className="fl-table__actions" style={{ width: 90 }}>Action</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {filteredBindings.map(b => (
+                        <tr key={b.id}>
+                          <td>
+                            {b.subject.type === 'user' ? (
+                              <span><strong>{b.subject.name}</strong> <span className="fl-faint">@{b.subject.username}</span></span>
+                            ) : b.subject.type === 'group' ? (
+                              <span><Badge tone="accent">Group</Badge> <strong>{b.subject.name}</strong></span>
+                            ) : (
+                              <Badge tone="warning">Anyone (incl. public)</Badge>
+                            )}
+                          </td>
+                          <td>
+                            <strong>{b.role.name}</strong>{' '}
+                            <Badge>{SCOPE_LABELS[b.role.scope]}</Badge>
+                          </td>
+                          <td className="fl-small">
+                            {b.scopeLabel}
+                            {b.inherited && <> <Badge>Inherited</Badge></>}
+                          </td>
+                          <td className="fl-table__actions">
+                            {b.removable !== false && (
+                              <Button
+                                size="sm"
+                                variant="danger"
+                                onClick={async () => {
+                                  const ok = await confirm({
+                                    title: 'Remove role binding',
+                                    message: `Remove ${b.role.name} binding on ${b.scopeLabel}?`,
+                                    confirmLabel: 'Remove',
+                                    tone: 'danger',
+                                  })
+                                  if (!ok) return
+                                  try {
+                                    await api(`${BINDINGS_PATH}/${b.id}`, { method: 'DELETE' })
+                                    notify.success('Binding removed')
+                                    await loadAll()
+                                  } catch (err) {
+                                    notify.error(err instanceof Error ? err.message : 'Could not delete binding')
+                                  }
+                                }}
+                              >
+                                Remove
+                              </Button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )
           ) : (
@@ -802,7 +872,7 @@ export function AccessPage() {
                         <div key={g.bindingId} className="fl-small">
                           <strong>{g.roleName}</strong> via{' '}
                           <code>{g.via.type === 'group' ? `group:${g.via.name}` : g.via.type}</code>{' '}
-                          on <code>{JSON.stringify(g.scope)}</code>
+                          on <Badge>{describeScope(g.scope)}</Badge>
                           {g.conditions.length > 0 && ` [conditions: ${g.conditions.map(c => c.type).join(', ')}]`}
                         </div>
                       ))}
@@ -888,78 +958,161 @@ export function AccessPage() {
         </Field>
 
         {editingUser && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, paddingTop: 10, borderTop: '1px solid var(--fl-border)' }}>
-            {editingUser.hasPassword && editingUser.hasOidc && (
+          <div className="fl-stack" style={{ paddingTop: 10, borderTop: '1px solid var(--fl-border)' }}>
+            {editingUser.id !== session?.user?.id && (editingUser.ownedDocCount ?? 0) > 0 && (
+              <div className="fl-card" style={{ padding: 10, background: 'var(--fl-bg-subtle)' }}>
+                <div className="fl-field__label" style={{ marginBottom: 6 }}>
+                  Transfer Owned Documents ({editingUser.ownedDocCount})
+                </div>
+                <div className="fl-row">
+                  <select
+                    aria-label="New document owner"
+                    className="fl-select fl-select--sm"
+                    value={transferTargetId}
+                    onChange={e => setTransferTargetId(e.target.value)}
+                  >
+                    <option value="">Select new owner…</option>
+                    {users
+                      .filter(u => u.id !== editingUser.id && !u.disabledAt)
+                      .map(u => (
+                        <option key={u.id} value={u.id}>{u.name} (@{u.username})</option>
+                      ))}
+                  </select>
+                  <Button
+                    size="sm"
+                    disabled={!transferTargetId}
+                    onClick={async () => {
+                      const target = users.find(u => u.id === transferTargetId)
+                      const ok = await confirm({
+                        title: 'Transfer document ownership',
+                        message: `Transfer all ${editingUser.ownedDocCount} document(s) owned by @${editingUser.username} to @${target?.username ?? 'selected user'}?`,
+                        confirmLabel: 'Transfer Ownership',
+                      })
+                      if (!ok) return
+                      try {
+                        const res = await api<{ transferredDocuments: number }>(
+                          `${USERS_PATH}/${editingUser.id}/transfer-ownership`,
+                          { method: 'POST', body: { toUserId: transferTargetId } },
+                        )
+                        notify.success(`Transferred ${res.transferredDocuments} document(s)`)
+                        setTransferTargetId('')
+                        setEditingUser(null)
+                        await loadAll()
+                      } catch (err) {
+                        setEditUserError(err instanceof ApiError ? err.message : 'Ownership transfer failed.')
+                      }
+                    }}
+                  >
+                    Transfer
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {editingUser.hasPassword && editingUser.hasOidc && (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: 'Remove local password',
+                      message: `Disable password login for @${editingUser.username}? They will still be able to sign in via SSO.`,
+                      confirmLabel: 'Remove Password',
+                      tone: 'danger',
+                    })
+                    if (!ok) return
+                    try {
+                      await api(`${USERS_PATH}/${editingUser.id}/password`, { method: 'DELETE' })
+                      notify.success('Local password removed')
+                      setEditingUser(null)
+                      await loadAll()
+                    } catch (err) {
+                      setEditUserError(err instanceof ApiError ? err.message : 'Failed to remove password.')
+                    }
+                  }}
+                >
+                  Remove Password
+                </Button>
+              )}
               <Button
                 size="sm"
-                variant="danger"
                 onClick={async () => {
                   const ok = await confirm({
-                    title: 'Remove local password',
-                    message: `Disable password login for @${editingUser.username}? They will still be able to sign in via SSO.`,
-                    confirmLabel: 'Remove Password',
+                    title: 'Revoke all sessions',
+                    message: `Sign out all active browser sessions and WebSockets for @${editingUser.username}?`,
+                    confirmLabel: 'Revoke Sessions',
                     tone: 'danger',
                   })
                   if (!ok) return
                   try {
-                    await api(`${USERS_PATH}/${editingUser.id}/password`, { method: 'DELETE' })
-                    toast.success('Local password removed')
-                    setEditingUser(null)
+                    await api(`${USERS_PATH}/${editingUser.id}/revoke-sessions`, { method: 'POST' })
+                    notify.success('Active sessions revoked')
                     await loadAll()
                   } catch (err) {
-                    setEditUserError(err instanceof ApiError ? err.message : 'Failed to remove password.')
+                    setEditUserError(err instanceof ApiError ? err.message : 'Failed to revoke sessions.')
                   }
                 }}
               >
-                Remove Password
+                Revoke Sessions ({editingUser.activeSessions ?? 0})
               </Button>
-            )}
-            <Button
-              size="sm"
-              onClick={async () => {
-                const ok = await confirm({
-                  title: 'Revoke all sessions',
-                  message: `Sign out all active browser sessions and WebSockets for @${editingUser.username}?`,
-                  confirmLabel: 'Revoke Sessions',
-                  tone: 'danger',
-                })
-                if (!ok) return
-                try {
-                  await api(`${USERS_PATH}/${editingUser.id}/revoke-sessions`, { method: 'POST' })
-                  toast.success('Active sessions revoked')
-                  await loadAll()
-                } catch (err) {
-                  setEditUserError(err instanceof ApiError ? err.message : 'Failed to revoke sessions.')
-                }
-              }}
-            >
-              Revoke Sessions ({editingUser.activeSessions ?? 0})
-            </Button>
-            {editingUser.id !== session?.user?.id && (
-              <Button
-                size="sm"
-                variant="danger"
-                onClick={async () => {
-                  const ok = await confirm({
-                    title: 'Delete user account',
-                    message: `Permanently delete user @${editingUser.username}? This cannot be undone.`,
-                    confirmLabel: 'Delete User',
-                    tone: 'danger',
-                  })
-                  if (!ok) return
-                  try {
-                    await api(`${USERS_PATH}/${editingUser.id}`, { method: 'DELETE' })
-                    toast.success(`Deleted @${editingUser.username}`)
-                    setEditingUser(null)
-                    await loadAll()
-                  } catch (err) {
-                    setEditUserError(err instanceof ApiError ? err.message : 'Could not delete user.')
-                  }
-                }}
-              >
-                Delete User
-              </Button>
-            )}
+              {editingUser.id !== session?.user?.id && (
+                <Button
+                  size="sm"
+                  variant={editingUser.disabledAt ? 'primary' : 'danger'}
+                  onClick={async () => {
+                    const nextDisabled = !editingUser.disabledAt
+                    const ok = await confirm({
+                      title: nextDisabled ? 'Disable user account' : 'Re-enable user account',
+                      message: nextDisabled
+                        ? `Disable @${editingUser.username}? This immediately revokes all sessions, PATs, and sign-in access while preserving authored documents.`
+                        : `Re-enable @${editingUser.username} so they can sign in again?`,
+                      confirmLabel: nextDisabled ? 'Disable Account' : 'Re-enable Account',
+                      tone: nextDisabled ? 'danger' : undefined,
+                    })
+                    if (!ok) return
+                    try {
+                      await api(`${USERS_PATH}/${editingUser.id}/status`, {
+                        method: 'PATCH',
+                        body: { disabled: nextDisabled },
+                      })
+                      notify.success(nextDisabled ? `Disabled @${editingUser.username}` : `Re-enabled @${editingUser.username}`)
+                      setEditingUser(null)
+                      await loadAll()
+                    } catch (err) {
+                      setEditUserError(err instanceof ApiError ? err.message : 'Could not update account status.')
+                    }
+                  }}
+                >
+                  {editingUser.disabledAt ? 'Re-enable Account' : 'Disable Account'}
+                </Button>
+              )}
+              {editingUser.id !== session?.user?.id && (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: 'Delete user account',
+                      message: `Permanently delete user @${editingUser.username}? This cannot be undone.`,
+                      confirmLabel: 'Delete User',
+                      tone: 'danger',
+                    })
+                    if (!ok) return
+                    try {
+                      await api(`${USERS_PATH}/${editingUser.id}`, { method: 'DELETE' })
+                      notify.success(`Deleted @${editingUser.username}`)
+                      setEditingUser(null)
+                      await loadAll()
+                    } catch (err) {
+                      setEditUserError(err instanceof ApiError ? err.message : 'Could not delete user.')
+                    }
+                  }}
+                >
+                  Delete User
+                </Button>
+              )}
+            </div>
           </div>
         )}
       </Modal>

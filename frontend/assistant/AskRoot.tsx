@@ -267,14 +267,19 @@ export default function AskRoot({
 
   const getActiveDoc = activeDocSlot.get
 
+  const signedInUserId = session?.user?.id ?? null
   useEffect(() => {
+    if (!signedInUserId) {
+      queueMicrotask(() => setConfigLoaded(true))
+      return
+    }
     const abort = new AbortController()
     void api<AiClientConfigResponse>(AI_CONFIG_PATH, { signal: abort.signal })
       .then(res => { if (!abort.signal.aborted) setGateway(res.gateway) })
       .catch(() => undefined)
       .finally(() => { if (!abort.signal.aborted) setConfigLoaded(true) })
     return () => abort.abort()
-  }, [])
+  }, [signedInUserId])
 
   useEffect(() => {
     if (canUseAi) controller.start(true)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { toast } from 'sonner'
+import { notify } from '../lib/notify.ts'
 import { GROUPS_PATH, PEOPLE_PATH, type GroupView, type PersonLookupItem } from '#shared/access.ts'
 import { api, ApiError } from '../api.ts'
 import { useSession } from '../session/SessionProvider.tsx'
@@ -160,10 +160,10 @@ export function GroupsPage() {
                               if (!ok) return
                               try {
                                 await api(`${GROUPS_PATH}/${group.id}`, { method: 'DELETE' })
-                                toast.success(`Deleted ${group.name}`)
+                                notify.success(`Deleted ${group.name}`)
                                 await load()
                               } catch (err) {
-                                toast.error(err instanceof Error ? err.message : 'Delete failed')
+                                notify.error(err instanceof Error ? err.message : 'Delete failed')
                               }
                             }}
                           >
@@ -193,50 +193,50 @@ export function GroupsPage() {
                           <Avatar name={m.name} src={m.avatar} size={20} />
                           <span>{m.name}</span>
                           {m.isManager && <Badge tone="warning">Manager</Badge>}
-                          {canManage && (
-                            <>
-                              <button
-                                type="button"
-                                className="fl-pill-action"
-                                title={m.isManager ? 'Demote manager' : 'Promote to group manager'}
-                                aria-label={m.isManager ? `Demote ${m.name} from manager` : `Promote ${m.name} to manager`}
-                                onClick={async () => {
-                                  try {
-                                    await api(`${GROUPS_PATH}/${group.id}/managers/${m.id}`, {
-                                      method: m.isManager ? 'DELETE' : 'PUT',
-                                    })
-                                    await load()
-                                  } catch (err) {
-                                    toast.error(err instanceof Error ? err.message : 'Failed')
-                                  }
-                                }}
-                              >
-                                {m.isManager ? '↓' : '★'}
-                              </button>
-                              <button
-                                type="button"
-                                className="fl-pill-action fl-pill-action--danger"
-                                title="Remove member"
-                                aria-label={`Remove ${m.name} from ${group.name}`}
-                                onClick={async () => {
-                                  const ok = await confirm({
-                                    title: 'Remove member',
-                                    message: `Remove ${m.name} from "${group.name}"?`,
-                                    confirmLabel: 'Remove',
-                                    tone: 'danger',
+                          {canWrite && (
+                            <button
+                              type="button"
+                              className="fl-pill-action"
+                              title={m.isManager ? 'Demote manager' : 'Promote to group manager'}
+                              aria-label={m.isManager ? `Demote ${m.name} from manager` : `Promote ${m.name} to manager`}
+                              onClick={async () => {
+                                try {
+                                  await api(`${GROUPS_PATH}/${group.id}/managers/${m.id}`, {
+                                    method: m.isManager ? 'DELETE' : 'PUT',
                                   })
-                                  if (!ok) return
-                                  try {
-                                    await api(`${GROUPS_PATH}/${group.id}/members/${m.id}`, { method: 'DELETE' })
-                                    await load()
-                                  } catch (err) {
-                                    toast.error(err instanceof Error ? err.message : 'Failed')
-                                  }
-                                }}
-                              >
-                                ×
-                              </button>
-                            </>
+                                  await load()
+                                } catch (err) {
+                                  notify.error(err instanceof Error ? err.message : 'Failed')
+                                }
+                              }}
+                            >
+                              {m.isManager ? '↓' : '★'}
+                            </button>
+                          )}
+                          {canManage && (
+                            <button
+                              type="button"
+                              className="fl-pill-action fl-pill-action--danger"
+                              title="Remove member"
+                              aria-label={`Remove ${m.name} from ${group.name}`}
+                              onClick={async () => {
+                                const ok = await confirm({
+                                  title: 'Remove member',
+                                  message: `Remove ${m.name} from "${group.name}"?`,
+                                  confirmLabel: 'Remove',
+                                  tone: 'danger',
+                                })
+                                if (!ok) return
+                                try {
+                                  await api(`${GROUPS_PATH}/${group.id}/members/${m.id}`, { method: 'DELETE' })
+                                  await load()
+                                } catch (err) {
+                                  notify.error(err instanceof Error ? err.message : 'Failed')
+                                }
+                              }}
+                            >
+                              ×
+                            </button>
                           )}
                         </div>
                       ))}
@@ -267,7 +267,7 @@ export function GroupsPage() {
                   setCreateOpen(false)
                   setName('')
                   setDesc('')
-                  toast.success('Group created')
+                  notify.success('Group created')
                   await load()
                 } catch (err) {
                   setCreateError(err instanceof ApiError ? err.message : 'Create failed.')
@@ -307,7 +307,7 @@ export function GroupsPage() {
                     body: { name: editName.trim(), description: editDesc.trim() },
                   })
                   setEditingGroup(null)
-                  toast.success('Group updated')
+                  notify.success('Group updated')
                   await load()
                 } catch (err) {
                   setEditError(err instanceof ApiError ? err.message : 'Update failed.')
@@ -344,7 +344,7 @@ export function GroupsPage() {
                 try {
                   await api(`${GROUPS_PATH}/${addingMemberGroup.id}/members/${selectedCandidate.id}`, { method: 'PUT' })
                   setAddingMemberGroup(null)
-                  toast.success(`Added ${selectedCandidate.name}`)
+                  notify.success(`Added ${selectedCandidate.name}`)
                   await load()
                 } catch (err) {
                   setMemberError(err instanceof ApiError ? err.message : 'Failed to add member.')

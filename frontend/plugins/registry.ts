@@ -1,7 +1,7 @@
 import { Component, createElement, useSyncExternalStore, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import {
-  listHookKey,
+  dedupeListResult,
   PLUGIN_SAFE_MODE_PARAM,
   PLUGINS_ACTIVE_STORAGE_KEY,
   type PluginHookName,
@@ -191,25 +191,6 @@ export function getRegisteredHooksForPlugin(pluginId: string): PluginHookName[] 
   return names
 }
 
-function dedupeListResult<T>(name: PluginHookName, result: T): T {
-  const keyField = listHookKey(name)
-  if (!keyField || !Array.isArray(result)) return result
-  const seen = new Set<unknown>()
-  const deduped: unknown[] = []
-  for (const item of result) {
-    if (item && typeof item === 'object' && keyField in item) {
-      const keyVal = (item as Record<string, unknown>)[keyField]
-      if (seen.has(keyVal)) {
-        console.warn(`[Folio Plugin] Duplicate list item key "${String(keyVal)}" dropped for hook "${name}".`)
-        continue
-      }
-      seen.add(keyVal)
-    }
-    deduped.push(item)
-  }
-  return deduped as T
-}
-
 export function runHook<K extends PluginHookName>(
   name: K,
   input: Parameters<PluginHookMap[K]>[0],
@@ -241,7 +222,7 @@ export function runHook<K extends PluginHookName>(
       return dispatch(index + 1, current)
     }
   }
-  return dedupeListResult(name, dispatch(0, input))
+  return dedupeListResult(name, dispatch(0, input), input)
 }
 
 export async function runAsyncHook<K extends PluginHookName>(
@@ -277,7 +258,7 @@ export async function runAsyncHook<K extends PluginHookName>(
       return dispatch(index + 1, current)
     }
   }
-  return dedupeListResult(name, await dispatch(0, input))
+  return dedupeListResult(name, await dispatch(0, input), input)
 }
 
 class PluginRenderBoundary extends Component<
@@ -365,9 +346,10 @@ export function useHookValue<K extends PluginHookName>(
 /**
  * Toast helper routed through the `notices.toast` plugin hook so plugins can intercept or augment notifications.
  */
-export function notifyToast(message: string, tone: 'info' | 'success' | 'error' = 'info'): void {
+export function notifyToast(message: string, tone: 'info' | 'success' | 'warning' | 'error' = 'info'): void {
   runHook('notices.toast', { message, tone }, ({ message: msg, tone: t }) => {
     if (t === 'success') toast.success(msg)
+    else if (t === 'warning') toast.warning(msg)
     else if (t === 'error') toast.error(msg)
     else toast.info(msg)
   })
