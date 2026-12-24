@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { MockLanguageModelV3, simulateReadableStream } from 'ai/test'
 import {
   AI_CONFIG_PATH,
   AI_CONVERSATIONS_PATH,
@@ -55,8 +56,10 @@ test('browser-direct AI endpoints: /api/ai/config, /api/ai/keys RBAC & validatio
   })
   assert.equal(oldInline.statusCode, 404)
 
-  // 2. Public gateway config returns non-secret config
-  const cfgRes = await app.inject({ method: 'GET', url: AI_CONFIG_PATH })
+  // 2. Gateway config requires authentication (never leaks internal URLs anonymously)
+  const anonCfg = await app.inject({ method: 'GET', url: AI_CONFIG_PATH })
+  assert.equal(anonCfg.statusCode, 401)
+  const cfgRes = await app.inject({ method: 'GET', url: AI_CONFIG_PATH, headers: { cookie: aliceCookie } })
   assert.equal(cfgRes.statusCode, 200)
   const cfg = cfgRes.json<AiClientConfigResponse>()
   assert.equal(cfg.gateway?.name, 'Corp Gateway')
@@ -178,4 +181,100 @@ test('frontend/ai/run: checkJson validates schemas and startAiRun enforces optio
     output: { schema: { type: 'object' } },
   }).result
   assert.equal(outputWithTools.status, 'failed')
+})
+
+test('frontend/ai/run: startAiRun streams via byok-ai runAgentLoop, executes tools, and redacts API keys on error', async () => {
+  let step = 0
+  const streamingModel = new MockLanguageModelV3({
+    doStream: async () => {
+      step += 1
+      if (step === 1) {
+        return {
+          stream: simulateReadableStream({
+            chunks: [
+              { type: 'tool-call', toolCallId: 'call-1', toolName: 'lookup_note', input: JSON.stringify({ id: 'n1' }) },
+              {
+                type: 'finish',
+                finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+                usage: {
+                  inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+                  outputTokens: { total: 5, text: 5, reasoning: 0 },
+                },
+              },
+            ],
+          }),
+        }
+      }
+      return {
+        stream: simulateReadableStream({
+          chunks: [
+            { type: 'text-start', id: 't1' },
+            { type: 'text-delta', id: 't1', delta: 'Summary: ' },
+            { type: 'text-delta', id: 't1', delta: 'All green.' },
+            { type: 'text-end', id: 't1' },
+            {
+              type: 'finish',
+              finishReason: { unified: 'stop', raw: 'stop' },
+              usage: {
+                inputTokens: { total: 20, noCache: 20, cacheRead: 0, cacheWrite: 0 },
+                outputTokens: { total: 8, text: 8, reasoning: 0 },
+              },
+            },
+          ],
+        }),
+      }
+    },
+  })
+
+  const conn: AiConnection = {
+    provider: {
+      id: 'mock',
+      label: 'Mock',
+      fields: [],
+      createModel: () => streamingModel,
+    } as unknown as AiConnection['provider'],
+    values: { apiKey: 'sk-super-secret-token-999' },
+  }
+
+  const run = startAiRun(conn, {
+    prompt: 'Summarize note n1',
+    tools: {
+      lookup_note: {
+        description: 'Look up a note',
+        inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+        execute: (input: { id: string }) => ({ id: input.id, status: 'green' }),
+      },
+    },
+  })
+
+  const seen: string[] = []
+  for await (const ev of run.events) {
+    seen.push(ev.type)
+  }
+  const result = await run.result
+  assert.equal(result.status, 'done')
+  assert.equal(result.text, 'Summary: All green.')
+  assert.equal(result.toolCalls, 1)
+  assert.ok(seen.includes('tool-start'))
+  assert.ok(seen.includes('tool-end'))
+  assert.ok(seen.includes('text-delta'))
+
+  // Credential redaction via agentProblem on provider failure
+  const failingModel = new MockLanguageModelV3({
+    doStream: async () => {
+      throw new Error('Upstream rejected key sk-super-secret-token-999 with 401')
+    },
+  })
+  const failingConn: AiConnection = {
+    provider: {
+      id: 'mock-fail',
+      label: 'Mock Fail',
+      fields: [],
+      createModel: () => failingModel,
+    } as unknown as AiConnection['provider'],
+    values: { apiKey: 'sk-super-secret-token-999' },
+  }
+  const failed = await startAiRun(failingConn, { prompt: 'Hello' }).result
+  assert.equal(failed.status, 'failed')
+  assert.ok(failed.error && !failed.error.includes('sk-super-secret-token-999'), 'API key must be redacted from error message')
 })

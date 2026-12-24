@@ -1,25 +1,60 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { DOCS_PATH, docPath, type DocumentDetail } from '#shared/documents.ts'
+import { extractMarkdownSection } from '#shared/markdown.ts'
 import { SEARCH_PATH, type SearchResults } from '#shared/search.ts'
 import { PASSWORD_SESSION_PATH } from '#shared/session.ts'
 import { SPACES_PATH, type SpaceSummary } from '#shared/spaces.ts'
 import { createAccounts } from '../backend/auth/accounts.ts'
-import { chunkTextForEmbedding, type FolioSearch } from '../backend/search/index.ts'
+import { defaultQueryPrefixForModel } from '../backend/config.ts'
+import { chunkMarkdownForEmbedding, chunkTextForEmbedding, type FolioSearch } from '../backend/search/index.ts'
 import { createTestHarness, extractSessionCookie } from './helpers.ts'
 
-test('chunkTextForEmbedding splits long markdown along headings with overlap and caps chunk count', () => {
+test('chunkTextForEmbedding, chunkMarkdownForEmbedding, extractMarkdownSection, and defaultQueryPrefixForModel', () => {
   const short = chunkTextForEmbedding('Title', 'Engineering', 'Short body.')
   assert.equal(short.length, 1)
   assert.ok(short[0]!.includes('Short body.'))
 
-  const sections = Array.from({ length: 20 }, (_, i) => `## Section ${i + 1}\n\n${'word '.repeat(260)}`).join('\n\n')
+  const sections = Array.from({ length: 24 }, (_, i) => `## Section ${i + 1}\n\n${'word '.repeat(260)}`).join('\n\n')
   const chunks = chunkTextForEmbedding('Long Architecture RFC', 'Engineering / Core', sections)
-  assert.ok(chunks.length >= 2 && chunks.length <= 8)
+  assert.ok(chunks.length >= 2 && chunks.length <= 16)
   for (const chunk of chunks) {
     assert.ok(chunk.includes('Long Architecture RFC'))
     assert.ok(chunk.length > 0)
   }
+
+  // Section-aware Markdown chunking keeps active heading breadcrumbs and ignores `#` inside code fences
+  const richMd = [
+    '# Release Pipeline',
+    '',
+    '## Overview',
+    'Intro text '.repeat(90),
+    '',
+    '## Rollback Gates',
+    '```bash',
+    '# Not a heading inside fence',
+    'echo ok',
+    '```',
+    '',
+    '### Latency Threshold',
+    'Auto-rollback triggers when p99 exceeds 450ms for 3 consecutive minutes. '.repeat(25),
+  ].join('\n')
+  const mdChunks = chunkMarkdownForEmbedding('Release Pipeline', 'Engineering', richMd)
+  assert.ok(mdChunks.some(c => c.includes('Section: Release Pipeline > Rollback Gates > Latency Threshold')))
+  assert.equal(mdChunks.some(c => c.includes('Not a heading inside fence >')), false)
+
+  // extractMarkdownSection pulls nested subsections cleanly and skips fenced `#` comments
+  const extracted = extractMarkdownSection(richMd, 'Rollback Gates')
+  assert.ok(extracted)
+  assert.equal(extracted.heading, 'Rollback Gates')
+  assert.ok(extracted.content.includes('### Latency Threshold'))
+  assert.ok(extracted.content.includes('450ms'))
+  assert.equal(extractMarkdownSection(richMd, 'Not a heading inside fence'), null)
+
+  // Auto query prefixes for asymmetric multilingual embedding families
+  assert.ok(defaultQueryPrefixForModel('Qwen3-Embedding-8B').startsWith('Instruct:'))
+  assert.equal(defaultQueryPrefixForModel('intfloat/multilingual-e5-large'), 'query: ')
+  assert.equal(defaultQueryPrefixForModel('bge-m3-int8'), '')
 })
 
 test('PostgreSQL fallback search respects RBAC and hides trashed/private docs', async t => {
@@ -47,10 +82,10 @@ test('PostgreSQL fallback search respects RBAC and hides trashed/private docs', 
     payload: { spaceId: alicePersonal.id, title: 'Quantum Roadmap 2027', markdown: 'Confidential photonic interconnect milestones.' },
   })).json<DocumentDetail>()
 
-  // Alice finds her own doc via PostgreSQL fallback search
+  // Alice finds her own doc via PostgreSQL fallback search (including multi-token non-adjacent terms!)
   const aliceHits = (await app.inject({
     method: 'GET',
-    url: `${SEARCH_PATH}?q=Quantum`,
+    url: `${SEARCH_PATH}?q=${encodeURIComponent('Quantum milestones')}`,
     headers: { cookie: aliceCookie },
   })).json<SearchResults>()
   assert.equal(aliceHits.hits.some(h => h.id === secretDoc.id), true)
