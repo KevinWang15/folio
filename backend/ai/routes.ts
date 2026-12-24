@@ -25,8 +25,9 @@ import type { Access } from '../access/access.ts'
 import { authorize } from '../access/authorize.ts'
 import { actorFromRequest, writeAudit } from '../audit.ts'
 import type { Authentication } from '../auth/authentication.ts'
+import { routeAccess } from '../auth/routeAuthz.ts'
 import type { AiGatewayConfig } from '../config.ts'
-import type { Database } from '../db.ts'
+import { transaction, type Database } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import { filled } from '../schemas.ts'
 
@@ -129,8 +130,9 @@ export function aiRoutes(
     access: Access
   },
 ) {
-  app.get(AI_CONFIG_PATH, async (_request, reply): Promise<AiClientConfigResponse> => {
+  app.get(AI_CONFIG_PATH, { config: routeAccess.authenticated() }, async (request, reply): Promise<AiClientConfigResponse> => {
     reply.header('Cache-Control', 'no-store')
+    await authn.require(request, 'ai:read')
     return {
       gateway: aiGateway
         ? {
@@ -143,7 +145,7 @@ export function aiRoutes(
     }
   })
 
-  app.get(AI_KEYS_PATH, async (request, reply): Promise<AiKeyResponse> => {
+  app.get(AI_KEYS_PATH, { config: routeAccess.session({ allowImpersonation: false }) }, async (request, reply): Promise<AiKeyResponse> => {
     reply.header('Cache-Control', 'no-store')
     const caller = await authn.requireSession(request)
     if (caller.impersonator) {
@@ -181,7 +183,7 @@ export function aiRoutes(
 
   app.put<{ Body: SaveAiKeyInput }>(
     AI_KEYS_PATH,
-    { schema: { body: saveAiKeyBody } },
+    { config: routeAccess.session({ allowImpersonation: false }), schema: { body: saveAiKeyBody } },
     async (request, reply): Promise<StoredAiKey> => {
       reply.header('Cache-Control', 'no-store')
       const caller = await authn.requireSession(request)
@@ -194,23 +196,26 @@ export function aiRoutes(
       const providerId = request.body.providerId.trim()
       const apiKey = request.body.apiKey.trim()
       const model = request.body.model.trim()
-      const { rows: [saved] } = await db.query<{ createdAt: Date; updatedAt: Date }>(
-        `INSERT INTO user_ai_keys (user_id, provider_id, base_url, api_key, model, updated_at)
-         VALUES ($1, $2, $3, $4, $5, now())
-         ON CONFLICT (user_id) DO UPDATE
-           SET provider_id = excluded.provider_id,
-               base_url = excluded.base_url,
-               api_key = excluded.api_key,
-               model = excluded.model,
-               updated_at = now()
-         RETURNING created_at AS "createdAt", updated_at AS "updatedAt"`,
-        [user.id, providerId, baseUrl, apiKey, model],
-      )
-      await writeAudit(db, actorFromRequest(request, user.id), {
-        action: 'ai.key_save',
-        targetType: 'UserAiKey',
-        targetId: user.id,
-        after: { providerId, baseUrl, model },
+      const saved = await transaction(db, async client => {
+        const { rows: [row] } = await client.query<{ createdAt: Date; updatedAt: Date }>(
+          `INSERT INTO user_ai_keys (user_id, provider_id, base_url, api_key, model, updated_at)
+           VALUES ($1, $2, $3, $4, $5, now())
+           ON CONFLICT (user_id) DO UPDATE
+             SET provider_id = excluded.provider_id,
+                 base_url = excluded.base_url,
+                 api_key = excluded.api_key,
+                 model = excluded.model,
+                 updated_at = now()
+           RETURNING created_at AS "createdAt", updated_at AS "updatedAt"`,
+          [user.id, providerId, baseUrl, apiKey, model],
+        )
+        await writeAudit(client, actorFromRequest(request, user.id), {
+          action: 'ai.key_save',
+          targetType: 'UserAiKey',
+          targetId: user.id,
+          after: { providerId, baseUrl, model },
+        })
+        return row
       })
       request.log.info({ user: user.id, providerId, model }, 'Saved browser-direct AI key')
       return {
@@ -226,7 +231,7 @@ export function aiRoutes(
 
   app.patch<{ Body: UpdateAiKeyModelInput }>(
     AI_KEYS_PATH,
-    { schema: { body: updateAiKeyModelBody } },
+    { config: routeAccess.session({ allowImpersonation: false }), schema: { body: updateAiKeyModelBody } },
     async (request, reply): Promise<StoredAiKey> => {
       reply.header('Cache-Control', 'no-store')
       const caller = await authn.requireSession(request)
@@ -236,27 +241,30 @@ export function aiRoutes(
       const user = caller.user
       authorize(await access.reader(user.id), 'ai.use')
       const nextModel = request.body.model === null ? null : request.body.model.trim()
-      const { rows: [row] } = await db.query<{
-        providerId: string
-        baseUrl: string
-        apiKey: string
-        model: string | null
-        createdAt: Date
-        updatedAt: Date
-      }>(
-        `UPDATE user_ai_keys
-            SET model = $2, updated_at = now()
-          WHERE user_id = $1
-          RETURNING provider_id AS "providerId", base_url AS "baseUrl", api_key AS "apiKey",
-                    model, created_at AS "createdAt", updated_at AS "updatedAt"`,
-        [user.id, nextModel],
-      )
-      if (!row) throw new ApiProblem('notFound', { detail: 'No stored AI key found.' })
-      await writeAudit(db, actorFromRequest(request, user.id), {
-        action: 'ai.key_save',
-        targetType: 'UserAiKey',
-        targetId: user.id,
-        after: { providerId: row.providerId, model: row.model },
+      const row = await transaction(db, async client => {
+        const { rows: [updated] } = await client.query<{
+          providerId: string
+          baseUrl: string
+          apiKey: string
+          model: string | null
+          createdAt: Date
+          updatedAt: Date
+        }>(
+          `UPDATE user_ai_keys
+              SET model = $2, updated_at = now()
+            WHERE user_id = $1
+            RETURNING provider_id AS "providerId", base_url AS "baseUrl", api_key AS "apiKey",
+                      model, created_at AS "createdAt", updated_at AS "updatedAt"`,
+          [user.id, nextModel],
+        )
+        if (!updated) throw new ApiProblem('notFound', { detail: 'No stored AI key found.' })
+        await writeAudit(client, actorFromRequest(request, user.id), {
+          action: 'ai.key_save',
+          targetType: 'UserAiKey',
+          targetId: user.id,
+          after: { providerId: updated.providerId, model: updated.model },
+        })
+        return updated
       })
       return {
         providerId: row.providerId,
@@ -269,7 +277,7 @@ export function aiRoutes(
     },
   )
 
-  app.delete(AI_KEYS_PATH, async (request, reply) => {
+  app.delete(AI_KEYS_PATH, { config: routeAccess.session({ allowImpersonation: false }) }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store')
     const caller = await authn.requireSession(request)
     if (caller.impersonator) {
@@ -277,50 +285,57 @@ export function aiRoutes(
     }
     const user = caller.user
     authorize(await access.reader(user.id), 'ai.use')
-    await db.query('DELETE FROM user_ai_keys WHERE user_id = $1', [user.id])
-    await writeAudit(db, actorFromRequest(request, user.id), {
-      action: 'ai.key_delete',
-      targetType: 'UserAiKey',
-      targetId: user.id,
+    await transaction(db, async client => {
+      await client.query('DELETE FROM user_ai_keys WHERE user_id = $1', [user.id])
+      await writeAudit(client, actorFromRequest(request, user.id), {
+        action: 'ai.key_delete',
+        targetType: 'UserAiKey',
+        targetId: user.id,
+      })
     })
     request.log.info({ user: user.id }, 'Removed stored AI key')
     return reply.status(204).send()
   })
 
   // Server-persisted branching ConversationStore for @kevinwang15/byok-ai
-  app.get(AI_CONVERSATIONS_PATH, async (request, reply): Promise<AskConversationsResponse> => {
-    reply.header('Cache-Control', 'no-store')
-    const user = await authn.require(request, 'ai:read')
-    authorize(await access.reader(user.id), 'ai.use')
-    const { rows } = await db.query<{
-      id: string
-      title: string
-      draft: string
-      messages: StoredAskMessage[]
-      headId: string | null
-      updatedAt: string
-    }>(
-      `SELECT id, title, draft, messages, head_id AS "headId", updated_at AS "updatedAt"
-         FROM ask_conversations
-        WHERE user_id = $1
-        ORDER BY updated_at DESC, id DESC
-        LIMIT $2`,
-      [user.id, ASK_CONVERSATION_LIST_LIMIT],
-    )
-    const conversations: StoredAskConversation[] = rows.map(r => ({
-      id: r.id,
-      title: r.title,
-      draft: r.draft,
-      messages: Array.isArray(r.messages) ? r.messages : [],
-      headId: r.headId,
-      updatedAt: Number(r.updatedAt),
-    }))
-    return { conversations }
-  })
+  app.get(
+    AI_CONVERSATIONS_PATH,
+    { config: routeAccess.authenticated({ allowImpersonation: false }) },
+    async (request, reply): Promise<AskConversationsResponse> => {
+      reply.header('Cache-Control', 'no-store')
+      const user = await authn.require(request, 'ai:read')
+      authorize(await access.reader(user.id), 'ai.use')
+      const { rows } = await db.query<{
+        id: string
+        title: string
+        draft: string
+        messages: StoredAskMessage[]
+        headId: string | null
+        updatedAt: string
+      }>(
+        `SELECT id, title, draft, messages, head_id AS "headId", updated_at AS "updatedAt"
+           FROM ask_conversations
+          WHERE user_id = $1
+          ORDER BY updated_at DESC, id DESC
+          LIMIT $2`,
+        [user.id, ASK_CONVERSATION_LIST_LIMIT],
+      )
+      const conversations: StoredAskConversation[] = rows.map(r => ({
+        id: r.id,
+        title: r.title,
+        draft: r.draft,
+        messages: Array.isArray(r.messages) ? r.messages : [],
+        headId: r.headId,
+        updatedAt: Number(r.updatedAt),
+      }))
+      return { conversations }
+    },
+  )
 
   app.put<{ Params: { id: string }; Body: SaveAskConversation }>(
     `${AI_CONVERSATIONS_PATH}/:id`,
     {
+      config: routeAccess.authenticated({ allowImpersonation: false }),
       bodyLimit: ASK_CONVERSATION_MAX_BYTES,
       schema: { params: conversationIdParams, body: saveConversationBody },
     },
@@ -345,7 +360,10 @@ export function aiRoutes(
 
   app.delete<{ Params: { id: string } }>(
     `${AI_CONVERSATIONS_PATH}/:id`,
-    { schema: { params: conversationIdParams } },
+    {
+      config: routeAccess.authenticated({ allowImpersonation: false }),
+      schema: { params: conversationIdParams },
+    },
     async (request, reply) => {
       const user = await authn.require(request, 'ai:write')
       authorize(await access.reader(user.id), 'ai.use')

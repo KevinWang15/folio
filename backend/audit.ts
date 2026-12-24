@@ -5,6 +5,7 @@ import type { Client, Database } from './db.ts'
 import type { Access } from './access/access.ts'
 import { authorize } from './access/authorize.ts'
 import type { Authentication } from './auth/authentication.ts'
+import { routeAccess } from './auth/routeAuthz.ts'
 import { ApiProblem } from './errors.ts'
 
 export interface AuditActor {
@@ -35,7 +36,7 @@ export function actorFromRequest(
 export const AUDIT_ACTIONS = {
   auth: ['login', 'login_fail', 'logout', 'password_change', 'impersonate_start', 'impersonate_stop'],
   token: ['create', 'update', 'regenerate', 'revoke'],
-  user: ['create', 'update', 'delete', 'password_reset', 'password_remove', 'sessions_revoke', 'admin_grant', 'admin_revoke'],
+  user: ['create', 'update', 'delete', 'disable', 'enable', 'ownership_transfer', 'password_reset', 'password_remove', 'sessions_revoke', 'admin_grant', 'admin_revoke'],
   org: ['create', 'update', 'delete'],
   rbac: ['role_create', 'role_update', 'role_delete', 'group_create', 'group_update', 'group_delete', 'member_add', 'member_remove', 'manager_add', 'manager_remove', 'bind', 'unbind'],
   space: ['create', 'update', 'delete'],
@@ -88,15 +89,18 @@ export function auditRoutes(
   app: FastifyInstance,
   { db, authn, access }: { db: Database; authn: Authentication; access: Access },
 ) {
-  app.get<{ Querystring: { action?: string; limit?: string; cursor?: string } }>(
+  app.get<{ Querystring: { action?: string; targetType?: string; targetId?: string; limit?: string; cursor?: string } }>(
     AUDIT_PATH,
     {
+      config: routeAccess.authenticated(),
       schema: {
         querystring: {
           type: 'object',
           additionalProperties: false,
           properties: {
             action: { type: 'string', maxLength: 80 },
+            targetType: { type: 'string', maxLength: 60 },
+            targetId: { type: 'string', maxLength: 120 },
             limit: { type: 'string', pattern: '^[0-9]{1,3}$' },
             cursor: { type: 'string', maxLength: 120 },
           },
@@ -116,6 +120,14 @@ export function auditRoutes(
         const prefix = request.query.action.trim().replace(/[%_\\]/g, '\\$&')
         params.push(`${prefix}%`)
         where.push(`a.action LIKE $${params.length} ESCAPE '\\'`)
+      }
+      if (request.query.targetType?.trim()) {
+        params.push(request.query.targetType.trim())
+        where.push(`a.target_type = $${params.length}`)
+      }
+      if (request.query.targetId?.trim()) {
+        params.push(request.query.targetId.trim())
+        where.push(`a.target_id = $${params.length}`)
       }
       if (request.query.cursor) {
         const parts = request.query.cursor.split('|')

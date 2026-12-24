@@ -9,7 +9,12 @@ export type Database = pg.Pool
 export type Client = Pick<Database, 'query'>
 
 export function createDatabase(connectionString: string, onError?: (err: Error) => void): Database {
-  const pool = new pg.Pool({ connectionString, max: 16 })
+  const pool = new pg.Pool({
+    connectionString,
+    max: 16,
+    connectionTimeoutMillis: 5_000,
+    idleTimeoutMillis: 30_000,
+  })
   pool.on('error', err => {
     if (onError) onError(err)
     else console.error('PostgreSQL pool idle client error:', err)

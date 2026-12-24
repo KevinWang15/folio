@@ -19,6 +19,7 @@ import { authorize } from '../access/authorize.ts'
 import { loadReader, withShareGrant } from '../access/load.ts'
 import { can, canWriteAnyDocument, GLOBAL, onDocument } from '../access/policy.ts'
 import { cookieNames, type Authentication, type SignedInUser } from '../auth/authentication.ts'
+import { routeAccess } from '../auth/routeAuthz.ts'
 import { uuid } from '../schemas.ts'
 import type { ShareRepository } from '../shares/repository.ts'
 
@@ -192,6 +193,7 @@ export function attachmentRoutes(
     uploadScope.post<{ Querystring: { kind?: AttachmentKind; documentId?: string; shareToken?: string; sharePassword?: string } }>(
       ATTACHMENTS_PATH,
       {
+        config: routeAccess.reader(),
         bodyLimit: ATTACHMENT_MAX_BYTES,
         schema: {
           querystring: {
@@ -296,7 +298,7 @@ export function attachmentRoutes(
 
   app.get<{ Params: { id: string }; Querystring: { download?: string; shareToken?: string; sharePassword?: string } }>(
     `${ATTACHMENTS_PATH}/:id`,
-    { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    { config: routeAccess.reader(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
     async (request, reply) => {
       const user = await authn.reader(request, 'attachments:read')
       const reader = await loadReader(db, user?.id ?? null)

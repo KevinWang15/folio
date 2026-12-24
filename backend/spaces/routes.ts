@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { SPACES_PATH, type CreateSpaceRequest, type UpdateSpaceRequest } from '#shared/spaces.ts'
 import { actorFromRequest } from '../audit.ts'
 import type { Authentication } from '../auth/authentication.ts'
+import { routeAccess } from '../auth/routeAuthz.ts'
 import { filled, optionalText, uuid } from '../schemas.ts'
 import type { SpaceRepository } from './repository.ts'
 
@@ -15,19 +16,19 @@ export function spaceRoutes(
     return actorFromRequest(request, userId, impId)
   }
 
-  app.get(SPACES_PATH, async request => {
+  app.get(SPACES_PATH, { config: routeAccess.reader() }, async request => {
     const user = await authn.reader(request, 'spaces:read')
     return { spaces: await spaces.list(user?.id ?? null) }
   })
 
-  app.get(`${SPACES_PATH}/personal`, async request => {
+  app.get(`${SPACES_PATH}/personal`, { config: routeAccess.authenticated() }, async request => {
     const user = await authn.require(request, 'spaces:read')
     return spaces.getPersonal(user.id)
   })
 
   app.get<{ Params: { id: string } }>(
     `${SPACES_PATH}/:id`,
-    { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    { config: routeAccess.reader(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
     async request => {
       const user = await authn.reader(request, 'spaces:read')
       return spaces.get(user?.id ?? null, request.params.id)
@@ -37,6 +38,7 @@ export function spaceRoutes(
   app.post<{ Body: CreateSpaceRequest }>(
     SPACES_PATH,
     {
+      config: routeAccess.authenticated(),
       schema: {
         body: {
           type: 'object',
@@ -61,6 +63,7 @@ export function spaceRoutes(
   app.patch<{ Params: { id: string }; Body: UpdateSpaceRequest }>(
     `${SPACES_PATH}/:id`,
     {
+      config: routeAccess.authenticated(),
       schema: {
         params: { type: 'object', required: ['id'], properties: { id: uuid } },
         body: {
@@ -83,7 +86,7 @@ export function spaceRoutes(
 
   app.delete<{ Params: { id: string } }>(
     `${SPACES_PATH}/:id`,
-    { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    { config: routeAccess.authenticated(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
     async (request, reply) => {
       const user = await authn.require(request, 'spaces:write')
       await spaces.remove(user.id, request.params.id, await auditActor(request, user.id))

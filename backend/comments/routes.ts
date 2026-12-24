@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { DOCS_PATH } from '#shared/documents.ts'
 import { cookieNames, type Authentication } from '../auth/authentication.ts'
+import { routeAccess } from '../auth/routeAuthz.ts'
 import { ApiProblem } from '../errors.ts'
 import { filled, optionalText, uuid } from '../schemas.ts'
 import type { ShareRepository } from '../shares/repository.ts'
@@ -68,7 +69,7 @@ export function commentRoutes(
 
   app.get<{ Params: { id: string }; Querystring: { shareToken?: string; sharePassword?: string } }>(
     `${DOCS_PATH}/:id/comments`,
-    { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    { config: routeAccess.reader(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
     async request => {
       const user = await authn.reader(request, 'comments:read')
       const share = await resolveShareFrom(request, user !== null)
@@ -79,6 +80,7 @@ export function commentRoutes(
   app.put<{ Params: { id: string }; Body: { threads: SyncedThreadPayload[] }; Querystring: { shareToken?: string; sharePassword?: string } }>(
     `${DOCS_PATH}/:id/comments/sync`,
     {
+      config: routeAccess.reader(),
       bodyLimit: 2 * 1024 * 1024,
       schema: {
         params: { type: 'object', required: ['id'], properties: { id: uuid } },
@@ -97,6 +99,7 @@ export function commentRoutes(
   app.post<{ Params: { id: string }; Body: { quoteText?: string; color?: string; body: string }; Querystring: { shareToken?: string; sharePassword?: string } }>(
     `${DOCS_PATH}/:id/comments`,
     {
+      config: routeAccess.reader(),
       schema: {
         params: { type: 'object', required: ['id'], properties: { id: uuid } },
         body: {
@@ -124,6 +127,7 @@ export function commentRoutes(
   app.post<{ Params: { id: string; threadId: string }; Body: { body: string }; Querystring: { shareToken?: string; sharePassword?: string } }>(
     `${DOCS_PATH}/:id/comments/:threadId/replies`,
     {
+      config: routeAccess.reader(),
       schema: {
         params: { type: 'object', required: ['id', 'threadId'], properties: { id: uuid, threadId: filled(120) } },
         body: { type: 'object', additionalProperties: false, required: ['body'], properties: { body: filled(10_000) } },
@@ -142,6 +146,7 @@ export function commentRoutes(
   app.patch<{ Params: { id: string; threadId: string }; Body: { status: 'open' | 'resolved' }; Querystring: { shareToken?: string; sharePassword?: string } }>(
     `${DOCS_PATH}/:id/comments/:threadId`,
     {
+      config: routeAccess.reader(),
       schema: {
         params: { type: 'object', required: ['id', 'threadId'], properties: { id: uuid, threadId: filled(120) } },
         body: { type: 'object', additionalProperties: false, required: ['status'], properties: { status: { type: 'string', enum: ['open', 'resolved'] } } },
@@ -158,7 +163,7 @@ export function commentRoutes(
 
   app.delete<{ Params: { id: string; threadId: string }; Querystring: { shareToken?: string; sharePassword?: string } }>(
     `${DOCS_PATH}/:id/comments/:threadId`,
-    { schema: { params: { type: 'object', required: ['id', 'threadId'], properties: { id: uuid, threadId: filled(120) } } } },
+    { config: routeAccess.reader(), schema: { params: { type: 'object', required: ['id', 'threadId'], properties: { id: uuid, threadId: filled(120) } } } },
     async (request, reply) => {
       const user = await authn.reader(request, 'comments:write')
       const share = await resolveShareFrom(request, user !== null)

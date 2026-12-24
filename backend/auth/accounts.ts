@@ -53,13 +53,15 @@ export interface Accounts {
   setPassword(options: SetPasswordOptions, client?: Client): Promise<{ id: string; created: boolean; loginUsername: string }>
   removePassword(userId: string, client?: Client): Promise<boolean>
   verifyUserPassword(userId: string, password: string): Promise<boolean>
+  verifyUserPasswordWithHash(userId: string, password: string): Promise<{ passwordHash: string } | null>
   authenticatePassword(username: string, password: string): Promise<SignedInUser | undefined>
-  startSession(userId: string): Promise<{ token: string; expires: Date }>
-  findSession(token: string): Promise<FoundSession | undefined>
-  actAs(token: string, userId: string): Promise<SignedInUser | undefined>
-  stopActing(token: string): Promise<void>
+  authenticatePasswordWithHash(username: string, password: string): Promise<{ user: SignedInUser; passwordHash: string } | undefined>
+  startSession(userId: string, client?: Client): Promise<{ token: string; expires: Date }>
+  findSession(token: string, client?: Client): Promise<FoundSession | undefined>
+  actAs(token: string, userId: string, client?: Client): Promise<SignedInUser | undefined>
+  stopActing(token: string, client?: Client): Promise<void>
   clearActingAsIf(token: string, actingAsUserId: string): Promise<void>
-  endSession(token: string): Promise<void>
+  endSession(token: string, client?: Client): Promise<void>
   revokeUserSessions(userId: string, options?: { exceptToken?: string; client?: Client }): Promise<number>
   pruneSessions(): Promise<number>
 }
@@ -158,15 +160,24 @@ export function createAccounts(db: Database): Accounts {
       return transaction(db, async client => {
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [tenantId, objectId])
 
-        const existing = await client.query<{ user_id: string }>(
-          `UPDATE user_identities
-              SET last_signed_in_at = now()
-            WHERE provider = 'oidc' AND tenant_id = $1 AND object_id = $2
-            RETURNING user_id`,
+        const existing = await client.query<{ user_id: string; disabled_at: Date | null }>(
+          `SELECT ui.user_id, u.disabled_at
+             FROM user_identities ui
+             JOIN users u ON u.id = ui.user_id
+            WHERE ui.provider = 'oidc' AND ui.tenant_id = $1 AND ui.object_id = $2`,
           [tenantId, objectId],
         )
         if (existing.rows[0]) {
+          if (existing.rows[0].disabled_at !== null) {
+            throw new ApiProblem('forbidden', { detail: 'This account has been disabled.' })
+          }
           const userId = existing.rows[0].user_id
+          await client.query(
+            `UPDATE user_identities
+                SET last_signed_in_at = now()
+              WHERE provider = 'oidc' AND tenant_id = $1 AND object_id = $2`,
+            [tenantId, objectId],
+          )
           await client.query(
             `UPDATE users
                 SET name = CASE WHEN $6::boolean AND btrim(name) <> '' AND lower(name) <> lower(username) THEN name ELSE $2 END,
@@ -182,18 +193,20 @@ export function createAccounts(db: Database): Accounts {
         }
 
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [tenantId, `username:${username.toLowerCase()}`])
-        const preProvisioned = await client.query<{ id: string }>(
-          `SELECT u.id
+        const preProvisioned = await client.query<{ id: string; disabled_at: Date | null }>(
+          `SELECT u.id, u.disabled_at
              FROM users u
             WHERE lower(u.username) = lower($1)
               AND NOT EXISTS (SELECT 1 FROM user_identities ui WHERE ui.user_id = u.id AND ui.provider = 'oidc')
-              AND NOT EXISTS (SELECT 1 FROM user_passwords up WHERE up.user_id = u.id)
             ORDER BY u.created_at ASC
             LIMIT 1`,
           [username],
         )
 
         if (preProvisioned.rows[0]) {
+          if (preProvisioned.rows[0].disabled_at !== null) {
+            throw new ApiProblem('forbidden', { detail: 'This account has been disabled.' })
+          }
           const userId = preProvisioned.rows[0].id
           await client.query(
             `INSERT INTO user_identities (user_id, provider, tenant_id, object_id)
@@ -285,18 +298,36 @@ export function createAccounts(db: Database): Accounts {
     },
 
     async verifyUserPassword(userId, password) {
+      return (await this.verifyUserPasswordWithHash(userId, password)) !== null
+    },
+
+    async verifyUserPasswordWithHash(userId, password) {
       const { rows: [row] } = await db.query<{ passwordHash: string }>(
-        'SELECT password_hash AS "passwordHash" FROM user_passwords WHERE user_id = $1',
+        `SELECT up.password_hash AS "passwordHash"
+           FROM user_passwords up
+           JOIN users u ON u.id = up.user_id
+          WHERE up.user_id = $1 AND u.disabled_at IS NULL`,
         [userId],
       )
       if (!row) {
         await verifyAgainstDummy(password || 'x')
-        return false
+        return null
       }
-      return verifyPassword(password, row.passwordHash)
+      const valid = await verifyPassword(password, row.passwordHash)
+      return valid ? { passwordHash: row.passwordHash } : null
     },
 
     async authenticatePassword(login, password) {
+      const found = await this.authenticatePasswordWithHash(login, password)
+      if (!found) return undefined
+      await Promise.all([
+        db.query('UPDATE users SET last_signed_in_at = now(), last_active_at = now() WHERE id = $1', [found.user.id]),
+        db.query('UPDATE user_passwords SET last_signed_in_at = now() WHERE user_id = $1', [found.user.id]),
+      ])
+      return found.user
+    },
+
+    async authenticatePasswordWithHash(login, password) {
       const candidate = login.trim()
       if (!candidate || !password) {
         await verifyAgainstDummy(password || 'x')
@@ -307,7 +338,8 @@ export function createAccounts(db: Database): Accounts {
                 up.password_hash AS "passwordHash"
            FROM user_passwords up
            JOIN users u ON u.id = up.user_id
-          WHERE lower(up.login_username) = lower($1) OR lower(u.username) = lower($1)
+          WHERE (lower(up.login_username) = lower($1) OR lower(u.username) = lower($1))
+            AND u.disabled_at IS NULL
           ORDER BY (lower(up.login_username) = lower($1)) DESC
           LIMIT 1`,
         [candidate],
@@ -318,17 +350,13 @@ export function createAccounts(db: Database): Accounts {
       }
       const valid = await verifyPassword(password, row.passwordHash)
       if (!valid) return undefined
-
-      await Promise.all([
-        db.query('UPDATE users SET last_signed_in_at = now(), last_active_at = now() WHERE id = $1', [row.id]),
-        db.query('UPDATE user_passwords SET last_signed_in_at = now() WHERE user_id = $1', [row.id]),
-      ])
-      return signedInUser(row)
+      return { user: signedInUser(row), passwordHash: row.passwordHash }
     },
 
-    async startSession(userId) {
+    async startSession(userId, existingClient) {
+      const q = existingClient ?? db
       const token = randomBytes(32).toString('base64url')
-      const { rows: [session] } = await db.query<{ expires: Date }>(
+      const { rows: [session] } = await q.query<{ expires: Date }>(
         `INSERT INTO sessions (token_hash, user_id, expires_at, absolute_expires_at)
          VALUES ($1, $2, now() + make_interval(days => $3), now() + make_interval(days => $4))
          RETURNING expires_at AS expires`,
@@ -337,26 +365,31 @@ export function createAccounts(db: Database): Accounts {
       return { token, expires: session.expires }
     },
 
-    async findSession(token) {
-      const { rows: [row] } = await db.query<AccountRow & {
+    async findSession(token, existingClient) {
+      const q = existingClient ?? db
+      const { rows: [row] } = await q.query<AccountRow & {
         expires: Date
         renewedExpires: Date | null
         acting: AccountRow | null
       }>(
         `WITH renewed AS (
-           UPDATE sessions
+           UPDATE sessions s
               SET expires_at = LEAST(now() + make_interval(days => $2), absolute_expires_at)
-            WHERE token_hash = $1
-              AND expires_at > now()
-              AND absolute_expires_at > now()
-              AND expires_at < LEAST(now() + make_interval(days => $3), absolute_expires_at)
-            RETURNING expires_at
+             FROM users u
+            WHERE s.user_id = u.id
+              AND u.disabled_at IS NULL
+              AND s.token_hash = $1
+              AND s.expires_at > now()
+              AND s.absolute_expires_at > now()
+              AND s.expires_at < LEAST(now() + make_interval(days => $3), s.absolute_expires_at)
+            RETURNING s.expires_at
          ),
          active AS (
            UPDATE users
               SET last_active_at = now()
              FROM sessions
             WHERE sessions.user_id = users.id
+              AND users.disabled_at IS NULL
               AND sessions.token_hash = $1
               AND sessions.expires_at > now()
               AND sessions.absolute_expires_at > now()
@@ -365,7 +398,7 @@ export function createAccounts(db: Database): Accounts {
          SELECT u.id, u.name, u.username, u.email, u.given_name AS "givenName", u.avatar_id AS "avatarId",
                 COALESCE((SELECT expires_at FROM renewed), s.expires_at) AS expires,
                 (SELECT expires_at FROM renewed) AS "renewedExpires",
-                CASE WHEN acting.id IS NULL THEN NULL ELSE json_build_object(
+                CASE WHEN acting.id IS NULL OR acting.disabled_at IS NOT NULL THEN NULL ELSE json_build_object(
                   'id', acting.id,
                   'name', acting.name,
                   'username', acting.username,
@@ -377,6 +410,7 @@ export function createAccounts(db: Database): Accounts {
            JOIN users u ON u.id = s.user_id
            LEFT JOIN users acting ON acting.id = s.acting_as
           WHERE s.token_hash = $1
+            AND u.disabled_at IS NULL
             AND s.expires_at > now()
             AND s.absolute_expires_at > now()`,
         [hashToken(token), SESSION_IDLE_DAYS, SESSION_RENEW_WITHIN_DAYS],
@@ -390,8 +424,9 @@ export function createAccounts(db: Database): Accounts {
       }
     },
 
-    async actAs(token, userId) {
-      const { rows: [row] } = await db.query<AccountRow>(
+    async actAs(token, userId, existingClient) {
+      const q = existingClient ?? db
+      const { rows: [row] } = await q.query<AccountRow>(
         `UPDATE sessions s
             SET acting_as = u.id
            FROM users u
@@ -399,14 +434,16 @@ export function createAccounts(db: Database): Accounts {
             AND s.expires_at > now()
             AND s.absolute_expires_at > now()
             AND u.id = $2
+            AND u.disabled_at IS NULL
           RETURNING u.id, u.name, u.username, u.email, u.given_name AS "givenName", u.avatar_id AS "avatarId"`,
         [hashToken(token), userId],
       )
       return row ? signedInUser(row) : undefined
     },
 
-    async stopActing(token) {
-      await db.query('UPDATE sessions SET acting_as = NULL WHERE token_hash = $1', [hashToken(token)])
+    async stopActing(token, existingClient) {
+      const q = existingClient ?? db
+      await q.query('UPDATE sessions SET acting_as = NULL WHERE token_hash = $1', [hashToken(token)])
     },
 
     async clearActingAsIf(token, actingAsUserId) {
@@ -416,8 +453,9 @@ export function createAccounts(db: Database): Accounts {
       )
     },
 
-    async endSession(token) {
-      await db.query('DELETE FROM sessions WHERE token_hash = $1', [hashToken(token)])
+    async endSession(token, existingClient) {
+      const q = existingClient ?? db
+      await q.query('DELETE FROM sessions WHERE token_hash = $1', [hashToken(token)])
     },
 
     async revokeUserSessions(userId, options = {}) {

@@ -6,7 +6,7 @@ import type {
   TokenSummary,
   UpdateTokenRequest,
 } from '#shared/tokens.ts'
-import type { Database } from '../db.ts'
+import type { Client, Database } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import type { SignedInUser } from '../auth/authentication.ts'
 import { newSecret, secretHash } from './secret.ts'
@@ -22,10 +22,11 @@ export interface TokenHolder {
 export interface TokenRepository {
   find(secret: string): Promise<TokenHolder | undefined>
   list(userId: string): Promise<TokenSummary[]>
-  create(userId: string, req: CreateTokenRequest): Promise<CreatedTokenResponse>
-  update(userId: string, tokenId: string, req: UpdateTokenRequest): Promise<TokenSummary | undefined>
-  regenerate(userId: string, tokenId: string): Promise<CreatedTokenResponse | undefined>
-  revoke(userId: string, tokenId: string): Promise<boolean>
+  create(userId: string, req: CreateTokenRequest, client?: Client): Promise<CreatedTokenResponse>
+  update(userId: string, tokenId: string, req: UpdateTokenRequest, client?: Client): Promise<TokenSummary | undefined>
+  regenerate(userId: string, tokenId: string, client?: Client): Promise<CreatedTokenResponse | undefined>
+  revoke(userId: string, tokenId: string, client?: Client): Promise<boolean>
+  revokeUserTokens(userId: string, client?: Client): Promise<number>
   pruneExpired(): Promise<number>
 }
 
@@ -90,7 +91,8 @@ export function createTokenRepository(db: Database): TokenRepository {
          SELECT m.permissions, m.expires_at AS "expiresAt",
                 u.id AS "userId", u.name, u.username, u.email, u.given_name AS "givenName", u.avatar_id AS "avatarId"
            FROM matched m
-           JOIN users u ON u.id = m.user_id`,
+           JOIN users u ON u.id = m.user_id
+          WHERE u.disabled_at IS NULL`,
         [digest],
       )
       if (!row) return undefined
@@ -130,11 +132,12 @@ export function createTokenRepository(db: Database): TokenRepository {
       return rows.map(toSummary)
     },
 
-    async create(userId, { name, description = '', permissions, expiresInDays }) {
+    async create(userId, { name, description = '', permissions, expiresInDays }, existingClient) {
+      const q = existingClient ?? db
       if (Object.keys(permissions).length === 0) {
         throw new ApiProblem('invalidInput', { detail: 'Select at least one permission scope.' })
       }
-      const { rows: [cnt] } = await db.query<{ count: string }>(
+      const { rows: [cnt] } = await q.query<{ count: string }>(
         'SELECT count(*)::text FROM personal_access_tokens WHERE user_id = $1',
         [userId],
       )
@@ -147,7 +150,7 @@ export function createTokenRepository(db: Database): TokenRepository {
         ? new Date(Date.now() + expiresInDays * 86_400_000)
         : null
       try {
-        const { rows: [row] } = await db.query<{ id: string; createdAt: Date }>(
+        const { rows: [row] } = await q.query<{ id: string; createdAt: Date }>(
           `INSERT INTO personal_access_tokens (user_id, name, description, prefix, secret_hash, permissions, expires_at)
            VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
            RETURNING id, created_at AS "createdAt"`,
@@ -174,12 +177,13 @@ export function createTokenRepository(db: Database): TokenRepository {
       }
     },
 
-    async update(userId, tokenId, req) {
+    async update(userId, tokenId, req, existingClient) {
+      const q = existingClient ?? db
       if (req.permissions !== undefined && Object.keys(req.permissions).length === 0) {
         throw new ApiProblem('invalidInput', { detail: 'Select at least one permission scope.' })
       }
       try {
-        const { rows: [row] } = await db.query<{
+        const { rows: [row] } = await q.query<{
           id: string
           name: string
           description: string
@@ -213,10 +217,11 @@ export function createTokenRepository(db: Database): TokenRepository {
       }
     },
 
-    async regenerate(userId, tokenId) {
+    async regenerate(userId, tokenId, existingClient) {
+      const q = existingClient ?? db
       const secret = newSecret()
       const prefix = secret.slice(0, 10)
-      const { rows: [row] } = await db.query<{
+      const { rows: [row] } = await q.query<{
         id: string
         name: string
         description: string
@@ -238,12 +243,19 @@ export function createTokenRepository(db: Database): TokenRepository {
       return row ? { token: toSummary(row), secret } : undefined
     },
 
-    async revoke(userId, tokenId) {
-      const { rowCount } = await db.query(
+    async revoke(userId, tokenId, existingClient) {
+      const q = existingClient ?? db
+      const { rowCount } = await q.query(
         'DELETE FROM personal_access_tokens WHERE id = $1 AND user_id = $2',
         [tokenId, userId],
       )
       return (rowCount ?? 0) > 0
+    },
+
+    async revokeUserTokens(userId, existingClient) {
+      const q = existingClient ?? db
+      const { rowCount } = await q.query('DELETE FROM personal_access_tokens WHERE user_id = $1', [userId])
+      return rowCount ?? 0
     },
 
     async pruneExpired() {

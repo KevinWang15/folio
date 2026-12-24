@@ -43,7 +43,83 @@ interface ClientAuth {
   userId: string | null
   shareId: string | null
   canWrite: boolean
+  canSuggest: boolean
   canComment: boolean
+}
+
+function serializeYNode(node: unknown, stripSuggestions: boolean): unknown {
+  if (node instanceof Y.XmlElement) {
+    const attrs = Object.entries(node.getAttributes()).sort(([a], [b]) => a.localeCompare(b))
+    return { el: node.nodeName, attrs, children: node.toArray().map(c => serializeYNode(c, stripSuggestions)) }
+  }
+  if (node instanceof Y.XmlText) {
+    const ops: Array<{ insert: unknown; attrs?: [string, unknown][] }> = []
+    for (const op of node.toDelta() as Array<{ insert?: unknown; attributes?: Record<string, unknown> }>) {
+      const attrs = op.attributes ?? {}
+      if (stripSuggestions && 'suggestion_insert' in attrs) continue
+      const cleanAttrs = Object.entries(attrs)
+        .filter(([k]) => !stripSuggestions || k !== 'suggestion_delete')
+        .sort(([a], [b]) => a.localeCompare(b))
+      const prev = ops[ops.length - 1]
+      if (
+        typeof op.insert === 'string'
+        && prev
+        && typeof prev.insert === 'string'
+        && JSON.stringify(prev.attrs ?? []) === JSON.stringify(cleanAttrs)
+      ) {
+        prev.insert += op.insert
+      } else {
+        ops.push({
+          insert: typeof op.insert === 'string' ? op.insert : serializeYNode(op.insert, stripSuggestions),
+          ...(cleanAttrs.length > 0 && { attrs: cleanAttrs }),
+        })
+      }
+    }
+    return { text: ops }
+  }
+  if (node instanceof Y.XmlFragment) {
+    return { frag: node.toArray().map(c => serializeYNode(c, stripSuggestions)) }
+  }
+  return node
+}
+
+function snapshotDoc(doc: Y.Doc, stripSuggestions: boolean): { pm: string; comments: string; extra: string } {
+  const pm = JSON.stringify(serializeYNode(doc.getXmlFragment('prosemirror'), stripSuggestions))
+  const comments = JSON.stringify(doc.getMap('markora-comments').toJSON())
+  const extraKeys = [...doc.share.keys()]
+    .filter(k => k !== 'prosemirror' && k !== 'markora-comments')
+    .sort()
+  const extra = JSON.stringify(extraKeys.map(k => [k, doc.share.get(k)?.toJSON()]))
+  return { pm, comments, extra }
+}
+
+/**
+ * Validates whether a Yjs update from a non-writer (`canSuggest` or `canComment`)
+ * leaves canonical document text untouched and only mutates permitted regions:
+ * - `canSuggest`: may add/edit `suggestion_insert` / `suggestion_delete` marks without altering canonical text.
+ * - `canComment`: may update `markora-comments` Y.Map without altering `prosemirror`.
+ */
+export function isAllowedNonWriterUpdate(
+  baseDoc: Y.Doc,
+  update: Uint8Array,
+  perms: { canSuggest: boolean; canComment: boolean },
+): boolean {
+  if (!perms.canSuggest && !perms.canComment) return false
+  const probe = new Y.Doc()
+  try {
+    Y.applyUpdate(probe, Y.encodeStateAsUpdate(baseDoc))
+    const before = snapshotDoc(probe, perms.canSuggest)
+    Y.applyUpdate(probe, update)
+    const after = snapshotDoc(probe, perms.canSuggest)
+    if (before.extra !== after.extra) return false
+    if (before.pm !== after.pm) return false
+    if (!perms.canComment && before.comments !== after.comments) return false
+    return true
+  } catch {
+    return false
+  } finally {
+    probe.destroy()
+  }
 }
 
 function safeSend(ws: WebSocket, payload: Uint8Array): void {
@@ -487,12 +563,11 @@ export function createCollabHub({
     const canRead = can(reader.tree, reader.principal, 'doc.read', target, ctx)
     if (!canRead) return null
 
-    const canComment =
-      can(reader.tree, reader.principal, 'doc.comment', target, ctx)
-      || can(reader.tree, reader.principal, 'doc.suggest', target, ctx)
+    const canSuggest = can(reader.tree, reader.principal, 'doc.suggest', target, ctx)
+    const canComment = can(reader.tree, reader.principal, 'doc.comment', target, ctx)
     const canWrite = can(reader.tree, reader.principal, 'doc.write', target, ctx)
 
-    return { userId, shareId: share?.id ?? null, canWrite, canComment }
+    return { userId, shareId: share?.id ?? null, canWrite, canSuggest, canComment }
   }
 
   function handleConnection(ws: WebSocket, room: Room, auth: ClientAuth, ip: string): void {
@@ -553,9 +628,7 @@ export function createCollabHub({
             safeSend(ws, encodeSyncStep2(room.doc, sv))
           } else if (syncType === syncProtocol.messageYjsSyncStep2 || syncType === syncProtocol.messageYjsUpdate) {
             const update = decoding.readVarUint8Array(decoder)
-            // Strict CRDT write authorization: ONLY holders of `doc.write` may mutate Yjs document state.
-            // Commenters without `doc.write` receive live CRDT reads & presence and post comments via REST.
-            if (!auth.canWrite) return
+            if (!auth.canWrite && !auth.canSuggest && !auth.canComment) return
             if (update.byteLength > MAX_DOC_BYTES) {
               ws.close(1009, 'Document update too large')
               return
@@ -568,6 +641,10 @@ export function createCollabHub({
                 ws.close(1009, 'Document size limit exceeded')
                 return
               }
+            }
+            // Non-writers (`DocCommenter`) may only apply validated suggestion-mark or comment-map updates.
+            if (!auth.canWrite && !isAllowedNonWriterUpdate(room.doc, update, auth)) {
+              return
             }
             Y.applyUpdate(room.doc, update, ws)
           } else {

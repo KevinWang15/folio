@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { DOCS_PATH } from '#shared/documents.ts'
 import { actorFromRequest } from '../audit.ts'
 import { cookieNames, type Authentication } from '../auth/authentication.ts'
+import { routeAccess } from '../auth/routeAuthz.ts'
 import { filled, optionalText, uuid } from '../schemas.ts'
 import type { ShareRepository } from '../shares/repository.ts'
 import type { VersionRepository } from './repository.ts'
@@ -28,7 +29,7 @@ export function versionRoutes(
 
   app.get<{ Params: { id: string }; Querystring: { shareToken?: string; sharePassword?: string } }>(
     `${DOCS_PATH}/:id/versions`,
-    { schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    { config: routeAccess.reader(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
     async request => {
       const user = await authn.reader(request, 'versions:read')
       const share = await resolveShareFrom(request, user !== null)
@@ -39,6 +40,7 @@ export function versionRoutes(
   app.get<{ Params: { id: string }; Querystring: { from?: string; to?: string; shareToken?: string; sharePassword?: string } }>(
     `${DOCS_PATH}/:id/versions/diff`,
     {
+      config: routeAccess.reader(),
       schema: {
         params: { type: 'object', required: ['id'], properties: { id: uuid } },
         querystring: {
@@ -68,7 +70,7 @@ export function versionRoutes(
 
   app.get<{ Params: { id: string; versionId: string }; Querystring: { shareToken?: string; sharePassword?: string } }>(
     `${DOCS_PATH}/:id/versions/:versionId`,
-    { schema: { params: { type: 'object', required: ['id', 'versionId'], properties: { id: uuid, versionId: uuid } } } },
+    { config: routeAccess.reader(), schema: { params: { type: 'object', required: ['id', 'versionId'], properties: { id: uuid, versionId: uuid } } } },
     async request => {
       const user = await authn.reader(request, 'versions:read')
       const share = await resolveShareFrom(request, user !== null)
@@ -79,6 +81,7 @@ export function versionRoutes(
   app.post<{ Params: { id: string }; Body: { label: string; description?: string; markdown?: string; title?: string } }>(
     `${DOCS_PATH}/:id/versions`,
     {
+      config: routeAccess.authenticated(),
       bodyLimit: 4 * 1024 * 1024,
       schema: {
         params: { type: 'object', required: ['id'], properties: { id: uuid } },
@@ -103,7 +106,7 @@ export function versionRoutes(
 
   app.post<{ Params: { id: string; versionId: string } }>(
     `${DOCS_PATH}/:id/versions/:versionId/restore`,
-    { schema: { params: { type: 'object', required: ['id', 'versionId'], properties: { id: uuid, versionId: uuid } } } },
+    { config: routeAccess.authenticated(), schema: { params: { type: 'object', required: ['id', 'versionId'], properties: { id: uuid, versionId: uuid } } } },
     async request => {
       const user = await authn.require(request, 'versions:write')
       const caller = await authn.caller(request)

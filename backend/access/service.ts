@@ -21,11 +21,12 @@ import {
 } from '#shared/capabilities.ts'
 import { attachmentUrl } from '#shared/notifications.ts'
 import { SYSTEM_ACTOR, writeAudit, type AuditActor } from '../audit.ts'
-import { transaction, type Client, type Database } from '../db.ts'
+import type { Client, Database } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import type { Accounts } from '../auth/accounts.ts'
 import { authorize } from './authorize.ts'
-import { loadPrincipal, loadReader, loadTree, storedPermissions, type Reader } from './load.ts'
+import { loadPrincipal, loadPrincipalsBatch, loadReader, loadTree, storedPermissions, type Reader } from './load.ts'
+import { withAccessLock as runWithAccessLock } from './lock.ts'
 import {
   atOrg,
   bindingAuthorityProblem,
@@ -46,18 +47,10 @@ import {
 } from './policy.ts'
 import { ADMINISTRATOR, BINDING_COLUMNS, bindingValues, bindSystemRole } from './roles.ts'
 
-const ACCESS_LOCK = 901_234_567
-
-async function withAccessLock<T>(db: Database, work: (client: Client) => Promise<T>): Promise<T> {
-  return transaction(db, async client => {
-    await client.query('SELECT pg_advisory_xact_lock($1)', [ACCESS_LOCK])
-    return work(client)
-  })
-}
-
 export interface AccessHooks {
   onOrgChanged?: (event?: { deletedIds?: string[]; cascade?: boolean }) => void
   onAccessChanged?: (userId?: string) => void
+  onDocsChanged?: (docIds: string[]) => void
 }
 
 export interface AccessService {
@@ -85,6 +78,8 @@ export interface AccessService {
   listUsers(actorId: string): Promise<ManagedUserView[]>
   createUser(actorId: string, input: { name: string; username: string; email?: string; password?: string; orgNodeId?: string }, auditActor?: AuditActor): Promise<ManagedUserView>
   updateUser(actorId: string, userId: string, patch: { name?: string; email?: string | null; orgNodeId?: string; password?: string }, auditActor?: AuditActor): Promise<ManagedUserView>
+  setUserDisabled(actorId: string, userId: string, disabled: boolean, auditActor?: AuditActor): Promise<ManagedUserView>
+  transferUserOwnership(actorId: string, fromUserId: string, toUserId: string, auditActor?: AuditActor): Promise<{ transferredDocuments: number; transferredSpaces: number }>
   removeUserPassword(actorId: string, userId: string, auditActor?: AuditActor): Promise<ManagedUserView>
   revokeUserSessions(actorId: string, userId: string, auditActor?: AuditActor): Promise<{ revoked: number }>
   deleteUser(actorId: string, userId: string, auditActor?: AuditActor): Promise<void>
@@ -98,9 +93,19 @@ function escapeLike(raw: string): string {
   return raw.replace(/[%_\\]/g, '\\$&')
 }
 
+function isFkOrRestrictViolation(err: unknown): boolean {
+  const code = (err as { code?: string })?.code
+  return code === '23503' || code === '23001'
+}
+
 export function createAccessService(db: Database, accounts: Accounts, hooks: AccessHooks = {}): AccessService {
   const actorOf = (actorId: string, auditActor?: AuditActor): AuditActor =>
     auditActor ?? { type: 'user', userId: actorId }
+  const withAccessLock = <T>(
+    _db: Database,
+    work: (client: Client) => Promise<T>,
+    auditActor?: AuditActor,
+  ): Promise<T> => runWithAccessLock(db, work, { impersonatorUserId: auditActor?.impersonatorUserId })
 
   function assertAdminAuthority(reader: Reader): void {
     authorize(reader, 'global-binding.write')
@@ -368,6 +373,8 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
       orgNodeId: string
       hasPassword: boolean
       hasOidc: boolean
+      disabledAt: Date | null
+      ownedDocCount: string
       activeSessions: string
       createdAt: Date
       lastSignedInAt: Date | null
@@ -377,6 +384,8 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
               u.avatar_id AS "avatarId", u.org_node_id AS "orgNodeId",
               EXISTS (SELECT 1 FROM user_passwords up WHERE up.user_id = u.id) AS "hasPassword",
               EXISTS (SELECT 1 FROM user_identities ui WHERE ui.user_id = u.id) AS "hasOidc",
+              u.disabled_at AS "disabledAt",
+              (SELECT count(*)::text FROM documents d WHERE d.owner_id = u.id) AS "ownedDocCount",
               (SELECT count(*)::text FROM sessions s WHERE s.user_id = u.id AND s.expires_at > now() AND s.absolute_expires_at > now()) AS "activeSessions",
               u.created_at AS "createdAt",
               u.last_signed_in_at AS "lastSignedInAt",
@@ -386,8 +395,8 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         ORDER BY u.name ASC`,
       singleId ? [singleId] : [],
     )
-    const principals = await Promise.all(rows.map(r => loadPrincipal(client, r.id)))
-    return rows.map((r, idx) => ({
+    const principals = await loadPrincipalsBatch(client, rows.map(r => r.id))
+    return rows.map(r => ({
       id: r.id,
       name: r.name,
       username: r.username,
@@ -398,7 +407,9 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
       orgPath: tree.pathNames(r.orgNodeId),
       hasPassword: r.hasPassword,
       hasOidc: r.hasOidc,
-      isFullAdmin: isFullAdministrator(tree, principals[idx]!),
+      isFullAdmin: isFullAdministrator(tree, principals.get(r.id) ?? { userId: r.id, bindings: [] }),
+      disabledAt: r.disabledAt?.toISOString() ?? null,
+      ownedDocCount: Number(r.ownedDocCount),
       activeSessions: Number(r.activeSessions),
       createdAt: r.createdAt.toISOString(),
       lastSignedInAt: r.lastSignedInAt?.toISOString() ?? null,
@@ -435,7 +446,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           throw err
         }
         return loadOrgView(client, await loadReader(client, actorId))
-      })
+      }, auditActor)
       hooks.onOrgChanged?.({ cascade: false })
       return result
     },
@@ -492,7 +503,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           after: { name: patch.name?.trim() ?? node.name, parentId: patch.parentId ?? node.parentId },
         })
         return loadOrgView(client, await loadReader(client, actorId))
-      })
+      }, auditActor)
       hooks.onOrgChanged?.({ cascade: true })
       return result
     },
@@ -510,7 +521,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         try {
           await client.query('DELETE FROM org_nodes WHERE id = $1', [id])
         } catch (err: unknown) {
-          if ((err as { code?: string })?.code === '23503') {
+          if (isFkOrRestrictViolation(err)) {
             throw new ApiProblem('conflict', { detail: 'Organization still has members, spaces, or role bindings.' })
           }
           throw err
@@ -522,7 +533,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           before: { name: node.name, parentId: node.parentId },
         })
         return loadOrgView(client, await loadReader(client, actorId))
-      })
+      }, auditActor)
       hooks.onOrgChanged?.({ deletedIds: [id] })
       return result
     },
@@ -591,7 +602,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           }
           throw err
         }
-      })
+      }, auditActor)
     },
 
     async updateRole(actorId, id, input, auditActor) {
@@ -657,7 +668,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           permissions: nextPermissions,
           bindingCount: Number(existing.bindingCount),
         }
-      })
+      }, auditActor)
       if (permissionsChanged) hooks.onAccessChanged?.()
       return updated
     },
@@ -675,7 +686,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         try {
           await client.query('DELETE FROM roles WHERE id = $1', [id])
         } catch (err: unknown) {
-          if ((err as { code?: string })?.code === '23503') {
+          if (isFkOrRestrictViolation(err)) {
             throw new ApiProblem('conflict', { detail: 'Remove existing bindings before deleting this role.' })
           }
           throw err
@@ -686,7 +697,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           targetId: id,
           before: { name: existing.name },
         })
-      })
+      }, auditActor)
     },
 
     async listGroups(actorId) {
@@ -724,7 +735,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           }
           throw err
         }
-      })
+      }, auditActor)
     },
 
     async updateGroup(actorId, id, input, auditActor) {
@@ -755,7 +766,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           after: { name: input.name?.trim() ?? existing.name, description: input.description?.trim() ?? existing.description },
         })
         return fetchGroup(client, id)
-      })
+      }, auditActor)
     },
 
     async deleteGroup(actorId, id, auditActor) {
@@ -776,7 +787,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         try {
           await client.query('DELETE FROM groups WHERE id = $1', [id])
         } catch (err: unknown) {
-          if ((err as { code?: string })?.code === '23503') throw new ApiProblem('groupInUse')
+          if (isFkOrRestrictViolation(err)) throw new ApiProblem('groupInUse')
           throw err
         }
         await writeAudit(client, actorOf(actorId, auditActor), {
@@ -785,7 +796,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           targetId: id,
           before: { name: existing.name },
         })
-      })
+      }, auditActor)
     },
 
     async setGroupMember(actorId, groupId, userId, present, auditActor) {
@@ -807,7 +818,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           after: { userId },
         })
         return fetchGroup(client, groupId)
-      })
+      }, auditActor)
       if (!present) hooks.onAccessChanged?.(userId)
       return updated
     },
@@ -831,7 +842,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           after: { userId },
         })
         return fetchGroup(client, groupId)
-      })
+      }, auditActor)
     },
 
     async listBindings(actorId, filter = {}) {
@@ -995,7 +1006,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           }
           throw err
         }
-      })
+      }, auditActor)
     },
 
     async deleteBinding(actorId, bindingId, auditActor) {
@@ -1050,7 +1061,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           targetId: bindingId,
           before: { subject: row.subject, userId: row.userId, groupId: row.groupId, roleName: row.roleName, scope: bindingScope(place) },
         })
-      })
+      }, auditActor)
       hooks.onAccessChanged?.(affectedUserId)
     },
 
@@ -1082,7 +1093,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         })
         const [user] = await fetchUsers(client, created.id)
         return user
-      })
+      }, auditActor)
     },
 
     async updateUser(actorId, userId, patch, auditActor) {
@@ -1137,9 +1148,94 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         }
         const [next] = await fetchUsers(client, userId)
         return next
-      })
+      }, auditActor)
       if (passwordChanged) hooks.onAccessChanged?.(userId)
       return updated
+    },
+
+    async setUserDisabled(actorId, userId, disabled, auditActor) {
+      const updated = await withAccessLock(db, async client => {
+        const reader = await loadReader(client, actorId)
+        authorize(reader, 'user.write')
+        if (disabled && actorId === userId) {
+          throw new ApiProblem('conflict', { detail: 'You cannot disable your own account.' })
+        }
+        const [existing] = await fetchUsers(client, userId)
+        if (!existing) throw new ApiProblem('personNotFound')
+        const targetPrincipal = await loadPrincipal(client, userId)
+        if (isPrivilegedAccount(reader.tree, targetPrincipal)) assertAdminAuthority(reader)
+        await client.query(
+          'UPDATE users SET disabled_at = CASE WHEN $2::boolean THEN COALESCE(disabled_at, now()) ELSE NULL END WHERE id = $1',
+          [userId, disabled],
+        )
+        let revokedSessions = 0
+        let revokedTokens = 0
+        if (disabled) {
+          revokedSessions = await accounts.revokeUserSessions(userId, { client })
+          const res = await client.query('DELETE FROM personal_access_tokens WHERE user_id = $1', [userId])
+          revokedTokens = res.rowCount ?? 0
+        }
+        await writeAudit(client, actorOf(actorId, auditActor), {
+          action: disabled ? 'user.disable' : 'user.enable',
+          targetType: 'User',
+          targetId: userId,
+          before: { disabled: existing.disabledAt !== null },
+          after: { disabled, ...(disabled && { revokedSessions, revokedTokens }) },
+        })
+        const [next] = await fetchUsers(client, userId)
+        return next
+      }, auditActor)
+      if (disabled) hooks.onAccessChanged?.(userId)
+      return updated
+    },
+
+    async transferUserOwnership(actorId, fromUserId, toUserId, auditActor) {
+      if (fromUserId === toUserId) {
+        throw new ApiProblem('invalidInput', { detail: 'Source and destination users must be different.' })
+      }
+      const result = await withAccessLock(db, async client => {
+        const reader = await loadReader(client, actorId)
+        authorize(reader, 'user.write')
+        const [fromUser] = await fetchUsers(client, fromUserId)
+        if (!fromUser) throw new ApiProblem('personNotFound')
+        const targetPrincipal = await loadPrincipal(client, fromUserId)
+        if (isPrivilegedAccount(reader.tree, targetPrincipal)) assertAdminAuthority(reader)
+        const [toUser] = await fetchUsers(client, toUserId)
+        if (!toUser) throw new ApiProblem('personNotFound', { detail: 'Target owner not found.' })
+        if (toUser.disabledAt !== null) {
+          throw new ApiProblem('conflict', { detail: 'Cannot transfer ownership to a disabled user.' })
+        }
+        const docsRes = await client.query<{ id: string }>(
+          'UPDATE documents SET owner_id = $2 WHERE owner_id = $1 RETURNING id',
+          [fromUserId, toUserId],
+        )
+        const spacesRes = await client.query(
+          `UPDATE spaces SET owner_id = $2 WHERE owner_id = $1 AND kind = 'wiki'`,
+          [fromUserId, toUserId],
+        )
+        await writeAudit(client, actorOf(actorId, auditActor), {
+          action: 'user.ownership_transfer',
+          targetType: 'User',
+          targetId: fromUserId,
+          after: {
+            toUserId,
+            toUsername: toUser.username,
+            transferredDocuments: docsRes.rows.length,
+            transferredSpaces: spacesRes.rowCount ?? 0,
+          },
+        })
+        return {
+          docIds: docsRes.rows.map(r => r.id),
+          transferredDocuments: docsRes.rows.length,
+          transferredSpaces: spacesRes.rowCount ?? 0,
+        }
+      }, auditActor)
+      if (result.docIds.length > 0) hooks.onDocsChanged?.(result.docIds)
+      hooks.onAccessChanged?.(fromUserId)
+      return {
+        transferredDocuments: result.transferredDocuments,
+        transferredSpaces: result.transferredSpaces,
+      }
     },
 
     async removeUserPassword(actorId, userId, auditActor) {
@@ -1162,7 +1258,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         })
         const [next] = await fetchUsers(client, userId)
         return next
-      })
+      }, auditActor)
       hooks.onAccessChanged?.(userId)
       return updated
     },
@@ -1183,7 +1279,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           after: { revoked: count },
         })
         return count
-      })
+      }, auditActor)
       hooks.onAccessChanged?.(userId)
       return { revoked }
     },
@@ -1202,7 +1298,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         try {
           await client.query('DELETE FROM users WHERE id = $1', [userId])
         } catch (err: unknown) {
-          if ((err as { code?: string })?.code === '23503') {
+          if (isFkOrRestrictViolation(err)) {
             throw new ApiProblem('conflict', { detail: 'Reassign or delete documents owned by this user before deleting the account.' })
           }
           throw err
@@ -1213,7 +1309,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           targetId: userId,
           before: { username: existing.username, name: existing.name },
         })
-      })
+      }, auditActor)
       hooks.onAccessChanged?.(userId)
     },
 
@@ -1263,7 +1359,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         })
         const [next] = await fetchUsers(client, userId)
         return next
-      })
+      }, auditActor)
       if (!admin) hooks.onAccessChanged?.(userId)
       return updated
     },
@@ -1279,7 +1375,8 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         db.query<{ id: string; name: string; username: string; email: string | null; avatarId: string | null }>(
           `SELECT id, name, username, email, avatar_id AS "avatarId"
              FROM users u
-            WHERE (lower(u.name) LIKE $1 ESCAPE '\\' OR lower(u.username) LIKE $1 ESCAPE '\\' OR lower(COALESCE(u.email, '')) LIKE $1 ESCAPE '\\')
+            WHERE u.disabled_at IS NULL
+              AND (lower(u.name) LIKE $1 ESCAPE '\\' OR lower(u.username) LIKE $1 ESCAPE '\\' OR lower(COALESCE(u.email, '')) LIKE $1 ESCAPE '\\')
               AND ($3::uuid IS NULL OR NOT EXISTS (
                 SELECT 1 FROM group_memberships gm WHERE gm.group_id = $3 AND gm.user_id = u.id
               ))

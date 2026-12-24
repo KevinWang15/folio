@@ -475,39 +475,41 @@ export function createDocumentRepository(
     },
 
     async updateMeta(userId, docId, req, share = null, auditActor) {
-      const reader = await loadReader(db, userId)
-      const row = await loadDocRow(userId, docId, false)
-      if (!row) throw new ApiProblem('documentNotFound')
-      const effective = withShareGrant(reader, share, row)
-      authorize(effective, 'doc.write', onDocument(row), { ownerId: row.ownerId })
       const safeCoverUrl = validateCoverUrl(req.coverUrl)
+      await transaction(db, async client => {
+        const reader = await loadReader(client, userId)
+        const row = await loadDocRow(userId, docId, false, client)
+        if (!row) throw new ApiProblem('documentNotFound')
+        const effective = withShareGrant(reader, share, row)
+        authorize(effective, 'doc.write', onDocument(row), { ownerId: row.ownerId })
 
-      await db.query(
-        `UPDATE documents
-            SET title = COALESCE($2, title),
-                icon = CASE WHEN $3::boolean THEN $4 ELSE icon END,
-                cover_url = CASE WHEN $5::boolean THEN $6 ELSE cover_url END,
-                is_pinned = COALESCE($7, is_pinned),
-                updated_by = COALESCE($8, updated_by),
-                updated_at = now()
-          WHERE id = $1`,
-        [
-          docId,
-          req.title !== undefined ? (req.title.trim() || 'Untitled') : null,
-          req.icon !== undefined,
-          req.icon ?? null,
-          req.coverUrl !== undefined,
-          safeCoverUrl ?? null,
-          req.isPinned ?? null,
-          userId,
-        ],
-      )
-      await writeAudit(db, auditActor ?? (userId ? { type: 'user', userId } : { type: 'anonymous' }), {
-        action: 'document.update',
-        targetType: 'Document',
-        targetId: docId,
-        before: { title: row.title, isPinned: row.isPinned },
-        after: { title: req.title !== undefined ? (req.title.trim() || 'Untitled') : row.title, isPinned: req.isPinned ?? row.isPinned },
+        await client.query(
+          `UPDATE documents
+              SET title = COALESCE($2, title),
+                  icon = CASE WHEN $3::boolean THEN $4 ELSE icon END,
+                  cover_url = CASE WHEN $5::boolean THEN $6 ELSE cover_url END,
+                  is_pinned = COALESCE($7, is_pinned),
+                  updated_by = COALESCE($8, updated_by),
+                  updated_at = now()
+            WHERE id = $1`,
+          [
+            docId,
+            req.title !== undefined ? (req.title.trim() || 'Untitled') : null,
+            req.icon !== undefined,
+            req.icon ?? null,
+            req.coverUrl !== undefined,
+            safeCoverUrl ?? null,
+            req.isPinned ?? null,
+            userId,
+          ],
+        )
+        await writeAudit(client, auditActor ?? (userId ? { type: 'user', userId } : { type: 'anonymous' }), {
+          action: 'document.update',
+          targetType: 'Document',
+          targetId: docId,
+          before: { title: row.title, isPinned: row.isPinned },
+          after: { title: req.title !== undefined ? (req.title.trim() || 'Untitled') : row.title, isPinned: req.isPinned ?? row.isPinned },
+        })
       })
       hooks.onDocsChanged?.({ docIds: [docId], includeComments: req.title !== undefined })
       return this.get(userId, docId, share)

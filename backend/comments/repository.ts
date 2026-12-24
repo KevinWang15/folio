@@ -386,33 +386,36 @@ export function createCommentRepository(
     },
 
     async addReply(userId, actorName, documentId, threadId, body, share = null) {
-      const doc = await loadDoc(documentId)
-      const reader = withShareGrant(await loadReader(db, userId), share, doc)
-      authorize(reader, 'doc.comment', onDocument(doc), { ownerId: doc.ownerId })
-
-      // Verify the thread strictly belongs to this document (prevents cross-doc reply injection).
-      const { rows: [thread] } = await db.query<{ id: string }>(
-        'SELECT id FROM document_comments WHERE id = $1 AND document_id = $2',
-        [threadId, documentId],
-      )
-      if (!thread) throw new ApiProblem('notFound', { detail: 'Comment thread not found in this document.' })
-
       const msgId = `m_${randomUUID().slice(0, 12)}`
       const handles = extractMentionHandles(body)
-      const { rows: [row] } = await db.query<{ createdAt: Date }>(
-        `INSERT INTO document_comment_messages (id, thread_id, author_id, author_name, body, mentions)
-         VALUES ($1, $2, $3, $4, $5, $6::text[])
-         RETURNING created_at AS "createdAt"`,
-        [msgId, threadId, userId, actorName, body, handles],
-      )
-      await db.query('UPDATE document_comments SET updated_at = now() WHERE id = $1 AND document_id = $2', [threadId, documentId])
+      const { docTitle, createdAt } = await transaction(db, async client => {
+        const doc = await loadDoc(documentId)
+        const reader = withShareGrant(await loadReader(client, userId), share, doc)
+        authorize(reader, 'doc.comment', onDocument(doc), { ownerId: doc.ownerId })
+
+        // Verify the thread strictly belongs to this document (prevents cross-doc reply injection).
+        const { rows: [thread] } = await client.query<{ id: string }>(
+          'SELECT id FROM document_comments WHERE id = $1 AND document_id = $2 FOR UPDATE',
+          [threadId, documentId],
+        )
+        if (!thread) throw new ApiProblem('notFound', { detail: 'Comment thread not found in this document.' })
+
+        const { rows: [row] } = await client.query<{ createdAt: Date }>(
+          `INSERT INTO document_comment_messages (id, thread_id, author_id, author_name, body, mentions)
+           VALUES ($1, $2, $3, $4, $5, $6::text[])
+           RETURNING created_at AS "createdAt"`,
+          [msgId, threadId, userId, actorName, body, handles],
+        )
+        await client.query('UPDATE document_comments SET updated_at = now() WHERE id = $1 AND document_id = $2', [threadId, documentId])
+        return { docTitle: doc.title, createdAt: row.createdAt }
+      })
       if (handles.length > 0) {
         await notifications.notifyMentions({
           handles,
           actorId: userId,
           actorName,
           documentId,
-          documentTitle: doc.title,
+          documentTitle: docTitle,
           snippet: body,
         }).catch(() => undefined)
       }
@@ -424,8 +427,8 @@ export function createCommentRepository(
         authorName: actorName,
         body,
         mentions: handles,
-        createdAt: row.createdAt.toISOString(),
-        updatedAt: row.createdAt.toISOString(),
+        createdAt: createdAt.toISOString(),
+        updatedAt: createdAt.toISOString(),
       }
     },
 

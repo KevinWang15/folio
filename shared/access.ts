@@ -80,6 +80,8 @@ export interface ManagedUserView {
   hasPassword: boolean
   hasOidc: boolean
   isFullAdmin: boolean
+  disabledAt: string | null
+  ownedDocCount?: number
   activeSessions?: number
   createdAt: string
   lastSignedInAt: string | null

@@ -30,22 +30,55 @@ export async function loadTree(client: Client): Promise<OrgTree> {
   return new OrgTree(rows)
 }
 
+interface RawBindingRow {
+  id: string
+  subject: 'user' | 'group' | 'anyone'
+  userId?: string | null
+  groupId: string | null
+  groupName: string | null
+  roleName: string
+  permissions: unknown
+  nodeId: string | null
+  reach: OrgReach | null
+  spaceId: string | null
+  spaceOrgNodeId: string | null
+  documentId: string | null
+  docSpaceId: string | null
+  docOrgNodeId: string | null
+}
+
+function decodeBinding(row: RawBindingRow): EffectiveBinding | null {
+  const permissions = storedPermissions(row.permissions)
+  if (permissions.length === 0) return null
+
+  let place: Place
+  if (row.documentId !== null) {
+    if (!row.docSpaceId) return null
+    place = { kind: 'document', documentId: row.documentId, spaceId: row.docSpaceId, orgNodeId: row.docOrgNodeId }
+  } else if (row.spaceId !== null) {
+    place = { kind: 'space', spaceId: row.spaceId, orgNodeId: row.spaceOrgNodeId }
+  } else if (row.nodeId !== null && row.reach !== null) {
+    place = { kind: 'organization', nodeId: row.nodeId, reach: row.reach }
+  } else {
+    place = { kind: 'global' }
+  }
+  const via: EffectiveBinding['via'] =
+    row.subject === 'anyone'
+      ? { type: 'anyone' }
+      : row.subject === 'group' && row.groupId
+        ? { type: 'group', id: row.groupId, name: row.groupName ?? '' }
+        : { type: 'user' }
+  return {
+    id: row.id,
+    via,
+    roleName: row.roleName,
+    permissions,
+    place,
+  }
+}
+
 export async function loadPrincipal(client: Client, userId: string | null): Promise<Principal> {
-  const { rows } = await client.query<{
-    id: string
-    subject: 'user' | 'group' | 'anyone'
-    groupId: string | null
-    groupName: string | null
-    roleName: string
-    permissions: unknown
-    nodeId: string | null
-    reach: OrgReach | null
-    spaceId: string | null
-    spaceOrgNodeId: string | null
-    documentId: string | null
-    docSpaceId: string | null
-    docOrgNodeId: string | null
-  }>(
+  const { rows } = await client.query<RawBindingRow>(
     `SELECT b.id, b.subject, b.group_id AS "groupId", g.name AS "groupName",
             r.name AS "roleName", r.permissions,
             b.node_id AS "nodeId", b.reach,
@@ -70,36 +103,96 @@ export async function loadPrincipal(client: Client, userId: string | null): Prom
 
   const bindings: EffectiveBinding[] = []
   for (const row of rows) {
-    const permissions = storedPermissions(row.permissions)
-    if (permissions.length === 0) continue
-
-    let place: Place
-    if (row.documentId !== null) {
-      if (!row.docSpaceId) continue
-      place = { kind: 'document', documentId: row.documentId, spaceId: row.docSpaceId, orgNodeId: row.docOrgNodeId }
-    } else if (row.spaceId !== null) {
-      place = { kind: 'space', spaceId: row.spaceId, orgNodeId: row.spaceOrgNodeId }
-    } else if (row.nodeId !== null && row.reach !== null) {
-      place = { kind: 'organization', nodeId: row.nodeId, reach: row.reach }
-    } else {
-      place = { kind: 'global' }
-    }
-    const via: EffectiveBinding['via'] =
-      row.subject === 'anyone'
-        ? { type: 'anyone' }
-        : row.subject === 'group' && row.groupId
-          ? { type: 'group', id: row.groupId, name: row.groupName ?? '' }
-          : { type: 'user' }
-    bindings.push({
-      id: row.id,
-      via,
-      roleName: row.roleName,
-      permissions,
-      place,
-    })
+    const decoded = decodeBinding(row)
+    if (decoded) bindings.push(decoded)
   }
 
   return { userId, bindings }
+}
+
+/**
+ * Batch-loads principals for many users in 2 constant queries (eliminating N+1 `loadPrincipal` loops).
+ */
+export async function loadPrincipalsBatch(client: Client, userIds: readonly string[]): Promise<Map<string, Principal>> {
+  const result = new Map<string, Principal>()
+  if (userIds.length === 0) return result
+
+  const [membershipsRes, bindingsRes] = await Promise.all([
+    client.query<{ userId: string; groupId: string }>(
+      'SELECT user_id AS "userId", group_id AS "groupId" FROM group_memberships WHERE user_id = ANY($1::uuid[])',
+      [userIds],
+    ),
+    client.query<RawBindingRow>(
+      `SELECT b.id, b.subject, b.user_id AS "userId", b.group_id AS "groupId", g.name AS "groupName",
+              r.name AS "roleName", r.permissions,
+              b.node_id AS "nodeId", b.reach,
+              b.space_id AS "spaceId", sp.org_node_id AS "spaceOrgNodeId",
+              b.document_id AS "documentId",
+              d.space_id AS "docSpaceId", dsp.org_node_id AS "docOrgNodeId"
+         FROM bindings b
+         JOIN roles r ON r.id = b.role_id
+         LEFT JOIN groups g ON g.id = b.group_id
+         LEFT JOIN spaces sp ON sp.id = b.space_id
+         LEFT JOIN documents d ON d.id = b.document_id
+         LEFT JOIN spaces dsp ON dsp.id = d.space_id
+        WHERE b.subject = 'anyone'
+           OR (b.subject = 'user' AND b.user_id = ANY($1::uuid[]))
+           OR (b.subject = 'group' AND b.group_id IN (
+             SELECT gm.group_id FROM group_memberships gm WHERE gm.user_id = ANY($1::uuid[])
+           ))`,
+      [userIds],
+    ),
+  ])
+
+  const groupsByUser = new Map<string, Set<string>>()
+  for (const m of membershipsRes.rows) {
+    let set = groupsByUser.get(m.userId)
+    if (!set) {
+      set = new Set()
+      groupsByUser.set(m.userId, set)
+    }
+    set.add(m.groupId)
+  }
+
+  const anyoneBindings: EffectiveBinding[] = []
+  const userBindings = new Map<string, EffectiveBinding[]>()
+  const groupBindings = new Map<string, EffectiveBinding[]>()
+
+  for (const row of bindingsRes.rows) {
+    const decoded = decodeBinding(row)
+    if (!decoded) continue
+    if (row.subject === 'anyone') {
+      anyoneBindings.push(decoded)
+    } else if (row.subject === 'user' && row.userId) {
+      let arr = userBindings.get(row.userId)
+      if (!arr) {
+        arr = []
+        userBindings.set(row.userId, arr)
+      }
+      arr.push(decoded)
+    } else if (row.subject === 'group' && row.groupId) {
+      let arr = groupBindings.get(row.groupId)
+      if (!arr) {
+        arr = []
+        groupBindings.set(row.groupId, arr)
+      }
+      arr.push(decoded)
+    }
+  }
+
+  for (const id of userIds) {
+    const list: EffectiveBinding[] = [...anyoneBindings, ...(userBindings.get(id) ?? [])]
+    const groups = groupsByUser.get(id)
+    if (groups) {
+      for (const gid of groups) {
+        const gb = groupBindings.get(gid)
+        if (gb) list.push(...gb)
+      }
+    }
+    result.set(id, { userId: id, bindings: list })
+  }
+
+  return result
 }
 
 export async function loadReader(client: Client, userId: string | null): Promise<Reader> {

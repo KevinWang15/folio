@@ -17,6 +17,8 @@ import type { Database } from '../db.ts'
 import { actorFromRequest, writeAudit } from '../audit.ts'
 import type { Access } from '../access/access.ts'
 import { authorize } from '../access/authorize.ts'
+import { loadReader } from '../access/load.ts'
+import { withAccessLock } from '../access/lock.ts'
 import { abilitiesOf, isFullAdministrator, isPrivilegedAccount } from '../access/policy.ts'
 import { ApiProblem } from '../errors.ts'
 import { filled, uuid } from '../schemas.ts'
@@ -24,6 +26,7 @@ import type { Accounts } from './accounts.ts'
 import { cookieNames, cookieOptions, type Authentication } from './authentication.ts'
 import { SignInCancelled, type OidcSignIn, type PendingSignIn } from './oidc.ts'
 import { createPasswordRateLimiter, type PasswordRateLimiter } from './password.ts'
+import { routeAccess } from './routeAuthz.ts'
 
 const SIGN_IN_MINUTES = 10
 const SITE = new URL('http://folio.invalid')
@@ -109,7 +112,10 @@ export function authRoutes(
 
   app.get<{ Querystring: { returnTo?: string } }>(
     SIGN_IN_PATH,
-    { schema: { querystring: { type: 'object', additionalProperties: false, properties: { returnTo: { type: 'string', maxLength: 2048 } } } } },
+    {
+      config: routeAccess.public(),
+      schema: { querystring: { type: 'object', additionalProperties: false, properties: { returnTo: { type: 'string', maxLength: 2048 } } } },
+    },
     async (request, reply) => {
       reply.header('Cache-Control', 'no-store')
       const returnTo = sitePath(request.query.returnTo ?? '/')
@@ -127,7 +133,7 @@ export function authRoutes(
     },
   )
 
-  app.get(CALLBACK_PATH, async (request, reply) => {
+  app.get(CALLBACK_PATH, { config: routeAccess.public() }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store')
     const pending = readPending(request.cookies[SIGN_IN_COOKIE])
     reply.clearCookie(SIGN_IN_COOKIE, cookie)
@@ -139,13 +145,23 @@ export function authRoutes(
       const user = await accounts.provision(identity)
       if (user.created) request.log.info({ user: user.id, username: identity.username }, 'Provisioned user on first OIDC sign-in')
       const previous = authn.sessionToken(request)
-      if (previous) await accounts.endSession(previous)
-      const session = await accounts.startSession(user.id)
-      await writeAudit(db, actorFromRequest(request, user.id), {
-        action: 'auth.login',
-        targetType: 'User',
-        targetId: user.id,
-        after: { method: 'oidc', created: user.created },
+      const session = await withAccessLock(db, async client => {
+        const { rows: [acct] } = await client.query<{ disabledAt: Date | null }>(
+          'SELECT disabled_at AS "disabledAt" FROM users WHERE id = $1',
+          [user.id],
+        )
+        if (!acct || acct.disabledAt !== null) {
+          throw new ApiProblem('forbidden', { detail: 'This account has been disabled.' })
+        }
+        if (previous) await accounts.endSession(previous, client)
+        const started = await accounts.startSession(user.id, client)
+        await writeAudit(client, actorFromRequest(request, user.id), {
+          action: 'auth.login',
+          targetType: 'User',
+          targetId: user.id,
+          after: { method: 'oidc', created: user.created },
+        })
+        return started
       })
       reply.setCookie(SESSION_COOKIE, session.token, { ...cookie, expires: session.expires })
       return reply.redirect(page(pending.returnTo))
@@ -159,6 +175,7 @@ export function authRoutes(
   app.post<{ Body: PasswordSignInRequest }>(
     PASSWORD_SESSION_PATH,
     {
+      config: routeAccess.public(),
       schema: {
         body: {
           type: 'object',
@@ -177,8 +194,8 @@ export function authRoutes(
       const { username, password } = request.body
       limiter.check(clientIp, username)
 
-      const user = await accounts.authenticatePassword(username, password)
-      if (!user) {
+      const verified = await accounts.authenticatePasswordWithHash(username, password)
+      if (!verified) {
         limiter.recordFailure(clientIp, username)
         request.log.warn({ login: username, ip: clientIp }, 'Password sign-in failed')
         await writeAudit(db, actorFromRequest(request, null), {
@@ -189,25 +206,43 @@ export function authRoutes(
         throw new ApiProblem('invalidCredentials')
       }
 
-      limiter.recordSuccess(username)
       const previous = authn.sessionToken(request)
-      if (previous) await accounts.endSession(previous)
-      const started = await accounts.startSession(user.id)
-      request.log.info({ user: user.id, username: user.username, ip: clientIp }, 'Password sign-in succeeded')
-      await writeAudit(db, actorFromRequest(request, user.id), {
-        action: 'auth.login',
-        targetType: 'User',
-        targetId: user.id,
-        after: { method: 'password' },
+      const started = await withAccessLock(db, async client => {
+        // Re-verify inside the lock that the account is still active and the password hash did not change during scrypt.
+        const { rows: [current] } = await client.query<{ passwordHash: string; disabledAt: Date | null }>(
+          `SELECT up.password_hash AS "passwordHash", u.disabled_at AS "disabledAt"
+             FROM user_passwords up
+             JOIN users u ON u.id = up.user_id
+            WHERE up.user_id = $1`,
+          [verified.user.id],
+        )
+        if (!current || current.disabledAt !== null || current.passwordHash !== verified.passwordHash) {
+          throw new ApiProblem('invalidCredentials')
+        }
+        await client.query('UPDATE users SET last_signed_in_at = now(), last_active_at = now() WHERE id = $1', [verified.user.id])
+        await client.query('UPDATE user_passwords SET last_signed_in_at = now() WHERE user_id = $1', [verified.user.id])
+        if (previous) await accounts.endSession(previous, client)
+        const session = await accounts.startSession(verified.user.id, client)
+        await writeAudit(client, actorFromRequest(request, verified.user.id), {
+          action: 'auth.login',
+          targetType: 'User',
+          targetId: verified.user.id,
+          after: { method: 'password' },
+        })
+        return session
       })
+
+      limiter.recordSuccess(username)
+      request.log.info({ user: verified.user.id, username: verified.user.username, ip: clientIp }, 'Password sign-in succeeded')
       reply.setCookie(SESSION_COOKIE, started.token, { ...cookie, expires: started.expires })
-      return sessionOf({ via: 'session', user })
+      return sessionOf({ via: 'session', user: verified.user })
     },
   )
 
   app.post<{ Body: { currentPassword: string; newPassword: string } }>(
     CHANGE_PASSWORD_PATH,
     {
+      config: routeAccess.session({ allowImpersonation: false }),
       schema: {
         body: {
           type: 'object',
@@ -229,8 +264,8 @@ export function authRoutes(
       const clientIp = request.ip || 'unknown'
       const rateKey = `pwchange:${caller.user.id}`
       limiter.check(clientIp, rateKey)
-      const valid = await accounts.verifyUserPassword(caller.user.id, request.body.currentPassword)
-      if (!valid) {
+      const verified = await accounts.verifyUserPasswordWithHash(caller.user.id, request.body.currentPassword)
+      if (!verified) {
         limiter.recordFailure(clientIp, rateKey)
         await writeAudit(db, actorFromRequest(request, caller.user.id), {
           action: 'auth.login_fail',
@@ -240,83 +275,112 @@ export function authRoutes(
         })
         throw new ApiProblem('invalidCredentials', { detail: 'Current password is incorrect.' })
       }
-      limiter.recordSuccess(rateKey)
-      await accounts.setPassword({ userId: caller.user.id, username: caller.user.username, password: request.body.newPassword })
       const currentToken = authn.sessionToken(request)
-      await accounts.revokeUserSessions(caller.user.id, { exceptToken: currentToken })
-      onUserSessionsRevoked?.(caller.user.id)
-      await writeAudit(db, actorFromRequest(request, caller.user.id), {
-        action: 'auth.password_change',
-        targetType: 'User',
-        targetId: caller.user.id,
+      await withAccessLock(db, async client => {
+        if (!currentToken || !(await accounts.findSession(currentToken, client))) {
+          throw new ApiProblem('signInRequired')
+        }
+        const { rows: [current] } = await client.query<{ passwordHash: string; disabledAt: Date | null }>(
+          `SELECT up.password_hash AS "passwordHash", u.disabled_at AS "disabledAt"
+             FROM user_passwords up
+             JOIN users u ON u.id = up.user_id
+            WHERE up.user_id = $1`,
+          [caller.user.id],
+        )
+        if (!current || current.disabledAt !== null || current.passwordHash !== verified.passwordHash) {
+          throw new ApiProblem('invalidCredentials', { detail: 'Password was updated elsewhere; please try again.' })
+        }
+        await accounts.setPassword({ userId: caller.user.id, username: caller.user.username, password: request.body.newPassword }, client)
+        await accounts.revokeUserSessions(caller.user.id, { exceptToken: currentToken, client })
+        await writeAudit(client, actorFromRequest(request, caller.user.id), {
+          action: 'auth.password_change',
+          targetType: 'User',
+          targetId: caller.user.id,
+        })
       })
+      limiter.recordSuccess(rateKey)
+      onUserSessionsRevoked?.(caller.user.id)
       return { ok: true }
     },
   )
 
-  app.get(SESSION_PATH, async (request, reply): Promise<Session> => {
+  app.get(SESSION_PATH, { config: routeAccess.public() }, async (request, reply): Promise<Session> => {
     reply.header('Cache-Control', 'no-store')
     return sessionOf(await authn.caller(request))
   })
 
   app.put<{ Body: ImpersonationRequest }>(
     IMPERSONATION_PATH,
-    { schema: { body: { type: 'object', required: ['userId'], additionalProperties: false, properties: { userId: uuid } } } },
+    {
+      config: routeAccess.session(),
+      schema: { body: { type: 'object', required: ['userId'], additionalProperties: false, properties: { userId: uuid } } },
+    },
     async (request, reply): Promise<Session> => {
       reply.header('Cache-Control', 'no-store')
       const caller = await authn.requireSession(request)
       const me = caller.impersonator ?? caller.user
-      const actorReader = await access.reader(me.id)
-      authorize(actorReader, 'user.impersonate')
       const token = authn.sessionToken(request)!
       if (request.body.userId === me.id) {
-        await accounts.stopActing(token)
-        if (caller.impersonator) {
-          await writeAudit(db, actorFromRequest(request, me.id), {
-            action: 'auth.impersonate_stop',
-            targetType: 'User',
-            targetId: caller.user.id,
-          })
-        }
+        await withAccessLock(db, async client => {
+          const actorReader = await loadReader(client, me.id)
+          authorize(actorReader, 'user.impersonate')
+          await accounts.stopActing(token, client)
+          if (caller.impersonator) {
+            await writeAudit(client, actorFromRequest(request, me.id), {
+              action: 'auth.impersonate_stop',
+              targetType: 'User',
+              targetId: caller.user.id,
+            })
+          }
+        })
         return sessionOf({ via: 'session', user: me })
       }
-      // Delegated `user.impersonate` holders cannot impersonate Full Admins or privileged admin accounts.
-      if (!isFullAdministrator(actorReader.tree, actorReader.principal)) {
-        const targetReader = await access.reader(request.body.userId)
-        if (isPrivilegedAccount(targetReader.tree, targetReader.principal)) {
-          throw new ApiProblem('forbidden', { detail: 'Only full administrators may impersonate privileged accounts.' })
+      const acting = await withAccessLock(db, async client => {
+        const actorReader = await loadReader(client, me.id)
+        authorize(actorReader, 'user.impersonate')
+        // Delegated `user.impersonate` holders cannot impersonate Full Admins or privileged admin accounts.
+        if (!isFullAdministrator(actorReader.tree, actorReader.principal)) {
+          const targetReader = await loadReader(client, request.body.userId)
+          if (isPrivilegedAccount(targetReader.tree, targetReader.principal)) {
+            throw new ApiProblem('forbidden', { detail: 'Only full administrators may impersonate privileged accounts.' })
+          }
         }
-      }
-      const acting = await accounts.actAs(token, request.body.userId)
-      if (!acting) throw new ApiProblem('personNotFound')
-      request.log.info({ impersonator: me.username, impersonated: acting.username }, 'Impersonation started')
-      await writeAudit(db, actorFromRequest(request, me.id), {
-        action: 'auth.impersonate_start',
-        targetType: 'User',
-        targetId: acting.id,
-        after: { targetUsername: acting.username },
+        const target = await accounts.actAs(token, request.body.userId, client)
+        if (!target) throw new ApiProblem('personNotFound')
+        await writeAudit(client, actorFromRequest(request, me.id), {
+          action: 'auth.impersonate_start',
+          targetType: 'User',
+          targetId: target.id,
+          after: { targetUsername: target.username },
+        })
+        return target
       })
+      request.log.info({ impersonator: me.username, impersonated: acting.username }, 'Impersonation started')
       return sessionOf({ via: 'session', user: acting, impersonator: me })
     },
   )
 
-  app.delete(IMPERSONATION_PATH, async (request, reply): Promise<Session> => {
+  app.delete(IMPERSONATION_PATH, { config: routeAccess.session() }, async (request, reply): Promise<Session> => {
     reply.header('Cache-Control', 'no-store')
     const caller = await authn.requireSession(request)
     const me = caller.impersonator ?? caller.user
-    await accounts.stopActing(authn.sessionToken(request)!)
+    await withAccessLock(db, async client => {
+      await accounts.stopActing(authn.sessionToken(request)!, client)
+      if (caller.impersonator) {
+        await writeAudit(client, actorFromRequest(request, me.id), {
+          action: 'auth.impersonate_stop',
+          targetType: 'User',
+          targetId: caller.user.id,
+        })
+      }
+    })
     if (caller.impersonator) {
       request.log.info({ impersonator: me.username, impersonated: caller.user.username }, 'Impersonation stopped')
-      await writeAudit(db, actorFromRequest(request, me.id), {
-        action: 'auth.impersonate_stop',
-        targetType: 'User',
-        targetId: caller.user.id,
-      })
     }
     return sessionOf({ via: 'session', user: me })
   })
 
-  app.delete(SESSION_PATH, async (request, reply): Promise<Session> => {
+  app.delete(SESSION_PATH, { config: routeAccess.public() }, async (request, reply): Promise<Session> => {
     reply.header('Cache-Control', 'no-store')
     const caller = await authn.caller(request)
     const token = authn.sessionToken(request)
