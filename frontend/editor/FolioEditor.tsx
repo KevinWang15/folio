@@ -673,9 +673,31 @@ export function FolioEditor({
       setToolbar(readToolbarState(editor))
     })
 
+    // Clear active comment highlight when the user moves the caret away, selects other text,
+    // or clicks plain text outside a highlight (idempotent alongside the upstream Markora fix).
+    const commentsApi = editor.extensions.get(comments)
+    const clearActiveIfOutside = (from: number, to: number) => {
+      const active = commentsApi.state.getActiveThread()
+      if (!active) return
+      const inside = !active.orphaned && active.to > active.from
+        && (from === to ? from >= active.from && from <= active.to : from < active.to && to > active.from)
+      if (!inside) commentsApi.commands.setActiveThread(null)
+    }
+    const onEditorClick = (event: MouseEvent) => {
+      if (event.button !== 0 || editor.isDestroyed) return
+      const target = event.target as Element | null
+      if (target?.closest('.mdw-highlight[data-mdw-highlight-ids]')) return
+      if (commentsApi.state.getActiveThreadId() !== null) {
+        commentsApi.commands.setActiveThread(null)
+      }
+    }
+    editor.view.dom.addEventListener('click', onEditorClick)
+
     const unsubSel = editor.subscribe('selection', () => {
       setToolbar(readToolbarState(editor))
       updateFloatingPosition(editor)
+      const { from, to } = editor.view.state.selection
+      clearActiveIfOutside(from, to)
     })
 
     let blurTimer: ReturnType<typeof setTimeout> | null = null
@@ -715,6 +737,7 @@ export function FolioEditor({
       flushCommentSync()
       if (blurTimer) clearTimeout(blurTimer)
       el.removeEventListener('focusout', onFocusOut)
+      editor.view.dom.removeEventListener('click', onEditorClick)
       window.removeEventListener('scroll', onScrollOrResize, true)
       window.removeEventListener('resize', onScrollOrResize)
       if (!editor.isDestroyed) editor.flushChange()

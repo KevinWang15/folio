@@ -6,7 +6,7 @@ import { api } from '../api.ts'
 import { useAskHost } from '../assistant/askHost.ts'
 import { withBase } from '../lib/base.ts'
 import { notify } from '../lib/notify.ts'
-import { ACCENTS, switchAccent, switchTheme, useAccent, useTheme } from '../lib/theme.ts'
+import { resolveTheme, useTheme } from '../lib/theme.ts'
 import { cx, formatRelativeTime } from '../lib/utils.ts'
 import { renderHook, useHookValue } from '../plugins/registry.ts'
 import type { RenderItem, SidebarNavItem } from '../plugins/types.ts'
@@ -15,6 +15,7 @@ import { ImpersonationBanner } from '../session/ImpersonationBanner.tsx'
 import { useSession } from '../session/SessionProvider.tsx'
 import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
 import { Avatar, Badge, Button, confirm, EmptyState, FloatingMenu, FolioMark, Icon, IconButton, Modal, type MenuEntry } from '../ui/index.ts'
+import { AppearancePopover } from './AppearancePopover.tsx'
 import { useWorkspace } from './WorkspaceProvider.tsx'
 
 const IS_APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
@@ -158,7 +159,7 @@ export function AppFrame({
   } = useWorkspace()
   const askHost = useAskHost()
   const theme = useTheme()
-  const accent = useAccent()
+  const resolvedTheme = resolveTheme(theme)
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -175,7 +176,7 @@ export function AppFrame({
   const [dragging, setDragging] = useState(false)
   const [menuState, setMenuState] = useState<{ anchor: { x: number; y: number; element?: Element | null }; node: DocumentTreeNode } | null>(null)
   const [notifOpen, setNotifOpen] = useState(false)
-  const [appearanceOpen, setAppearanceOpen] = useState(false)
+  const [appearanceAnchor, setAppearanceAnchor] = useState<HTMLElement | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const treeRef = useRef<HTMLDivElement>(null)
 
@@ -643,7 +644,18 @@ export function AppFrame({
             <span className="fl-hide-mobile">Ask AI</span>
           </Button>
         )}
-        <IconButton icon="sun" label="Appearance" size="sm" onClick={() => setAppearanceOpen(true)} />
+        <IconButton
+          icon={resolvedTheme === 'dark' ? 'moon' : 'sun'}
+          label="Appearance"
+          size="sm"
+          variant={appearanceAnchor ? 'default' : 'ghost'}
+          aria-haspopup="dialog"
+          aria-expanded={appearanceAnchor !== null}
+          onClick={e => {
+            const btn = e.currentTarget
+            setAppearanceAnchor(prev => (prev ? null : btn))
+          }}
+        />
         {session?.user && (
           <div style={{ position: 'relative' }}>
             <IconButton
@@ -793,51 +805,11 @@ export function AppFrame({
         )}
       </Modal>
 
-      <Modal open={appearanceOpen} onClose={() => setAppearanceOpen(false)} title="Appearance & Theme">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div>
-            <div className="fl-field__label" style={{ marginBottom: 8 }}>Color Theme</div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              {(['system', 'light', 'dark'] as const).map(mode => (
-                <Button
-                  key={mode}
-                  variant={theme === mode ? 'primary' : 'default'}
-                  onClick={e => {
-                    switchTheme(mode, { x: e.clientX, y: e.clientY })
-                    if (session?.user) {
-                      void api('/api/settings', { method: 'PATCH', body: { theme: mode } }).catch(() => undefined)
-                    }
-                  }}
-                >
-                  {mode[0]!.toUpperCase() + mode.slice(1)}
-                </Button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <div className="fl-field__label" style={{ marginBottom: 8 }}>Accent Palette (OKLCH Tinted Neutrals)</div>
-            <div className="fl-swatches">
-              {ACCENTS.map(item => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="fl-swatch"
-                  data-fl-accent={item.id}
-                  title={item.label}
-                  aria-label={item.label}
-                  aria-pressed={accent === item.id}
-                  onClick={e => {
-                    switchAccent(item.id, { x: e.clientX, y: e.clientY })
-                    if (session?.user) {
-                      void api('/api/settings', { method: 'PATCH', body: { accent: item.id } }).catch(() => undefined)
-                    }
-                  }}
-                />
-              ))}
-            </div>
-          </div>
-        </div>
-      </Modal>
+      <AppearancePopover
+        anchor={appearanceAnchor}
+        persist={Boolean(session?.user)}
+        onClose={() => setAppearanceAnchor(null)}
+      />
 
       <Modal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} title="Keyboard Shortcuts">
         <div className="fl-stack" style={{ gap: 8 }}>

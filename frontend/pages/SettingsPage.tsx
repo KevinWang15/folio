@@ -14,18 +14,16 @@ import { useAskHost } from '../assistant/askHost.ts'
 import { useAiKeyStore } from '../assistant/keyStore.ts'
 import { withBase } from '../lib/base.ts'
 import { notify } from '../lib/notify.ts'
-import { ACCENTS, switchAccent, switchTheme, useAccent, useTheme } from '../lib/theme.ts'
 import { formatDateTime, formatRelativeTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { Alert, Badge, Button, confirm, CopyButton, Field, Modal } from '../ui/index.ts'
+import { AppearanceControls } from '../workspace/AppearancePopover.tsx'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
 export function SettingsPage() {
   const { session, canGlobal } = useSession()
   const askHost = useAskHost()
   const { controller: aiKeyController, state: aiKeyState } = useAiKeyStore()
-  const theme = useTheme()
-  const accent = useAccent()
 
   const canUseAi = canGlobal('ai.use')
   const canReadTokens = canGlobal('token.read')
@@ -168,55 +166,31 @@ export function SettingsPage() {
       <div className="fl-page">
         <div className="fl-page__inner" style={{ maxWidth: 840 }}>
           {/* Appearance */}
-          <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <h2>Appearance</h2>
-            <div style={{ display: 'flex', gap: 8 }}>
-              {(['system', 'light', 'dark'] as const).map(mode => (
-                <Button
-                  key={mode}
-                  variant={theme === mode ? 'primary' : 'default'}
-                  onClick={e => {
-                    switchTheme(mode, { x: e.clientX, y: e.clientY })
-                    void api('/api/settings', { method: 'PATCH', body: { theme: mode } }).catch(() => undefined)
-                  }}
-                >
-                  {mode[0]!.toUpperCase() + mode.slice(1)}
-                </Button>
-              ))}
+            <div style={{ maxWidth: 320 }}>
+              <AppearanceControls persist />
             </div>
-            <div className="fl-swatches">
-              {ACCENTS.map(item => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="fl-swatch"
-                  data-fl-accent={item.id}
-                  title={item.label}
-                  aria-label={item.label}
-                  aria-pressed={accent === item.id}
-                  onClick={e => {
-                    switchAccent(item.id, { x: e.clientX, y: e.clientY })
-                    void api('/api/settings', { method: 'PATCH', body: { accent: item.id } }).catch(() => undefined)
-                  }}
-                />
-              ))}
-            </div>
-            <div>
-              <div className="fl-field__label" style={{ marginBottom: 6 }}>Default Document Canvas Width</div>
-              <div className="fl-row">
+            <div className="fl-appearance__group" style={{ maxWidth: 320 }}>
+              <div className="fl-appearance__head">
+                <span className="fl-appearance__label">Document Canvas Width</span>
+              </div>
+              <div className="fl-theme-seg fl-theme-seg--two" role="radiogroup" aria-label="Document canvas width">
                 {(['normal', 'wide'] as const).map(w => (
-                  <Button
+                  <button
                     key={w}
-                    size="sm"
-                    variant={editorWidth === w ? 'primary' : 'default'}
+                    type="button"
+                    role="radio"
+                    aria-checked={editorWidth === w}
+                    className="fl-theme-seg__btn"
                     onClick={() => {
                       setEditorWidth(w)
                       try { localStorage.setItem('folio.editorWidth', w) } catch { /* ignore */ }
                       void api('/api/settings', { method: 'PATCH', body: { editorWidth: w } }).catch(() => undefined)
                     }}
                   >
-                    {w === 'normal' ? 'Standard (reading)' : 'Wide (tables & specs)'}
-                  </Button>
+                    {w === 'normal' ? 'Standard' : 'Wide'}
+                  </button>
                 ))}
               </div>
             </div>

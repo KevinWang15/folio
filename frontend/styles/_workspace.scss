@@ -314,6 +314,23 @@
       padding: 0;
       min-height: 460px;
     }
+
+    // Concrete underline colors + constant -2px inset baseline prevent Chromium's
+    // `box-shadow` + `color-mix(..., currentColor)` transparent transition flash.
+    &.mdw-host .mdw-highlight {
+      --_mdw-hl-line: color-mix(in srgb, var(--_mdw-hl-base) 86%, #0f172a);
+      box-shadow: inset 0 -2px 0 transparent;
+    }
+    &.mdw-host .mdw-highlight[data-mdw-highlight-has-comments='true'] {
+      box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--_mdw-hl-line) 68%, transparent);
+    }
+    &.mdw-host .mdw-highlight[data-mdw-highlight-active='true'] {
+      box-shadow: inset 0 -2px 0 var(--_mdw-hl-line);
+    }
+  }
+
+  :root[data-mdw-theme='dark'] &__editor-host.mdw-host .mdw-highlight {
+    --_mdw-hl-line: color-mix(in srgb, var(--_mdw-hl-base) 94%, #ffffff);
   }
 
   &__source-area {
@@ -644,24 +661,139 @@
   font-weight: 600;
 }
 
+// Anchored appearance popover & shared theme/accent controls
+.fl-appearance-popover {
+  position: fixed;
+  z-index: var(--fl-layer-menu);
+  width: 264px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--fl-border);
+  background: var(--fl-bg-elevated);
+  box-shadow: var(--fl-shadow-lg);
+  animation: fl-pop-in 0.12s mixins.$ease-out;
+}
+
+.fl-appearance {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+
+  &--compact {
+    gap: 12px;
+  }
+
+  &__group {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  &__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  &__label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--fl-text-muted);
+  }
+
+  &__value {
+    font-size: 0.74rem;
+    font-weight: 500;
+    color: var(--fl-text-faint);
+  }
+}
+
+.fl-theme-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--fl-bg-subtle);
+  border: 1px solid var(--fl-border);
+
+  &--two {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  &__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--fl-text-muted);
+    font: inherit;
+    font-size: 0.79rem;
+    font-weight: 540;
+    cursor: pointer;
+    transition: background 0.14s, color 0.14s, border-color 0.14s, box-shadow 0.14s;
+
+    &:hover:not([aria-checked='true']) {
+      color: var(--fl-text);
+    }
+
+    &[aria-checked='true'] {
+      background: var(--fl-bg-elevated);
+      color: var(--fl-text);
+      border-color: var(--fl-border);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--fl-focus);
+      outline-offset: -1px;
+    }
+  }
+}
+
 // Accent swatch row (colored dynamically via [data-fl-accent] token rules)
 .fl-swatches {
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 1px;
 }
 
 .fl-swatch {
-  width: 20px;
-  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
-  border: 2px solid transparent;
+  border: 1px solid rgba(0, 0, 0, 0.08);
   background: var(--fl-accent);
+  color: var(--fl-on-accent);
   cursor: pointer;
   padding: 0;
-  transition: transform 0.12s;
-  &:hover { transform: scale(1.12); }
-  &[aria-pressed='true'] { border-color: var(--fl-text); box-shadow: 0 0 0 2px var(--fl-bg-elevated) inset; }
+  transition: transform 0.14s mixins.$ease-out, box-shadow 0.14s mixins.$ease-out;
+
+  &:hover {
+    transform: scale(1.1);
+  }
+
+  &[aria-checked='true'],
+  &[aria-pressed='true'] {
+    box-shadow: 0 0 0 2px var(--fl-bg-elevated), 0 0 0 3.5px var(--fl-accent);
+  }
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--fl-bg-elevated), 0 0 0 4px var(--fl-focus);
+  }
 }
 
 // Mobile backdrop for collapsible drawer sidebar
