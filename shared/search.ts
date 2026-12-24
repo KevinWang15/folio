@@ -18,6 +18,7 @@ export interface SearchHit {
   title: string
   titleHighlight: HighlightedText
   snippet: HighlightedText
+  headings?: string[]
   spaceId?: string
   spaceName?: string
   documentId?: string
@@ -31,6 +32,7 @@ export interface SearchHit {
 export interface SearchResults {
   query: string
   semanticEnabled: boolean
+  degraded?: boolean
   availableTypes: SearchType[]
   hits: SearchHit[]
 }

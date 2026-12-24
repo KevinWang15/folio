@@ -41,6 +41,7 @@ export interface Config {
   meilisearch: { url: string; apiKey: string; index: string } | null
   auth: AuthConfig | null
   site: string
+  allowedOrigins?: string[]
   attachmentsDir: string
   embeddings?: EmbeddingsConfig
   aiGateway?: AiGatewayConfig
@@ -121,6 +122,21 @@ export function readAuthConfig(): AuthConfig | null {
   return { provider: providerRaw, issuer, clientId, clientSecret, redirectUri }
 }
 
+/**
+ * Returns the documented asymmetric retrieval query prefix for well-known multilingual
+ * embedding families when `EMBEDDINGS_QUERY_PREFIX` is not explicitly configured.
+ */
+export function defaultQueryPrefixForModel(model: string): string {
+  const lower = model.toLowerCase()
+  if (lower.includes('qwen3-embedding')) {
+    return 'Instruct: Given a search query, retrieve relevant passages in any language that answer the query\nQuery: '
+  }
+  if (/(?:^|[/._-])e5(?:$|[/._-])|multilingual-e5/.test(lower)) {
+    return 'query: '
+  }
+  return ''
+}
+
 function readEmbeddingsConfig(): EmbeddingsConfig | undefined {
   const rawUrl = process.env.EMBEDDINGS_URL?.trim()
   const model = process.env.EMBEDDINGS_MODEL?.trim()
@@ -137,16 +153,19 @@ function readEmbeddingsConfig(): EmbeddingsConfig | undefined {
     throw new Error('EMBEDDINGS_DIMENSIONS must be a positive integer')
   }
   const queryTimeoutMs = Number(process.env.EMBEDDINGS_QUERY_TIMEOUT_MS ?? 4000)
-  const mean = unitFloat('EMBEDDINGS_DIST_MEAN', 0.74)
+  const mean = unitFloat('EMBEDDINGS_DIST_MEAN', 0.72)
   const sigma = unitFloat('EMBEDDINGS_DIST_SIGMA', 0.06)
+  const queryPrefix = process.env.EMBEDDINGS_QUERY_PREFIX !== undefined
+    ? process.env.EMBEDDINGS_QUERY_PREFIX
+    : defaultQueryPrefixForModel(model)
   return {
     url,
     model,
     ...(apiKey && { apiKey }),
-    queryPrefix: process.env.EMBEDDINGS_QUERY_PREFIX ?? '',
+    queryPrefix,
     ...(dimensions !== undefined && { dimensions }),
     semanticRatio: unitFloat('EMBEDDINGS_SEMANTIC_RATIO', 0.5),
-    minSimilarity: unitFloat('EMBEDDINGS_MIN_SIMILARITY', 0.58),
+    minSimilarity: unitFloat('EMBEDDINGS_MIN_SIMILARITY', 0.5),
     distribution: { mean, sigma: sigma > 0 ? sigma : 0.06 },
     queryTimeoutMs: Number.isInteger(queryTimeoutMs) && queryTimeoutMs >= 500 ? queryTimeoutMs : 4000,
   }
@@ -177,6 +196,16 @@ function readTrustProxy(): boolean | string | string[] | undefined {
   if (raw === 'false') return false
   const parts = raw.split(',').map(p => p.trim()).filter(Boolean)
   return parts.length > 1 ? parts : parts[0]
+}
+
+function readAllowedOrigins(): string[] {
+  const raw = process.env.APP_ORIGINS?.trim()
+  if (!raw) return []
+  return raw
+    .split(',')
+    .map(part => part.trim())
+    .filter(Boolean)
+    .map(entry => parseUrl('APP_ORIGINS', entry).origin)
 }
 
 export function readConfig(): Config {
@@ -217,6 +246,7 @@ export function readConfig(): Config {
     meilisearch,
     auth,
     site,
+    allowedOrigins: readAllowedOrigins(),
     attachmentsDir,
     embeddings: readEmbeddingsConfig(),
     aiGateway: readAiGatewayConfig(),

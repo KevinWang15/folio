@@ -104,3 +104,40 @@ export function extractHeadings(markdown: string): DocumentHeading[] {
   }
   return headings
 }
+
+/**
+ * Extracts a specific ATX heading section (including its nested subsections) from Markdown
+ * using a case-insensitive substring match on heading text. Respects fenced code blocks.
+ */
+export function extractMarkdownSection(
+  markdown: string,
+  sectionQuery: string,
+): { heading: string; level: number; startLine: number; endLine: number; content: string } | null {
+  const needle = sectionQuery.trim().toLowerCase()
+  if (!needle || !markdown) return null
+  const headings = extractHeadings(markdown)
+  if (headings.length === 0) return null
+
+  const exactIdx = headings.findIndex(h => h.text.toLowerCase() === needle)
+  const matchIdx = exactIdx >= 0
+    ? exactIdx
+    : headings.findIndex(h => h.text.toLowerCase().includes(needle))
+  if (matchIdx < 0) return null
+
+  const target = headings[matchIdx]!
+  const lines = markdown.split(/\r?\n/)
+  let endLine = lines.length
+  for (let i = matchIdx + 1; i < headings.length; i++) {
+    if (headings[i]!.level <= target.level) {
+      endLine = headings[i]!.line - 1
+      break
+    }
+  }
+  return {
+    heading: target.text,
+    level: target.level,
+    startLine: target.line,
+    endLine,
+    content: lines.slice(target.line - 1, endLine).join('\n').trim(),
+  }
+}

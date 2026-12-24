@@ -6,17 +6,28 @@ import type { DocumentChangeEvent, DocumentRepository } from '../documents/repos
 import type { SpaceRepository } from '../spaces/repository.ts'
 import { orgsForIndex, type FolioSearch } from './index.ts'
 
+export interface IndexSyncStatus {
+  indexing: boolean
+  lastReindexedAt: string | null
+  lastError: string | null
+  pendingRetry: boolean
+}
+
 export interface IndexSync {
   syncDocs(event: DocumentChangeEvent): Promise<void>
   syncSpace(spaceId: string, options?: { deleted?: boolean; cascade?: boolean }): Promise<void>
   syncComments(documentId: string): Promise<void>
   syncOrgs(options?: { deletedIds?: string[]; cascade?: boolean }): Promise<void>
   reindexAll(): Promise<void>
+  reconcileIfNeeded(): Promise<void>
+  status(): IndexSyncStatus
+  drain(): Promise<void>
 }
 
 /**
  * FIFO serialized search index synchronizer (so concurrent document/space/org edits never apply
- * out of order, and every Meilisearch error is logged instead of silently swallowed).
+ * out of order, failed incremental syncs mark the index dirty for automatic reconciliation, and
+ * shutdown can cleanly drain in-flight operations).
  */
 export function createIndexSync(
   {
@@ -35,14 +46,48 @@ export function createIndexSync(
   log: FastifyBaseLogger,
 ): IndexSync {
   let queue = Promise.resolve()
+  let indexing = false
+  let lastReindexedAt: string | null = null
+  let lastError: string | null = null
+  let pendingRetry = false
 
   const enqueue = (work: () => Promise<void>, rethrow = false) => {
     const run = queue.then(work)
     queue = run.catch((error: unknown) => {
-      log.warn(error, 'Search index synchronization failed; next update or reindex will reconcile')
+      pendingRetry = true
+      lastError = error instanceof Error ? error.message : String(error)
+      log.warn(error, 'Search index synchronization failed; marked for automatic reconciliation')
     })
     return rethrow ? run : queue
   }
+
+  const runReindex = () =>
+    enqueue(async () => {
+      indexing = true
+      try {
+        const [allDocs, allSpaces, allComments, tree] = await Promise.all([
+          docs.listAllForIndex(),
+          spaces.listAllForIndex(),
+          comments.listAllForIndex(),
+          loadTree(db),
+        ])
+        await search.reindexAll({
+          documents: allDocs,
+          spaces: allSpaces,
+          comments: allComments,
+          orgs: orgsForIndex(tree),
+        })
+        lastReindexedAt = new Date().toISOString()
+        lastError = null
+        pendingRetry = false
+      } catch (err) {
+        pendingRetry = true
+        lastError = err instanceof Error ? err.message : String(err)
+        throw err
+      } finally {
+        indexing = false
+      }
+    }, true)
 
   return {
     syncDocs: event =>
@@ -114,20 +159,18 @@ export function createIndexSync(
         }
       }),
 
-    reindexAll: () =>
-      enqueue(async () => {
-        const [allDocs, allSpaces, allComments, tree] = await Promise.all([
-          docs.listAllForIndex(),
-          spaces.listAllForIndex(),
-          comments.listAllForIndex(),
-          loadTree(db),
-        ])
-        await search.reindexAll({
-          documents: allDocs,
-          spaces: allSpaces,
-          comments: allComments,
-          orgs: orgsForIndex(tree),
-        })
-      }, true),
+    reindexAll: runReindex,
+
+    async reconcileIfNeeded() {
+      if (!search.configured) return
+      if (!pendingRetry && lastReindexedAt !== null) return
+      await runReindex().catch(() => undefined)
+    },
+
+    status: () => ({ indexing, lastReindexedAt, lastError, pendingRetry }),
+
+    async drain() {
+      await queue.catch(() => undefined)
+    },
   }
 }

@@ -54,7 +54,7 @@ export function createEmbedder(
   config: EmbeddingsConfig,
   onWarn?: (error: unknown, message: string) => void,
 ): Embedder {
-  let detectedDimensions: number | null = config.dimensions ?? null
+  let detectedDimensions: number | null = null
   const docCache = new Map<string, number[]>()
   const queryCache = new Map<string, number[]>()
   const inFlightQueries = new Map<string, Promise<number[] | null>>()
@@ -89,6 +89,9 @@ export function createEmbedder(
       }
       const embedding = item.embedding
       if (!isValidVector(embedding)) throw new Error(`Invalid embedding vector at slot ${slot}`)
+      if (config.dimensions !== undefined && embedding.length !== config.dimensions) {
+        throw new Error(`Embedding dimension mismatch: expected ${config.dimensions}, got ${embedding.length}`)
+      }
       if (detectedDimensions !== null && embedding.length !== detectedDimensions) {
         throw new Error(`Embedding dimension mismatch: expected ${detectedDimensions}, got ${embedding.length}`)
       }

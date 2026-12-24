@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import fastifyCookie from '@fastify/cookie'
 import fastifyStatic from '@fastify/static'
-import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify'
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
 import type { ErrorAnswer } from '#shared/errors.ts'
 import type { Config } from './config.ts'
 import type { Database } from './db.ts'
@@ -16,8 +16,9 @@ import { createAccessService } from './access/service.ts'
 import { aiRoutes } from './ai/routes.ts'
 import { attachmentRoutes } from './attachments/routes.ts'
 import { createAccounts, type Accounts } from './auth/accounts.ts'
-import { cookieNames, createAuthentication, type Authentication } from './auth/authentication.ts'
+import { createAuthentication, type Authentication } from './auth/authentication.ts'
 import { createOidcSignIn } from './auth/oidc.ts'
+import { registerRouteAuthz, routeAccess, type RegisteredRouteRecord } from './auth/routeAuthz.ts'
 import { authRoutes } from './auth/routes.ts'
 import { createCollabHub, type CollabHub } from './collab/server.ts'
 import { createCommentRepository } from './comments/repository.ts'
@@ -30,7 +31,7 @@ import { notificationRoutes } from './notifications/routes.ts'
 import { createEmbedder } from './search/embeddings.ts'
 import { createFallbackSearch, createFolioSearch, type FolioSearch } from './search/index.ts'
 import { searchRoutes } from './search/routes.ts'
-import { createIndexSync } from './search/sync.ts'
+import { createIndexSync, type IndexSync } from './search/sync.ts'
 import { settingsRoutes } from './settings/routes.ts'
 import { createShareRepository } from './shares/repository.ts'
 import { createSpaceRepository } from './spaces/repository.ts'
@@ -44,13 +45,72 @@ export interface FolioApp {
   app: FastifyInstance
   collab: CollabHub
   search: FolioSearch
+  sync: IndexSync
   authn: Authentication
   accounts: Accounts
   tokens: TokenRepository
+  registeredRoutes: readonly RegisteredRouteRecord[]
   reindexAll(): Promise<void>
 }
 
 const STATE_CHANGING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+function scrubSensitiveUrl(url: string | undefined): string {
+  if (!url) return ''
+  const qIdx = url.indexOf('?')
+  if (qIdx < 0) return url
+  try {
+    const parsed = new URL(url, 'http://folio.invalid')
+    let changed = false
+    for (const key of ['sharePassword', 'shareToken']) {
+      if (parsed.searchParams.has(key)) {
+        parsed.searchParams.set(key, '[redacted]')
+        changed = true
+      }
+    }
+    return changed ? `${parsed.pathname}${parsed.search}` : url
+  } catch {
+    return url.slice(0, qIdx) + '?[redacted]'
+  }
+}
+
+export function renderIndexHtml(html: string, prefix: string): string {
+  const baseWithSlash = prefix ? `${prefix}/` : '/'
+  const escaped = baseWithSlash.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+  return html
+    .replace(/(\s(?:src|href)=")\.\//g, `$1${escaped}`)
+    .replace(/<meta name="base-path" content="[^"]*"\s*\/?>/, `<meta name="base-path" content="${escaped}" />`)
+}
+
+function llmsTxt(site: string): string {
+  return `# Folio — Collaborative Docs & Knowledge Base
+
+Folio is a private collaborative Markdown workspace with RBAC, real-time editing, version history, hybrid lexical + semantic search, MCP tools, and client-side plugins.
+
+## Authentication
+- Browser sessions use HttpOnly SameSite=Lax cookies (OIDC SSO or local password at \`POST /api/session/password\`).
+- API & MCP clients use Personal Access Tokens (\`Authorization: Bearer flpat_...\`) created in \`${site}/settings\`.
+- Effective permissions are the intersection of the user's live RBAC grants and the PAT's resource scopes (\`docs\`, \`spaces\`, \`versions\`, \`comments\`, \`shares\`, \`attachments\`, \`favorites\`, \`notifications\`, \`access\`, \`settings\`, \`ai\`).
+
+## MCP Endpoint (Streamable HTTP)
+- Endpoint: \`POST ${site}/mcp\`
+- Tools: \`whoami\`, \`search_documents\`, \`list_documents\`, \`list_spaces\`, \`get_space_tree\`, \`create_space\`, \`read_document\`, \`create_document\`, \`update_document\`, \`patch_document\`, \`move_document\`, \`trash_document\`, \`list_document_versions\`, \`get_document_version\`, \`diff_document_versions\`, \`list_document_comments\`, \`add_document_comment\`, \`reply_to_comment\`, \`resolve_comment\`.
+
+## Core REST Endpoints
+- Session: \`GET /api/session\`, \`POST /api/session/password\`, \`DELETE /api/session\`
+- Spaces: \`GET /api/spaces\`, \`GET /api/spaces/:id/tree\`, \`POST /api/spaces\`
+- Documents: \`GET /api/documents\`, \`GET /api/documents/:id\`, \`POST /api/documents\`, \`PUT /api/documents/:id/content\`, \`PATCH /api/documents/:id\`, \`POST /api/documents/:id/move\`, \`DELETE /api/documents/:id\`
+- Versions: \`GET /api/documents/:id/versions\`, \`GET /api/documents/:id/versions/:versionId\`, \`GET /api/documents/:id/versions/diff\`, \`POST /api/documents/:id/versions/:versionId/restore\`
+- Comments: \`GET /api/documents/:id/comments\`, \`POST /api/documents/:id/comments\`, \`POST /api/documents/:id/comments/:threadId/replies\`, \`PATCH /api/documents/:id/comments/:threadId\`
+- Search: \`GET /api/search?q=...&type=document|space|comment|org&limit=24\`
+- Access & Audit: \`GET /api/org\`, \`GET /api/access/users\`, \`GET /api/access/roles\`, \`GET /api/access/groups\`, \`GET /api/access/bindings\`, \`GET /api/access/explain\`, \`GET /api/audit\`
+
+## Browser Plugins (\`apiVersion: 1\`)
+- Manage ZIP plugins locally in \`${site}/plugins\` (safe mode always available even if a plugin fails).
+- Host imports available from \`@folio/host\`: \`api\`, \`notify\`, \`navigate\`, \`getLocation\`, \`docPath\`, \`spacePath\`, \`useSession\`, \`useWorkspace\`, \`Icons\`.
+- Supported hooks: \`boot.stockCss\`, \`app.routes\`, \`shell.topbarActions\`, \`shell.overlays\`, \`editor.toolbarActions\`, \`doc.sidebarPanels\`, \`notices.toast\`.
+`
+}
 
 function contentSecurityPolicy(html: string | undefined, gatewayUrl?: string): string {
   const inlineScripts = [...(html ?? '').matchAll(/<script>([\s\S]*?)<\/script>/g)]
@@ -72,10 +132,10 @@ function contentSecurityPolicy(html: string | undefined, gatewayUrl?: string): s
   ].join('; ')
 }
 
-function isOriginAllowed(request: FastifyRequest, siteOrigin: string): boolean {
+function isOriginAllowed(request: FastifyRequest, siteOrigin: string, allowedOrigins: readonly string[]): boolean {
   const origin = request.headers.origin
   if (!origin) return false
-  if (origin === siteOrigin) return true
+  if (origin === siteOrigin || allowedOrigins.includes(origin)) return true
   try {
     const parsed = new URL(origin)
     return request.headers.host !== undefined && parsed.origin === `${request.protocol}://${request.headers.host}`
@@ -95,20 +155,39 @@ export async function createApp(options: {
   const { config, db, frontendRoot, logger = false, searchOverride, plainHttpOidc = false } = options
   const prefix = config.basePath
   const siteOrigin = new URL(config.site).origin
+  const allowedOrigins = config.allowedOrigins ?? []
   const commit = process.env.APP_COMMIT ?? 'local'
 
   const app = Fastify({
     logger: logger
-      ? { redact: ['req.headers.cookie', 'req.headers.authorization'] }
+      ? {
+          redact: [
+            'req.headers.cookie',
+            'req.headers.authorization',
+            'req.headers["x-share-password"]',
+            'req.headers["x-share-token"]',
+          ],
+          serializers: {
+            req(request) {
+              return {
+                method: request.method,
+                url: scrubSensitiveUrl(request.url),
+                host: request.headers.host,
+                remoteAddress: request.ip,
+              }
+            },
+          },
+        }
       : false,
     bodyLimit: 64 * 1024,
     trustProxy: config.trustProxy ?? false,
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
   })
 
-  const html = frontendRoot && existsSync(join(frontendRoot, 'index.html'))
+  const rawHtml = frontendRoot && existsSync(join(frontendRoot, 'index.html'))
     ? await readFile(join(frontendRoot, 'index.html'), 'utf8')
     : undefined
+  const html = rawHtml ? renderIndexHtml(rawHtml, prefix) : undefined
   const csp = contentSecurityPolicy(html, config.aiGateway?.url)
 
   await app.register(fastifyCookie)
@@ -117,7 +196,6 @@ export async function createApp(options: {
   const tokens = createTokenRepository(db)
   const access = createAccess(db)
   const secureCookies = config.auth ? config.auth.redirectUri.protocol === 'https:' : config.site.startsWith('https://')
-  const { session: sessionCookieName } = cookieNames(secureCookies)
   const authn = createAuthentication({
     accounts,
     tokens,
@@ -208,6 +286,9 @@ export async function createApp(options: {
     onAccessChanged: userId => {
       collab.evictUser(userId, 'Access updated')
     },
+    onDocsChanged: docIds => {
+      void syncRef?.syncDocs({ docIds })
+    },
   })
 
   const sync = createIndexSync({ db, docs, spaces, comments, search }, app.log)
@@ -215,17 +296,20 @@ export async function createApp(options: {
 
   const reindexAll = () => sync.reindexAll()
 
-  // Global security headers + sliding session cookie renewal
+  // Global security headers + request correlation + sliding session cookie renewal
   app.addHook('onSend', async (request, reply, payload) => {
     reply.header('X-Content-Type-Options', 'nosniff')
     reply.header('Referrer-Policy', 'strict-origin-when-cross-origin')
     reply.header('X-App-Commit', commit)
+    reply.header('X-Request-Id', request.id)
     if (!reply.hasHeader('Content-Security-Policy')) reply.header('Content-Security-Policy', csp)
     authn.applyRenewedSessionCookie(request, reply)
     return payload
   })
 
-  // Fail-fast Bearer token validation + Origin/Sec-Fetch-Site/Referer CSRF protection on cookie-authenticated state-changing `/api/*` and `/mcp` requests.
+  // Fail-fast Bearer token validation + Origin/Sec-Fetch-Site/Referer CSRF protection on all
+  // non-Bearer state-changing `/api/*` and `/mcp` requests (including pre-session login CSRF).
+  const checkAllowedOrigin = (request: FastifyRequest) => isOriginAllowed(request, siteOrigin, allowedOrigins)
   app.addHook('onRequest', async request => {
     if (request.headers.authorization !== undefined) {
       await authn.caller(request)
@@ -233,34 +317,19 @@ export async function createApp(options: {
     }
     const rawPath = (request.url.split('?', 1)[0] ?? '').slice(prefix.length)
     const csrfProtected = rawPath.startsWith('/api/') || rawPath === '/mcp'
-    if (
-      STATE_CHANGING.has(request.method)
-      && csrfProtected
-      && request.cookies[sessionCookieName] !== undefined
-      && request.headers.origin !== undefined
-      && !isOriginAllowed(request, siteOrigin)
-    ) {
+    if (!STATE_CHANGING.has(request.method) || !csrfProtected) return
+    if (request.headers.origin !== undefined && !checkAllowedOrigin(request)) {
       throw new ApiProblem('badOrigin')
     }
-    if (
-      STATE_CHANGING.has(request.method)
-      && csrfProtected
-      && request.cookies[sessionCookieName] !== undefined
-      && request.headers['sec-fetch-site'] === 'cross-site'
-    ) {
+    if (request.headers['sec-fetch-site'] === 'cross-site') {
       throw new ApiProblem('badOrigin')
     }
-    if (
-      STATE_CHANGING.has(request.method)
-      && csrfProtected
-      && request.cookies[sessionCookieName] !== undefined
-      && request.headers.origin === undefined
-      && request.headers.referer !== undefined
-    ) {
+    if (request.headers.origin === undefined && request.headers.referer !== undefined) {
       let refOk: boolean
       try {
         const refUrl = new URL(request.headers.referer)
         refOk = refUrl.origin === siteOrigin
+          || allowedOrigins.includes(refUrl.origin)
           || (request.headers.host !== undefined && refUrl.origin === `${request.protocol}://${request.headers.host}`)
       } catch {
         refOk = false
@@ -308,23 +377,38 @@ export async function createApp(options: {
   })
 
   if (prefix) {
+    // Redirect bare prefix (`/folio` -> `/folio/`) preserving query string.
+    app.get(prefix, (request, reply) => {
+      const qIdx = request.url.indexOf('?')
+      return reply.redirect(`${prefix}/${qIdx >= 0 ? request.url.slice(qIdx) : ''}`, 308)
+    })
     app.setNotFoundHandler((_request, reply) =>
       reply.status(404).send({ code: 'notFound', error: 'Not found' } satisfies ErrorAnswer),
     )
   }
 
   let readyCache: { ok: boolean; checkedAt: number } | null = null
+  let readyInFlight: Promise<boolean> | null = null
+  let registeredRoutes: RegisteredRouteRecord[] = []
 
   await app.register(async scope => {
+    const authzRegistry = registerRouteAuthz(scope, authn, prefix)
+
     // Liveness endpoint (public, minimal)
-    scope.get('/health', async () => ({
+    scope.get('/health', { config: routeAccess.public() }, async () => ({
       status: 'ok',
       commit,
       semanticSearch: search.semanticEnabled,
     }))
 
-    // Readiness probe verifying live PostgreSQL connectivity (cached 5s)
-    scope.get('/api/health/ready', async (_request, reply) => {
+    // Agent-readable API & MCP documentation (public, contains zero private workspace data)
+    scope.get('/llms.txt', { config: routeAccess.public() }, async (_request, reply) => {
+      reply.header('Cache-Control', 'public, max-age=300')
+      return reply.type('text/plain; charset=utf-8').send(llmsTxt(config.site))
+    })
+
+    // Readiness probe verifying live PostgreSQL connectivity (cached 5s + in-flight deduplicated)
+    scope.get('/api/health/ready', { config: routeAccess.public() }, async (_request, reply) => {
       reply.header('Cache-Control', 'no-store')
       const now = Date.now()
       if (readyCache && now - readyCache.checkedAt < 5_000) {
@@ -332,24 +416,31 @@ export async function createApp(options: {
           readyCache.ok ? { status: 'ready', commit } : { status: 'unavailable' },
         )
       }
-      let timer: ReturnType<typeof setTimeout> | undefined
-      try {
-        await Promise.race([
-          db.query('SELECT 1'),
-          new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error('DB readiness timeout')), 2_000)
-            timer.unref()
-          }),
-        ])
-        readyCache = { ok: true, checkedAt: now }
-        return { status: 'ready', commit }
-      } catch (err) {
-        readyCache = { ok: false, checkedAt: now }
-        scope.log.warn(err, 'Readiness check failed')
-        return reply.status(503).send({ status: 'unavailable' })
-      } finally {
-        if (timer) clearTimeout(timer)
+      if (!readyInFlight) {
+        readyInFlight = (async () => {
+          let timer: ReturnType<typeof setTimeout> | undefined
+          try {
+            await Promise.race([
+              db.query('SELECT 1'),
+              new Promise((_, reject) => {
+                timer = setTimeout(() => reject(new Error('DB readiness timeout')), 2_000)
+                timer.unref()
+              }),
+            ])
+            readyCache = { ok: true, checkedAt: Date.now() }
+            return true
+          } catch (err) {
+            readyCache = { ok: false, checkedAt: Date.now() }
+            scope.log.warn(err, 'Readiness check failed')
+            return false
+          } finally {
+            if (timer) clearTimeout(timer)
+            readyInFlight = null
+          }
+        })()
       }
+      const ok = await readyInFlight
+      return reply.status(ok ? 200 : 503).send(ok ? { status: 'ready', commit } : { status: 'unavailable' })
     })
 
     // Register domain routes under `prefix`
@@ -372,10 +463,10 @@ export async function createApp(options: {
     commentRoutes(scope, { comments, shares, authn, secure: secureCookies })
     attachmentRoutes(scope, { db, authn, shares, attachmentsDir: config.attachmentsDir, secure: secureCookies })
     notificationRoutes(scope, { notifications, authn })
-    searchRoutes(scope, { db, search, authn, access, reindexAll })
+    searchRoutes(scope, { db, search, authn, access, reindexAll, syncStatus: () => sync.status() })
     settingsRoutes(scope, { db, authn, access })
     aiRoutes(scope, { db, aiGateway: config.aiGateway, authn, access })
-    mcpRoutes(scope, { site: config.site, prefix, version: commit, authn })
+    mcpRoutes(scope, { site: config.site, prefix, version: commit, authn, isAllowedOrigin: checkAllowedOrigin })
 
     // Production static assets + SPA history fallback
     if (frontendRoot && existsSync(frontendRoot) && html) {
@@ -383,11 +474,21 @@ export async function createApp(options: {
         root: frontendRoot,
         wildcard: false,
         cacheControl: false,
+        index: false,
         setHeaders: (reply, filePath) => {
           const immutable = relative(frontendRoot, filePath).startsWith(`assets${sep}`)
           reply.header('Cache-Control', immutable ? 'public, max-age=31536000, immutable' : 'no-cache')
         },
       })
+      const sendSpa = (url: string, reply: FastifyReply) => {
+        if (url === '/login' || url === '/plugins') {
+          reply.header('X-Robots-Tag', 'noindex, nofollow')
+        }
+        reply.header('Vary', 'Accept')
+        reply.header('Cache-Control', 'no-cache')
+        return reply.type('text/html; charset=utf-8').send(html)
+      }
+      scope.get('/', (_request, reply) => sendSpa('/', reply))
       scope.setNotFoundHandler((request, reply) => {
         const url = (request.url.split('?')[0] ?? '/').slice(prefix.length) || '/'
         const lastSegment = url.split('/').pop() ?? ''
@@ -405,19 +506,20 @@ export async function createApp(options: {
         ) {
           return reply.status(404).send({ code: 'notFound', error: 'Not found' } satisfies ErrorAnswer)
         }
-        if (url === '/login' || url === '/plugins') {
-          reply.header('X-Robots-Tag', 'noindex, nofollow')
-        }
-        reply.header('Vary', 'Accept')
-        reply.header('Cache-Control', 'no-cache')
-        return reply.type('text/html; charset=utf-8').send(html)
+        return sendSpa(url, reply)
       })
     } else {
       scope.setNotFoundHandler((_request, reply) =>
         reply.status(404).send({ code: 'notFound', error: 'Not found' } satisfies ErrorAnswer),
       )
     }
+
+    scope.addHook('onReady', async () => {
+      registeredRoutes = authzRegistry.getRegisteredRoutes()
+    })
   }, { prefix })
 
-  return { app, collab, search, authn, accounts, tokens, reindexAll }
+  await app.ready()
+
+  return { app, collab, search, sync, authn, accounts, tokens, registeredRoutes, reindexAll }
 }

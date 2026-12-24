@@ -1,4 +1,5 @@
 import type { ErrorAnswer } from '#shared/errors.ts'
+import { withBase } from './lib/base.ts'
 import { hasHooks, runAsyncHook } from './plugins/registry.ts'
 
 export class ApiError extends Error {
@@ -37,7 +38,7 @@ export function onAppUpdate(listener: () => void): () => void {
 
 export async function rawFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const exec = (req: { path: string; init: RequestInit }) =>
-    fetch(req.path, { credentials: 'same-origin', ...req.init })
+    fetch(withBase(req.path), { credentials: 'same-origin', ...req.init })
   const response = hasHooks('request.intercept')
     ? await runAsyncHook('request.intercept', { path, init }, exec)
     : await exec({ path, init })

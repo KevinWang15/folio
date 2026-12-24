@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { Meilisearch, type Hit, type RecordAny, type Settings } from 'meilisearch'
-import { markdownParagraphText, markdownText } from '#shared/markdown.ts'
+import { extractHeadings, markdownParagraphText, markdownText } from '#shared/markdown.ts'
 import {
   SEARCH_LIMIT_DEFAULT,
   type HighlightedText,
@@ -23,7 +23,7 @@ import type { Database } from '../db.ts'
 import type { IndexedDocumentRecord } from '../documents/repository.ts'
 import type { Embedder } from './embeddings.ts'
 
-class SearchUnavailableError extends Error {
+export class SearchUnavailableError extends Error {
   constructor(cause: unknown) {
     super('Search service is unavailable', { cause })
   }
@@ -127,10 +127,10 @@ interface SearchRecord {
 const EMBEDDER_NAME = 'default'
 const CHUNK_TARGET_CHARS = 1400
 const CHUNK_OVERLAP_CHARS = 180
-const MAX_DOC_CHUNKS = 8
+const MAX_DOC_CHUNKS = 16
 const MATCH_START = '\u0002'
 const MATCH_END = '\u0003'
-const CROP_WORDS = 28
+const CROP_WORDS = 42
 
 const SETTINGS: Settings = {
   searchableAttributes: ['title', 'headings', 'body', 'authors', 'spaceName', 'orgPath'],
@@ -191,12 +191,96 @@ export function chunkTextForEmbedding(
   return chunks.length > 0 ? chunks : [header]
 }
 
+/**
+ * Splits Markdown documents along ATX heading boundaries while preserving each section's
+ * active heading breadcrumb (`Title > Section > Subsection`) in every chunk vector.
+ */
+export function chunkMarkdownForEmbedding(
+  title: string,
+  spaceName: string | undefined,
+  markdown: string,
+): string[] {
+  const baseHeader = [title.trim(), spaceName ? `Space: ${spaceName.trim()}` : ''].filter(Boolean).join('\n')
+  const plainFull = markdownParagraphText(markdown)
+  if (!plainFull) return baseHeader ? [baseHeader] : []
+  if (baseHeader.length + plainFull.length + 1 <= CHUNK_TARGET_CHARS) {
+    return [[baseHeader, plainFull].filter(Boolean).join('\n')]
+  }
+
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n')
+  const stack: Array<{ level: number; text: string }> = []
+  const sections: Array<{ breadcrumb: string; raw: string }> = []
+  let buf: string[] = []
+  let fence: { char: '`' | '~'; len: number } | null = null
+
+  const pushSection = () => {
+    const raw = buf.join('\n').trim()
+    buf = []
+    if (!raw) return
+    sections.push({ breadcrumb: stack.map(h => h.text).join(' > '), raw })
+  }
+
+  for (const line of lines) {
+    if (fence) {
+      buf.push(line)
+      const closeMatch = /^\s*(`{3,}|~{3,})\s*$/.exec(line)
+      if (closeMatch && closeMatch[1]![0] === fence.char && closeMatch[1]!.length >= fence.len) fence = null
+      continue
+    }
+    const openMatch = /^\s*(`{3,}|~{3,})/.exec(line)
+    if (openMatch) {
+      const marker = openMatch[1]!
+      const ch = marker[0] as '`' | '~'
+      if (ch === '~' || !line.slice(openMatch[0].length).includes('`')) {
+        fence = { char: ch, len: marker.length }
+        buf.push(line)
+        continue
+      }
+    }
+    const headingMatch = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line)
+    if (headingMatch) {
+      pushSection()
+      const level = headingMatch[1]!.length
+      const text = markdownText(headingMatch[2]!)
+      if (text) {
+        while (stack.length > 0 && stack[stack.length - 1]!.level >= level) stack.pop()
+        stack.push({ level, text })
+      }
+      continue
+    }
+    buf.push(line)
+  }
+  pushSection()
+
+  const chunks: string[] = []
+  for (const section of sections) {
+    if (chunks.length >= MAX_DOC_CHUNKS) break
+    const body = markdownParagraphText(section.raw)
+    if (!body) continue
+    const meta = [
+      spaceName ? `Space: ${spaceName.trim()}` : '',
+      section.breadcrumb ? `Section: ${section.breadcrumb}` : '',
+    ].filter(Boolean).join('\n')
+    const sectionChunks = chunkTextForEmbedding(title, meta, body)
+    for (const chunk of sectionChunks) {
+      if (chunks.length >= MAX_DOC_CHUNKS) break
+      chunks.push(chunk)
+    }
+  }
+  return chunks.length > 0 ? chunks : chunkTextForEmbedding(title, spaceName ? `Space: ${spaceName}` : '', plainFull)
+}
+
 function embedChunksOf(record: SearchRecord): string[] {
   const metaParts = [
     record.spaceName ? `Space: ${record.spaceName}` : '',
     record.headings.length > 0 ? `Headings: ${record.headings.slice(0, 12).join(' / ')}` : '',
   ].filter(Boolean)
   return chunkTextForEmbedding(record.title, metaParts.join('\n'), record.body)
+}
+
+interface IndexedSearchItem {
+  record: SearchRecord
+  chunks: string[]
 }
 
 function toRuns(formatted: string): HighlightedText {
@@ -209,17 +293,53 @@ function toRuns(formatted: string): HighlightedText {
     .flatMap((text, index) => (text ? [{ text, match: index % 2 === 1 }] : []))
 }
 
+function tokenizeFallbackQuery(query: string): string[] {
+  const parts = query
+    .trim()
+    .split(/\s+/)
+    .map(p => p.trim())
+    .filter(p => p.length > 0)
+  const unique: string[] = []
+  for (const part of parts) {
+    const lower = part.toLowerCase()
+    if (!unique.some(u => u.toLowerCase() === lower)) unique.push(part)
+    if (unique.length >= 6) break
+  }
+  return unique
+}
+
+function extractContextSnippet(plain: string, tokens: readonly string[], maxLen = 220): string {
+  if (!plain || plain.length <= maxLen) return plain
+  const lower = plain.toLowerCase()
+  let bestIdx = -1
+  for (const token of tokens) {
+    const idx = lower.indexOf(token.toLowerCase())
+    if (idx >= 0 && (bestIdx < 0 || idx < bestIdx)) bestIdx = idx
+  }
+  if (bestIdx <= 40) return `${plain.slice(0, maxLen)}…`
+  const start = Math.max(0, bestIdx - 60)
+  const slice = plain.slice(start, start + maxLen).trim()
+  return `${start > 0 ? '…' : ''}${slice}${start + maxLen < plain.length ? '…' : ''}`
+}
+
 function highlightPlain(text: string, query: string): HighlightedText {
-  const needle = query.trim().toLowerCase()
-  if (!needle || !text) return text ? [{ text, match: false }] : []
-  const lower = text.toLowerCase()
-  const idx = lower.indexOf(needle)
-  if (idx < 0) return [{ text, match: false }]
+  const tokens = tokenizeFallbackQuery(query)
+  if (tokens.length === 0 || !text) return text ? [{ text, match: false }] : []
+  const escaped = tokens
+    .slice()
+    .sort((a, b) => b.length - a.length)
+    .map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const re = new RegExp(`(${escaped.join('|')})`, 'gi')
   const runs: HighlightedText = []
-  if (idx > 0) runs.push({ text: text.slice(0, idx), match: false })
-  runs.push({ text: text.slice(idx, idx + needle.length), match: true })
-  if (idx + needle.length < text.length) runs.push({ text: text.slice(idx + needle.length), match: false })
-  return runs
+  let last = 0
+  for (const match of text.matchAll(re)) {
+    const idx = match.index ?? 0
+    if (idx > last) runs.push({ text: text.slice(last, idx), match: false })
+    runs.push({ text: match[0], match: true })
+    last = idx + match[0].length
+  }
+  if (last < text.length) runs.push({ text: text.slice(last), match: false })
+  return runs.length > 0 ? runs : [{ text, match: false }]
 }
 
 function isWeakSemanticOnlyHit(hit: Hit<SearchRecord>, minSimilarity: number): boolean {
@@ -305,13 +425,49 @@ const toOrgRecord = (o: IndexedOrgRecord): SearchRecord => ({
   orgPath: o.path,
 })
 
+const toDocumentItem = (d: IndexedDocumentRecord): IndexedSearchItem => ({
+  record: toDocumentRecord(d),
+  chunks: chunkMarkdownForEmbedding(d.title, d.spaceName, d.markdown),
+})
+
+// Spaces and org nodes are short structural labels; keep them lexical-only (`chunks: []`)
+// so generic container names ("Product & Roadmap", "Company") never act as semantic hubs
+// that outrank actual documents on cross-language queries.
+const toSpaceItem = (s: IndexedSpaceRecord): IndexedSearchItem => ({
+  record: toSpaceRecord(s),
+  chunks: [],
+})
+
+const toCommentItem = (c: IndexedCommentRecord): IndexedSearchItem => {
+  const record = toCommentRecord(c)
+  return { record, chunks: embedChunksOf(record) }
+}
+
+const toOrgItem = (o: IndexedOrgRecord): IndexedSearchItem => ({
+  record: toOrgRecord(o),
+  chunks: [],
+})
+
 export const orgsForIndex = (tree: OrgTree): IndexedOrgRecord[] =>
   tree.all().map(node => ({ id: node.id, name: node.name, path: tree.pathNames(node.id) }))
 
 function hitToSearchHit(hit: Hit<SearchRecord>): SearchHit {
   const formatted = hit._formatted as Partial<SearchRecord> | undefined
   const titleHighlight = toRuns(formatted?.title ?? hit.title)
-  const rawSnippet = formatted?.body ?? hit.body ?? ''
+  const formattedBody = formatted?.body ?? hit.body ?? ''
+  let rawSnippet = formattedBody
+  if (!formattedBody.includes(MATCH_START)) {
+    const matchedHeading = Array.isArray(formatted?.headings)
+      ? formatted.headings.find(h => typeof h === 'string' && h.includes(MATCH_START))
+      : undefined
+    const matchedSpace = typeof formatted?.spaceName === 'string' && formatted.spaceName.includes(MATCH_START)
+      ? formatted.spaceName
+      : undefined
+    const matchedOrg = Array.isArray(formatted?.orgPath)
+      ? formatted.orgPath.find(p => typeof p === 'string' && p.includes(MATCH_START))
+      : undefined
+    rawSnippet = matchedHeading ?? matchedSpace ?? matchedOrg ?? formattedBody
+  }
   const snippet = toRuns(rawSnippet)
   const url =
     hit.docType === 'document'
@@ -328,6 +484,7 @@ function hitToSearchHit(hit: Hit<SearchRecord>): SearchHit {
     title: hit.title,
     titleHighlight,
     snippet,
+    ...(hit.docType === 'document' && hit.headings.length > 0 && { headings: hit.headings.slice(0, 10) }),
     ...(hit.spaceId && { spaceId: hit.spaceId }),
     ...(hit.spaceName && { spaceName: hit.spaceName }),
     ...(hit.docId && { documentId: hit.docId }),
@@ -348,7 +505,8 @@ export function createFolioSearch(options: {
   const client = new Meilisearch({ host: options.url, apiKey: options.apiKey })
   const live = options.index
   const embedder = options.embedder
-  let activeDimensions: number | null = embedder?.configuredDimensions ?? null
+  // Only activate vector search once `rebuild()` confirms the live Meilisearch index has an embedder configured.
+  let activeDimensions: number | null = null
   const index = () => client.index<SearchRecord>(live)
 
   function settingsFor(dimensions: number | null): Settings {
@@ -365,19 +523,18 @@ export function createFolioSearch(options: {
     }
   }
 
-  async function attachVectors(records: readonly SearchRecord[]): Promise<{ records: SearchRecord[]; detectedDims: number | null }> {
-    if (!embedder || records.length === 0) return { records: [...records], detectedDims: null }
-    const perRecordChunks = records.map(embedChunksOf)
+  async function attachVectors(items: readonly IndexedSearchItem[]): Promise<{ records: SearchRecord[]; detectedDims: number | null }> {
+    if (!embedder || items.length === 0) return { records: items.map(i => i.record), detectedDims: null }
     const flatInputs: string[] = []
     const slices: Array<{ start: number; count: number }> = []
-    for (const chunks of perRecordChunks) {
-      slices.push({ start: flatInputs.length, count: chunks.length })
-      flatInputs.push(...chunks)
+    for (const item of items) {
+      slices.push({ start: flatInputs.length, count: item.chunks.length })
+      flatInputs.push(...item.chunks)
     }
-    const flatVectors = await embedder.embedDocuments(flatInputs)
+    const flatVectors = flatInputs.length > 0 ? await embedder.embedDocuments(flatInputs) : []
     let detectedDims: number | null = null
-    const enriched = records.map((rec, i) => {
-      const { start, count } = slices[i]
+    const enriched = items.map((item, i) => {
+      const { start, count } = slices[i]!
       const vecs: number[][] = []
       for (let k = start; k < start + count; k++) {
         const v = flatVectors[k]
@@ -387,14 +544,14 @@ export function createFolioSearch(options: {
         }
       }
       const value = vecs.length === 0 ? null : vecs.length === 1 ? vecs[0] : vecs
-      return { ...rec, _vectors: { [EMBEDDER_NAME]: value } }
+      return { ...item.record, _vectors: { [EMBEDDER_NAME]: value } }
     })
     return { records: enriched, detectedDims }
   }
 
-  async function withVectors(docs: readonly SearchRecord[]): Promise<SearchRecord[]> {
-    if (!embedder || activeDimensions === null || docs.length === 0) return [...docs]
-    const { records } = await attachVectors(docs)
+  async function withVectors(items: readonly IndexedSearchItem[]): Promise<SearchRecord[]> {
+    if (!embedder || activeDimensions === null || items.length === 0) return items.map(i => i.record)
+    const { records } = await attachVectors(items)
     return records
   }
 
@@ -430,6 +587,7 @@ export function createFolioSearch(options: {
         .search(text, {
           filter,
           limit: fetchLimit,
+          matchingStrategy: 'frequency',
           attributesToHighlight: ['title', 'headings', 'body', 'spaceName', 'orgPath'],
           highlightPreTag: MATCH_START,
           highlightPostTag: MATCH_END,
@@ -455,22 +613,18 @@ export function createFolioSearch(options: {
     },
 
     async reindexAll({ documents, spaces, comments, orgs }) {
-      const records: SearchRecord[] = [
-        ...documents.map(toDocumentRecord),
-        ...spaces.map(toSpaceRecord),
-        ...comments.map(toCommentRecord),
-        ...orgs.map(toOrgRecord),
+      const items: IndexedSearchItem[] = [
+        ...documents.map(toDocumentItem),
+        ...spaces.map(toSpaceItem),
+        ...comments.map(toCommentItem),
+        ...orgs.map(toOrgItem),
       ]
-      let indexed = records
+      let indexed = items.map(i => i.record)
       let nextDimensions: number | null = null
       if (embedder) {
-        if (records.length > 0) {
-          const { records: enriched, detectedDims } = await attachVectors(records)
-          nextDimensions = detectedDims ?? (await embedder.dimensions())
-          if (nextDimensions !== null) indexed = enriched
-        } else {
-          nextDimensions = await embedder.dimensions()
-        }
+        const { records: enriched, detectedDims } = await attachVectors(items)
+        nextDimensions = detectedDims ?? await embedder.dimensions()
+        if (nextDimensions !== null) indexed = enriched
       }
       await rebuild(client, live, settingsFor(nextDimensions), indexed)
       activeDimensions = nextDimensions
@@ -478,7 +632,7 @@ export function createFolioSearch(options: {
 
     async putDocuments(docs) {
       if (docs.length === 0) return
-      await settled(index().addDocuments(await withVectors(docs.map(toDocumentRecord))))
+      await settled(index().addDocuments(await withVectors(docs.map(toDocumentItem))))
     },
 
     async removeDocuments(ids) {
@@ -492,7 +646,7 @@ export function createFolioSearch(options: {
 
     async putSpaces(spaces) {
       if (spaces.length === 0) return
-      await settled(index().addDocuments(await withVectors(spaces.map(toSpaceRecord))))
+      await settled(index().addDocuments(await withVectors(spaces.map(toSpaceItem))))
     },
 
     async removeSpaces(ids) {
@@ -502,7 +656,7 @@ export function createFolioSearch(options: {
 
     async putComments(comments) {
       if (comments.length === 0) return
-      await settled(index().addDocuments(await withVectors(comments.map(toCommentRecord))))
+      await settled(index().addDocuments(await withVectors(comments.map(toCommentItem))))
     },
 
     async removeCommentsForDocument(documentId) {
@@ -515,7 +669,7 @@ export function createFolioSearch(options: {
 
     async putOrgs(orgs) {
       if (orgs.length === 0) return
-      await settled(index().addDocuments(await withVectors(orgs.map(toOrgRecord))))
+      await settled(index().addDocuments(await withVectors(orgs.map(toOrgItem))))
     },
 
     async removeOrgs(ids) {
@@ -540,6 +694,8 @@ export function createFallbackSearch(db?: Database): FolioSearch {
         return { query: text, semanticEnabled: false, availableTypes, hits: [] }
       }
       const limit = opts?.limit ?? SEARCH_LIMIT_DEFAULT
+      const tokens = tokenizeFallbackQuery(text)
+      const patterns = tokens.map(tok => `%${tok.replace(/[%_\\]/g, '\\$&')}%`)
       const escaped = text.replace(/[%_\\]/g, '\\$&')
       const pattern = `%${escaped}%`
       const hits: SearchHit[] = []
@@ -549,33 +705,50 @@ export function createFallbackSearch(db?: Database): FolioSearch {
       const spaceLimit = mixed ? Math.max(2, Math.ceil(limit * 0.15)) : limit
 
       if ((!opts?.type || opts.type === 'document') && access.allowDocs) {
-        const { rows } = await db.query<{
-          id: string
-          title: string
-          markdown: string
-          spaceId: string
-          spaceName: string
-          updatedAt: Date
-        }>(
-          `SELECT d.id, d.title, d.markdown, d.space_id AS "spaceId", sp.name AS "spaceName", d.updated_at AS "updatedAt"
-             FROM documents d
-             JOIN spaces sp ON sp.id = d.space_id
-            WHERE d.trashed_at IS NULL
-              AND (d.title ILIKE $1 ESCAPE '\\' OR d.markdown ILIKE $1 ESCAPE '\\')
-              AND ($2::uuid IS NULL OR d.space_id = $2)
-              AND ${docSeenWhere(3, 'd', 'sp')}
-            ORDER BY (d.title ILIKE $1 ESCAPE '\\') DESC, d.updated_at DESC
-            LIMIT $${3 + docSeenParams(access.docs).length}`,
-          [pattern, opts?.spaceId ?? null, ...docSeenParams(access.docs), docLimit],
-        )
+        const docAccessParams = docSeenParams(access.docs)
+        const queryDocs = async (requireAll: boolean) => {
+          const baseParams: unknown[] = [pattern, opts?.spaceId ?? null, ...docAccessParams]
+          const patStart = baseParams.length + 1
+          const clauses = patterns.map((_, idx) => `(d.title ILIKE $${patStart + idx} ESCAPE '\\' OR d.markdown ILIKE $${patStart + idx} ESCAPE '\\')`)
+          const matchExpr = clauses.join(requireAll ? ' AND ' : ' OR ')
+          const scoreExpr = patterns
+            .map((_, idx) => `(CASE WHEN d.title ILIKE $${patStart + idx} ESCAPE '\\' THEN 3 WHEN d.markdown ILIKE $${patStart + idx} ESCAPE '\\' THEN 1 ELSE 0 END)`)
+            .join(' + ')
+          const limitParam = patStart + patterns.length
+          return db.query<{
+            id: string
+            title: string
+            markdown: string
+            spaceId: string
+            spaceName: string
+            updatedAt: Date
+          }>(
+            `SELECT d.id, d.title, d.markdown, d.space_id AS "spaceId", sp.name AS "spaceName", d.updated_at AS "updatedAt"
+               FROM documents d
+               JOIN spaces sp ON sp.id = d.space_id
+              WHERE d.trashed_at IS NULL
+                AND (${matchExpr})
+                AND ($2::uuid IS NULL OR d.space_id = $2)
+                AND ${docSeenWhere(3, 'd', 'sp')}
+              ORDER BY (d.title ILIKE $1 ESCAPE '\\') DESC, (${scoreExpr}) DESC, d.updated_at DESC
+              LIMIT $${limitParam}`,
+            [...baseParams, ...patterns, docLimit],
+          )
+        }
+        let { rows } = await queryDocs(true)
+        if (rows.length === 0 && patterns.length > 1) {
+          ({ rows } = await queryDocs(false))
+        }
         for (const r of rows) {
-          const plain = markdownText(r.markdown).slice(0, 200)
+          const plain = extractContextSnippet(markdownText(r.markdown), tokens)
+          const headings = extractHeadings(r.markdown).map(h => h.text).slice(0, 10)
           hits.push({
             kind: 'document',
             id: r.id,
             title: r.title,
             titleHighlight: highlightPlain(r.title, text),
             snippet: highlightPlain(plain, text),
+            ...(headings.length > 0 && { headings }),
             spaceId: r.spaceId,
             spaceName: r.spaceName,
             documentId: r.id,

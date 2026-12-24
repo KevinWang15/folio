@@ -2,6 +2,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { ErrorAnswer } from '#shared/errors.ts'
 import { bearerChallenge, type Authentication } from '../auth/authentication.ts'
+import { routeAccess } from '../auth/routeAuthz.ts'
 import { ApiProblem } from '../errors.ts'
 import { ApiFailure, createMcpServer, type ApiCaller } from './server.ts'
 
@@ -17,13 +18,27 @@ function toWebRequest(request: FastifyRequest, origin: string): Request {
 
 export function mcpRoutes(
   app: FastifyInstance,
-  { site, prefix, version, authn }: { site: string; prefix: string; version: string; authn: Authentication },
+  {
+    site,
+    prefix,
+    version,
+    authn,
+    isAllowedOrigin,
+  }: {
+    site: string
+    prefix: string
+    version: string
+    authn: Authentication
+    isAllowedOrigin: (request: FastifyRequest) => boolean
+  },
 ) {
   const { origin } = new URL(site)
 
-  app.post(MCP_PATH, { bodyLimit: 512 * 1024 }, async (request: FastifyRequest, reply: FastifyReply) => {
-    // Require valid authentication at the transport boundary (PAT or session cookie).
-    // CSRF (Origin / Sec-Fetch-Site / Referer) for cookie-authenticated POST /mcp is enforced in app.ts onRequest.
+  app.post(MCP_PATH, { config: routeAccess.authenticated(), bodyLimit: 512 * 1024 }, async (request: FastifyRequest, reply: FastifyReply) => {
+    // MCP Streamable HTTP spec: reject cross-origin browser requests even when Authorization is present (DNS rebinding guard).
+    if (request.headers.origin !== undefined && !isAllowedOrigin(request)) {
+      throw new ApiProblem('badOrigin')
+    }
     const caller = await authn.caller(request)
     if (!caller) {
       throw new ApiProblem('signInRequired', { headers: bearerChallenge() })
@@ -66,6 +81,7 @@ export function mcpRoutes(
   app.route({
     method: ['GET', 'DELETE'],
     url: MCP_PATH,
+    config: routeAccess.public(),
     handler: (_request, reply) =>
       reply.status(405).header('Allow', 'POST').send({ code: 'invalidInput', error: 'Method Not Allowed' } satisfies ErrorAnswer),
   })

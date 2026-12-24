@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { Toaster } from 'sonner'
 import { onAppUpdate } from './api.ts'
 import { AskHostProvider } from './assistant/AskHost.tsx'
+import { basePath } from './lib/base.ts'
 import { AccessPage } from './pages/AccessPage.tsx'
 import { AskPage } from './pages/AskPage.tsx'
 import { AuditPage } from './pages/AuditPage.tsx'
@@ -14,10 +15,12 @@ import { OrgPage } from './pages/OrgPage.tsx'
 import { SettingsPage } from './pages/SettingsPage.tsx'
 import { SharedDocPage } from './pages/SharedDocPage.tsx'
 import { SpacePage } from './pages/SpacePage.tsx'
+import { setPluginNavigate } from './plugins/bridge.ts'
 import { useHookValue } from './plugins/registry.ts'
 import type { RouteDefinition } from './plugins/types.ts'
 import { SessionProvider, useSession } from './session/SessionProvider.tsx'
 import { Alert, Button, ConfirmHost } from './ui/index.ts'
+import { ErrorBoundary } from './ui/ErrorBoundary.tsx'
 import { WorkspaceProvider } from './workspace/WorkspaceProvider.tsx'
 
 const PluginsPage = lazy(() =>
@@ -112,19 +115,31 @@ function AppRoutes() {
   )
 }
 
+function PluginNavigateBridge() {
+  const navigate = useNavigate()
+  useEffect(() => {
+    setPluginNavigate(to => navigate(to))
+    return () => setPluginNavigate(null)
+  }, [navigate])
+  return null
+}
+
 export function App() {
   return (
-    <BrowserRouter>
-      <SessionProvider>
-        <WorkspaceProvider>
-          <AskHostProvider>
-            <UpdateBanner />
-            <AppRoutes />
-            <ConfirmHost />
-            <Toaster className="fl-toaster" position="bottom-right" closeButton />
-          </AskHostProvider>
-        </WorkspaceProvider>
-      </SessionProvider>
-    </BrowserRouter>
+    <ErrorBoundary label="app">
+      <BrowserRouter basename={basePath() || undefined}>
+        <PluginNavigateBridge />
+        <SessionProvider>
+          <WorkspaceProvider>
+            <AskHostProvider>
+              <UpdateBanner />
+              <AppRoutes />
+              <ConfirmHost />
+              <Toaster className="fl-toaster" position="bottom-right" closeButton />
+            </AskHostProvider>
+          </WorkspaceProvider>
+        </SessionProvider>
+      </BrowserRouter>
+    </ErrorBoundary>
   )
 }

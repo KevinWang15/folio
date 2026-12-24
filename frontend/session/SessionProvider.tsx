@@ -8,6 +8,7 @@ import {
 import type { GlobalCapability, OrganizationCapability } from '#shared/capabilities.ts'
 import { api, endSession, onUnauthorized } from '../api.ts'
 import { clearCachedConnection } from '../assistant/keyStore.ts'
+import { withBase } from '../lib/base.ts'
 import { ACCENTS, switchAccent, switchTheme, type AccentName, type ThemeMode } from '../lib/theme.ts'
 
 interface SessionContextValue {
@@ -70,13 +71,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     })
   }, [refresh, syncUsernameChange])
 
-  // Hydrate server-persisted theme & accent once per signed-in user when the browser has no explicit local override.
+  // Hydrate server-persisted settings once per signed-in user when the browser has no explicit local override.
   const signedInUserId = session?.user?.id ?? null
   useEffect(() => {
     if (!signedInUserId || hydratedSettingsUserRef.current === signedInUserId) return
     hydratedSettingsUserRef.current = signedInUserId
     const abort = new AbortController()
-    void api<{ theme?: ThemeMode; accent?: AccentName }>('/api/settings', { signal: abort.signal })
+    void api<{ theme?: ThemeMode; accent?: AccentName; sidebarCollapsed?: boolean; editorWidth?: 'normal' | 'wide' }>(
+      '/api/settings',
+      { signal: abort.signal },
+    )
       .then(s => {
         if (abort.signal.aborted) return
         try {
@@ -85,6 +89,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           }
           if (!localStorage.getItem('folio.accent') && s.accent && ACCENTS.some(a => a.id === s.accent)) {
             switchAccent(s.accent)
+          }
+          if (localStorage.getItem('folio.sidebar') === null && typeof s.sidebarCollapsed === 'boolean') {
+            localStorage.setItem('folio.sidebar', s.sidebarCollapsed ? 'collapsed' : 'open')
+            window.dispatchEvent(new Event('folio:settings-hydrated'))
+          }
+          if (localStorage.getItem('folio.editorWidth') === null && (s.editorWidth === 'normal' || s.editorWidth === 'wide')) {
+            localStorage.setItem('folio.editorWidth', s.editorWidth)
+            window.dispatchEvent(new Event('folio:settings-hydrated'))
           }
         } catch { /* ignore */ }
       })
@@ -112,7 +124,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await api<Session>(SESSION_PATH, { method: 'DELETE' })
     endSession()
     clearCachedConnection(prevUser)
-    window.location.assign('/login')
+    window.location.assign(withBase('/login'))
   }, [session?.user?.username])
 
   const impersonate = useCallback(async (userId: string) => {
@@ -120,7 +132,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await api<Session>(IMPERSONATION_PATH, { method: 'PUT', body: { userId } })
     endSession()
     clearCachedConnection(prevUser)
-    window.location.assign('/')
+    window.location.assign(withBase('/'))
   }, [session?.user?.username])
 
   const stopImpersonating = useCallback(async () => {
@@ -128,7 +140,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await api<Session>(IMPERSONATION_PATH, { method: 'DELETE' })
     endSession()
     clearCachedConnection(prevUser)
-    window.location.assign('/')
+    window.location.assign(withBase('/'))
   }, [session?.user?.username])
 
   const canGlobal = useCallback(

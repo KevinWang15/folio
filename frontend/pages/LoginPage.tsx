@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { SIGN_IN_PATH, SIGN_IN_PROBLEM_PARAM } from '#shared/session.ts'
 import { ApiError } from '../api.ts'
+import { withBase } from '../lib/base.ts'
 import { sameSitePath } from '../lib/safeHref.ts'
 import { resolveTheme, switchTheme, useTheme } from '../lib/theme.ts'
 import { useSession } from '../session/SessionProvider.tsx'
@@ -67,7 +68,7 @@ export function LoginPage() {
         {session?.oidcEnabled && (
           <>
             <a
-              href={`${SIGN_IN_PATH}?returnTo=${encodeURIComponent(returnTo)}`}
+              href={withBase(`${SIGN_IN_PATH}?returnTo=${encodeURIComponent(returnTo)}`)}
               className="fl-btn fl-btn--primary fl-btn--lg fl-btn--block"
               style={{ textDecoration: 'none' }}
             >

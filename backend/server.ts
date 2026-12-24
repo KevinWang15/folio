@@ -15,7 +15,7 @@ await writeSystemRoles(db)
 const clientDir = fileURLToPath(new URL('../client/', import.meta.url))
 const frontendRoot = existsSync(clientDir) ? clientDir : undefined
 
-const { app, collab, accounts, tokens, reindexAll } = await createApp({
+const { app, collab, search, sync, accounts, tokens, reindexAll } = await createApp({
   config,
   db,
   frontendRoot,
@@ -46,22 +46,48 @@ void runRetention()
 const retentionTimer = setInterval(() => void runRetention(), 24 * 60 * 60_000)
 retentionTimer.unref()
 
-// Sync Meilisearch index asynchronously at boot so startup stays fast even if Meilisearch warms up.
-void reindexAll()
-  .then(() => console.log('Search index synchronized'))
-  .catch(err => console.warn('Initial search index sync skipped:', err instanceof Error ? err.message : err))
-
+// Sync Meilisearch index asynchronously with bounded boot retry & periodic drift reconciliation.
 let stopping = false
+let bootSyncTimer: ReturnType<typeof setTimeout> | undefined
+async function bootSync(attempt = 1): Promise<void> {
+  if (stopping || !search.configured) return
+  try {
+    await reindexAll()
+    console.log(`Search index synchronized${search.semanticEnabled ? ' (semantic enabled)' : ''}`)
+    // If embeddings are configured but were still warming up at boot, retry once after 15s.
+    if (config.embeddings && !search.semanticEnabled && attempt <= 3) {
+      bootSyncTimer = setTimeout(() => void bootSync(attempt + 1), 15_000)
+      bootSyncTimer.unref()
+    }
+  } catch (err) {
+    console.warn(`Initial search index sync attempt ${attempt} skipped:`, err instanceof Error ? err.message : err)
+    if (attempt < 4 && !stopping) {
+      const delayMs = Math.min(30_000, attempt * 5_000)
+      bootSyncTimer = setTimeout(() => void bootSync(attempt + 1), delayMs)
+      bootSyncTimer.unref()
+    }
+  }
+}
+void bootSync()
+
+const reconcileTimer = setInterval(() => {
+  if (!stopping) void sync.reconcileIfNeeded()
+}, 60_000)
+reconcileTimer.unref()
+
 async function shutdown(signal: string): Promise<void> {
   if (stopping) return
   stopping = true
   console.log(`Received ${signal}, shutting down gracefully...`)
   clearInterval(retentionTimer)
+  clearInterval(reconcileTimer)
+  if (bootSyncTimer) clearTimeout(bootSyncTimer)
   const hardExit = setTimeout(() => process.exit(1), 10_000)
   hardExit.unref()
   try {
     app.server.closeIdleConnections?.()
     await collab.close()
+    await sync.drain()
     await app.close()
     await db.end()
     clearTimeout(hardExit)

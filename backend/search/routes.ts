@@ -6,10 +6,12 @@ import type { Reader } from '../access/load.ts'
 import { atOrg, can, onDocument, onSpace } from '../access/policy.ts'
 import { searchAccessOf } from '../access/visibility.ts'
 import type { Authentication } from '../auth/authentication.ts'
+import { routeAccess } from '../auth/routeAuthz.ts'
 import type { Database } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import { uuid } from '../schemas.ts'
-import type { FolioSearch } from './index.ts'
+import { createFallbackSearch, type FolioSearch } from './index.ts'
+import type { IndexSyncStatus } from './sync.ts'
 
 /**
  * Defense-in-depth PostgreSQL hydration of candidate search hits:
@@ -98,17 +100,22 @@ export function searchRoutes(
     authn,
     access,
     reindexAll,
+    syncStatus,
   }: {
     db: Database
     search: FolioSearch
     authn: Authentication
     access: Access
     reindexAll: () => Promise<void>
+    syncStatus?: () => IndexSyncStatus
   },
 ) {
+  const fallbackSearch = createFallbackSearch(db)
+
   app.get<{ Querystring: { q?: string; type?: SearchType; spaceId?: string; limit?: string } }>(
     SEARCH_PATH,
     {
+      config: routeAccess.reader(),
       schema: {
         querystring: {
           type: 'object',
@@ -138,27 +145,39 @@ export function searchRoutes(
         const verifiedHits = await hydrateAndVerifyHits(db, reader, raw.hits, parsedLimit, request.query.spaceId)
         return { ...raw, hits: verifiedHits }
       } catch (error) {
-        request.log.warn(error, 'Search query failed')
-        throw new ApiProblem('searchUnavailable')
+        request.log.warn(error, 'Primary search query failed; degrading to database fallback search')
+        try {
+          const fallback = await fallbackSearch.search(request.query.q ?? '', searchAccess, {
+            type: request.query.type,
+            spaceId: request.query.spaceId,
+            limit: parsedLimit,
+          })
+          const verifiedHits = await hydrateAndVerifyHits(db, reader, fallback.hits, parsedLimit, request.query.spaceId)
+          return { ...fallback, degraded: true, hits: verifiedHits }
+        } catch (fallbackErr) {
+          request.log.warn(fallbackErr, 'Fallback search query also failed')
+          throw new ApiProblem('searchUnavailable')
+        }
       }
     },
   )
 
-  app.get(`${SEARCH_PATH}/status`, async (request, reply) => {
+  app.get(`${SEARCH_PATH}/status`, { config: routeAccess.authenticated() }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store')
     const user = await authn.require(request, 'access:read')
     authorize(await access.reader(user.id), 'search.reindex')
     return {
       configured: search.configured,
       semanticEnabled: search.semanticEnabled,
+      ...(syncStatus ? syncStatus() : {}),
     }
   })
 
-  app.post(`${SEARCH_PATH}/reindex`, async (request, reply) => {
+  app.post(`${SEARCH_PATH}/reindex`, { config: routeAccess.authenticated() }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store')
     const user = await authn.require(request, 'access:write')
     authorize(await access.reader(user.id), 'search.reindex')
     await reindexAll()
-    return { ok: true, semanticEnabled: search.semanticEnabled }
+    return { ok: true, semanticEnabled: search.semanticEnabled, ...(syncStatus ? syncStatus() : {}) }
   })
 }
