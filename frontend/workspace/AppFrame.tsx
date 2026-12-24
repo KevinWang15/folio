@@ -6,7 +6,6 @@ import { api } from '../api.ts'
 import { useAskHost } from '../assistant/askHost.ts'
 import { withBase } from '../lib/base.ts'
 import { notify } from '../lib/notify.ts'
-import { resolveTheme, useTheme } from '../lib/theme.ts'
 import { cx, formatRelativeTime } from '../lib/utils.ts'
 import { renderHook, useHookValue } from '../plugins/registry.ts'
 import type { RenderItem, SidebarNavItem } from '../plugins/types.ts'
@@ -15,7 +14,7 @@ import { ImpersonationBanner } from '../session/ImpersonationBanner.tsx'
 import { useSession } from '../session/SessionProvider.tsx'
 import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
 import { Avatar, Badge, Button, confirm, EmptyState, FloatingMenu, FolioMark, Icon, IconButton, Modal, type MenuEntry } from '../ui/index.ts'
-import { AppearancePopover } from './AppearancePopover.tsx'
+import { ThemeToggle } from './ThemeToggle.tsx'
 import { useWorkspace } from './WorkspaceProvider.tsx'
 
 const IS_APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
@@ -158,8 +157,6 @@ export function AppFrame({
     refreshNotifications,
   } = useWorkspace()
   const askHost = useAskHost()
-  const theme = useTheme()
-  const resolvedTheme = resolveTheme(theme)
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -176,7 +173,6 @@ export function AppFrame({
   const [dragging, setDragging] = useState(false)
   const [menuState, setMenuState] = useState<{ anchor: { x: number; y: number; element?: Element | null }; node: DocumentTreeNode } | null>(null)
   const [notifOpen, setNotifOpen] = useState(false)
-  const [appearanceAnchor, setAppearanceAnchor] = useState<HTMLElement | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const treeRef = useRef<HTMLDivElement>(null)
 
@@ -534,7 +530,18 @@ export function AppFrame({
                         </div>
                       )}
                     </div>
-                    {open && (
+                    {open && treesBySpace[sp.id] !== undefined && nodes.length === 0 && (
+                      <div className="fl-tree__empty" role="none">
+                        <span>No pages yet</span>
+                        {sp.canCreateDoc && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <button type="button" onClick={() => void handleCreateInSpace(sp.id)}>New page</button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                    {open && nodes.length > 0 && (
                       <div style={{ marginLeft: 8 }}>
                         <DocTreeBranch
                           nodes={nodes}
@@ -644,18 +651,7 @@ export function AppFrame({
             <span className="fl-hide-mobile">Ask AI</span>
           </Button>
         )}
-        <IconButton
-          icon={resolvedTheme === 'dark' ? 'moon' : 'sun'}
-          label="Appearance"
-          size="sm"
-          variant={appearanceAnchor ? 'default' : 'ghost'}
-          aria-haspopup="dialog"
-          aria-expanded={appearanceAnchor !== null}
-          onClick={e => {
-            const btn = e.currentTarget
-            setAppearanceAnchor(prev => (prev ? null : btn))
-          }}
-        />
+        <ThemeToggle persist={Boolean(session?.user)} />
         {session?.user && (
           <div style={{ position: 'relative' }}>
             <IconButton
@@ -804,12 +800,6 @@ export function AppFrame({
           </div>
         )}
       </Modal>
-
-      <AppearancePopover
-        anchor={appearanceAnchor}
-        persist={Boolean(session?.user)}
-        onClose={() => setAppearanceAnchor(null)}
-      />
 
       <Modal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} title="Keyboard Shortcuts">
         <div className="fl-stack" style={{ gap: 8 }}>

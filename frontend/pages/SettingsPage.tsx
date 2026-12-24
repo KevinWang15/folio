@@ -18,7 +18,6 @@ import { notify } from '../lib/notify.ts'
 import { formatDateTime, formatRelativeTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { Alert, Avatar, Badge, Button, confirm, CopyButton, Field, Modal } from '../ui/index.ts'
-import { AppearanceControls } from '../workspace/AppearancePopover.tsx'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
 export function SettingsPage() {
@@ -212,14 +211,11 @@ export function SettingsPage() {
           {/* Appearance */}
           <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <h2>Appearance</h2>
-            <div style={{ maxWidth: 320 }}>
-              <AppearanceControls persist />
-            </div>
             <div className="fl-appearance__group" style={{ maxWidth: 320 }}>
               <div className="fl-appearance__head">
                 <span className="fl-appearance__label">Document Canvas Width</span>
               </div>
-              <div className="fl-theme-seg fl-theme-seg--two" role="radiogroup" aria-label="Document canvas width">
+              <div className="fl-theme-seg" role="radiogroup" aria-label="Document canvas width">
                 {(['normal', 'wide'] as const).map(w => (
                   <button
                     key={w}

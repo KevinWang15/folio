@@ -1,40 +1,59 @@
-@use 'sass:color';
-@use 'sass:list';
-@use 'sass:map';
-@use 'sass:math';
-
-// Folio Design Tokens — native light-dark() pairs with OKLCH-tinted neutrals and 7 accent themes.
+// Folio Design Tokens — native light-dark() pairs, calm neutral grays, and a single clear blue accent.
 // A theme is purely a color-scheme (`data-fl-theme="light" | "dark"`), working at root or any subtree.
 
 :root {
   color-scheme: light dark;
 
+  // Neutrals: quiet, low-chroma grays so content (not chrome) carries the page.
+  --fl-bg: light-dark(#f5f6f8, #101114);
+  --fl-bg-elevated: light-dark(#ffffff, #17181c);
+  --fl-bg-subtle: light-dark(#f1f3f6, #1d1f24);
+  --fl-bg-hover: light-dark(#eaedf1, #25282e);
+  --fl-border: light-dark(#e5e7eb, #272a31);
+  --fl-border-strong: light-dark(#d1d5db, #383c45);
+  --fl-text: light-dark(#1c1e22, #e9eaee);
+  --fl-text-muted: light-dark(#5d636e, #a3a8b2);
+  --fl-text-faint: light-dark(#80868f, #7d828c);
+
+  // Accent: one clear, friendly blue.
+  --fl-accent: light-dark(#0071e3, #0a84ff);
+  --fl-accent-hover: light-dark(#0062c4, #3a9bff);
+  --fl-accent-soft: light-dark(#ebf4fe, #10243a);
+  --fl-accent-text: light-dark(#0066cc, #62b0ff);
+  --fl-accent-2: light-dark(#32ade6, #64d2ff);
+  --fl-on-accent: #ffffff;
+  --fl-focus: light-dark(#0071e3, #3a9bff);
+  --fl-selection: light-dark(#cfe3fa, #1b3d66);
+  --fl-brand-from: #5ac8fa;
+  --fl-brand-mid: #0a84ff;
+  --fl-brand-to: #0062c4;
+
   --fl-success: light-dark(#047857, #3fcf9a);
-  --fl-success-soft: light-dark(#e7f6ef, #0f2a21);
+  --fl-success-soft: light-dark(#e9f6f0, #0f2a21);
   --fl-warning: light-dark(#a35200, #f5a742);
-  --fl-warning-soft: light-dark(#fff4e5, #2e2110);
-  --fl-danger: light-dark(#c0262d, #ff7a7f);
-  --fl-danger-soft: light-dark(#fdecec, #331517);
+  --fl-warning-soft: light-dark(#fff5e8, #2e2110);
+  --fl-danger: light-dark(#c4262e, #ff7a7f);
+  --fl-danger-soft: light-dark(#fdeeee, #331517);
   --fl-on-danger: light-dark(#ffffff, #0b0d12);
 
-  --fl-shadow: 0 1px 2px light-dark(rgb(16 24 40 / 6%), rgb(0 0 0 / 40%)), 0 1px 3px light-dark(rgb(16 24 40 / 8%), transparent);
-  --fl-shadow-lg: 0 12px 32px light-dark(rgb(16 24 40 / 14%), rgb(0 0 0 / 55%)), 0 2px 6px light-dark(rgb(16 24 40 / 8%), rgb(0 0 0 / 20%));
-  --fl-backdrop: light-dark(rgb(15 18 26 / 45%), rgb(0 0 0 / 62%));
+  --fl-shadow: 0 1px 2px light-dark(rgb(16 24 40 / 4%), rgb(0 0 0 / 30%));
+  --fl-shadow-lg: 0 18px 48px light-dark(rgb(16 24 40 / 10%), rgb(0 0 0 / 50%)), 0 2px 8px light-dark(rgb(16 24 40 / 5%), rgb(0 0 0 / 22%));
+  --fl-backdrop: light-dark(rgb(15 18 26 / 32%), rgb(0 0 0 / 58%));
 
-  --fl-control-sm: 26px;
-  --fl-control: 31px;
-  --fl-control-lg: 38px;
+  --fl-control-sm: 28px;
+  --fl-control: 34px;
+  --fl-control-lg: 40px;
 
   --fl-radius-2xs: 2px;
-  --fl-radius-xs: 4px;
-  --fl-radius-sm: 6px;
-  --fl-radius: 10px;
-  --fl-radius-lg: 14px;
-  --fl-radius-chat: 16px;
-  --fl-radius-chat-sm: 10px;
+  --fl-radius-xs: 5px;
+  --fl-radius-sm: 8px;
+  --fl-radius: 12px;
+  --fl-radius-lg: 16px;
+  --fl-radius-chat: 18px;
+  --fl-radius-chat-sm: 12px;
   --fl-radius-pill: 999px;
   --fl-radius-key: 5px;
-  --fl-radius-tile-lg: 11px;
+  --fl-radius-tile-lg: 12px;
 
   --fl-layer-raised-2: 2;
   --fl-layer-raised-3: 3;
@@ -50,110 +69,8 @@
 
   --fl-font: 'Inter Variable', 'Noto Sans SC', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --fl-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
-  --fl-sidebar: 264px;
-  --fl-topbar: 50px;
-}
-
-@mixin accent($light, $dark) {
-  --fl-accent: light-dark(#{map.get($light, base)}, #{map.get($dark, base)});
-  --fl-accent-hover: light-dark(#{map.get($light, hover)}, #{map.get($dark, hover)});
-  --fl-accent-soft: light-dark(#{map.get($light, soft)}, #{map.get($dark, soft)});
-  --fl-accent-text: light-dark(#{map.get($light, text)}, #{map.get($dark, text)});
-  --fl-selection: light-dark(#{map.get($light, selection)}, #{map.get($dark, selection)});
-  --fl-on-accent: light-dark(#{map.get($light, on)}, #{map.get($dark, on)});
-  --fl-focus: light-dark(#{map.get($light, focus) or map.get($light, base)}, #{map.get($dark, focus) or map.get($dark, hover)});
-}
-
-@mixin partner($pair) {
-  --fl-accent-2: light-dark(#{list.nth($pair, 1)}, #{list.nth($pair, 2)});
-}
-
-$neutrals: (
-  bg: (#f6f7f9, #0b0d12),
-  bg-elevated: (#ffffff, #13161e),
-  bg-subtle: (#eef0f4, #1a1e28),
-  bg-hover: (#e8ebf0, #222734),
-  border: (#e1e4ea, #252a36),
-  border-strong: (#c9ced8, #353b4a),
-  text: (#121620, #e8eaf0),
-  text-muted: (#5b6475, #a0a7b6),
-  text-faint: (#7d8596, #7c8394),
-);
-
-@function tinted($neutral, $hue, $strength) {
-  $chroma: color.channel($neutral, 'chroma', $space: oklch) * $strength;
-  $color: color.to-gamut(color.to-space(color.change($neutral, $hue: $hue, $chroma: $chroma, $space: oklch), rgb), $method: local-minde);
-  @return rgb(math.round(color.channel($color, 'red')), math.round(color.channel($color, 'green')), math.round(color.channel($color, 'blue')));
-}
-
-@mixin neutrals($light, $dark, $tint) {
-  @each $name, $pair in $neutrals {
-    $light-value: list.nth($pair, 1);
-    $dark-value: list.nth($pair, 2);
-    @if $tint {
-      $light-value: tinted($light-value, color.channel(map.get($light, base), 'hue', $space: oklch), list.nth($tint, 1));
-      $dark-value: tinted($dark-value, color.channel(map.get($dark, base), 'hue', $space: oklch), list.nth($tint, -1));
-    }
-    --fl-#{$name}: light-dark(#{$light-value}, #{$dark-value});
-  }
-}
-
-$accents: (
-  'indigo': (
-    light: (base: #4f46e5, hover: #4338ca, soft: #eef0ff, text: #3730a3, selection: #d4d2f9, on: #ffffff),
-    dark: (base: #8b85ff, hover: #a29dff, soft: #23224a, text: #c4c1ff, selection: #34355c, on: #0b0d12),
-    partner: (#8b5cf6, #a78bfa), tint: false, brand: (#38bdf8, #4f46e5, #8b5cf6),
-  ),
-  'blue': (
-    light: (base: #2563eb, hover: #1d4ed8, soft: #eaf1ff, text: #1e40af, selection: #cddcfb, on: #ffffff),
-    dark: (base: #60a5fa, hover: #93c5fd, soft: #13254a, text: #bfdbfe, selection: #1e3a64, on: #0b0d12),
-    partner: (#0ea5e9, #38bdf8), tint: 1, brand: (#38bdf8, #2563eb, #1d4ed8),
-  ),
-  'emerald': (
-    light: (base: #047857, hover: #065f46, soft: #e7f5ef, text: #065f46, selection: #c5ead9, on: #ffffff),
-    dark: (base: #10855a, hover: #0e7a52, soft: #10261f, text: #6ee7b7, selection: #154a3a, on: #ffffff, focus: #34d399),
-    partner: (#0891b2, #22d3ee), tint: (0.5, 0.2), brand: (#22d3ee, #10b981, #047857),
-  ),
-  'fuchsia': (
-    light: (base: #c026d3, hover: #a21caf, soft: #fdf0fe, text: #86198f, selection: #f5d0fe, on: #ffffff),
-    dark: (base: #e879f9, hover: #f0abfc, soft: #321636, text: #f5d0fe, selection: #55235c, on: #1a061d),
-    partner: (#7c3aed, #a78bfa), tint: 0.6, brand: (#a78bfa, #d946ef, #a21caf),
-  ),
-  'rose': (
-    light: (base: #e11d48, hover: #be123c, soft: #fff0f3, text: #9f1239, selection: #fbd0da, on: #ffffff),
-    dark: (base: #fb7185, hover: #fda4af, soft: #36151f, text: #fecdd3, selection: #5a2232, on: #1a070c),
-    partner: (#9333ea, #c084fc), tint: 0.4, brand: (#c084fc, #f43f5e, #be123c),
-  ),
-  'amber': (
-    light: (base: #f59e0b, hover: #e89409, soft: #fff7e6, text: #b45309, selection: #fde7b0, on: #1f1403, focus: #b45309),
-    dark: (base: #f59e0b, hover: #fbbf24, soft: #31230c, text: #fcd34d, selection: #574217, on: #1f1403),
-    partner: (#ea580c, #fb923c), tint: 0.35, brand: (#fcd34d, #f59e0b, #ea580c),
-  ),
-  'slate': (
-    light: (base: #1e293b, hover: #0f172a, soft: #eef1f5, text: #1e293b, selection: #d5dbe4, on: #ffffff),
-    dark: (base: #e2e8f0, hover: #f8fafc, soft: #232a36, text: #e2e8f0, selection: #3a4352, on: #0b0d12),
-    partner: (#64748b, #94a3b8), tint: 1, brand: (#94a3b8, #475569, #0f172a),
-  ),
-);
-
-@mixin apply-accent($theme) {
-  $light: map.get($theme, light);
-  $dark: map.get($theme, dark);
-  $brand: map.get($theme, brand);
-  @include accent($light, $dark);
-  @include partner(map.get($theme, partner));
-  @include neutrals($light, $dark, map.get($theme, tint));
-  --fl-brand-from: #{list.nth($brand, 1)};
-  --fl-brand-mid: #{list.nth($brand, 2)};
-  --fl-brand-to: #{list.nth($brand, 3)};
-}
-
-:root, [data-fl-accent='indigo'] { @include apply-accent(map.get($accents, 'indigo')); }
-
-@each $name, $theme in $accents {
-  @if $name != 'indigo' {
-    [data-fl-accent='#{$name}'] { @include apply-accent($theme); }
-  }
+  --fl-sidebar: 272px;
+  --fl-topbar: 56px;
 }
 
 [data-fl-theme='light'] { color-scheme: light; }

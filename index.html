@@ -17,10 +17,6 @@
             document.documentElement.setAttribute('data-fl-theme', theme);
           }
           document.documentElement.setAttribute('data-mdw-theme', resolved);
-          var accent = localStorage.getItem('folio.accent');
-          if (accent && accent !== 'indigo') {
-            document.documentElement.setAttribute('data-fl-accent', accent);
-          }
         } catch (_e) {
           // Storage disabled
         }

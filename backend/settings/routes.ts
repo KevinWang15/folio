@@ -8,14 +8,12 @@ import { routeAccess } from '../auth/routeAuthz.ts'
 
 export interface UserSettings {
   theme: 'system' | 'light' | 'dark'
-  accent: string
   sidebarCollapsed: boolean
   editorWidth: 'normal' | 'wide'
 }
 
 const DEFAULT_SETTINGS: UserSettings = {
   theme: 'system',
-  accent: 'indigo',
   sidebarCollapsed: false,
   editorWidth: 'normal',
 }
@@ -29,7 +27,7 @@ export function settingsRoutes(
     const user = await authn.require(request, 'settings:read')
     authorize(await access.reader(user.id), 'setting.read')
     const { rows: [row] } = await db.query<UserSettings>(
-      `SELECT theme, accent, sidebar_collapsed AS "sidebarCollapsed",
+      `SELECT theme, sidebar_collapsed AS "sidebarCollapsed",
               editor_width AS "editorWidth"
          FROM user_settings WHERE user_id = $1`,
       [user.id],
@@ -48,7 +46,6 @@ export function settingsRoutes(
           additionalProperties: false,
           properties: {
             theme: { type: 'string', enum: ['system', 'light', 'dark'] },
-            accent: { type: 'string', enum: ['indigo', 'blue', 'emerald', 'fuchsia', 'rose', 'amber', 'slate'] },
             sidebarCollapsed: { type: 'boolean' },
             editorWidth: { type: 'string', enum: ['normal', 'wide'] },
           },
@@ -65,18 +62,16 @@ export function settingsRoutes(
 
       await transaction(db, async client => {
         await client.query(
-          `INSERT INTO user_settings (user_id, theme, accent, sidebar_collapsed, editor_width, updated_at)
-           VALUES ($1, COALESCE($2, 'system'), COALESCE($3, 'indigo'), COALESCE($4, false), COALESCE($5, 'normal'), now())
+          `INSERT INTO user_settings (user_id, theme, sidebar_collapsed, editor_width, updated_at)
+           VALUES ($1, COALESCE($2, 'system'), COALESCE($3, false), COALESCE($4, 'normal'), now())
            ON CONFLICT (user_id) DO UPDATE
              SET theme = COALESCE($2, user_settings.theme),
-                 accent = COALESCE($3, user_settings.accent),
-                 sidebar_collapsed = COALESCE($4, user_settings.sidebar_collapsed),
-                 editor_width = COALESCE($5, user_settings.editor_width),
+                 sidebar_collapsed = COALESCE($3, user_settings.sidebar_collapsed),
+                 editor_width = COALESCE($4, user_settings.editor_width),
                  updated_at = now()`,
           [
             user.id,
             b.theme ?? null,
-            b.accent ?? null,
             b.sidebarCollapsed ?? null,
             b.editorWidth ?? null,
           ],

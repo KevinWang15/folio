@@ -9,7 +9,7 @@ import type { GlobalCapability, OrganizationCapability } from '#shared/capabilit
 import { api, endSession, onUnauthorized } from '../api.ts'
 import { clearCachedConnection } from '../assistant/keyStore.ts'
 import { withBase } from '../lib/base.ts'
-import { ACCENTS, switchAccent, switchTheme, type AccentName, type ThemeMode } from '../lib/theme.ts'
+import { switchTheme, type ThemeMode } from '../lib/theme.ts'
 
 interface SessionContextValue {
   loading: boolean
@@ -77,7 +77,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (!signedInUserId || hydratedSettingsUserRef.current === signedInUserId) return
     hydratedSettingsUserRef.current = signedInUserId
     const abort = new AbortController()
-    void api<{ theme?: ThemeMode; accent?: AccentName; sidebarCollapsed?: boolean; editorWidth?: 'normal' | 'wide' }>(
+    void api<{ theme?: ThemeMode; sidebarCollapsed?: boolean; editorWidth?: 'normal' | 'wide' }>(
       '/api/settings',
       { signal: abort.signal },
     )
@@ -86,9 +86,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         try {
           if (!localStorage.getItem('folio.theme') && (s.theme === 'light' || s.theme === 'dark')) {
             switchTheme(s.theme)
-          }
-          if (!localStorage.getItem('folio.accent') && s.accent && ACCENTS.some(a => a.id === s.accent)) {
-            switchAccent(s.accent)
           }
           if (localStorage.getItem('folio.sidebar') === null && typeof s.sidebarCollapsed === 'boolean') {
             localStorage.setItem('folio.sidebar', s.sidebarCollapsed ? 'collapsed' : 'open')

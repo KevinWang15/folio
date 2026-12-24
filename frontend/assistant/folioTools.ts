@@ -18,7 +18,7 @@ import { searchPath, type SearchResults } from '#shared/search.ts'
 import { SPACES_PATH, spaceTreePath, type SpaceSummary } from '#shared/spaces.ts'
 import { applyPatch, excerpt, PATCH_MAX } from '#shared/textPatch.ts'
 import { api } from '../api.ts'
-import { ACCENTS, switchAccent, switchTheme, type AccentName } from '../lib/theme.ts'
+import { switchTheme } from '../lib/theme.ts'
 import type { PageTool, PageTools } from './config.ts'
 
 export interface ActiveDocumentBridge {
@@ -32,8 +32,6 @@ export interface ActiveDocumentBridge {
   setTitle: (title: string) => void
   applyPatch: (patch: string, asSuggestion: boolean) => boolean
 }
-
-const ACCENT_IDS = ACCENTS.map(a => a.id) as [AccentName, ...AccentName[]]
 
 function safeError(err: unknown): string {
   return err instanceof Error ? err.message : 'Request failed'
@@ -405,20 +403,6 @@ export function createFolioTools({
       }),
     },
 
-    set_accent: {
-      label: 'Switch accent',
-      edits: true,
-      tool: tool({
-        description: `Switch Folio accent color palette: ${ACCENT_IDS.join(', ')}.`,
-        inputSchema: z.object({ accent: z.enum(ACCENT_IDS) }).strict(),
-        execute: async ({ accent }) => {
-          switchAccent(accent)
-          void api('/api/settings', { method: 'PATCH', body: { accent } }).catch(() => undefined)
-          return { ok: true, accent }
-        },
-      }),
-    },
-
     get_draft: {
       label: 'Read open draft',
       tool: tool({
@@ -561,7 +545,7 @@ export function buildFolioSystemPrompt(): string {
 - list_documents, list_spaces, get_space_tree: browse recent/favorite docs or explore space hierarchies when no specific keywords are known.
 - read_document: read full Markdown, headings, breadcrumbs, and openCommentCount (pass \`section\` to read a specific heading in long docs).
 - list_document_comments, get_document_versions, get_document_version, diff_document_versions: inspect review discussions, decisions, and version diffs.
-- open_document, create_document, set_theme, set_accent: navigate in-app, create docs, or switch theme/accent.
+- open_document, create_document, set_theme: navigate in-app, create docs, or switch light/dark theme.
 - get_draft, update_draft, edit_body, suggest_body_edit: inspect and co-author the open Markora document (always call get_draft first).
 - workspace__* and page__read_element: run sandboxed JS/notes or inspect page regions attached via "Add from page".`,
     `# Recall & Efficiency

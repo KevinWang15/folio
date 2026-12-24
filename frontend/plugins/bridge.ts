@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import * as api from '../api.ts'
 import { useAskHost } from '../assistant/askHost.ts'
 import { withBase } from '../lib/base.ts'
-import { useAccent, useTheme } from '../lib/theme.ts'
+import { useTheme } from '../lib/theme.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import * as ui from '../ui/index.ts'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
@@ -33,7 +33,6 @@ export const hostModules = {
   useWorkspace,
   useAskHost,
   useTheme,
-  useAccent,
   renderHook,
   useHookValue,
   usePluginRegistryVersion,

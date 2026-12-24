@@ -1,20 +1,8 @@
 import { useSyncExternalStore } from 'react'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
-export type AccentName = 'indigo' | 'blue' | 'emerald' | 'fuchsia' | 'rose' | 'amber' | 'slate'
-
-export const ACCENTS: readonly { id: AccentName; label: string }[] = [
-  { id: 'indigo', label: 'Indigo' },
-  { id: 'blue', label: 'Blue' },
-  { id: 'emerald', label: 'Emerald' },
-  { id: 'fuchsia', label: 'Fuchsia' },
-  { id: 'rose', label: 'Rose' },
-  { id: 'amber', label: 'Amber' },
-  { id: 'slate', label: 'Slate' },
-]
 
 const THEME_KEY = 'folio.theme'
-const ACCENT_KEY = 'folio.accent'
 
 const listeners = new Set<() => void>()
 const notify = () => { for (const fn of listeners) fn() }
@@ -27,14 +15,6 @@ function getStoredTheme(): ThemeMode {
   return 'system'
 }
 
-function getStoredAccent(): AccentName {
-  try {
-    const v = localStorage.getItem(ACCENT_KEY) as AccentName | null
-    if (v && ACCENTS.some(a => a.id === v)) return v
-  } catch { /* ignore */ }
-  return 'indigo'
-}
-
 export function resolveTheme(theme: ThemeMode): 'light' | 'dark' {
   if (theme === 'light' || theme === 'dark') return theme
   if (typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches) {
@@ -44,7 +24,6 @@ export function resolveTheme(theme: ThemeMode): 'light' | 'dark' {
 }
 
 let currentTheme: ThemeMode = typeof window !== 'undefined' ? getStoredTheme() : 'system'
-let currentAccent: AccentName = typeof window !== 'undefined' ? getStoredAccent() : 'indigo'
 
 function applyThemeDom(theme: ThemeMode): void {
   const root = document.documentElement
@@ -54,15 +33,8 @@ function applyThemeDom(theme: ThemeMode): void {
   root.setAttribute('data-mdw-theme', resolveTheme(theme))
 }
 
-function applyAccentDom(accent: AccentName): void {
-  const root = document.documentElement
-  if (accent === 'indigo') root.removeAttribute('data-fl-accent')
-  else root.setAttribute('data-fl-accent', accent)
-}
-
 if (typeof window !== 'undefined') {
   applyThemeDom(currentTheme)
-  applyAccentDom(currentAccent)
 
   const mq = window.matchMedia('(prefers-color-scheme: dark)')
   mq.addEventListener('change', () => {
@@ -76,11 +48,6 @@ if (typeof window !== 'undefined') {
     if (event.key === THEME_KEY || event.key === null) {
       currentTheme = getStoredTheme()
       applyThemeDom(currentTheme)
-      notify()
-    }
-    if (event.key === ACCENT_KEY || event.key === null) {
-      currentAccent = getStoredAccent()
-      applyAccentDom(currentAccent)
       notify()
     }
   })
@@ -126,19 +93,16 @@ export function switchTheme(theme: ThemeMode, origin?: { x: number; y: number })
   else withTransition(apply, origin)
 }
 
-export function switchAccent(accent: AccentName, origin?: { x: number; y: number }): void {
-  const changed = currentAccent !== accent
-  currentAccent = accent
-  try {
-    if (accent === 'indigo') localStorage.removeItem(ACCENT_KEY)
-    else localStorage.setItem(ACCENT_KEY, accent)
-  } catch { /* ignore */ }
-  const apply = () => {
-    applyAccentDom(accent)
-    notify()
-  }
-  if (!changed) apply()
-  else withTransition(apply, origin)
+/**
+ * One-button light/dark switch. A first visit follows the OS; toggling flips the visible theme and
+ * stores an explicit override only when it differs from the OS preference, so toggling back to match
+ * the OS resumes following it. Returns the stored mode (for server persistence).
+ */
+export function toggleTheme(origin?: { x: number; y: number }): ThemeMode {
+  const next = resolveTheme(currentTheme) === 'dark' ? 'light' : 'dark'
+  const mode: ThemeMode = next === resolveTheme('system') ? 'system' : next
+  switchTheme(mode, origin)
+  return mode
 }
 
 const subscribe = (fn: () => void) => {
@@ -148,8 +112,4 @@ const subscribe = (fn: () => void) => {
 
 export function useTheme(): ThemeMode {
   return useSyncExternalStore(subscribe, () => currentTheme)
-}
-
-export function useAccent(): AccentName {
-  return useSyncExternalStore(subscribe, () => currentAccent)
 }

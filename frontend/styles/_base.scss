@@ -15,7 +15,7 @@
   body {
     font-family: var(--fl-font);
     font-size: 0.9333rem;
-    line-height: 1.5;
+    line-height: 1.55;
     color: var(--fl-text);
     background: var(--fl-bg);
     -webkit-font-smoothing: antialiased;
@@ -27,7 +27,10 @@
 
   #root { height: 100%; }
 
-  h1, h2, h3, h4 { margin: 0; line-height: 1.3; letter-spacing: -0.014em; }
+  h1, h2, h3, h4 { margin: 0; line-height: 1.3; letter-spacing: -0.014em; font-weight: 640; }
+  h1 { font-size: 1.6rem; letter-spacing: -0.022em; }
+  h2 { font-size: 1.12rem; }
+  h3 { font-size: 1rem; }
   p { margin: 0; }
 
   a {
@@ -77,11 +80,11 @@
 .fl-sr-only { @include mixins.sr-only; }
 .fl-truncate { @include mixins.truncate; }
 .fl-shrink-0 { flex-shrink: 0; }
-.fl-stack { display: flex; flex-direction: column; gap: 12px; }
+.fl-stack { display: flex; flex-direction: column; gap: 16px; }
 .fl-row { display: flex; align-items: center; gap: 8px; }
-.fl-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.fl-btn-row { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-.fl-page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.fl-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.fl-btn-row { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.fl-page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; }
 [hidden] { display: none !important; }
 
 // Rendered markdown blocks (AI chat, inline AI preview, version preview)

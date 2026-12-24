@@ -711,9 +711,11 @@ export function DocumentPage({
                 <span>Owner: <strong>{doc.ownerName}</strong></span>
                 <span>Updated {formatRelativeTime(doc.updatedAt)} by {doc.updatedByName}</span>
                 <span>{liveWordCount} words</span>
-                <Badge tone={mode === 'suggesting' ? 'warning' : mode === 'viewing' ? 'neutral' : 'accent'}>
-                  {mode === 'suggesting' ? 'Suggesting mode (Track Changes)' : mode === 'viewing' ? 'Read-only review' : 'Editing'}
-                </Badge>
+                {mode !== 'editing' && (
+                  <Badge tone={mode === 'suggesting' ? 'warning' : 'neutral'}>
+                    {mode === 'suggesting' ? 'Suggesting · changes are tracked' : 'Read-only'}
+                  </Badge>
+                )}
                 {wsStatus === 'disconnected' && <Badge tone="warning">Offline · reconnecting…</Badge>}
                 {wsStatus === 'connected' && peers.length > 0 && <Badge tone="success">{peers.length + 1} live</Badge>}
                 <button

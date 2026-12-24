@@ -4,9 +4,9 @@ import { SIGN_IN_PATH, SIGN_IN_PROBLEM_PARAM } from '#shared/session.ts'
 import { ApiError } from '../api.ts'
 import { withBase } from '../lib/base.ts'
 import { sameSitePath } from '../lib/safeHref.ts'
-import { resolveTheme, switchTheme, useTheme } from '../lib/theme.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Alert, Button, Field, FolioMark, IconButton } from '../ui/index.ts'
+import { Alert, Button, Field, FolioMark } from '../ui/index.ts'
+import { ThemeToggle } from '../workspace/ThemeToggle.tsx'
 
 export function LoginPage() {
   const { session, signInPassword } = useSession()
@@ -14,8 +14,6 @@ export function LoginPage() {
   const [params] = useSearchParams()
   const returnTo = sameSitePath(params.get('returnTo') ?? '') ?? '/'
   const problem = params.get(SIGN_IN_PROBLEM_PARAM)
-  const theme = useTheme()
-  const resolvedTheme = resolveTheme(theme)
 
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -43,11 +41,7 @@ export function LoginPage() {
   return (
     <main className="fl-auth-page" style={{ position: 'relative' }}>
       <div style={{ position: 'fixed', top: 14, right: 14 }}>
-        <IconButton
-          icon={resolvedTheme === 'dark' ? 'sun' : 'moon'}
-          label={resolvedTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-          onClick={e => switchTheme(resolvedTheme === 'dark' ? 'light' : 'dark', { x: e.clientX, y: e.clientY })}
-        />
+        <ThemeToggle size="md" />
       </div>
 
       <div className="fl-auth-page__card">

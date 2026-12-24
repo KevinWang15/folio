@@ -1361,20 +1361,12 @@ export function FolioEditor({
           <IconButton icon="code" label="Inline code" size="sm" aria-pressed={toolbar.code} onClick={() => editorRef.current?.commands.toggleMark('code')} />
           <IconButton icon="link" label={toolbar.link ? 'Remove link' : 'Insert link'} size="sm" aria-pressed={toolbar.link} onClick={openInsertLink} />
           <span className="fl-editor-toolbar__sep" />
-          <button type="button" className={`fl-editor-toolbar__btn ${toolbar.bulletList ? 'is-active' : ''}`} aria-pressed={toolbar.bulletList} onClick={() => editorRef.current?.commands.toggleBulletList()} title="Bullet list">• List</button>
-          <button type="button" className={`fl-editor-toolbar__btn ${toolbar.orderedList ? 'is-active' : ''}`} aria-pressed={toolbar.orderedList} onClick={() => editorRef.current?.commands.toggleOrderedList()} title="Numbered list">1. List</button>
-          <button type="button" className={`fl-editor-toolbar__btn ${toolbar.taskList ? 'is-active' : ''}`} aria-pressed={toolbar.taskList} onClick={() => editorRef.current?.commands.toggleTaskList()} title="Task checklist">☑ Task</button>
-          <button type="button" className={`fl-editor-toolbar__btn ${toolbar.blockquote ? 'is-active' : ''}`} aria-pressed={toolbar.blockquote} onClick={() => editorRef.current?.commands.toggleBlockquote()} title="Quote">“ Quote</button>
-          <button type="button" className={`fl-editor-toolbar__btn ${toolbar.codeBlock ? 'is-active' : ''}`} aria-pressed={toolbar.codeBlock} onClick={() => editorRef.current?.commands.setCodeBlock()} title="Code block">{'</>'}</button>
-          <button
-            type="button"
-            className={`fl-editor-toolbar__btn ${toolbar.table ? 'is-active' : ''}`}
-            aria-pressed={toolbar.table}
-            onClick={() => editorRef.current?.commands.insertTable({ rows: 3, columns: 3 })}
-            title="Insert table"
-          >
-            Table
-          </button>
+          <IconButton icon="list" label="Bullet list" size="sm" aria-pressed={toolbar.bulletList} onClick={() => editorRef.current?.commands.toggleBulletList()} />
+          <IconButton icon="listOrdered" label="Numbered list" size="sm" aria-pressed={toolbar.orderedList} onClick={() => editorRef.current?.commands.toggleOrderedList()} />
+          <IconButton icon="listTodo" label="Task checklist" size="sm" aria-pressed={toolbar.taskList} onClick={() => editorRef.current?.commands.toggleTaskList()} />
+          <IconButton icon="quote" label="Quote" size="sm" aria-pressed={toolbar.blockquote} onClick={() => editorRef.current?.commands.toggleBlockquote()} />
+          <IconButton icon="codeBlock" label="Code block" size="sm" aria-pressed={toolbar.codeBlock} onClick={() => editorRef.current?.commands.setCodeBlock()} />
+          <IconButton icon="table" label="Insert table" size="sm" aria-pressed={toolbar.table} onClick={() => editorRef.current?.commands.insertTable({ rows: 3, columns: 3 })} />
           {toolbar.table && (
             <>
               <button type="button" className="fl-editor-toolbar__btn" onClick={() => editorRef.current?.commands.addTableRow('after')}>+Row</button>
