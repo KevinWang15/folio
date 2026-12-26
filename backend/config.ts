@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { CALLBACK_PATH } from '#shared/session.ts'
+import { readSignupMailer, type SignupMailer } from './auth/mail.ts'
 import { normalizeRootPrefix, type S3StorageConfig } from './attachments/storage.ts'
 
 export interface AuthConfig {
@@ -41,6 +42,7 @@ export interface Config {
   databaseUrl: string
   meilisearch: { url: string; apiKey: string; index: string } | null
   auth: AuthConfig | null
+  signupMailer?: SignupMailer
   site: string
   allowedOrigins?: string[]
   attachmentsDir: string
@@ -273,6 +275,7 @@ export function readConfig(): Config {
     meilisearch,
     auth,
     site,
+    signupMailer: readSignupMailer(site),
     allowedOrigins: readAllowedOrigins(),
     attachmentsDir,
     attachmentsS3: readAttachmentsS3Config(),

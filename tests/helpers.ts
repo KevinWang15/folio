@@ -26,6 +26,7 @@ export async function createTestHarness(options: {
   meilisearch?: { url: string; apiKey: string; index: string } | null
   searchOverride?: FolioSearch
   aiGateway?: AiGatewayConfig
+  signupMailer?: Config['signupMailer']
   basePath?: string
   site?: string
 } = {}): Promise<TestHarness> {
@@ -50,6 +51,7 @@ export async function createTestHarness(options: {
     databaseUrl: testUrl.toString(),
     meilisearch: options.meilisearch ?? null,
     auth: null,
+    signupMailer: options.signupMailer,
     site: options.site ?? 'http://127.0.0.1:3000',
     attachmentsDir,
     ...(options.aiGateway && { aiGateway: options.aiGateway }),

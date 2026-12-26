@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App.tsx'
+import { withBase } from './lib/base.ts'
 import { hasActivePluginsFlag, isSafeModeUrl, setPluginHostMeta } from './plugins/registry.ts'
 import type { StockCssDecision } from './plugins/types.ts'
 
@@ -38,7 +39,8 @@ async function loadStockCss(decision: StockCssDecision): Promise<void> {
 
 async function start() {
   // Zero-plugin fast path: skip IndexedDB entirely when no active plugins exist and not in safe mode.
-  if (!isSafeModeUrl() && !hasActivePluginsFlag()) {
+  // Keep account verification links and new credentials outside plugin hooks.
+  if (location.pathname === withBase('/signup') || (!isSafeModeUrl() && !hasActivePluginsFlag())) {
     await loadStockCss({ app: true, fonts: true, markdown: true })
     setPluginHostMeta({ booted: true, safeMode: false })
   } else {

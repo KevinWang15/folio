@@ -34,7 +34,7 @@ export function actorFromRequest(
 }
 
 export const AUDIT_ACTIONS = {
-  auth: ['login', 'login_fail', 'logout', 'password_change', 'impersonate_start', 'impersonate_stop'],
+  auth: ['signup', 'login', 'login_fail', 'logout', 'password_change', 'impersonate_start', 'impersonate_stop'],
   token: ['create', 'update', 'regenerate', 'revoke'],
   user: ['create', 'update', 'delete', 'disable', 'enable', 'ownership_transfer', 'password_reset', 'password_remove', 'sessions_revoke', 'admin_grant', 'admin_revoke'],
   org: ['create', 'update', 'delete'],

@@ -523,8 +523,9 @@
 .fl-auth-page {
   min-height: 100dvh;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
-  padding: 24px;
+  padding: 56px 18px 32px;
   background:
     radial-gradient(720px circle at 18% 12%, color-mix(in srgb, var(--fl-accent) 9%, transparent), transparent 65%),
     radial-gradient(680px circle at 84% 88%, color-mix(in srgb, var(--fl-accent-2) 9%, transparent), transparent 65%),
@@ -532,14 +533,36 @@
 
   &__card {
     width: min(420px, 100%);
+    min-width: 0;
+    overflow-wrap: anywhere;
     background: var(--fl-bg-elevated);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-lg);
     box-shadow: var(--fl-shadow-lg);
-    padding: 36px 32px;
+    padding: clamp(20px, 5vw, 32px);
     display: flex;
     flex-direction: column;
     gap: 22px;
+  }
+
+  &__theme { position: absolute; top: 14px; right: 14px; }
+  &__brand { display: flex; gap: 10px; align-items: center; font-size: 1.1rem; font-weight: 700; }
+  &__form {
+    display: grid;
+    gap: 16px;
+    h1 { font-size: 1.4rem; letter-spacing: -0.025em; }
+    p { margin-top: 8px; line-height: 1.5; }
+    input { min-width: 0; }
+  }
+  &__password {
+    position: relative;
+    input { padding-right: 64px; }
+    button { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
+  }
+  &__footer {
+    text-align: center;
+    color: var(--fl-text-muted);
+    a { color: var(--fl-accent-text); font-weight: 600; }
   }
 }
 

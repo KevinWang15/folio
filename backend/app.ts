@@ -21,6 +21,7 @@ import { createAuthentication, type Authentication } from './auth/authentication
 import { createOidcSignIn } from './auth/oidc.ts'
 import { registerRouteAuthz, routeAccess, type RegisteredRouteRecord } from './auth/routeAuthz.ts'
 import { authRoutes } from './auth/routes.ts'
+import { signupRoutes } from './auth/signup.ts'
 import { createCollabHub, type CollabHub } from './collab/server.ts'
 import { createCommentRepository } from './comments/repository.ts'
 import { commentRoutes } from './comments/routes.ts'
@@ -455,12 +456,16 @@ export async function createApp(options: {
       db,
       accounts,
       signIn,
+      signupEnabled: Boolean(config.signupMailer),
       secure: secureCookies,
       authn,
       access,
       prefix,
       onUserSessionsRevoked: userId => collab.evictUser(userId, 'Signed out'),
     })
+    if (config.signupMailer) {
+      signupRoutes(scope, { db, accounts, authn, secure: secureCookies, site: config.site, send: config.signupMailer })
+    }
     tokenRoutes(scope, { db, tokens, authn, access })
     accessRoutes(scope, { service: accessService, authn })
     auditRoutes(scope, { db, authn, access })
@@ -488,7 +493,7 @@ export async function createApp(options: {
         },
       })
       const sendSpa = (url: string, reply: FastifyReply) => {
-        if (url === '/login' || url === '/plugins') {
+        if (url === '/login' || url === '/signup' || url === '/plugins') {
           reply.header('X-Robots-Tag', 'noindex, nofollow')
         }
         reply.header('Vary', 'Accept')

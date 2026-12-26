@@ -5,6 +5,19 @@ export const SIGN_IN_PATH = '/oauth/login'
 export const CALLBACK_PATH = '/oauth/callback'
 export const SESSION_PATH = '/api/session'
 export const PASSWORD_SESSION_PATH = '/api/session/password'
+export const SIGNUP_REQUEST_PATH = '/api/signup/request'
+export const SIGNUP_VERIFY_PATH = '/api/signup/verify'
+export const SIGNUP_COMPLETE_PATH = '/api/signup/complete'
+export const SIGNUP_USERNAME_PATTERN = '^[a-zA-Z0-9][a-zA-Z0-9_.\\x2d]{2,39}$'
+export const SIGNUP_RESEND_SECONDS = 60
+
+export interface CompleteSignupRequest {
+  token: string
+  username: string
+  name: string
+  password: string
+}
+
 export const CHANGE_PASSWORD_PATH = '/api/session/password/change'
 export const IMPERSONATION_PATH = '/api/session/impersonation'
 export const SIGN_IN_PROBLEM_PARAM = 'signInProblem'
@@ -12,7 +25,7 @@ export const SIGN_IN_PROBLEM_PARAM = 'signInProblem'
 export type SignInProblem = 'cancelled' | 'failed'
 
 export const PASSWORD_LOGIN_LIMITS = {
-  username: 120,
+  username: 200,
   passwordMin: 8,
   passwordMax: 256,
 } as const
@@ -36,6 +49,7 @@ export interface Session {
   user: (User & { id: string }) | null
   abilities: Abilities
   oidcEnabled: boolean
+  signupEnabled: boolean
   managesGroups?: boolean
   permissions?: TokenPermissions
   impersonator?: { id: string; name: string; username: string }

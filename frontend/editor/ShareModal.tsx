@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { notify } from '../lib/notify.ts'
+import { useSession } from '../session/SessionProvider.tsx'
 import { BINDINGS_PATH, PEOPLE_PATH, ROLES_PATH, type BindingView, type PersonLookupItem, type RoleView } from '#shared/access.ts'
 import { docSharesPath, type CreatedShareLinkResponse, type ShareLinkRole, type ShareLinkScope, type ShareLinkView } from '#shared/documents.ts'
 import { api, ApiError } from '../api.ts'
@@ -21,6 +22,8 @@ export function ShareModal({
   canShare: boolean
   canManageAccess: boolean
 }) {
+  const { canGlobal } = useSession()
+  const showPeople = canGlobal('role.read') && canGlobal('people.read')
   const [tab, setTab] = useState<'people' | 'links'>('people')
   const [bindings, setBindings] = useState<BindingView[]>([])
   const [docRoles, setDocRoles] = useState<RoleView[]>([])
@@ -42,7 +45,7 @@ export function ShareModal({
   const loadData = useCallback(async (signal?: AbortSignal) => {
     if (!open) return
     setModalError(null)
-    if (canManageAccess) {
+    if (showPeople && canManageAccess) {
       const [bRes, rRes] = await Promise.all([
         api<{ bindings: BindingView[] }>(`${BINDINGS_PATH}?kind=document&targetId=${encodeURIComponent(documentId)}`, { signal }).catch(() => ({ bindings: [] })),
         api<{ roles: RoleView[] }>(ROLES_PATH, { signal }).catch(() => ({ roles: [] })),
@@ -58,7 +61,7 @@ export function ShareModal({
       if (signal?.aborted) return
       setLinks(lRes.links)
     }
-  }, [open, canManageAccess, canShare, documentId])
+  }, [open, showPeople, canManageAccess, canShare, documentId])
 
   const handleClose = () => {
     setJustCreated(null)
@@ -147,7 +150,7 @@ export function ShareModal({
 
   return (
     <Modal open={open} onClose={handleClose} title={`Share "${documentTitle}"`} wide>
-      <Tabs<'people' | 'links'>
+      {showPeople && <Tabs<'people' | 'links'>
         value={tab}
         onChange={next => {
           setModalError(null)
@@ -158,11 +161,11 @@ export function ShareModal({
           { value: 'people', label: 'People & Groups (RBAC)' },
           { value: 'links', label: 'Share Links', count: links.length },
         ]}
-      />
+      />}
 
       {modalError && <Alert tone="danger">{modalError}</Alert>}
 
-      {tab === 'people' ? (
+      {showPeople && tab === 'people' ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {canManageAccess ? (
             <div className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

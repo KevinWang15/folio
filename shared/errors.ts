@@ -25,6 +25,8 @@ export const ERROR_CODES = {
   payloadTooLarge: 413,
   unsupportedMediaType: 415,
   tooManySignInAttempts: 429,
+  signupLinkInvalid: 400,
+  tooManySignupAttempts: 429,
   internal: 500,
   searchUnavailable: 503,
 } as const

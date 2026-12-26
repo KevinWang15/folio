@@ -47,6 +47,8 @@ function defaultMessageFor(code: ErrorCode, detail?: string): string {
     case 'payloadTooLarge': return 'Request payload exceeds the allowed size limit.'
     case 'unsupportedMediaType': return detail ?? 'Unsupported file or content type.'
     case 'tooManySignInAttempts': return 'Too many failed sign-in attempts. Please try again later.'
+    case 'signupLinkInvalid': return 'This sign-up link is invalid or has expired. Request a new link to continue.'
+    case 'tooManySignupAttempts': return 'Too many sign-up requests. Please try again later.'
     case 'internal': return 'Something went wrong.'
     case 'searchUnavailable': return 'Search service is currently unavailable.'
   }

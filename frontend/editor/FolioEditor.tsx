@@ -41,6 +41,7 @@ import 'markora/comments.css'
 import 'markora/suggestions.css'
 import 'markora/mentions.css'
 import { PEOPLE_PATH, type PersonLookupItem } from '#shared/access.ts'
+import { useSession } from '../session/SessionProvider.tsx'
 import {
   ATTACHMENT_FILE_MAX_BYTES,
   ATTACHMENT_IMAGE_ACCEPT,
@@ -369,7 +370,9 @@ export function FolioEditor({
     onHeadingsRef.current(list)
   }, [])
 
+  const canLookupPeople = useSession().canGlobal('people.read')
   const fetchMentions = useCallback(async (query: string): Promise<MentionItem[]> => {
+    if (!canLookupPeople) return []
     try {
       const res = await api<{ items: PersonLookupItem[] }>(`${PEOPLE_PATH}?q=${encodeURIComponent(query)}`)
       return res.items.map(item => ({
@@ -383,7 +386,7 @@ export function FolioEditor({
     } catch {
       return []
     }
-  }, [])
+  }, [canLookupPeople])
 
   const updateFloatingPosition = useCallback((editor: MarkdownEditor) => {
     const sel = editor.view.state.selection

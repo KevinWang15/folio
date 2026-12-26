@@ -11,6 +11,7 @@ import { DocumentPage } from './pages/DocumentPage.tsx'
 import { GroupsPage } from './pages/GroupsPage.tsx'
 import { HomePage } from './pages/HomePage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
+import { SignupPage } from './pages/SignupPage.tsx'
 import { OrgPage } from './pages/OrgPage.tsx'
 import { SettingsPage } from './pages/SettingsPage.tsx'
 import { SharedDocPage } from './pages/SharedDocPage.tsx'
@@ -89,6 +90,7 @@ function UpdateBanner() {
 function AppRoutes() {
   const baseRoutes: RouteDefinition[] = [
     { path: '/login', element: <LoginPage /> },
+    { path: '/signup', element: <SignupPage /> },
     { path: '/s/:token', element: <SharedDocPage /> },
     // Intentionally outside RequireAuth so a broken client plugin can always be rescued at /plugins
     { path: '/plugins', element: <Suspense fallback={<RouteFallback />}><PluginsPage /></Suspense> },

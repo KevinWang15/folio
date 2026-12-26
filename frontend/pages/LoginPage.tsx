@@ -39,8 +39,8 @@ export function LoginPage() {
   }
 
   return (
-    <main className="fl-auth-page" style={{ position: 'relative' }}>
-      <div style={{ position: 'fixed', top: 14, right: 14 }}>
+    <main className="fl-auth-page">
+      <div className="fl-auth-page__theme">
         <ThemeToggle size="md" />
       </div>
 
@@ -78,11 +78,11 @@ export function LoginPage() {
 
         <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {error && <Alert tone="danger">{error}</Alert>}
-          <Field label="Username">
+          <Field label="Username or verified email">
             <input
               className="fl-input"
               autoComplete="username"
-              placeholder="Username"
+              placeholder="Username or email"
               value={username}
               onChange={e => setUsername(e.target.value)}
               required
@@ -103,6 +103,12 @@ export function LoginPage() {
             Sign in with password
           </Button>
         </form>
+
+        {session?.signupEnabled && (
+          <p className="fl-auth-page__footer">
+            New to Folio? <a href={withBase('/signup')}>Create an account</a>
+          </p>
+        )}
 
         {import.meta.env.DEV && (
           <p className="fl-faint" style={{ fontSize: '0.76rem', textAlign: 'center' }}>

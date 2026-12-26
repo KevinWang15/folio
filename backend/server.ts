@@ -31,6 +31,7 @@ console.log(`Server listening at ${address}`)
 // Prune expired sessions & long-expired PATs on boot and once daily.
 async function runRetention() {
   try {
+    await db.query("DELETE FROM signup_requests WHERE COALESCE(expires_at, requested_at + interval '24 hours') <= now() AND requested_at < now() - interval '1 hour'")
     const [prunedSessions, prunedTokens] = await Promise.all([
       accounts.pruneSessions(),
       tokens.pruneExpired(),

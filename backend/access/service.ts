@@ -1134,6 +1134,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           await client.query(
             `UPDATE users
                 SET name = COALESCE($2, name),
+                    email_verified_at = CASE WHEN $3::boolean AND email IS DISTINCT FROM $4 THEN NULL ELSE email_verified_at END,
                     email = CASE WHEN $3::boolean THEN $4 ELSE email END,
                     org_node_id = COALESCE($5, org_node_id)
               WHERE id = $1`,

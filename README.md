@@ -69,6 +69,35 @@ For local authentication, leave OIDC unset. Inside the running container, use
 `node dist/server/admin.js grant <username>` to provision the first administrator.
 Use a unique password and keep the development seed out of production.
 
+## Public sign-up and email verification
+
+Self-service registration is off by default. To enable it, set
+`FOLIO_SIGNUP_ENABLED=true`, the public HTTPS origin in `SITE_URL`, a verified
+sender in `FOLIO_EMAIL_FROM`, and one mail provider. When OIDC is configured,
+the callback origin determines the public site. Set `BASE_PATH` separately.
+
+- For `FOLIO_EMAIL=engagelab`, provide `ENGAGE_LAB_USERNAME` and
+  `ENGAGE_LAB_API_KEY`. The server sends text and HTML over HTTPS.
+- For `FOLIO_EMAIL=smtp`, set `FOLIO_SMTP_HOST` and optionally
+  `FOLIO_SMTP_USERNAME` and `FOLIO_SMTP_PASSWORD` together. Use
+  `FOLIO_SMTP_SECURITY=starttls` on port 587 or `tls` on 465.
+  Override the port with `FOLIO_SMTP_PORT`. A local development inbox can
+  use `none` without credentials.
+
+Open `/signup` or select **Create an account** on the login page. A single-use
+link lets the recipient choose a username and password and sign in directly.
+The link expires after 24 hours. A new link supersedes the old one. The
+PostgreSQL queue survives restarts and retries transient delivery failures.
+Mail is limited to one request per minute and five per hour per address.
+Requests for registered addresses receive the same acknowledgement.
+
+Public accounts receive the `Personal` role and private **My Space**. They
+can create and share their own documents. They receive no directory,
+company Wiki, or organization permissions. Staff provisioning through the
+administrator and OIDC paths retains its existing grants. A public username
+cannot be claimed by OIDC. Users can sign in with their username or verified
+email. Editing the email clears its verification and disables email login.
+
 ## Optional: Cross-Language Semantic Search Embedder
 
 Start the optional local ONNX `bge-m3-int8` embedding service:

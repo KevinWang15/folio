@@ -145,6 +145,21 @@ export const SYSTEM_ROLES = {
     description: 'Full global administration: users, impersonation, roles, groups, global bindings, search reindex, templates, and workspace features',
     permissions: ofScope('global').map(cap => permission(cap)),
   },
+  Personal: {
+    description: 'Self-service features for a private account. Content permissions are granted on its own space.',
+    permissions: [
+      permission('personal-space.manage'),
+      permission('favorite.read'),
+      permission('favorite.write'),
+      permission('notification.read'),
+      permission('notification.write'),
+      permission('setting.read'),
+      permission('setting.write'),
+      permission('token.read'),
+      permission('token.write'),
+      permission('ai.use'),
+    ],
+  },
   Member: {
     description: 'Standard signed-in member: personal space, AI assistant, favorites, notifications, settings, PATs, templates, directory lookup, and managed groups',
     permissions: [

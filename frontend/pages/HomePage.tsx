@@ -56,15 +56,16 @@ export function HomePage() {
 
   const loadAbortRef = useRef<AbortController | null>(null)
   const signedInUserId = session?.user?.id ?? null
+  const canReadTemplates = canGlobal('template.read')
 
   useEffect(() => {
-    if (!signedInUserId) return
+    if (!signedInUserId || !canReadTemplates) return
     const abort = new AbortController()
     void api<{ templates: DocumentTemplateView[] }>(TEMPLATES_PATH, { signal: abort.signal })
       .then(res => { if (!abort.signal.aborted) setTemplates(res.templates) })
       .catch(() => undefined)
     return () => abort.abort()
-  }, [signedInUserId])
+  }, [signedInUserId, canReadTemplates])
 
   const loadList = useCallback(async () => {
     loadAbortRef.current?.abort()
@@ -278,7 +279,7 @@ export function HomePage() {
                   <EmptyState
                     icon={tab === 'trash' ? 'trash' : 'file'}
                     title={tab === 'trash' ? 'Trash is empty' : 'No documents here yet'}
-                    description={tab === 'recent' ? 'Create your first document or pick a template above.' : undefined}
+                    description={tab === 'recent' ? (templates.length ? 'Create your first document or pick a template above.' : 'Choose New Doc to start writing in your private space.') : undefined}
                     action={tab !== 'trash' ? <Button variant="primary" icon="plus" onClick={() => void handleQuickCreate()}>New Document</Button> : undefined}
                   />
                 ) : (

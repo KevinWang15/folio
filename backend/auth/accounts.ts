@@ -33,6 +33,8 @@ export interface CreateAccountOptions {
   givenName?: string | null
   password?: string
   orgNodeId?: string
+  /** Only supplied by the server after validating a one-use email challenge. */
+  signup?: { passwordHash: string }
 }
 
 /** 7-day sliding idle expiration capped at a 30-day hard absolute lifetime. */
@@ -127,6 +129,7 @@ export function createAccounts(db: Database): Accounts {
       await client.query(
         `UPDATE users
             SET name = COALESCE($2, name),
+                email_verified_at = CASE WHEN $3::boolean AND email IS DISTINCT FROM $4 THEN NULL ELSE email_verified_at END,
                 email = CASE WHEN $3::boolean THEN $4 ELSE email END,
                 given_name = CASE WHEN $5::boolean THEN $6 ELSE given_name END
           WHERE id = $1`,
@@ -193,8 +196,8 @@ export function createAccounts(db: Database): Accounts {
         }
 
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [tenantId, `username:${username.toLowerCase()}`])
-        const preProvisioned = await client.query<{ id: string; disabled_at: Date | null }>(
-          `SELECT u.id, u.disabled_at
+        const preProvisioned = await client.query<{ id: string; disabled_at: Date | null; self_registered: boolean }>(
+          `SELECT u.id, u.disabled_at, u.self_registered
              FROM users u
             WHERE lower(u.username) = lower($1)
               AND NOT EXISTS (SELECT 1 FROM user_identities ui WHERE ui.user_id = u.id AND ui.provider = 'oidc')
@@ -204,6 +207,10 @@ export function createAccounts(db: Database): Accounts {
         )
 
         if (preProvisioned.rows[0]) {
+          // Only staff accounts may be linked by a matching OIDC username.
+          if (preProvisioned.rows[0].self_registered) {
+            throw new ApiProblem('conflict', { detail: 'This username belongs to a separate personal account.' })
+          }
           if (preProvisioned.rows[0].disabled_at !== null) {
             throw new ApiProblem('forbidden', { detail: 'This account has been disabled.' })
           }
@@ -243,21 +250,21 @@ export function createAccounts(db: Database): Accounts {
       })
     },
 
-    async createAccount(client, { username, name, email, givenName, password, orgNodeId }) {
+    async createAccount(client, { username, name, email, givenName, password, orgNodeId, signup }) {
       const normalizedUsername = username.trim()
       const normalizedName = name.trim()
       if (!normalizedUsername || !normalizedName) {
         throw new ApiProblem('invalidInput', { detail: 'Name and username are required.' })
       }
-      const passwordHash = password ? await hashPassword(password) : null
+      const passwordHash = signup?.passwordHash ?? (password ? await hashPassword(password) : null)
       try {
         const { rows: [inserted] } = await client.query<{ id: string }>(
-          `INSERT INTO users (name, username, email, given_name, org_node_id)
-           VALUES ($1, $2, $3, $4, COALESCE($5::uuid, org_root()))
+          `INSERT INTO users (name, username, email, given_name, org_node_id, self_registered, email_verified_at)
+           VALUES ($1, $2, $3, $4, COALESCE($5::uuid, org_root()), $6, CASE WHEN $6 THEN now() END)
            RETURNING id`,
-          [normalizedName, normalizedUsername, email ?? null, givenName?.trim() || null, orgNodeId ?? null],
+          [normalizedName, normalizedUsername, email ?? null, givenName?.trim() || null, orgNodeId ?? null, Boolean(signup)],
         )
-        await provisionAccount(client, inserted.id, normalizedUsername)
+        await provisionAccount(client, inserted.id, normalizedUsername, signup ? 'personal' : 'staff')
         if (passwordHash) {
           await client.query(
             `INSERT INTO user_passwords (user_id, login_username, password_hash, updated_at)
@@ -338,9 +345,10 @@ export function createAccounts(db: Database): Accounts {
                 up.password_hash AS "passwordHash"
            FROM user_passwords up
            JOIN users u ON u.id = up.user_id
-          WHERE (lower(up.login_username) = lower($1) OR lower(u.username) = lower($1))
+          WHERE (lower(up.login_username) = lower($1) OR lower(u.username) = lower($1)
+                 OR (u.email_verified_at IS NOT NULL AND lower(u.email) = lower($1)))
             AND u.disabled_at IS NULL
-          ORDER BY (lower(up.login_username) = lower($1)) DESC
+          ORDER BY (lower(up.login_username) = lower($1)) DESC, (lower(u.username) = lower($1)) DESC
           LIMIT 1`,
         [candidate],
       )

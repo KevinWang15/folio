@@ -69,6 +69,7 @@ export function authRoutes(
     db,
     accounts,
     signIn,
+    signupEnabled,
     secure,
     passwordRateLimiter,
     authn,
@@ -79,6 +80,7 @@ export function authRoutes(
     db: Database
     accounts: Accounts
     signIn: OidcSignIn | null
+    signupEnabled: boolean
     secure: boolean
     passwordRateLimiter?: PasswordRateLimiter
     authn: Authentication
@@ -95,13 +97,14 @@ export function authRoutes(
   async function sessionOf(caller: Awaited<ReturnType<Authentication['caller']>>): Promise<Session> {
     const abilities = abilitiesOf((await access.reader(caller?.user.id ?? null)).principal)
     if (!caller) {
-      return { user: null, abilities, oidcEnabled: signIn !== null }
+      return { user: null, abilities, oidcEnabled: signIn !== null, signupEnabled }
     }
     const { id, name, username, email, givenName, avatar } = caller.user
     const base: Session = {
       user: { id, name, username, email: email ?? null, givenName, ...(avatar && { avatar }) },
       abilities,
       oidcEnabled: signIn !== null,
+      signupEnabled,
       managesGroups: await access.managesGroups(id),
     }
     if (caller.via === 'token') return { ...base, permissions: caller.permissions }
@@ -395,10 +398,6 @@ export function authRoutes(
       })
     }
     reply.clearCookie(SESSION_COOKIE, cookie)
-    return {
-      user: null,
-      abilities: abilitiesOf((await access.reader(null)).principal),
-      oidcEnabled: signIn !== null,
-    }
+    return sessionOf(undefined)
   })
 }
