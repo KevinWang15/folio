@@ -50,6 +50,25 @@ npm run dev
 | `mei` | `Password123!` | Product Editor & Engineering Commenter |
 | `sam` | `Password123!` | Standard Member |
 
+## Production image
+
+After the checks pass on `main`, CI publishes `ghcr.io/kevinwang15/folio` with
+the full Git commit SHA and updates `latest` for the current branch tip.
+Run CI manually on `main` to rebuild. For a local build, use
+`docker build --build-arg APP_COMMIT="$(git rev-parse HEAD)" -t folio .`.
+
+Run one replica behind HTTPS on port 3000. Set `DATABASE_URL` to a PostgreSQL 18
+database and `SITE_URL` to the public HTTPS origin. Set `TRUST_PROXY` only for
+trusted proxy addresses. Mount persistent storage writable by UID 1000 at
+`/data/attachments`. Set `MEILI_URL` and `MEILI_API_KEY` to enable Meilisearch.
+The server applies migrations on startup. Use `/health` for liveness and
+`/api/health/ready` for database readiness.
+
+For local authentication, leave OIDC unset. Inside the running container, use
+`node dist/server/admin.js password <username> <password>`, then
+`node dist/server/admin.js grant <username>` to provision the first administrator.
+Use a unique password and keep the development seed out of production.
+
 ## Optional: Cross-Language Semantic Search Embedder
 
 Start the optional local ONNX `bge-m3-int8` embedding service:
