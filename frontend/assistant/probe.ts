@@ -1,3 +1,5 @@
+import { needsResponses } from './openai.ts'
+
 export type KeyProblem =
   | { problem: 'unreachable' | 'timeout' | 'emptyList' | 'rejected' | 'noModel' | 'budget' | 'rateLimited' | 'unreadable'; detail?: string }
   | { problem: 'invalidEndpoint'; message: string; detail?: never }
@@ -69,12 +71,28 @@ export function formatKeyProblem(problem: KeyProblem, host: string): string {
   }
 }
 
-const probeBody = (model: string) => ({
-  model,
-  messages: [{ role: 'user', content: 'ping' }],
-  max_tokens: 16,
-  tools: [{ type: 'function', function: { name: 'ping', description: 'Connectivity check', parameters: { type: 'object', properties: {} } } }],
-})
+const ping = { name: 'ping', description: 'Connectivity check', parameters: { type: 'object', properties: {} } }
+
+function probeRequest(model: string) {
+  if (needsResponses(model)) {
+    return {
+      path: 'responses',
+      body: {
+        model, store: false, max_output_tokens: 32,
+        input: [{ role: 'user', content: [{ type: 'input_text', text: 'ping' }] }],
+        tools: [{ type: 'function', ...ping }],
+      },
+    }
+  }
+  return {
+    path: 'chat/completions',
+    body: {
+      model, max_tokens: 16,
+      messages: [{ role: 'user', content: 'ping' }],
+      tools: [{ type: 'function', function: ping }],
+    },
+  }
+}
 
 // Keep probes independent of the UI. Automatic fallbacks and background key loading
 // must not produce a separate notification for every attempt.
@@ -82,7 +100,7 @@ async function requestProvider(
   baseUrl: string,
   apiKey: string,
   signal: AbortSignal | undefined,
-  model?: string,
+  probe?: ReturnType<typeof probeRequest>,
 ): Promise<{ body: Record<string, unknown> } | KeyProblem> {
   const message = validateEndpointUrl(baseUrl)
   if (message) return { problem: 'invalidEndpoint', message }
@@ -90,16 +108,16 @@ async function requestProvider(
   const cleanBase = baseUrl.trim().replace(/\/+$/, '')
   const headers: Record<string, string> = {}
   if (apiKey.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`
-  if (model) headers['Content-Type'] = 'application/json'
+  if (probe) headers['Content-Type'] = 'application/json'
 
   let response: Response
   let body: unknown
   try {
     signal?.throwIfAborted()
-    response = await fetch(`${cleanBase}/${model ? 'chat/completions' : 'models'}`, {
-      method: model ? 'POST' : 'GET',
+    response = await fetch(`${cleanBase}/${probe?.path ?? 'models'}`, {
+      method: probe ? 'POST' : 'GET',
       headers,
-      body: model ? JSON.stringify(probeBody(model)) : undefined,
+      body: probe ? JSON.stringify(probe.body) : undefined,
       signal,
     })
     // Even an HTML or empty error response has a useful HTTP status.
@@ -127,9 +145,13 @@ async function requestProvider(
 }
 
 async function tryModel(baseUrl: string, apiKey: string, model: string, signal?: AbortSignal): Promise<KeyProblem | undefined> {
-  const result = await requestProvider(baseUrl, apiKey, signal, model)
+  const probe = probeRequest(model)
+  const result = await requestProvider(baseUrl, apiKey, signal, probe)
   if ('problem' in result) return result
-  if (!Array.isArray(result.body.choices)) return { problem: 'unreadable' }
+  const output = probe.path === 'responses' ? result.body.output : result.body.choices
+  if (result.body.status === 'failed' || !Array.isArray(output)) {
+    return { problem: 'unreadable', detail: gatewayErrorDetail(result.body, apiKey) }
+  }
   return undefined
 }
 

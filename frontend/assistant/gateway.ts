@@ -1,6 +1,6 @@
-import { createOpenAI } from '@ai-sdk/openai'
 import { defaultProviders, type McpServerConfig, type ProviderPreset, type ProviderValues } from '@kevinwang15/byok-ai'
 import type { AiGatewayPublicConfig } from '#shared/ai.ts'
+import { compatibleModel } from './openai.ts'
 import { endpointOf, validateEndpointUrl } from './probe.ts'
 
 export { endpointOf, findModel, formatKeyProblem, listedModels, type KeyProblem } from './probe.ts'
@@ -25,7 +25,7 @@ const compatibleProvider: AssistantProvider = {
   ],
   validate: values => validateEndpointUrl(values.baseURL),
   createModel: values =>
-    createOpenAI({ apiKey: values.apiKey || 'local', baseURL: values.baseURL }).chat(values.model ?? ''),
+    compatibleModel(values.baseURL, values.apiKey || 'local', values.model ?? ''),
   acceptsImages: true,
   destination: values => endpointOf(values.baseURL)?.host || 'the configured endpoint',
   model: values => values.model || 'Custom model',
@@ -59,7 +59,7 @@ function createGatewayProvider(gateway: AiGatewayPublicConfig): AssistantProvide
     ],
     validate: values => (!values.apiKey?.trim() ? 'Enter your gateway API key.' : undefined),
     createModel: values =>
-      createOpenAI({ apiKey: values.apiKey ?? '', baseURL: gateway.url }).chat(values.model ?? gateway.models[0] ?? ''),
+      compatibleModel(gateway.url, values.apiKey ?? '', values.model ?? gateway.models[0] ?? ''),
     acceptsImages: true,
     destination: () => host,
     model: values => values.model || gateway.models[0] || 'Workspace model',

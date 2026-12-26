@@ -8,7 +8,7 @@ import {
 } from '#shared/ai.ts'
 import { api } from '../api.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { findModel, type KeyProblem } from './probe.ts'
+import type { KeyProblem } from './probe.ts'
 
 export type KeyState =
   | { status: 'idle' }
@@ -89,11 +89,21 @@ function createKeyController(username: string): KeyController {
       syncToByok(key)
       return { status: 'ready', key }
     }
-    const found = await findModel({
-      baseUrl: key.baseUrl,
-      apiKey: key.apiKey,
-      signal: AbortSignal.timeout(FIND_MODEL_MS),
-    })
+    // Keep the model SDK out of the main app bundle. Only legacy keys without
+    // a model need discovery during account loading.
+    let found: { model: string } | KeyProblem
+    try {
+      const { findModel } = await import('./probe.ts')
+      if (runId !== generation) return state
+      found = await findModel({
+        baseUrl: key.baseUrl,
+        apiKey: key.apiKey,
+        signal: AbortSignal.timeout(FIND_MODEL_MS),
+      })
+    } catch (error) {
+      if (runId !== generation) return state
+      return { status: 'failed', failure: { stage: 'load', error: error instanceof Error ? error : new Error(String(error)) } }
+    }
     if (runId !== generation) return state
     if ('problem' in found) {
       syncToByok(null)

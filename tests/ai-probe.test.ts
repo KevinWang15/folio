@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { compatibleModel } from '../frontend/assistant/openai.ts'
 import { findModel, formatKeyProblem, listedModels, validateEndpointUrl } from '../frontend/assistant/probe.ts'
 
 const baseUrl = 'https://example.invalid/v1'
@@ -83,4 +84,44 @@ test('connection falls back once per model and retains the original error if lis
   assert.deepEqual(await findModel(options), { model: 'second' })
   assert.deepEqual(request.mock.calls.map(call => call.arguments[1]?.method), ['POST', 'GET', 'POST'])
   assert.deepEqual(await findModel(options), { problem: 'status', status: 400, detail: 'Unavailable model' })
+})
+
+test('probe and SDK agree on the endpoint when streaming with function tools', async t => {
+  const requests: { url: string; body: Record<string, unknown> }[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>
+    requests.push({ url, body })
+    if (body.stream) return new Response('data: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
+    return Response.json(url.endsWith('/responses') ? { output: [], status: 'completed' } : { choices: [{}] })
+  })
+
+  for (const [model, path] of [
+    ['gpt-6.3-astra', 'responses'],
+    ['gpt-4o-mini', 'chat/completions'],
+    ['custom/local', 'chat/completions'],
+  ] as const) {
+    requests.length = 0
+    assert.deepEqual(await findModel({ baseUrl, apiKey, preferredModels: [model] }), { model })
+    const client = compatibleModel(baseUrl, apiKey, model)
+    const { stream } = await client.doStream({
+      prompt: [{ role: 'user', content: [{ type: 'text', text: 'Test' }] }],
+      tools: [{ type: 'function', name: 'lookup', inputSchema: { type: 'object', properties: {} } }],
+    })
+    await stream.cancel()
+    assert.equal(requests.length, 2)
+    for (const [index, request] of requests.entries()) {
+      assert.equal(request.url, `${baseUrl}/${path}`)
+      assert.equal(request.body.model, model)
+      assert.equal(Boolean(request.body.stream), index > 0)
+      assert.ok(Array.isArray(request.body.tools) && request.body.tools.length === 1)
+      if (path === 'responses') {
+        assert.equal(request.body.store, false)
+        assert.ok(Array.isArray(request.body.input))
+        assert.equal(request.body.tools[0].name, index ? 'lookup' : 'ping')
+      } else {
+        assert.ok(Array.isArray(request.body.messages))
+        assert.equal(request.body.tools[0].function.name, index ? 'lookup' : 'ping')
+      }
+    }
+  }
 })
