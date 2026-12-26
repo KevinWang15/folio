@@ -182,7 +182,7 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
               icon="trash"
               disabled={busy}
               busy={removing}
-              onClick={() => void handleRemove()}
+              onClick={() => handleRemove()}
               style={{ marginRight: 'auto' }}
             >
               Remove
@@ -195,7 +195,7 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
               icon="check"
               disabled={busy || !croppedAreaPixels}
               busy={saving}
-              onClick={() => void handleSave()}
+              onClick={() => handleSave()}
             >
               Save Avatar
             </Button>

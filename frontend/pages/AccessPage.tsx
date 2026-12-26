@@ -544,7 +544,7 @@ export function AccessPage() {
                   </Badge>{' '}
                   {searchStatus.semanticEnabled && <Badge tone="accent">Semantic</Badge>}
                 </div>
-                <Button size="sm" icon="refresh" busy={reindexing} onClick={() => void handleReindex()}>
+                <Button size="sm" icon="refresh" busy={reindexing} onClick={() => handleReindex()}>
                   Reindex
                 </Button>
               </div>
@@ -634,12 +634,12 @@ export function AccessPage() {
                               </Button>
                             )}
                             {canImpersonate && !user.disabledAt && user.id !== session?.user?.id && (
-                              <Button size="sm" icon="eye" onClick={() => void handleImpersonate(user)}>
+                              <Button size="sm" icon="eye" actionKey="impersonate" onClick={() => handleImpersonate(user)}>
                                 Impersonate
                               </Button>
                             )}
                             {canWriteUsers && user.id !== session?.user?.id && (
-                              <Button size="sm" variant="ghost" onClick={() => void handleToggleAdmin(user)}>
+                              <Button size="sm" variant="ghost" actionKey={`user:${user.id}`} onClick={() => handleToggleAdmin(user)}>
                                 {user.isFullAdmin ? 'Demote' : 'Make Admin'}
                               </Button>
                             )}
@@ -851,7 +851,7 @@ export function AccessPage() {
                 <DocumentPicker value={expTargetId} onChange={setExpTargetId} label="Target Document" />
               )}
               <div>
-                <Button variant="primary" icon="shield" busy={explaining} onClick={() => void runExplain()}>
+                <Button variant="primary" icon="shield" busy={explaining} onClick={() => runExplain()}>
                   Explain Decision
                 </Button>
               </div>
@@ -893,7 +893,7 @@ export function AccessPage() {
         footer={
           <>
             <Button onClick={() => setUserModal(false)}>Cancel</Button>
-            <Button variant="primary" disabled={!newUserName.trim() || !newUsername.trim()} onClick={() => void handleCreateUser()}>
+            <Button variant="primary" disabled={!newUserName.trim() || !newUsername.trim()} actionKey="new-user" onClick={handleCreateUser}>
               Create User
             </Button>
           </>
@@ -931,7 +931,7 @@ export function AccessPage() {
         footer={
           <>
             <Button onClick={() => setEditingUser(null)}>Cancel</Button>
-            <Button variant="primary" disabled={!editUserName.trim()} onClick={() => void handleSaveUserEdit()}>
+            <Button variant="primary" disabled={!editUserName.trim()} actionKey={`user:${editingUser?.id}`} onClick={handleSaveUserEdit}>
               Save Changes
             </Button>
           </>
@@ -981,6 +981,7 @@ export function AccessPage() {
                   <Button
                     size="sm"
                     disabled={!transferTargetId}
+                    actionKey={`user:${editingUser?.id}`}
                     onClick={async () => {
                       const target = users.find(u => u.id === transferTargetId)
                       const ok = await confirm({
@@ -1014,6 +1015,7 @@ export function AccessPage() {
                 <Button
                   size="sm"
                   variant="danger"
+                  actionKey={`user:${editingUser?.id}`}
                   onClick={async () => {
                     const ok = await confirm({
                       title: 'Remove local password',
@@ -1037,6 +1039,7 @@ export function AccessPage() {
               )}
               <Button
                 size="sm"
+                actionKey={`user:${editingUser?.id}`}
                 onClick={async () => {
                   const ok = await confirm({
                     title: 'Revoke all sessions',
@@ -1060,6 +1063,7 @@ export function AccessPage() {
                 <Button
                   size="sm"
                   variant={editingUser.disabledAt ? 'primary' : 'danger'}
+                  actionKey={`user:${editingUser?.id}`}
                   onClick={async () => {
                     const nextDisabled = !editingUser.disabledAt
                     const ok = await confirm({
@@ -1091,6 +1095,7 @@ export function AccessPage() {
                 <Button
                   size="sm"
                   variant="danger"
+                  actionKey={`user:${editingUser?.id}`}
                   onClick={async () => {
                     const ok = await confirm({
                       title: 'Delete user account',
@@ -1126,7 +1131,7 @@ export function AccessPage() {
         footer={
           <>
             <Button onClick={() => setRoleModal(false)}>Cancel</Button>
-            <Button variant="primary" onClick={() => void handleSaveRole()}>
+            <Button variant="primary" actionKey={`save-role:${editingRoleId}`} onClick={handleSaveRole}>
               {editingRoleId ? 'Save Role' : 'Create Role'}
             </Button>
           </>
@@ -1216,7 +1221,7 @@ export function AccessPage() {
         footer={
           <>
             <Button onClick={() => setBindingModal(false)}>Cancel</Button>
-            <Button variant="primary" disabled={subType !== 'anyone' && !subId} onClick={() => void handleCreateBinding()}>
+            <Button variant="primary" disabled={subType !== 'anyone' && !subId} actionKey="new-binding" onClick={handleCreateBinding}>
               Create Binding
             </Button>
           </>

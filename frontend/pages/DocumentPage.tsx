@@ -19,8 +19,10 @@ import { useHookValue } from '../plugins/registry.ts'
 import type { RenderItem } from '../plugins/types.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
-import { AvatarGroup, Badge, Button, confirm, FloatingMenu, Icon, IconButton, Modal, Segmented, SyncBadge, type MenuEntry } from '../ui/index.ts'
+import { AvatarGroup, Badge, Button, confirm, FloatingMenu, Icon, IconButton, LoadingStatus, Modal, Segmented, SyncBadge, type MenuEntry } from '../ui/index.ts'
+import { usePendingAction } from '../ui/usePendingAction.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
+import { documentMenuKey, favoriteKey } from '../workspace/documentActions.ts'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 import { classifyAttachmentFile } from '../editor/attachmentExtension.ts'
 import { FolioEditor, OutlineList, type CollabWsStatus, type EditorMode, type FolioEditorHandle, type OutlineHeading } from '../editor/FolioEditor.tsx'
@@ -63,7 +65,7 @@ export function DocumentPage({
   const targetCommentId = searchParams.get('comment')
   const navigate = useNavigate()
   const { session } = useSession()
-  const { loadTree, setActiveDoc } = useWorkspace()
+  const { refreshTree, setActiveDoc } = useWorkspace()
 
   const editorRef = useRef<FolioEditorHandle>(null)
   const [doc, setDoc] = useState<DocumentDetail | null>(null)
@@ -121,16 +123,14 @@ export function DocumentPage({
   }, [])
 
   const toggleWideCanvas = useCallback(() => {
-    setWideCanvas(prev => {
-      const next = !prev
-      const width = next ? 'wide' : 'normal'
-      try { localStorage.setItem('folio.editorWidth', width) } catch { /* ignore */ }
-      if (session?.user) {
-        void api('/api/settings', { method: 'PATCH', body: { editorWidth: width } }).catch(() => undefined)
-      }
-      return next
-    })
-  }, [session?.user])
+    const next = !wideCanvas
+    setWideCanvas(next)
+    const width = next ? 'wide' : 'normal'
+    try { localStorage.setItem('folio.editorWidth', width) } catch { /* ignore */ }
+    if (session?.user) {
+      return api<void>('/api/settings', { method: 'PATCH', body: { editorWidth: width } }).catch(() => undefined)
+    }
+  }, [session?.user, wideCanvas])
 
   // Auto-grow document title textarea in browsers without CSS `field-sizing: content` (Firefox).
   useEffect(() => {
@@ -323,7 +323,7 @@ export function DocumentPage({
         void api<DocumentDetail>(docPath(targetDocId), { method: 'PATCH', headers, body: { title: trimmed } })
           .then(updated => {
             setDoc(prev => (prev && prev.id === targetDocId ? updated : prev))
-            void loadTree(targetSpaceId)
+            void refreshTree(targetSpaceId).catch(() => undefined)
           })
           .catch(() => undefined)
       },
@@ -334,7 +334,7 @@ export function DocumentPage({
       },
     })
     return () => setActiveDoc(null)
-  }, [doc, title, shareToken, sharePassword, loadTree, setActiveDoc])
+  }, [doc, title, shareToken, sharePassword, refreshTree, setActiveDoc])
 
   const docContextKey = pageKey('doc', docId)
   const outlineContextKey = pageKey('doc-outline', docId)
@@ -408,7 +408,7 @@ export function DocumentPage({
         setDoc(prev => (prev && prev.id === targetDocId ? updated : prev))
         setSyncState('saved')
       }
-      void loadTree(targetSpaceId)
+      void refreshTree(targetSpaceId).catch(() => undefined)
     } catch {
       if (activeDocIdRef.current === targetDocId) setSyncState('error')
     }
@@ -470,6 +470,8 @@ export function DocumentPage({
     return () => abort.abort()
   }, [reloadAttachments])
 
+  const coverKey = `cover:${docId}`
+  const coverAction = usePendingAction(coverKey)
   const updateCover = useCallback(async (coverUrl: string | null) => {
     if (!doc || !doc.capabilities.canWrite) return
     const qs = new URLSearchParams()
@@ -482,7 +484,7 @@ export function DocumentPage({
         body: { coverUrl },
         headers,
       })
-      setDoc(prev => (prev ? { ...prev, coverUrl } : prev))
+      setDoc(prev => (prev?.id === doc.id ? { ...prev, coverUrl } : prev))
       setCoverOpen(false)
       notify.success(coverUrl ? 'Cover image updated' : 'Cover image removed')
       void reloadAttachments()
@@ -503,17 +505,18 @@ export function DocumentPage({
           ? [{ kind: 'item' as const, id: 'cover', label: doc.coverUrl ? 'Change cover image' : 'Add cover image', icon: 'image' as const, onSelect: () => setCoverOpen(true) }]
           : []),
         { kind: 'item', id: 'history', label: 'Version history', icon: 'history', onSelect: () => setHistoryOpen(true) },
-        { kind: 'item', id: 'wide', label: wideCanvas ? 'Standard page width' : 'Wide page width', icon: 'sidebar', onSelect: toggleWideCanvas },
+        { kind: 'item', id: 'wide', actionKey: 'editor-width', label: wideCanvas ? 'Standard page width' : 'Wide page width', icon: 'sidebar', onSelect: toggleWideCanvas },
         { kind: 'item', id: 'source', label: sourceMode ? 'Switch to Visual editor' : 'Switch to Markdown source', icon: 'code', onSelect: () => setSourceMode(s => !s) },
         { kind: 'sep', id: 's1' },
-        { kind: 'item', id: 'export-md', label: 'Export Markdown (.md)', icon: 'download', onSelect: () => void exportDocument('md') },
-        { kind: 'item', id: 'export-html', label: 'Export HTML (.html)', icon: 'download', onSelect: () => void exportDocument('html') },
+        { kind: 'item', id: 'export-md', actionKey: documentMenuKey(doc.id), label: 'Export Markdown (.md)', icon: 'download', onSelect: () => exportDocument('md') },
+        { kind: 'item', id: 'export-html', actionKey: documentMenuKey(doc.id), label: 'Export HTML (.html)', icon: 'download', onSelect: () => exportDocument('html') },
         ...(doc.capabilities.canDelete
           ? [
               { kind: 'sep' as const, id: 's2' },
               {
                 kind: 'item' as const,
                 id: 'trash',
+                actionKey: documentMenuKey(doc.id),
                 label: 'Move to Trash',
                 icon: 'trash' as const,
                 danger: true,
@@ -526,7 +529,7 @@ export function DocumentPage({
                   })
                   if (!ok) return
                   await api(docPath(doc.id), { method: 'DELETE' })
-                  await loadTree(doc.spaceId)
+                  await refreshTree(doc.spaceId)
                   notify.success('Moved to Trash')
                   navigate('/')
                 },
@@ -555,7 +558,8 @@ export function DocumentPage({
           label={doc.isFavorite ? 'Unstar' : 'Star document'}
           size="sm"
           className="fl-hide-mobile"
-          onClick={() => void toggleFavorite()}
+          actionKey={favoriteKey(doc.id)}
+          onClick={toggleFavorite}
           style={doc.isFavorite ? { color: 'var(--fl-warning)' } : undefined}
         />
       )}
@@ -637,6 +641,8 @@ export function DocumentPage({
       <IconButton icon="history" label="Version history" size="sm" className="fl-hide-mobile" onClick={() => setHistoryOpen(true)} />
       <IconButton
         icon="more"
+        showSharedBusy
+        actionKey={documentMenuKey(doc.id)}
         label="More options"
         size="sm"
         aria-haspopup="menu"
@@ -654,7 +660,7 @@ export function DocumentPage({
     <AppFrame activeDocId={docId} topbarLeft={topbarLeft} topbarRight={topbarRight}>
       {loading ? (
         <div style={{ display: 'grid', placeItems: 'center', flex: 1 }}>
-          <span className="fl-spinner fl-spinner--lg" />
+          <LoadingStatus>Loading document…</LoadingStatus>
         </div>
       ) : error || !doc ? (
         <div className="fl-page">
@@ -683,7 +689,7 @@ export function DocumentPage({
                   {doc.capabilities.canWrite && (
                     <div className="fl-doc-cover__actions">
                       <Button size="sm" icon="image" onClick={() => setCoverOpen(true)}>Change cover</Button>
-                      <Button size="sm" variant="danger" icon="trash" onClick={() => void updateCover(null)}>Remove</Button>
+                      <Button size="sm" variant="danger" icon="trash" actionKey={coverKey} onClick={() => updateCover(null)}>Remove</Button>
                     </div>
                   )}
                 </div>
@@ -886,7 +892,7 @@ export function DocumentPage({
                                       setDoc(prev => (prev ? { ...prev, coverUrl: null } : prev))
                                     }
                                     notify.success(`Deleted ${item.filename}`)
-                                    void reloadAttachments()
+                                    await reloadAttachments()
                                   } catch (err) {
                                     notify.error(err instanceof ApiError ? err.message : 'Could not delete attachment.')
                                   }
@@ -991,7 +997,7 @@ export function DocumentPage({
                   <Button
                     variant="danger"
                     icon="trash"
-                    onClick={() => void updateCover(null)}
+                    actionKey={coverKey} onClick={() => updateCover(null)}
                     style={{ marginRight: 'auto' }}
                   >
                     Remove Cover
@@ -1008,7 +1014,8 @@ export function DocumentPage({
               kind="image"
               accept={ATTACHMENT_IMAGE_ACCEPT}
               prompt="Drop a cover image or click to browse"
-              onUploaded={uploaded => void updateCover(uploaded.url)}
+              disabled={coverAction.busy}
+              onUploaded={uploaded => coverAction.run(() => updateCover(uploaded.url))}
             />
           </Modal>
         </>

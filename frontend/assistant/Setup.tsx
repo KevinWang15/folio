@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useAskAI, type ProviderValues } from '@kevinwang15/byok-ai'
 import { useSession } from '../session/SessionProvider.tsx'
 import { Button, Icon, IconButton } from '../ui/index.ts'
+import { usePendingAction } from '../ui/usePendingAction.ts'
 import { useAssistant } from './config.ts'
 import { endpointOf, findModel, formatKeyProblem, listedModels, type AssistantProvider } from './gateway.ts'
 import { useAiKeyStore } from './keyStore.ts'
@@ -27,7 +28,7 @@ export function Setup() {
     return { ...(providers.length === 1 ? providers[0]?.defaultValues : undefined) }
   })
   const [revealed, setRevealed] = useState<Record<string, boolean>>({})
-  const [checking, setChecking] = useState(false)
+  const { busy: checking, run: submit } = usePendingAction()
   const [discovering, setDiscovering] = useState(false)
   const [discoveredModels, setDiscoveredModels] = useState<string[]>([])
   const [error, setError] = useState<{ message: string; detail?: string } | null>(null)
@@ -84,20 +85,15 @@ export function Setup() {
       probeAbort.current?.abort()
       const abort = new AbortController()
       probeAbort.current = abort
-      setChecking(true)
-      try {
-        const preferred = resolvedModel ? [resolvedModel] : []
-        const probed = await findModel({ baseUrl, apiKey, preferredModels: preferred, signal: abort.signal })
-        if (abort.signal.aborted) return
-        if ('problem' in probed) {
-          const host = endpointOf(baseUrl)?.host ?? baseUrl
-          setError({ message: formatKeyProblem(probed, host), detail: probed.detail })
-          return
-        }
-        resolvedModel = probed.model
-      } finally {
-        setChecking(false)
+      const preferred = resolvedModel ? [resolvedModel] : []
+      const probed = await findModel({ baseUrl, apiKey, preferredModels: preferred, signal: abort.signal })
+      if (abort.signal.aborted) return
+      if ('problem' in probed) {
+        const host = endpointOf(baseUrl)?.host ?? baseUrl
+        setError({ message: formatKeyProblem(probed, host), detail: probed.detail })
+        return
       }
+      resolvedModel = probed.model
     } else if (!resolvedModel) {
       setError({ message: 'Enter a model ID.' })
       return
@@ -158,7 +154,7 @@ export function Setup() {
         <form
           onSubmit={event => {
             event.preventDefault()
-            void handleSubmit(false)
+            if (!busy) submit(() => handleSubmit(false))
           }}
         >
           <p className="fl-muted fl-small">{selected.description}</p>
@@ -193,7 +189,7 @@ export function Setup() {
                         size="sm"
                         variant="ghost"
                         busy={discovering}
-                        onClick={() => void discover()}
+                        onClick={() => discover()}
                         title="Query /models on this endpoint"
                       >
                         List
@@ -242,10 +238,10 @@ export function Setup() {
               </Button>
             )}
             <Button type="submit" variant="primary" busy={checking} disabled={busy}>
-              {checking ? 'Testing connection…' : connection ? 'Verify & Save' : 'Verify & Connect'}
+              {checking ? 'Connecting…' : connection ? 'Verify & Save' : 'Verify & Connect'}
             </Button>
             {error && (values.model ?? '').trim() && (
-              <Button size="sm" disabled={busy || checking} onClick={() => void handleSubmit(true)}>
+              <Button size="sm" disabled={busy || checking} onClick={() => submit(() => handleSubmit(true))}>
                 Save without probing
               </Button>
             )}
@@ -277,7 +273,7 @@ export function Setup() {
           <p>
             <strong>Connected to {connection.provider.name}.</strong> Disconnecting removes the saved key while keeping your conversation history.
           </p>
-          <Button disabled={busy || checking} onClick={() => void handleDisconnect()}>Disconnect</Button>
+          <Button disabled={busy || checking} onClick={() => handleDisconnect()}>Disconnect</Button>
         </div>
       )}
     </section>

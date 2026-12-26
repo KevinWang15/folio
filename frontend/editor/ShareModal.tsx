@@ -186,7 +186,7 @@ export function ShareModal({
                     {docRoles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
                   </select>
                 </Field>
-                <Button variant="primary" disabled={!selectedPerson || !selectedRoleId} busy={busy} onClick={() => void grantBinding()}>
+                <Button variant="primary" disabled={!selectedPerson || !selectedRoleId} busy={busy} onClick={() => grantBinding()}>
                   Grant
                 </Button>
               </div>
@@ -314,7 +314,7 @@ export function ShareModal({
                   <input type="checkbox" checked={allowExport} onChange={e => setAllowExport(e.target.checked)} />
                   Allow Markdown / HTML export
                 </label>
-                <Button variant="primary" icon="link" busy={busy} onClick={() => void createLink()}>
+                <Button variant="primary" icon="link" busy={busy} onClick={() => createLink()}>
                   Create link
                 </Button>
               </div>

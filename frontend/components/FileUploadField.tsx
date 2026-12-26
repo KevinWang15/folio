@@ -35,7 +35,7 @@ interface FileUploadFieldProps {
   /** Compact variant for narrow side rails. */
   compact?: boolean
   disabled?: boolean
-  onUploaded: (uploaded: UploadedAttachment) => void
+  onUploaded: (uploaded: UploadedAttachment) => void | Promise<void>
   onUploadingChange?: (uploading: boolean) => void
 }
 
@@ -87,7 +87,7 @@ export function FileUploadField({
   }, [])
 
   const startUpload = (file: File | undefined) => {
-    if (!file || transfer !== null || disabled) return
+    if (!file || abortRef.current || transfer !== null || disabled) return
     if (file.size === 0) {
       setError('Selected file is empty.')
       return
@@ -128,7 +128,7 @@ export function FileUploadField({
       .then(uploaded => {
         if (abortRef.current !== controller) return
         primeAttachmentMeta(uploaded, documentId ?? null)
-        onUploadedRef.current(uploaded)
+        return onUploadedRef.current(uploaded)
       })
       .catch((err: unknown) => {
         if (abortRef.current !== controller || isAbortError(err)) return

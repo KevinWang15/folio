@@ -16,7 +16,9 @@ import { useAskHost } from '../assistant/askHost.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Alert, Badge, Button, confirm, EmptyState, Field, Icon, IconButton, Modal, Tabs } from '../ui/index.ts'
+import { ActionButton, Alert, Badge, LoadingStatus, Button, confirm, EmptyState, Field, Icon, IconButton, Modal, Tabs } from '../ui/index.ts'
+import { usePendingAction } from '../ui/usePendingAction.ts'
+import { favoriteKey, newPageKey } from '../workspace/documentActions.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 
@@ -25,7 +27,7 @@ const VALID_TABS = new Set<HomeTab>(['recent', 'favorites', 'shared', 'trash'])
 
 export function HomePage() {
   const { session, canAnyOrg, canGlobal } = useSession()
-  const { spaces, createDoc, refreshSpaces, loadTree, setSearchOpen } = useWorkspace()
+  const { spaces, createDoc, refreshSpaces, refreshTree, setSearchOpen } = useWorkspace()
   const askHost = useAskHost()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -78,25 +80,30 @@ export function HomePage() {
     loadAbortRef.current = abort
     setLoading(true)
     setLoadError(null)
+    const timeout = AbortSignal.timeout(15_000)
     try {
-      const docsRes = await api<{ documents: DocumentSummary[] }>(`${DOCS_PATH}?view=${tab}`, { signal: abort.signal })
+      const docsRes = await api<{ documents: DocumentSummary[] }>(`${DOCS_PATH}?view=${tab}`, { signal: AbortSignal.any([abort.signal, timeout]) })
       if (abort.signal.aborted) return
       setDocs(docsRes.documents)
     } catch (err) {
       if (!abort.signal.aborted) {
         setDocs([])
-        setLoadError(err instanceof ApiError ? err.message : 'Failed to load documents.')
+        setLoadError(timeout.aborted ? 'Loading documents timed out.' : err instanceof ApiError ? err.message : 'Failed to load documents.')
       }
     } finally {
       if (!abort.signal.aborted) setLoading(false)
     }
   }, [signedInUserId, tab])
 
+  // Mutations can finish after a tab change. Refresh only the currently mounted list.
+  const currentList = useRef<(() => Promise<void>) | null>(null)
   useEffect(() => {
+    currentList.current = loadList
     let active = true
     void Promise.resolve().then(() => { if (active) void loadList() })
     return () => {
       active = false
+      currentList.current = null
       loadAbortRef.current?.abort()
     }
   }, [loadList])
@@ -121,6 +128,9 @@ export function HomePage() {
   )
 
   const defaultSpaceId = spaces.find(s => s.kind === 'personal')?.id ?? spaces.find(s => s.canCreateDoc)?.id
+
+  const createKey = defaultSpaceId ? newPageKey(defaultSpaceId) : undefined
+  const importing = usePendingAction(`import:${defaultSpaceId}`)
 
   const handleQuickCreate = async (templateId?: string) => {
     if (!defaultSpaceId) {
@@ -181,11 +191,11 @@ export function HomePage() {
       topbarRight={
         session?.user ? (
           <>
-            <Button size="sm" icon="upload" className="fl-hide-mobile" onClick={() => importInputRef.current?.click()}>Import .md</Button>
+            <Button size="sm" icon="upload" className="fl-hide-mobile" disabled={!defaultSpaceId} busy={importing.busy} onClick={() => importInputRef.current?.click()}>Import .md</Button>
             {canAnyOrg('space.create') && (
-              <Button size="sm" icon="book" className="fl-hide-mobile" onClick={() => void openCreateSpace()}>New Space</Button>
+              <Button size="sm" icon="book" className="fl-hide-mobile" onClick={() => openCreateSpace()}>New Space</Button>
             )}
-            <Button size="sm" variant="primary" icon="plus" onClick={() => void handleQuickCreate()}>New Doc</Button>
+            <Button size="sm" variant="primary" icon="plus" disabled={!defaultSpaceId} actionKey={createKey} onClick={() => handleQuickCreate()}>New Doc</Button>
           </>
         ) : null
       }
@@ -198,7 +208,7 @@ export function HomePage() {
         onChange={e => {
           const f = e.target.files?.[0]
           e.target.value = ''
-          if (f) void handleImportMarkdown(f)
+          if (f) importing.run(() => handleImportMarkdown(f))
         }}
       />
 
@@ -239,11 +249,13 @@ export function HomePage() {
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 12 }}>
                     {templates.slice(0, 4).map(tpl => (
-                      <button
+                      <ActionButton
+                        disabled={!defaultSpaceId}
+                        actionKey={`template:${defaultSpaceId}:${tpl.id}`}
                         key={tpl.id}
                         type="button"
                         className="fl-card fl-card--interactive fl-template-card"
-                        onClick={() => void handleQuickCreate(tpl.id)}
+                        onClick={() => handleQuickCreate(tpl.id)}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
                           <Icon name="template" size={17} style={{ color: 'var(--fl-accent)' }} />
@@ -251,7 +263,7 @@ export function HomePage() {
                         </div>
                         <div style={{ fontWeight: 620, fontSize: '0.9rem' }}>{tpl.title}</div>
                         <p className="fl-muted fl-small" style={{ marginTop: 4 }}>{tpl.description}</p>
-                      </button>
+                      </ActionButton>
                     ))}
                   </div>
                 </section>
@@ -271,16 +283,21 @@ export function HomePage() {
                   ]}
                 />
 
-                {loadError && <Alert tone="danger">{loadError}</Alert>}
-
                 {loading ? (
-                  <div style={{ padding: 32, textAlign: 'center' }}><span className="fl-spinner fl-spinner--lg" /></div>
+                  <LoadingStatus>Loading documents…</LoadingStatus>
+                ) : loadError ? (
+                  <Alert tone="danger">
+                    <div className="fl-between">
+                      {loadError}
+                      <Button size="sm" icon="refresh" onClick={loadList}>Retry</Button>
+                    </div>
+                  </Alert>
                 ) : docs.length === 0 ? (
                   <EmptyState
                     icon={tab === 'trash' ? 'trash' : 'file'}
                     title={tab === 'trash' ? 'Trash is empty' : 'No documents here yet'}
                     description={tab === 'recent' ? (templates.length ? 'Create your first document or pick a template above.' : 'Choose New Doc to start writing in your private space.') : undefined}
-                    action={tab !== 'trash' ? <Button variant="primary" icon="plus" onClick={() => void handleQuickCreate()}>New Document</Button> : undefined}
+                    action={tab !== 'trash' ? <Button variant="primary" icon="plus" disabled={!defaultSpaceId} actionKey={createKey} onClick={() => handleQuickCreate()}>New Document</Button> : undefined}
                   />
                 ) : (
                   <div className="fl-table-wrap">
@@ -328,11 +345,12 @@ export function HomePage() {
                                 <div style={{ display: 'inline-flex', gap: 4 }}>
                                   <Button
                                     size="sm"
+                                    actionKey={`trash:${doc.id}`}
                                     onClick={async () => {
                                       try {
                                         await api(`${docPath(doc.id)}/restore`, { method: 'POST' })
                                         notify.success('Document restored')
-                                        await Promise.all([loadList(), loadTree(doc.spaceId).catch(() => undefined)])
+                                        await Promise.all([currentList.current?.(), refreshTree(doc.spaceId)])
                                       } catch (err) {
                                         notify.error(err instanceof Error ? err.message : 'Restore failed')
                                       }
@@ -345,6 +363,7 @@ export function HomePage() {
                                     label="Delete permanently"
                                     size="sm"
                                     variant="danger"
+                                    actionKey={`trash:${doc.id}`}
                                     onClick={async () => {
                                       const ok = await confirm({
                                         title: 'Delete permanently',
@@ -356,7 +375,7 @@ export function HomePage() {
                                       try {
                                         await api(`${docPath(doc.id)}?purge=1`, { method: 'DELETE' })
                                         notify.success('Permanently deleted')
-                                        await Promise.all([loadList(), loadTree(doc.spaceId).catch(() => undefined)])
+                                        await Promise.all([currentList.current?.(), refreshTree(doc.spaceId)])
                                       } catch (err) {
                                         notify.error(err instanceof Error ? err.message : 'Delete failed')
                                       }
@@ -366,13 +385,14 @@ export function HomePage() {
                               ) : (
                                 <IconButton
                                   icon="star"
+                                  actionKey={favoriteKey(doc.id)}
                                   label={doc.isFavorite ? 'Unstar' : 'Star'}
                                   size="sm"
                                   style={doc.isFavorite ? { color: 'var(--fl-warning)' } : undefined}
                                   onClick={async () => {
                                     try {
                                       await api(`${FAVORITES_PATH}/doc/${doc.id}`, { method: doc.isFavorite ? 'DELETE' : 'PUT' })
-                                      await loadList()
+                                      await currentList.current?.()
                                     } catch (err) {
                                       notify.error(err instanceof Error ? err.message : 'Could not update star')
                                     }
@@ -399,7 +419,7 @@ export function HomePage() {
         footer={
           <>
             <Button onClick={() => setNewSpaceOpen(false)}>Cancel</Button>
-            <Button variant="primary" disabled={!spaceName.trim() || !spaceOrgId} onClick={() => void submitNewSpace()}>
+            <Button variant="primary" disabled={!spaceName.trim() || !spaceOrgId} actionKey="new-space" onClick={submitNewSpace}>
               Create Space
             </Button>
           </>

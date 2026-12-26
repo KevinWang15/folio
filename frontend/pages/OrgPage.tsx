@@ -4,7 +4,7 @@ import { notify } from '../lib/notify.ts'
 import { ORG_PATH, type OrgNodeView, type OrgTreeView } from '#shared/access.ts'
 import { api, ApiError } from '../api.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Alert, Badge, Button, confirm, Field, Icon, Modal } from '../ui/index.ts'
+import { Alert, Badge, Button, confirm, Field, Icon, LoadingStatus, Modal } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
 interface OrgBranch {
@@ -207,7 +207,7 @@ export function OrgPage() {
             </p>
           </div>
           {error && <Alert tone="danger">{error}</Alert>}
-          <div>{branches.map(b => renderBranch(b))}</div>
+          {!tree && !error ? <LoadingStatus>Loading departments…</LoadingStatus> : <div>{branches.map(b => renderBranch(b))}</div>}
         </div>
       </div>
 
@@ -221,6 +221,7 @@ export function OrgPage() {
             <Button
               variant="primary"
               disabled={!newName.trim()}
+              actionKey={`new-department:${createParent?.id}`}
               onClick={async () => {
                 if (!createParent) return
                 setCreateError(null)
@@ -258,6 +259,7 @@ export function OrgPage() {
             <Button
               variant="primary"
               disabled={!renameVal.trim()}
+              actionKey={`edit-department:${renameNode?.id}`}
               onClick={async () => {
                 if (!renameNode) return
                 setRenameError(null)
@@ -295,6 +297,7 @@ export function OrgPage() {
             <Button
               variant="primary"
               disabled={!moveTargetId}
+              actionKey={`edit-department:${moveBranch?.node.id}`}
               onClick={async () => {
                 if (!moveBranch || !moveTargetId) return
                 setMoveError(null)

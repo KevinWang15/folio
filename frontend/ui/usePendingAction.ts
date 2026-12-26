@@ -1,0 +1,33 @@
+import { useCallback, useId, useSyncExternalStore, type FormEvent } from 'react'
+import { notify } from '../lib/notify.ts'
+import { PendingActions } from '../lib/pendingActions.ts'
+
+// Named actions survive closing a menu or changing routes within this tab.
+// Ordinary controls get a unique key and only subscribe to their own updates.
+const actions = new PendingActions()
+
+export function usePendingAction(actionKey?: string) {
+  const id = useId()
+  const key = actionKey ?? id
+  const subscribe = useCallback((listener: () => void) => actions.subscribe(key, listener), [key])
+  const owner = useSyncExternalStore(subscribe, () => actions.owner(key))
+  const run = useCallback((action: () => unknown) => {
+    return actions.run(key, action, id).catch(err => {
+      if (err instanceof DOMException && err.name === 'AbortError') return
+      notify.error(err instanceof Error ? err.message : 'Action failed. Please try again.')
+    })
+  }, [key, id])
+  return { busy: owner !== undefined, initiatedHere: owner === id, run }
+}
+
+/** Covers both native Enter submission and the submit button. */
+export function usePendingForm(submit: (event: FormEvent<HTMLFormElement>) => Promise<void>) {
+  const { busy, run } = usePendingAction()
+  return {
+    busy,
+    onSubmit(event: FormEvent<HTMLFormElement>) {
+      event.preventDefault()
+      run(() => submit(event))
+    },
+  }
+}

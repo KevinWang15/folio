@@ -153,7 +153,7 @@ export function VersionHistoryDrawer({
               value={label}
               onChange={e => setLabel(e.target.value)}
             />
-            <Button variant="primary" busy={saving} disabled={!label.trim()} onClick={() => void saveNamed()}>
+            <Button variant="primary" busy={saving} disabled={!label.trim()} onClick={() => saveNamed()}>
               Save
             </Button>
           </div>
@@ -241,7 +241,7 @@ export function VersionHistoryDrawer({
               )}
             </div>
             {canRestore && (
-              <Button size="sm" variant="primary" icon="refresh" busy={restoring} onClick={() => void restoreSelected()}>
+              <Button size="sm" variant="primary" icon="refresh" busy={restoring} onClick={() => restoreSelected()}>
                 Restore v{selectedVersion.versionNumber}
               </Button>
             )}

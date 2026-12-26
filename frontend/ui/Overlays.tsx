@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { cx } from '../lib/utils.ts'
 import { floatingHost } from './floatingHost.ts'
 import { Icon, type IconName } from './Icon.tsx'
-import { IconButton } from './Primitives.tsx'
+import { ActionButton, IconButton } from './Primitives.tsx'
 
 export function Modal({
   open,
@@ -86,7 +86,7 @@ export function Modal({
 }
 
 export type MenuEntry =
-  | { kind: 'item'; id: string; label: string; icon?: IconName; danger?: boolean; disabled?: boolean; onSelect: () => void }
+  | { kind: 'item'; id: string; label: string; icon?: IconName; danger?: boolean; disabled?: boolean; actionKey?: string; onSelect: () => void | Promise<void> }
   | { kind: 'sep'; id: string }
   | { kind: 'label'; id: string; label: string }
 
@@ -213,20 +213,21 @@ function FloatingMenuBody({
         if (entry.kind === 'sep') return <div key={entry.id} role="separator" className="fl-menu__sep" />
         if (entry.kind === 'label') return <div key={entry.id} role="presentation" className="fl-menu__label">{entry.label}</div>
         return (
-          <button
+          <ActionButton
             key={entry.id}
+            actionKey={entry.actionKey}
             type="button"
             role="menuitem"
             disabled={entry.disabled}
             className={cx('fl-menu__item', entry.danger && 'fl-menu__item--danger')}
             onClick={() => {
               onClose()
-              entry.onSelect()
+              return entry.onSelect()
             }}
           >
             {entry.icon && <Icon name={entry.icon} size={15} />}
             <span>{entry.label}</span>
-          </button>
+          </ActionButton>
         )
       })}
     </div>,

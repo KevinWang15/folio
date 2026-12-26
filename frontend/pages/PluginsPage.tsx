@@ -13,6 +13,7 @@ import {
 } from '../plugins/runtime.ts'
 import type { PluginRuntimeEntry, PluginStatus } from '../plugins/types.ts'
 import { Alert, Badge, Button, confirm, EmptyState, Icon, Modal } from '../ui/index.ts'
+import { usePendingAction } from '../ui/usePendingAction.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
 function statusTone(status: PluginStatus): 'neutral' | 'accent' | 'success' | 'warning' | 'danger' {
@@ -26,7 +27,7 @@ export function PluginsPage() {
   const snapshot = usePluginHostSnapshot()
   const fileRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
-  const [installing, setInstalling] = useState(false)
+  const { busy: installing, run: install } = usePendingAction('install-plugin')
   const [settingsPlugin, setSettingsPlugin] = useState<PluginRuntimeEntry | null>(null)
 
   useEffect(() => {
@@ -36,14 +37,12 @@ export function PluginsPage() {
 
   const handleInstall = async (file: File | undefined) => {
     if (!file) return
-    setInstalling(true)
     try {
       const res = await installAndActivatePluginZip(file)
       notify.success(`${res.upgraded ? 'Updated' : 'Installed'} plugin "${res.record.manifest.name}"`)
     } catch (err) {
       notify.error(err instanceof Error ? err.message : 'Plugin installation failed')
     } finally {
-      setInstalling(false)
       if (fileRef.current) fileRef.current.value = ''
     }
   }
@@ -123,23 +122,26 @@ export function PluginsPage() {
             type="file"
             accept=".zip,application/zip"
             style={{ display: 'none' }}
-            onChange={e => void handleInstall(e.target.files?.[0])}
+            disabled={installing}
+            onChange={e => install(() => handleInstall(e.target.files?.[0]))}
           />
 
           <button
             type="button"
+            disabled={installing}
+            aria-busy={installing}
             className={`fl-dropzone${dragging ? ' is-dragging' : ''}`}
             onDragOver={e => { e.preventDefault(); setDragging(true) }}
             onDragLeave={() => setDragging(false)}
             onDrop={e => {
               e.preventDefault()
               setDragging(false)
-              void handleInstall(e.dataTransfer.files?.[0])
+              install(() => handleInstall(e.dataTransfer.files?.[0]))
             }}
             onClick={() => fileRef.current?.click()}
           >
             <Icon name="upload" size={24} style={{ color: 'var(--fl-accent)' }} />
-            <div style={{ fontWeight: 600, marginTop: 8 }}>Drop a Folio plugin .zip here or click to browse</div>
+            <div style={{ fontWeight: 600, marginTop: 8 }}>{installing ? 'Installing plugin…' : 'Drop a Folio plugin .zip here or click to browse'}</div>
             <div className="fl-muted fl-small" style={{ marginTop: 4 }}>
               Must include <code>manifest.json</code> with <code>pluginApiVersion: {PLUGIN_API_VERSION}</code>.
             </div>
@@ -170,8 +172,8 @@ export function PluginsPage() {
                         )}
                       </div>
                       <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                        <Button size="sm" variant="ghost" aria-label="Move plugin up" disabled={idx === 0} onClick={() => void moveOrder(idx, -1)}>↑</Button>
-                        <Button size="sm" variant="ghost" aria-label="Move plugin down" disabled={idx === snapshot.entries.length - 1} onClick={() => void moveOrder(idx, 1)}>↓</Button>
+                        <Button size="sm" variant="ghost" aria-label="Move plugin up" disabled={idx === 0} onClick={() => moveOrder(idx, -1)}>↑</Button>
+                        <Button size="sm" variant="ghost" aria-label="Move plugin down" disabled={idx === snapshot.entries.length - 1} onClick={() => moveOrder(idx, 1)}>↓</Button>
                         {hasSettings && (
                           <Button size="sm" icon="settings" onClick={() => setSettingsPlugin(entry)}>
                             Settings
@@ -180,7 +182,7 @@ export function PluginsPage() {
                         <Button
                           size="sm"
                           variant={entry.enabled ? 'default' : 'primary'}
-                          onClick={() => void togglePluginEnabled(entry.id, !entry.enabled)}
+                          onClick={() => togglePluginEnabled(entry.id, !entry.enabled)}
                         >
                           {entry.enabled ? 'Disable' : 'Enable'}
                         </Button>

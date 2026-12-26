@@ -76,8 +76,7 @@ function InlineAICopilotBody({
   }
 
   const runAction = async (action: InlineAiAction, promptText?: string) => {
-    abortRef.current?.abort()
-    runRef.current?.cancel()
+    if (abortRef.current && !abortRef.current.signal.aborted) return
     const controller = new AbortController()
     abortRef.current = controller
     setLastRun({ action, prompt: promptText })
@@ -134,7 +133,10 @@ function InlineAICopilotBody({
         setError(err instanceof Error ? err.message : 'Inline AI request failed.')
       }
     } finally {
-      if (abortRef.current === controller) setStreaming(false)
+      if (abortRef.current === controller) {
+        abortRef.current = null
+        setStreaming(false)
+      }
     }
   }
 
@@ -171,7 +173,7 @@ function InlineAICopilotBody({
             key={item.id}
             size="sm"
             disabled={streaming}
-            onClick={() => void runAction(item.id)}
+            onClick={() => runAction(item.id)}
           >
             {item.label}
           </Button>
@@ -199,7 +201,7 @@ function InlineAICopilotBody({
             variant="primary"
             icon="sparkles"
             disabled={!customPrompt.trim()}
-            onClick={() => void runAction('custom', customPrompt.trim())}
+            onClick={() => runAction('custom', customPrompt.trim())}
           >
             Generate
           </Button>
@@ -211,7 +213,7 @@ function InlineAICopilotBody({
           <div className="fl-between">
             <span>{error}</span>
             {lastRun && (
-              <Button size="sm" onClick={() => void runAction(lastRun.action, lastRun.prompt)}>
+              <Button size="sm" onClick={() => runAction(lastRun.action, lastRun.prompt)}>
                 Retry
               </Button>
             )}
@@ -232,7 +234,7 @@ function InlineAICopilotBody({
       {output && !streaming && (
         <div className="fl-btn-row">
           {lastRun && (
-            <Button size="sm" variant="ghost" icon="refresh" onClick={() => void runAction(lastRun.action, lastRun.prompt)}>
+            <Button size="sm" variant="ghost" icon="refresh" onClick={() => runAction(lastRun.action, lastRun.prompt)}>
               Regenerate
             </Button>
           )}

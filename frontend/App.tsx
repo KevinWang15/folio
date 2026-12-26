@@ -20,7 +20,7 @@ import { setPluginNavigate } from './plugins/bridge.ts'
 import { useHookValue } from './plugins/registry.ts'
 import type { RouteDefinition } from './plugins/types.ts'
 import { SessionProvider, useSession } from './session/SessionProvider.tsx'
-import { Alert, Button, ConfirmHost } from './ui/index.ts'
+import { Alert, Button, ConfirmHost, LoadingStatus } from './ui/index.ts'
 import { ErrorBoundary } from './ui/ErrorBoundary.tsx'
 import { WorkspaceProvider } from './workspace/WorkspaceProvider.tsx'
 
@@ -31,7 +31,7 @@ const PluginsPage = lazy(() =>
 function RouteFallback() {
   return (
     <div style={{ display: 'grid', placeItems: 'center', minHeight: '100dvh' }}>
-      <span className="fl-spinner fl-spinner--lg" aria-label="Loading page" />
+      <LoadingStatus>Loading page…</LoadingStatus>
     </div>
   )
 }
@@ -43,7 +43,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
   if (loading) {
     return (
       <div style={{ display: 'grid', placeItems: 'center', minHeight: '100dvh' }}>
-        <span className="fl-spinner fl-spinner--lg" aria-label="Loading session" />
+        <LoadingStatus>Loading session…</LoadingStatus>
       </div>
     )
   }
@@ -54,7 +54,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
         <div className="fl-auth-page__card">
           <h1 style={{ fontSize: '1.2rem' }}>Could not reach Folio</h1>
           <Alert tone="danger">{loadError}</Alert>
-          <Button variant="primary" icon="refresh" onClick={() => void refresh()}>
+          <Button variant="primary" icon="refresh" onClick={() => refresh()}>
             Retry connection
           </Button>
         </div>

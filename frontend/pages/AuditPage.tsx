@@ -3,7 +3,7 @@ import { AUDIT_PATH, type AuditEntryView, type AuditLogResponse } from '#shared/
 import { api, ApiError } from '../api.ts'
 import { formatDateTime, formatRelativeTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Alert, Badge, Button, EmptyState } from '../ui/index.ts'
+import { Alert, LoadingStatus, Badge, Button, EmptyState } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
 const ACTION_FILTERS = [
@@ -90,7 +90,7 @@ export function AuditPage() {
     <AppFrame
       topbarLeft={<strong>Audit Log</strong>}
       topbarRight={
-        <Button size="sm" icon="refresh" onClick={() => void loadEntries(null)}>
+        <Button size="sm" icon="refresh" busy={loading} disabled={loadingMore || !canReadAudit} onClick={() => loadEntries(null)}>
           Refresh
         </Button>
       }
@@ -152,8 +152,8 @@ export function AuditPage() {
               {error && <Alert tone="danger">{error}</Alert>}
 
               {loading ? (
-                <div style={{ padding: 32, textAlign: 'center' }}><span className="fl-spinner fl-spinner--lg" /></div>
-              ) : entries.length === 0 ? (
+                <LoadingStatus>Loading audit log…</LoadingStatus>
+              ) : error && entries.length === 0 ? null : entries.length === 0 ? (
                 <EmptyState icon="history" title="No audit events found" description="Try clearing the category filter or perform an audited action." />
               ) : (
                 <>
@@ -249,7 +249,7 @@ export function AuditPage() {
 
                   {nextCursor && (
                     <div style={{ display: 'flex', justifyContent: 'center' }}>
-                      <Button busy={loadingMore} onClick={() => void loadEntries(nextCursor)}>
+                      <Button busy={loadingMore} onClick={() => loadEntries(nextCursor)}>
                         Load older events
                       </Button>
                     </div>

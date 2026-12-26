@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { usePendingForm } from '../ui/usePendingAction.ts'
 import { CHANGE_PASSWORD_PATH, PASSWORD_LOGIN_LIMITS } from '#shared/session.ts'
 import {
   TOKEN_RESOURCES,
@@ -17,7 +18,7 @@ import { withBase } from '../lib/base.ts'
 import { notify } from '../lib/notify.ts'
 import { formatDateTime, formatRelativeTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Alert, Avatar, Badge, Button, confirm, CopyButton, Field, Modal } from '../ui/index.ts'
+import { ActionButton, Alert, Avatar, Badge, Button, confirm, CopyButton, Field, LoadingStatus, Modal } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
 export function SettingsPage() {
@@ -35,11 +36,10 @@ export function SettingsPage() {
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [pwBusy, setPwBusy] = useState(false)
   const [pwError, setPwError] = useState<string | null>(null)
 
   // Personal Access Tokens state
-  const [tokens, setTokens] = useState<TokenSummary[]>([])
+  const [tokens, setTokens] = useState<TokenSummary[] | null>(null)
   const [tokenError, setTokenError] = useState<string | null>(null)
   const [tokenName, setTokenName] = useState('')
   const [tokenDesc, setTokenDesc] = useState('')
@@ -84,8 +84,7 @@ export function SettingsPage() {
     return () => abort.abort()
   }, [loadTokens])
 
-  const submitPasswordChange = async (e: FormEvent) => {
-    e.preventDefault()
+  const { busy: pwBusy, onSubmit: submitPasswordChange } = usePendingForm(async () => {
     setPwError(null)
     if (newPassword.length < PASSWORD_LOGIN_LIMITS.passwordMin) {
       setPwError(`New password must be at least ${PASSWORD_LOGIN_LIMITS.passwordMin} characters.`)
@@ -95,7 +94,6 @@ export function SettingsPage() {
       setPwError('New password and confirmation do not match.')
       return
     }
-    setPwBusy(true)
     try {
       await api(CHANGE_PASSWORD_PATH, {
         method: 'POST',
@@ -107,10 +105,8 @@ export function SettingsPage() {
       notify.success('Password updated')
     } catch (err) {
       setPwError(err instanceof ApiError ? err.message : 'Failed to update password.')
-    } finally {
-      setPwBusy(false)
     }
-  }
+  })
 
   const createToken = async () => {
     if (!tokenName.trim()) return
@@ -217,20 +213,22 @@ export function SettingsPage() {
               </div>
               <div className="fl-theme-seg" role="radiogroup" aria-label="Document canvas width">
                 {(['normal', 'wide'] as const).map(w => (
-                  <button
+                  <ActionButton
+                    actionKey="editor-width"
                     key={w}
                     type="button"
                     role="radio"
                     aria-checked={editorWidth === w}
                     className="fl-theme-seg__btn"
                     onClick={() => {
+                      if (editorWidth === w) return
                       setEditorWidth(w)
                       try { localStorage.setItem('folio.editorWidth', w) } catch { /* ignore */ }
-                      void api('/api/settings', { method: 'PATCH', body: { editorWidth: w } }).catch(() => undefined)
+                      return api('/api/settings', { method: 'PATCH', body: { editorWidth: w } }).catch(() => undefined)
                     }}
                   >
                     {w === 'normal' ? 'Standard' : 'Wide'}
-                  </button>
+                  </ActionButton>
                 ))}
               </div>
             </div>
@@ -388,7 +386,7 @@ export function SettingsPage() {
                         <option value="never">Never</option>
                       </select>
                     </Field>
-                    <Button variant="primary" icon="key" disabled={!tokenName.trim()} onClick={() => void createToken()}>
+                    <Button variant="primary" icon="key" disabled={!tokenName.trim()} actionKey="new-token" onClick={createToken}>
                       Generate
                     </Button>
                   </div>
@@ -482,7 +480,9 @@ export function SettingsPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {tokens.length === 0 ? (
+                    {!tokens ? (tokenError ? null : (
+                      <tr><td colSpan={canWriteTokens ? 6 : 5}><LoadingStatus>Loading tokens…</LoadingStatus></td></tr>
+                    )) : tokens.length === 0 ? (
                       <tr><td colSpan={canWriteTokens ? 6 : 5} className="fl-muted">No personal access tokens issued.</td></tr>
                     ) : (
                       tokens.map(tok => (
@@ -520,6 +520,7 @@ export function SettingsPage() {
                                 <Button
                                   size="sm"
                                   variant="ghost"
+                                  actionKey={`token:${tok.id}`}
                                   onClick={async () => {
                                     const ok = await confirm({
                                       title: 'Regenerate token',
@@ -542,6 +543,7 @@ export function SettingsPage() {
                                 <Button
                                   size="sm"
                                   variant="danger"
+                                  actionKey={`token:${tok.id}`}
                                   onClick={async () => {
                                     const ok = await confirm({
                                       title: 'Revoke token',
@@ -582,7 +584,7 @@ export function SettingsPage() {
         footer={
           <>
             <Button onClick={() => setEditingToken(null)}>Cancel</Button>
-            <Button variant="primary" disabled={!editTokenName.trim()} onClick={() => void saveTokenEdit()}>
+            <Button variant="primary" disabled={!editTokenName.trim()} actionKey={`token:${editingToken?.id}`} onClick={saveTokenEdit}>
               Save Changes
             </Button>
           </>

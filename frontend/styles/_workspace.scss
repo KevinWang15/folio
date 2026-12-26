@@ -211,6 +211,8 @@
     pointer-events: none;
     transition: opacity 0.12s;
   }
+  &__actions [aria-busy='true'] { color: var(--fl-accent-text); }
+  &__actions:has([aria-busy='true']),
   &__row:hover &__actions,
   &__row:has(:focus-visible) &__actions { opacity: 1; pointer-events: auto; }
 
@@ -224,6 +226,10 @@
     font-size: 0.82rem;
     color: var(--fl-text-faint);
     button {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      &:disabled { opacity: 0.6; cursor: not-allowed; }
       padding: 0;
       border: 0;
       background: transparent;

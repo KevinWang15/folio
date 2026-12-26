@@ -13,7 +13,9 @@ import { GlobalSearchDialog } from '../search/GlobalSearchDialog.tsx'
 import { ImpersonationBanner } from '../session/ImpersonationBanner.tsx'
 import { useSession } from '../session/SessionProvider.tsx'
 import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
-import { Avatar, Badge, Button, confirm, EmptyState, FloatingMenu, FolioMark, Icon, IconButton, Modal, type MenuEntry } from '../ui/index.ts'
+import { ActionButton, Avatar, Badge, Button, confirm, EmptyState, FloatingMenu, FolioMark, Icon, IconButton, Modal, type MenuEntry } from '../ui/index.ts'
+import { usePendingAction } from '../ui/usePendingAction.ts'
+import { documentMenuKey, newPageKey } from './documentActions.ts'
 import { ThemeToggle } from './ThemeToggle.tsx'
 import { useWorkspace } from './WorkspaceProvider.tsx'
 
@@ -48,7 +50,7 @@ function DocTreeBranch({
   canCreateDoc: boolean
   expanded: Set<string>
   onToggle: (id: string) => void
-  onCreateChild: (node: DocumentTreeNode) => void
+  onCreateChild: (node: DocumentTreeNode) => Promise<void>
   onContextMenu: (e: MouseEvent, node: DocumentTreeNode) => void
   onNavigate?: () => void
 }) {
@@ -96,12 +98,16 @@ function DocTreeBranch({
                   <IconButton
                     icon="plus"
                     label="New subpage"
+                    showSharedBusy
+                    actionKey={newPageKey(node.spaceId, node.id)}
                     size="sm"
                     onClick={() => onCreateChild(node)}
                   />
                   <IconButton
                     icon="more"
                     label="Document actions"
+                    showSharedBusy
+                    actionKey={documentMenuKey(node.id)}
                     size="sm"
                     onClick={e => onContextMenu(e, node)}
                   />
@@ -142,7 +148,11 @@ export function AppFrame({
   const { session, signOut, canGlobal, canAnyOrg } = useSession()
   const {
     spaces,
+    loadingSpaces,
+    workspaceError,
+    refreshSpaces,
     treesBySpace,
+    treeErrors,
     notifications,
     searchOpen,
     setSearchOpen,
@@ -153,6 +163,7 @@ export function AppFrame({
     expandedDocs,
     setExpandedDocs,
     loadTree,
+    refreshTree,
     createDoc,
     refreshNotifications,
   } = useWorkspace()
@@ -224,16 +235,15 @@ export function AppFrame({
     }
   }, [activeDocId, treesBySpace, setSpaceOpenOverrides, setExpandedDocs])
 
-  const toggleCollapsed = () => {
-    setCollapsed(prev => {
-      const next = !prev
-      try { localStorage.setItem('folio.sidebar', next ? 'collapsed' : 'open') } catch { /* ignore */ }
-      if (session?.user) {
-        void api('/api/settings', { method: 'PATCH', body: { sidebarCollapsed: next } }).catch(() => undefined)
-      }
-      return next
-    })
-  }
+  const sidebarToggle = usePendingAction('toggle-sidebar')
+  const toggleCollapsed = () => sidebarToggle.run(() => {
+    const next = !collapsed
+    setCollapsed(next)
+    try { localStorage.setItem('folio.sidebar', next ? 'collapsed' : 'open') } catch { /* ignore */ }
+    if (session?.user) {
+      return api('/api/settings', { method: 'PATCH', body: { sidebarCollapsed: next } }).catch(() => undefined)
+    }
+  })
 
   const onResizePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.preventDefault()
@@ -346,19 +356,21 @@ export function AppFrame({
         {
           kind: 'item',
           id: 'subpage',
+          actionKey: newPageKey(menuState.node.spaceId, menuState.node.id),
           label: 'Add subpage',
           icon: 'plus',
-          onSelect: () => void handleCreateInSpace(menuState.node.spaceId, menuState.node.id),
+          onSelect: () => handleCreateInSpace(menuState.node.spaceId, menuState.node.id),
         },
         {
           kind: 'item',
           id: 'duplicate',
+          actionKey: documentMenuKey(menuState.node.id),
           label: 'Duplicate',
           icon: 'copy',
           onSelect: async () => {
             try {
               const copy = await api<{ id: string }>(`${docPath(menuState.node.id)}/duplicate`, { method: 'POST' })
-              await loadTree(menuState.node.spaceId)
+              await refreshTree(menuState.node.spaceId)
               navigate(`/docs/${copy.id}`)
               notify.success('Document duplicated')
             } catch (err) {
@@ -379,6 +391,7 @@ export function AppFrame({
         {
           kind: 'item',
           id: 'trash',
+          actionKey: documentMenuKey(menuState.node.id),
           label: 'Move to Trash',
           icon: 'trash',
           danger: true,
@@ -393,7 +406,7 @@ export function AppFrame({
             if (!ok) return
             try {
               await api(docPath(target.id), { method: 'DELETE' })
-              await loadTree(target.spaceId)
+              await refreshTree(target.spaceId)
               notify.success('Moved to Trash')
               if (activeDocId === target.id) navigate('/')
             } catch (err) {
@@ -442,6 +455,7 @@ export function AppFrame({
         </Link>
         <IconButton
           icon={mobileNavOpen ? 'close' : 'sidebar'}
+          busy={!mobileNavOpen && sidebarToggle.busy}
           label={mobileNavOpen ? 'Close navigation menu' : collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           size="sm"
           onClick={() => (mobileNavOpen ? setMobileNavOpen(false) : toggleCollapsed())}
@@ -486,6 +500,17 @@ export function AppFrame({
             <div className="fl-sidebar__group-title">
               <span>Knowledge Spaces</span>
             </div>
+            {loadingSpaces && (
+              <div className="fl-tree__empty" role="status">
+                <span className="fl-spinner" aria-hidden="true" /> Loading spaces…
+              </div>
+            )}
+            {workspaceError && (
+              <div className="fl-tree__empty" role="alert">
+                Couldn’t load spaces
+                <ActionButton onClick={refreshSpaces}>Retry</ActionButton>
+              </div>
+            )}
             <div
               ref={treeRef}
               role="tree"
@@ -526,17 +551,28 @@ export function AppFrame({
                       </Link>
                       {sp.canCreateDoc && (
                         <div className="fl-tree__actions" onClick={e => e.stopPropagation()}>
-                          <IconButton icon="plus" label={`New doc in ${sp.name}`} size="sm" onClick={() => void handleCreateInSpace(sp.id)} />
+                          <IconButton icon="plus" label={`New doc in ${sp.name}`} size="sm" actionKey={newPageKey(sp.id)} onClick={() => handleCreateInSpace(sp.id)} />
                         </div>
                       )}
                     </div>
-                    {open && treesBySpace[sp.id] !== undefined && nodes.length === 0 && (
+                    {open && treeErrors[sp.id] && (
+                      <div className="fl-tree__empty" role="alert">
+                        Couldn’t load pages
+                        <ActionButton onClick={() => loadTree(sp.id)}>Retry</ActionButton>
+                      </div>
+                    )}
+                    {open && !treeErrors[sp.id] && treesBySpace[sp.id] === undefined && (
+                      <div className="fl-tree__empty" role="status">
+                        <span className="fl-spinner" aria-hidden="true" /> Loading pages…
+                      </div>
+                    )}
+                    {open && !treeErrors[sp.id] && treesBySpace[sp.id] !== undefined && nodes.length === 0 && (
                       <div className="fl-tree__empty" role="none">
                         <span>No pages yet</span>
                         {sp.canCreateDoc && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <button type="button" onClick={() => void handleCreateInSpace(sp.id)}>New page</button>
+                            <ActionButton actionKey={newPageKey(sp.id)} onClick={() => handleCreateInSpace(sp.id)}>New page</ActionButton>
                           </>
                         )}
                       </div>
@@ -555,7 +591,7 @@ export function AppFrame({
                             else next.add(id)
                             return next
                           })}
-                          onCreateChild={node => void handleCreateInSpace(node.spaceId, node.id)}
+                          onCreateChild={node => handleCreateInSpace(node.spaceId, node.id)}
                           onContextMenu={(e, node) =>
                             setMenuState({ anchor: { x: e.clientX, y: e.clientY, element: e.currentTarget }, node })
                           }
@@ -606,7 +642,8 @@ export function AppFrame({
               icon="logout"
               label="Sign out"
               size="sm"
-              onClick={() => void signOut()}
+              actionKey="sign-out"
+              onClick={signOut}
             />
           </>
         ) : (
@@ -744,6 +781,7 @@ export function AppFrame({
             <Button
               size="sm"
               variant="ghost"
+              actionKey="read-all"
               onClick={async () => {
                 try {
                   await api(`${NOTIFICATIONS_PATH}/read-all`, { method: 'POST' })
@@ -766,7 +804,8 @@ export function AppFrame({
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {notifications.notifications.map(n => (
-              <button
+              <ActionButton
+                actionKey={`read:${n.id}`}
                 key={n.id}
                 type="button"
                 className="fl-card"
@@ -795,7 +834,7 @@ export function AppFrame({
                   <span className="fl-faint">{formatRelativeTime(n.createdAt)}</span>
                 </div>
                 <p style={{ marginTop: 6, fontSize: '0.86rem' }}>{n.message}</p>
-              </button>
+              </ActionButton>
             ))}
           </div>
         )}

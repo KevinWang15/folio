@@ -172,7 +172,11 @@
   line-height: 1;
 }
 
+button[aria-busy='true']:disabled { cursor: progress; opacity: 0.85; }
+
 .fl-spinner {
+  display: inline-block;
+  vertical-align: middle;
   width: 15px;
   height: 15px;
   border-radius: 50%;

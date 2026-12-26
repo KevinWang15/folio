@@ -6,8 +6,9 @@ import { spacePath, type SpaceSummary } from '#shared/spaces.ts'
 import { api, ApiError } from '../api.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
-import { Alert, Badge, Button, confirm, EmptyState, Field, Icon, Modal } from '../ui/index.ts'
+import { Alert, LoadingStatus, Badge, Button, confirm, EmptyState, Field, Icon, Modal } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
+import { newPageKey } from '../workspace/documentActions.ts'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 
 function FlatTreeList({ nodes, depth = 0 }: { nodes: readonly DocumentTreeNode[]; depth?: number }) {
@@ -37,9 +38,9 @@ function FlatTreeList({ nodes, depth = 0 }: { nodes: readonly DocumentTreeNode[]
 export function SpacePage() {
   const { id = '' } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { loadTree, createDoc, refreshSpaces } = useWorkspace()
+  const { loadTree, treesBySpace, createDoc, refreshSpaces } = useWorkspace()
   const [space, setSpace] = useState<SpaceSummary | null>(null)
-  const [tree, setTree] = useState<DocumentTreeNode[]>([])
+  const tree = treesBySpace[id]
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -57,14 +58,13 @@ export function SpacePage() {
     setLoading(true)
     setError(null)
     try {
-      const [sp, t] = await Promise.all([api<SpaceSummary>(spacePath(id), { signal: abort.signal }), loadTree(id)])
+      const [sp] = await Promise.all([api<SpaceSummary>(spacePath(id), { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15_000)]) }), loadTree(id)])
       if (abort.signal.aborted) return
       setSpace(sp)
-      setTree(t)
     } catch (err) {
       if (!abort.signal.aborted) {
         setSpace(null)
-        setError(err instanceof ApiError ? err.message : 'Space not found or access denied.')
+        setError(err instanceof ApiError ? err.message : 'Could not load this space.')
       }
     } finally {
       if (!abort.signal.aborted) setLoading(false)
@@ -127,7 +127,7 @@ export function SpacePage() {
       topbarLeft={<span className="fl-topbar__title">{space?.name ?? 'Space'}</span>}
       topbarRight={
         space?.canCreateDoc ? (
-          <Button size="sm" variant="primary" icon="plus" onClick={() => void handleNewDoc()}>
+          <Button size="sm" variant="primary" icon="plus" actionKey={newPageKey(space.id)} onClick={handleNewDoc}>
             New Page
           </Button>
         ) : null
@@ -136,9 +136,9 @@ export function SpacePage() {
       <div className="fl-page">
         <div className="fl-page__inner" {...(space ? pageDataContext(`Space: ${space.name}`, spaceContextKey) : {})}>
           {loading ? (
-            <div style={{ textAlign: 'center', padding: 40 }}><span className="fl-spinner fl-spinner--lg" /></div>
-          ) : !space ? (
-            <EmptyState icon="alert" title={error ?? 'Space not found or access denied'} />
+            <LoadingStatus>Loading space…</LoadingStatus>
+          ) : !space || !tree ? (
+            <EmptyState icon="alert" title={error ?? 'Space not found or access denied'} action={<Button icon="refresh" onClick={load}>Retry</Button>} />
           ) : (
             <>
               <div className="fl-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
@@ -198,7 +198,7 @@ export function SpacePage() {
                   <EmptyState
                     icon="file"
                     title="No pages in this space yet"
-                    action={space.canCreateDoc ? <Button variant="primary" icon="plus" onClick={() => void handleNewDoc()}>Create First Page</Button> : undefined}
+                    action={space.canCreateDoc ? <Button variant="primary" icon="plus" actionKey={newPageKey(space.id)} onClick={handleNewDoc}>Create First Page</Button> : undefined}
                   />
                 ) : (
                   <FlatTreeList nodes={tree} />
@@ -216,7 +216,7 @@ export function SpacePage() {
         footer={
           <>
             <Button onClick={() => setEditOpen(false)}>Cancel</Button>
-            <Button variant="primary" busy={saving} disabled={!editName.trim()} onClick={() => void submitEdit()}>
+            <Button variant="primary" busy={saving} disabled={!editName.trim()} onClick={() => submitEdit()}>
               Save Changes
             </Button>
           </>

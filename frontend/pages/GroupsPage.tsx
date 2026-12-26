@@ -4,12 +4,12 @@ import { GROUPS_PATH, PEOPLE_PATH, type GroupView, type PersonLookupItem } from 
 import { api, ApiError } from '../api.ts'
 import { AvatarUploadDialog } from '../components/AvatarUploadDialog.tsx'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Alert, Avatar, Badge, Button, confirm, EmptyState, Field, Modal } from '../ui/index.ts'
+import { ActionButton, Alert, Avatar, Badge, Button, confirm, EmptyState, Field, LoadingStatus, Modal } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
 export function GroupsPage() {
   const { session, canGlobal } = useSession()
-  const [groups, setGroups] = useState<GroupView[]>([])
+  const [groups, setGroups] = useState<GroupView[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const [createOpen, setCreateOpen] = useState(false)
@@ -103,7 +103,7 @@ export function GroupsPage() {
           </div>
           {error && <Alert tone="danger">{error}</Alert>}
 
-          {groups.length === 0 ? (
+          {!groups ? (error ? null : <LoadingStatus>Loading groups…</LoadingStatus>) : groups.length === 0 ? (
             <EmptyState icon="users" title="No groups yet" description="Create a group to grant team-wide access to Wiki spaces and documents." />
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -216,8 +216,8 @@ export function GroupsPage() {
                           <span>{m.name}</span>
                           {m.isManager && <Badge tone="warning">Manager</Badge>}
                           {canWrite && (
-                            <button
-                              type="button"
+                            <ActionButton
+                              actionKey={`group-member:${group.id}:${m.id}`}
                               className="fl-pill-action"
                               title={m.isManager ? 'Demote manager' : 'Promote to group manager'}
                               aria-label={m.isManager ? `Demote ${m.name} from manager` : `Promote ${m.name} to manager`}
@@ -231,13 +231,12 @@ export function GroupsPage() {
                                   notify.error(err instanceof Error ? err.message : 'Failed')
                                 }
                               }}
-                            >
-                              {m.isManager ? '↓' : '★'}
-                            </button>
+                              leading={m.isManager ? '↓' : '★'}
+                            />
                           )}
                           {canManage && (
-                            <button
-                              type="button"
+                            <ActionButton
+                              actionKey={`group-member:${group.id}:${m.id}`}
                               className="fl-pill-action fl-pill-action--danger"
                               title="Remove member"
                               aria-label={`Remove ${m.name} from ${group.name}`}
@@ -256,9 +255,8 @@ export function GroupsPage() {
                                   notify.error(err instanceof Error ? err.message : 'Failed')
                                 }
                               }}
-                            >
-                              ×
-                            </button>
+                              leading="×"
+                            />
                           )}
                         </div>
                       ))}
@@ -281,6 +279,7 @@ export function GroupsPage() {
             <Button onClick={() => setCreateOpen(false)}>Cancel</Button>
             <Button
               variant="primary"
+              actionKey="new-group"
               disabled={!name.trim()}
               onClick={async () => {
                 setCreateError(null)
@@ -319,6 +318,7 @@ export function GroupsPage() {
             <Button onClick={() => setEditingGroup(null)}>Cancel</Button>
             <Button
               variant="primary"
+              actionKey={`edit-group:${editingGroup?.id}`}
               disabled={!editName.trim()}
               onClick={async () => {
                 if (!editingGroup) return
@@ -359,6 +359,7 @@ export function GroupsPage() {
             <Button onClick={() => setAddingMemberGroup(null)}>Cancel</Button>
             <Button
               variant="primary"
+              actionKey={`add-member:${addingMemberGroup?.id}`}
               disabled={!selectedCandidate}
               onClick={async () => {
                 if (!addingMemberGroup || !selectedCandidate) return

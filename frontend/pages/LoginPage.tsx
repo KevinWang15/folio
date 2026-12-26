@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
+import { usePendingForm } from '../ui/usePendingAction.ts'
 import { useNavigate, useSearchParams } from 'react-router'
 import { SIGN_IN_PATH, SIGN_IN_PROBLEM_PARAM } from '#shared/session.ts'
 import { ApiError } from '../api.ts'
@@ -18,25 +19,20 @@ export function LoginPage() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     document.title = 'Sign in — Folio'
   }, [])
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
+  const { busy, onSubmit: submit } = usePendingForm(async () => {
     setError(null)
-    setBusy(true)
     try {
       await signInPassword(username, password)
       navigate(returnTo, { replace: true })
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Sign-in failed.')
-    } finally {
-      setBusy(false)
     }
-  }
+  })
 
   return (
     <main className="fl-auth-page">

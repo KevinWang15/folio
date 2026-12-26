@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
+import { usePendingForm } from '../ui/usePendingAction.ts'
 import {
   PASSWORD_LOGIN_LIMITS, SIGNUP_COMPLETE_PATH, SIGNUP_REQUEST_PATH, SIGNUP_RESEND_SECONDS,
   SIGNUP_USERNAME_PATTERN, SIGNUP_VERIFY_PATH, type CompleteSignupRequest,
@@ -12,7 +13,6 @@ import { ThemeToggle } from '../workspace/ThemeToggle.tsx'
 function RequestLink() {
   const [email, setEmail] = useState('')
   const [sent, setSent] = useState(false)
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [remaining, setRemaining] = useState(0)
 
@@ -22,10 +22,8 @@ function RequestLink() {
     return () => clearTimeout(timer)
   }, [remaining])
 
-  async function requestLink(event: FormEvent) {
-    event.preventDefault()
-    if (busy || (sent && remaining)) return
-    setBusy(true)
+  const { busy, onSubmit: requestLink } = usePendingForm(async () => {
+    if (sent && remaining) return
     setError('')
     try {
       await api(SIGNUP_REQUEST_PATH, { method: 'POST', body: { email: email.trim() } })
@@ -33,10 +31,8 @@ function RequestLink() {
       setRemaining(SIGNUP_RESEND_SECONDS)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not request a link. Please try again.')
-    } finally {
-      setBusy(false)
     }
-  }
+  })
 
   return (
     <form className="fl-auth-page__form" onSubmit={requestLink}>
@@ -71,7 +67,6 @@ function CompleteSignup({ token }: { token: string }) {
   const [email, setEmail] = useState('')
   const [error, setError] = useState('')
   const [invalid, setInvalid] = useState(false)
-  const [busy, setBusy] = useState(false)
   const [visible, setVisible] = useState(false)
 
   useEffect(() => {
@@ -87,25 +82,25 @@ function CompleteSignup({ token }: { token: string }) {
     return () => controller.abort()
   }, [token])
 
-  async function finish(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (busy) return
+  const [redirecting, setRedirecting] = useState(false)
+  const { busy, onSubmit: finish } = usePendingForm(async event => {
+    if (redirecting) return
     const data = new FormData(event.currentTarget)
     const body: CompleteSignupRequest = {
       token, name: String(data.get('name')).trim(), username: String(data.get('username')).trim(), password: String(data.get('password')),
     }
     if (!body.name) { setError('Enter your display name.'); return }
     setError('')
-    setBusy(true)
     try {
       await api(SIGNUP_COMPLETE_PATH, { method: 'POST', body })
+      setRedirecting(true)
       window.location.replace(withBase('/'))
     } catch (err) {
-      setBusy(false)
+      setRedirecting(false)
       setInvalid(err instanceof ApiError && err.code === 'signupLinkInvalid')
       setError(err instanceof ApiError ? err.message : 'Could not create the account. Please try again.')
     }
-  }
+  })
 
   if (invalid) return (
     <>
@@ -135,7 +130,7 @@ function CompleteSignup({ token }: { token: string }) {
         </div>
       </Field>
       {error && <Alert tone="danger">{error}</Alert>}
-      <Button variant="primary" size="lg" block type="submit" busy={busy}>Create account</Button>
+      <Button variant="primary" size="lg" block type="submit" busy={busy || redirecting}>Create account</Button>
     </form>
   )
 }

@@ -13,13 +13,42 @@ import {
 import { withBase } from '../lib/base.ts'
 import { avatarColor, copyToClipboard, cx, initials } from '../lib/utils.ts'
 import { Icon, type IconName } from './Icon.tsx'
+import { usePendingAction } from './usePendingAction.ts'
 
-export interface ButtonProps extends ComponentPropsWithRef<'button'> {
+interface ActionButtonProps extends ComponentPropsWithRef<'button'> {
+  /** Use the same key for controls which trigger the same operation. */
+  actionKey?: string
+  /** Keep a menu trigger visibly busy after its menu closes. */
+  showSharedBusy?: boolean
+  busy?: boolean
+  leading?: ReactNode
+}
+
+/** Return the request promise from onClick to lock the control until it settles. */
+export function ActionButton({
+  actionKey, showSharedBusy, busy, leading, disabled, onClick, children, type = 'button', ...rest
+}: ActionButtonProps) {
+  const pending = usePendingAction(actionKey)
+  const working = busy || pending.initiatedHere || (showSharedBusy && pending.busy)
+  return (
+    <button
+      {...rest}
+      type={type}
+      disabled={disabled || busy || pending.busy}
+      aria-busy={working || undefined}
+      onClick={onClick && (event => pending.run(() => onClick(event)))}
+    >
+      {working ? <span className="fl-spinner" aria-hidden="true" /> : leading}
+      {children}
+    </button>
+  )
+}
+
+export interface ButtonProps extends ActionButtonProps {
   variant?: 'default' | 'primary' | 'ghost' | 'danger' | 'danger-solid'
   size?: 'sm' | 'md' | 'lg'
   icon?: IconName
   trailingIcon?: IconName
-  busy?: boolean
   block?: boolean
 }
 
@@ -29,20 +58,15 @@ export function Button({
   size = 'md',
   icon,
   trailingIcon,
-  busy = false,
   block = false,
   className,
-  disabled,
   children,
-  type = 'button',
   ...rest
 }: ButtonProps) {
   return (
-    <button
+    <ActionButton
       ref={ref}
-      type={type}
-      disabled={disabled || busy}
-      aria-busy={busy || undefined}
+      leading={icon && <Icon name={icon} size={size === 'sm' ? 14 : 15} />}
       className={cx(
         'fl-btn',
         variant !== 'default' && `fl-btn--${variant}`,
@@ -52,10 +76,9 @@ export function Button({
       )}
       {...rest}
     >
-      {busy ? <span className="fl-spinner" aria-hidden="true" /> : icon ? <Icon name={icon} size={size === 'sm' ? 14 : 15} /> : null}
       {children}
       {trailingIcon && <Icon name={trailingIcon} size={size === 'sm' ? 14 : 15} />}
-    </button>
+    </ActionButton>
   )
 }
 
@@ -72,9 +95,9 @@ export function IconButton({
   label: string
   size?: 'sm' | 'md'
   variant?: 'default' | 'ghost' | 'primary' | 'danger'
-} & Omit<ComponentPropsWithRef<'button'>, 'aria-label'>) {
+} & Omit<ActionButtonProps, 'aria-label'>) {
   return (
-    <button
+    <ActionButton
       type={type}
       aria-label={label}
       title={rest.title ?? label}
@@ -84,10 +107,18 @@ export function IconButton({
         size !== 'md' && `fl-btn--${size}`,
         className,
       )}
+      leading={<Icon name={icon} size={size === 'sm' ? 14 : 16} />}
       {...rest}
-    >
-      <Icon name={icon} size={size === 'sm' ? 14 : 16} />
-    </button>
+    />
+  )
+}
+
+export function LoadingStatus({ children }: { children: ReactNode }) {
+  return (
+    <div className="fl-row fl-muted" role="status" style={{ padding: 32, justifyContent: 'center' }}>
+      <span className="fl-spinner fl-spinner--lg" aria-hidden="true" />
+      {children}
+    </div>
   )
 }
 

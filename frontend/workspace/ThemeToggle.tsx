@@ -19,7 +19,7 @@ export function ThemeToggle({
       size={size}
       onClick={e => {
         const mode = toggleTheme({ x: e.clientX, y: e.clientY })
-        if (persist) void api('/api/settings', { method: 'PATCH', body: { theme: mode } }).catch(() => undefined)
+        if (persist) return api('/api/settings', { method: 'PATCH', body: { theme: mode } }).catch(() => undefined)
       }}
     />
   )

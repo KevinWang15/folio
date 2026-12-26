@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { usePendingForm } from '../ui/usePendingAction.ts'
 import { useParams } from 'react-router'
 import { SHARES_RESOLVE_PATH, type DocumentDetail } from '#shared/documents.ts'
 import { api, ApiError } from '../api.ts'
-import { Alert, Button, Field, FolioMark } from '../ui/index.ts'
+import { Alert, LoadingStatus, Button, Field, FolioMark } from '../ui/index.ts'
 import { DocumentPage } from './DocumentPage.tsx'
 
 export function SharedDocPage() {
@@ -59,13 +60,10 @@ function SharedDocView({ token }: { token: string }) {
     }
   }, [resolveToken])
 
+  const { onSubmit: submit } = usePendingForm(() => resolveToken(password))
+
   if (resolvedDocId) {
     return <DocumentPage key={`${token}:${resolvedDocId}`} forcedDocId={resolvedDocId} shareToken={token} sharePassword={submittedPassword} />
-  }
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    void resolveToken(password)
   }
 
   return (
@@ -76,7 +74,7 @@ function SharedDocView({ token }: { token: string }) {
           <h1 style={{ fontSize: '1.25rem' }}>Shared Folio Document</h1>
         </div>
         {loading ? (
-          <div style={{ textAlign: 'center', padding: 20 }}><span className="fl-spinner fl-spinner--lg" /></div>
+          <LoadingStatus>Loading shared document…</LoadingStatus>
         ) : needsPassword ? (
           <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {error && <Alert tone="danger">{error}</Alert>}
