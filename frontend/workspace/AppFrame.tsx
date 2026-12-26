@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router'
+import { Link, useLinkClickHandler, useLocation, useNavigate, type LinkProps } from 'react-router'
 import { docPath, type DocumentTreeNode } from '#shared/documents.ts'
 import { NOTIFICATIONS_PATH } from '#shared/notifications.ts'
 import { api, isAbortError } from '../api.ts'
@@ -32,6 +32,57 @@ function readStoredCollapsed(): boolean {
   } catch {
     return false
   }
+}
+
+const DOUBLE_CLICK_MS = 300
+
+function plainClick(event: MouseEvent) {
+  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
+}
+
+// Following the first click can unmount the sidebar before the browser delivers dblclick.
+// Only defer mouse clicks on expandable links. Keep native link and touch behavior elsewhere.
+function TreeLink({ to, onNavigate, onToggle, ...props }: LinkProps & {
+  onNavigate?: () => void
+  onToggle?: () => void
+}) {
+  const follow = useLinkClickHandler(to)
+  const location = useLocation()
+  const timer = useRef<number | undefined>(undefined)
+  const cancel = useCallback(() => window.clearTimeout(timer.current), [])
+  useEffect(() => cancel, [cancel, location.key])
+
+  return (
+    <Link
+      {...props}
+      to={to}
+      className="fl-tree__label"
+      onBlur={cancel}
+      onKeyDown={cancel}
+      onMouseDown={cancel}
+      onClick={event => {
+        cancel()
+        if (!plainClick(event)) return
+        const native = event.nativeEvent
+        if (!onToggle || event.detail === 0 || ('pointerType' in native && native.pointerType === 'touch')) {
+          onNavigate?.()
+          return
+        }
+        event.preventDefault()
+        if (event.detail !== 1) return
+        timer.current = window.setTimeout(() => {
+          onNavigate?.()
+          follow(event)
+        }, DOUBLE_CLICK_MS)
+      }}
+      onDoubleClick={event => {
+        if (!onToggle || !plainClick(event)) return
+        event.preventDefault()
+        cancel()
+        onToggle()
+      }}
+    />
+  )
 }
 
 function DocTreeBranch({
@@ -86,14 +137,15 @@ function DocTreeBranch({
                 {hasChildren && <Icon name={isOpen ? 'chevronDown' : 'chevronRight'} size={12} />}
               </button>
               <Icon name={node.docType === 'folder' ? 'folder' : 'file'} size={14} />
-              <Link
+              <TreeLink
                 to={`/docs/${node.id}`}
                 aria-current={active ? 'page' : undefined}
-                className="fl-tree__label"
-                onClick={onNavigate}
+                title={hasChildren ? `${node.title} · Double-click to ${isOpen ? 'collapse' : 'expand'}` : node.title}
+                onNavigate={onNavigate}
+                onToggle={hasChildren ? () => onToggle(node.id) : undefined}
               >
                 {node.title}
-              </Link>
+              </TreeLink>
               {canCreateDoc && (
                 <div className="fl-tree__actions" onClick={e => e.stopPropagation()}>
                   <IconButton
@@ -209,9 +261,13 @@ export function AppFrame({
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  // Auto-expand the containing space & ancestor nodes for the active document.
+  // Reveal a new document or moved path once. Refreshes should respect manual collapses.
+  const revealedPath = useRef<string | null>(null)
   useEffect(() => {
-    if (!activeDocId) return
+    if (!activeDocId) {
+      revealedPath.current = null
+      return
+    }
     const findPath = (nodes: readonly DocumentTreeNode[], target: string, trail: string[] = []): string[] | null => {
       for (const n of nodes) {
         if (n.id === target) return trail
@@ -223,6 +279,9 @@ export function AppFrame({
     for (const [spaceId, nodes] of Object.entries(treesBySpace)) {
       const ancestors = findPath(nodes, activeDocId)
       if (!ancestors) continue
+      const path = [spaceId, ...ancestors, activeDocId].join('/')
+      if (revealedPath.current === path) return
+      revealedPath.current = path
       setSpaceOpenOverrides(prev => (prev[spaceId] === true ? prev : { ...prev, [spaceId]: true }))
       if (ancestors.length > 0) {
         setExpandedDocs(prev => {
@@ -232,8 +291,9 @@ export function AppFrame({
           return next
         })
       }
-      break
+      return
     }
+    revealedPath.current = null
   }, [activeDocId, treesBySpace, setSpaceOpenOverrides, setExpandedDocs])
 
   const sidebarToggle = usePendingAction('toggle-sidebar')
@@ -541,15 +601,16 @@ export function AppFrame({
                         <Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} />
                       </button>
                       <Icon name={sp.kind === 'personal' ? 'folder' : 'book'} size={15} />
-                      <Link
+                      <TreeLink
                         to={`/spaces/${sp.id}`}
                         aria-current={active ? 'page' : undefined}
-                        className="fl-tree__label"
+                        title={`${sp.name} · Double-click to ${open ? 'collapse' : 'expand'}`}
                         style={{ fontWeight: 560 }}
-                        onClick={() => setMobileNavOpen(false)}
+                        onNavigate={() => setMobileNavOpen(false)}
+                        onToggle={() => toggleSpace(sp.id, open)}
                       >
                         {sp.name}
-                      </Link>
+                      </TreeLink>
                       {sp.canCreateDoc && (
                         <div className="fl-tree__actions" onClick={e => e.stopPropagation()}>
                           <IconButton icon="plus" label={`New doc in ${sp.name}`} size="sm" actionKey={newPageKey(sp.id)} onClick={() => handleCreateInSpace(sp.id)} />

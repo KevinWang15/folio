@@ -216,7 +216,11 @@
   &__actions [aria-busy='true'] { color: var(--fl-accent-text); }
   &__actions:has([aria-busy='true']),
   &__row:hover &__actions,
-  &__row:has(:focus-visible) &__actions { opacity: 1; pointer-events: auto; }
+  &__row:has(:focus-visible) &__actions {
+    opacity: 1;
+    // Keep the gradient and gaps clickable as part of the row.
+    > button { pointer-events: auto; }
+  }
 
   &__empty {
     display: flex;
