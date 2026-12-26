@@ -1,0 +1,65 @@
+import { useEffect, useRef, type DragEvent } from 'react'
+import { useLocation, useNavigate } from 'react-router'
+import { DOCS_PATH, type DocumentTreeNode } from '#shared/documents.ts'
+import type { SpaceSummary } from '#shared/spaces.ts'
+import { api } from '../api.ts'
+import { useFileDrop } from '../components/useFileDrop.tsx'
+import { readPageFile } from '../lib/fileDrop.ts'
+import { notify } from '../lib/notify.ts'
+import { useSession } from '../session/SessionProvider.tsx'
+import { useWorkspace } from './WorkspaceProvider.tsx'
+
+export function usePageImport() {
+  const { session } = useSession()
+  const { refreshTree } = useWorkspace()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const userId = session?.user?.id
+  const drop = useFileDrop('import', userId ?? '', 'import-pages')
+  const active = useRef<string | null>(null)
+  const context = `${location.key}:${userId}`
+  useEffect(() => {
+    active.current = context
+    return () => { active.current = null }
+  }, [context])
+
+  const importPages = async (files: File[], spaceId: string, parentId?: string) => {
+    // Read the entire approved selection before creating the first page.
+    const pages = await Promise.all(files.map(readPageFile))
+    const created: string[] = []
+    try {
+      for (const page of pages) {
+        if (active.current !== context) break
+        const result = await api<{ id: string }>(DOCS_PATH, {
+          method: 'POST', body: { spaceId, parentId, ...page },
+        })
+        created.push(result.id)
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Import failed'
+      const progress = created.length ? ` Imported ${created.length} of ${pages.length} pages.` : ''
+      throw new Error(`Could not import “${files[created.length].name}”. ${message}${progress}`, { cause: error })
+    } finally {
+      if (created.length) await refreshTree(spaceId)
+    }
+    if (created.length !== pages.length) {
+      notify.warning(`Import stopped after ${created.length} of ${pages.length} pages.`)
+      return
+    }
+    notify.success(pages.length === 1 ? `Imported “${pages[0].title}”` : `Imported ${pages.length} pages`)
+    if (active.current === context) navigate(`/docs/${created[0]}`)
+  }
+
+  return {
+    ui: drop.ui,
+    busy: drop.busy,
+    pick: (file: File, spaceId: string) => drop.run(() => importPages([file], spaceId)),
+    bind: (space?: SpaceSummary, parent?: DocumentTreeNode) => ({
+      ...drop.dragProps(!!userId && !!space?.canCreateDoc),
+      onDropCapture: (event: DragEvent<HTMLElement>) => drop.receive(event, userId && space?.canCreateDoc ? () => ({
+        label: [...space.orgPath, space.name, parent?.title].filter(Boolean).join(' / '),
+        accept: files => importPages(files, space.id, parent?.id),
+      }) : null),
+    }),
+  }
+}

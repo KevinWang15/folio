@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import {
   ATTACHMENT_IMAGE_MAX_BYTES,
   ATTACHMENT_MAX_BYTES,
@@ -9,6 +9,7 @@ import {
 import { ApiError, isAbortError } from '../api.ts'
 import { primeAttachmentMeta, uploadAttachment } from '../lib/attachments.ts'
 import { cx } from '../lib/utils.ts'
+import { useFileDrop } from './useFileDrop.tsx'
 import { Alert, Button, Icon } from '../ui/index.ts'
 
 interface ActiveTransfer {
@@ -22,6 +23,7 @@ interface ActiveTransfer {
 interface FileUploadFieldProps {
   /** Upload target document (optional for standalone uploads). */
   documentId?: string
+  destination: string
   shareToken?: string
   sharePassword?: string
   /** Optional kind hint (`image` enforces 10 MB raster cap; omit for arbitrary files up to 500 MB). */
@@ -45,6 +47,7 @@ interface FileUploadFieldProps {
  */
 export function FileUploadField({
   documentId,
+  destination,
   shareToken,
   sharePassword,
   kind,
@@ -58,12 +61,11 @@ export function FileUploadField({
 }: FileUploadFieldProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const abortRef = useRef<AbortController | null>(null)
-  const dragDepthRef = useRef(0)
   const onUploadedRef = useRef(onUploaded)
   const onUploadingChangeRef = useRef(onUploadingChange)
 
   const [transfer, setTransfer] = useState<ActiveTransfer | null>(null)
-  const [dragging, setDragging] = useState(false)
+  const drop = useFileDrop(kind === 'image' ? 'cover' : 'attachment', `${documentId}:${disabled}`)
   const [error, setError] = useState<string | null>(null)
 
   const maxBytes = kind === 'image' ? ATTACHMENT_IMAGE_MAX_BYTES : ATTACHMENT_MAX_BYTES
@@ -148,42 +150,6 @@ export function FileUploadField({
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
-  const isFileDrag = (event: DragEvent<HTMLDivElement>) =>
-    Array.from(event.dataTransfer.types).includes('Files')
-
-  const onDragEnter = (event: DragEvent<HTMLDivElement>) => {
-    if (!isFileDrag(event)) return
-    event.preventDefault()
-    event.stopPropagation()
-    dragDepthRef.current += 1
-    if (!disabled && transfer === null) setDragging(true)
-  }
-
-  const onDragOver = (event: DragEvent<HTMLDivElement>) => {
-    if (!isFileDrag(event)) return
-    event.preventDefault()
-    event.stopPropagation()
-    event.dataTransfer.dropEffect = !disabled && transfer === null ? 'copy' : 'none'
-    if (!disabled && transfer === null && !dragging) setDragging(true)
-  }
-
-  const onDragLeave = (event: DragEvent<HTMLDivElement>) => {
-    if (!isFileDrag(event)) return
-    event.preventDefault()
-    event.stopPropagation()
-    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
-    if (dragDepthRef.current === 0) setDragging(false)
-  }
-
-  const onDrop = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault()
-    event.stopPropagation()
-    dragDepthRef.current = 0
-    setDragging(false)
-    if (disabled || transfer !== null) return
-    startUpload(event.dataTransfer.files[0])
-  }
-
   const onInputChange = (event: ChangeEvent<HTMLInputElement>) => {
     startUpload(event.target.files?.[0])
   }
@@ -203,14 +169,15 @@ export function FileUploadField({
 
       <div
         data-file-dropzone=""
-        onDragEnter={onDragEnter}
-        onDragOver={onDragOver}
-        onDragLeave={onDragLeave}
-        onDrop={onDrop}
+        {...drop.dragProps(!disabled && !transfer)}
+        onDropCapture={event => drop.receive(event, disabled || transfer ? null : () => ({
+          label: destination,
+          accept: files => startUpload(files[0]),
+        }))}
         className={cx(
           'fl-upload-field',
           compact && 'fl-upload-field--compact',
-          dragging && 'is-dragging',
+          drop.hover && 'is-dragging',
           transfer !== null && 'is-uploading',
         )}
       >
@@ -251,13 +218,14 @@ export function FileUploadField({
           >
             <Icon name="upload" size={compact ? 16 : 18} />
             <span className="fl-upload-field__text">
-              <span className="fl-upload-field__prompt">{dragging ? 'Drop to upload' : prompt}</span>
+              <span className="fl-upload-field__prompt">{drop.hover ? 'Drop to review' : prompt}</span>
               <span className="fl-upload-field__hint">{resolvedHint}</span>
             </span>
           </button>
         )}
       </div>
 
+      {drop.ui}
       {error && <Alert tone="danger">{error}</Alert>}
     </div>
   )

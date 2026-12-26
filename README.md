@@ -16,6 +16,22 @@
 - **Browser-Direct Ask AI, Inline Copilot & MCP Server:** Zero-proxy browser-direct `@kevinwang15/byok-ai` assistant with per-user saved credentials (`/api/ai/keys`), live model probing, workspace search/read/edit tools, inline selection copilot outputting directly to Tracked Suggestions, and an authenticated stateless Streamable HTTP MCP endpoint (`/mcp`).
 - **Client-Side ZIP Plugin System:** Extensible browser-local plugin runtime (IndexedDB storage, CRC-32 + streaming ZIP-bomb-safe extraction, ES module URL rewriting, middleware hook chains, `ctx.ai` browser runs, cross-tab sync, and safe mode via `/plugins?safeMode=1`).
 
+## Drag and drop
+
+Drop files to review their names, sizes and destination. Remove individual
+files from a batch, choose **Upload** or **Import** to proceed, or press
+Escape to discard the selection. Folio sends no dropped files before you
+confirm.
+
+- Drop up to ten Markdown or text files on Home or a writable space to
+  import one page per file. Drop them on a sidebar page to create subpages.
+- In the visual editor, use Edit mode and drop up to ten files where you
+  want images or links inserted. Images can be up to 10 MB each and other
+  files up to 50 MB each.
+- Use the Attachments panel for a single file up to 500 MB without adding
+  it to the text. The 10 MB image limit still applies. To set a cover, drop
+  an image in the cover dialog.
+
 ## Quick Start (Development)
 
 ### Prerequisites

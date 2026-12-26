@@ -934,3 +934,58 @@ button[aria-busy='true']:disabled { cursor: progress; opacity: 0.85; }
     background: rgba(255, 255, 255, 0.16);
   }
 }
+
+// File drops use an inset outline so the target doesn't move under the pointer.
+[data-file-hover] {
+  outline: 2px dashed var(--fl-accent);
+  outline-offset: -5px;
+}
+.fl-tree__row[data-file-hover] {
+  outline-style: solid;
+  outline-offset: -2px;
+  background: var(--fl-accent-soft);
+}
+.fl-file-hint {
+  position: fixed;
+  z-index: 100;
+  pointer-events: none;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 18px;
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-lg);
+  background: var(--fl-bg-elevated);
+  box-shadow: var(--fl-shadow-lg);
+  font-size: 0.9rem;
+  svg { color: var(--fl-accent-text); }
+}
+
+.fl-file-review {
+  display: grid;
+  gap: 12px;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0 12px;
+    background: var(--fl-bg-subtle);
+    border-radius: var(--fl-radius);
+  }
+  li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 0;
+    & + li { border-top: 1px solid var(--fl-border); }
+    > svg { color: var(--fl-accent-text); flex-shrink: 0; }
+    bdi { flex: 1; min-width: 0; }
+    span { font-size: 0.8rem; white-space: nowrap; }
+  }
+}

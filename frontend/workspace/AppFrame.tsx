@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { Link, useLinkClickHandler, useLocation, useNavigate, type LinkProps } from 'react-router'
 import { docPath, type DocumentTreeNode } from '#shared/documents.ts'
 import { NOTIFICATIONS_PATH } from '#shared/notifications.ts'
 import { api, isAbortError } from '../api.ts'
 import { syncPreferences } from '../lib/preferences.ts'
+import { preventFileNavigation } from '../components/useFileDrop.tsx'
 import { useAskHost } from '../assistant/askHost.ts'
 import { withBase } from '../lib/base.ts'
 import { notify } from '../lib/notify.ts'
@@ -18,6 +19,7 @@ import { ActionButton, Avatar, Badge, Button, confirm, EmptyState, FloatingMenu,
 import { usePendingAction } from '../ui/usePendingAction.ts'
 import { documentMenuKey, newPageKey } from './documentActions.ts'
 import { ThemeToggle } from './ThemeToggle.tsx'
+import { usePageImport } from './usePageImport.ts'
 import { useWorkspace } from './WorkspaceProvider.tsx'
 
 const IS_APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
@@ -93,6 +95,7 @@ function DocTreeBranch({
   expanded,
   onToggle,
   onCreateChild,
+  bindImport,
   onContextMenu,
   onNavigate,
 }: {
@@ -102,6 +105,7 @@ function DocTreeBranch({
   canCreateDoc: boolean
   expanded: Set<string>
   onToggle: (id: string) => void
+  bindImport: (node: DocumentTreeNode) => HTMLAttributes<HTMLDivElement>
   onCreateChild: (node: DocumentTreeNode) => Promise<void>
   onContextMenu: (e: MouseEvent, node: DocumentTreeNode) => void
   onNavigate?: () => void
@@ -117,6 +121,7 @@ function DocTreeBranch({
             <div
               className={cx('fl-tree__row', active && 'is-active')}
               style={{ paddingLeft: 6 + depth * 14 }}
+              {...bindImport(node)}
               onContextMenu={e => {
                 if (!canCreateDoc) return
                 e.preventDefault()
@@ -175,6 +180,7 @@ function DocTreeBranch({
                 canCreateDoc={canCreateDoc}
                 expanded={expanded}
                 onToggle={onToggle}
+                bindImport={bindImport}
                 onCreateChild={onCreateChild}
                 onContextMenu={onContextMenu}
                 onNavigate={onNavigate}
@@ -221,6 +227,7 @@ export function AppFrame({
     refreshNotifications,
   } = useWorkspace()
   const askHost = useAskHost()
+  const importing = usePageImport()
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -588,6 +595,7 @@ export function AppFrame({
                     <div
                       className={cx('fl-tree__row', active && 'is-active')}
                       style={{ paddingLeft: 6 }}
+                      {...importing.bind(sp)}
                     >
                       <button
                         type="button"
@@ -655,6 +663,7 @@ export function AppFrame({
                             else next.add(id)
                             return next
                           })}
+                          bindImport={node => importing.bind(sp, node)}
                           onCreateChild={node => handleCreateInSpace(node.spaceId, node.id)}
                           onContextMenu={(e, node) =>
                             setMenuState({ anchor: { x: e.clientX, y: e.clientY, element: e.currentTarget }, node })
@@ -785,7 +794,9 @@ export function AppFrame({
   )
 
   const frame = (
-    <div className="fl-shell">
+    <div className="fl-shell" onDragOver={preventFileNavigation} onDrop={preventFileNavigation}>
+      {importing.ui}
+      {importing.busy && <div className="fl-file-hint" role="status"><span className="fl-spinner" /> Importing pages…</div>}
       <a href="#main" className="fl-skip-link">Skip to content</a>
       <ImpersonationBanner />
       <div className="fl-shell__body">

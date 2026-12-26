@@ -17,8 +17,8 @@ import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { ActionButton, Alert, Badge, LoadingStatus, Button, confirm, EmptyState, Field, Icon, IconButton, Modal, Tabs } from '../ui/index.ts'
-import { usePendingAction } from '../ui/usePendingAction.ts'
 import { favoriteKey, newPageKey } from '../workspace/documentActions.ts'
+import { usePageImport } from '../workspace/usePageImport.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 
@@ -127,10 +127,11 @@ export function HomePage() {
     ),
   )
 
-  const defaultSpaceId = spaces.find(s => s.kind === 'personal')?.id ?? spaces.find(s => s.canCreateDoc)?.id
+  const defaultSpace = spaces.find(s => s.kind === 'personal' && s.canCreateDoc) ?? spaces.find(s => s.canCreateDoc)
+  const defaultSpaceId = defaultSpace?.id
 
   const createKey = defaultSpaceId ? newPageKey(defaultSpaceId) : undefined
-  const importing = usePendingAction(`import:${defaultSpaceId}`)
+  const importing = usePageImport()
 
   const handleQuickCreate = async (templateId?: string) => {
     if (!defaultSpaceId) {
@@ -142,19 +143,6 @@ export function HomePage() {
       navigate(`/docs/${created.id}`)
     } catch (err) {
       notify.error(err instanceof Error ? err.message : 'Failed to create document')
-    }
-  }
-
-  const handleImportMarkdown = async (file: File) => {
-    if (!defaultSpaceId) return
-    const text = await file.text()
-    const title = file.name.replace(/\.(md|markdown|txt)$/i, '') || 'Imported Document'
-    try {
-      const created = await createDoc({ spaceId: defaultSpaceId, title, markdown: text })
-      notify.success(`Imported "${title}"`)
-      navigate(`/docs/${created.id}`)
-    } catch (err) {
-      notify.error(err instanceof Error ? err.message : 'Import failed')
     }
   }
 
@@ -202,7 +190,7 @@ export function HomePage() {
       topbarRight={
         session?.user ? (
           <>
-            <Button size="sm" icon="upload" className="fl-hide-mobile" disabled={!defaultSpaceId} busy={importing.busy} onClick={() => importInputRef.current?.click()}>Import .md</Button>
+            <Button size="sm" icon="upload" title="You can also drop Markdown and text files onto Home" className="fl-hide-mobile" disabled={!defaultSpaceId} busy={importing.busy} onClick={() => importInputRef.current?.click()}>Import .md</Button>
             {canAnyOrg('space.create') && (
               <Button size="sm" icon="book" className="fl-hide-mobile" onClick={() => openCreateSpace()}>New Space</Button>
             )}
@@ -219,11 +207,12 @@ export function HomePage() {
         onChange={e => {
           const f = e.target.files?.[0]
           e.target.value = ''
-          if (f) importing.run(() => handleImportMarkdown(f))
+          if (f && defaultSpaceId) importing.pick(f, defaultSpaceId)
         }}
       />
 
-      <div className="fl-page">
+      {importing.ui}
+      <div className="fl-page" {...importing.bind(defaultSpace)}>
         <div className="fl-page__inner">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 16 }}>
             <div>

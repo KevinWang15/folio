@@ -1,0 +1,161 @@
+import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { useLocation } from 'react-router'
+import { formatAttachmentSize } from '#shared/attachments.ts'
+import { dropError, isRaster, type FileDropKind } from '../lib/fileDrop.ts'
+import { notify } from '../lib/notify.ts'
+import { Button, Icon, IconButton, Modal } from '../ui/index.ts'
+import { usePendingAction } from '../ui/usePendingAction.ts'
+
+interface DropTarget {
+  label: string
+  accept: (files: File[]) => void | Promise<void>
+}
+
+interface Review {
+  target: DropTarget
+  files: File[]
+}
+
+const dropLabels = {
+  import: { title: 'Import pages', action: 'Import', hint: 'Drop Markdown or text files', detail: 'Each file will become a new page in' },
+  insert: { title: 'Insert files', action: 'Upload', hint: 'Drop files to insert', detail: 'Insert these files as images or links in' },
+  attachment: { title: 'Add attachment', action: 'Upload', hint: 'Drop a file to attach', detail: 'Add this file to the attachments for' },
+  cover: { title: 'Set cover image', action: 'Upload', hint: 'Drop a cover image', detail: 'Upload this image and set it as the cover of' },
+}
+
+function isFileDrag(event: DragEvent) {
+  return Array.from(event.dataTransfer.types).includes('Files') || event.dataTransfer.files.length > 0
+}
+
+// Prevent the browser from opening files dropped outside a supported target.
+export function preventFileNavigation(event: DragEvent) {
+  if (!event.defaultPrevented && isFileDrag(event)) {
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'none'
+  }
+}
+
+export function useFileDrop(kind: FileDropKind, scope: string, actionKey?: string) {
+  const location = useLocation()
+  const identity = `${location.key}:${scope}`
+  const [context, setContext] = useState(identity)
+  const [hover, setHover] = useState<HTMLElement | null>(null)
+  const [review, setReview] = useState<Review | null>(null)
+  const { busy, run } = usePendingAction(actionKey)
+  const submitted = useRef(false)
+  const text = dropLabels[kind]
+
+  useEffect(() => {
+    if (!hover) return
+    hover.setAttribute('data-file-hover', '')
+    return () => hover.removeAttribute('data-file-hover')
+  }, [hover])
+
+  // Navigating back, changing documents or losing write access discards the local files.
+  if (context !== identity) {
+    setContext(identity)
+    setReview(null)
+    setHover(null)
+  }
+
+  // Capture file drops before the editor's native handlers can enqueue uploads.
+  // Leave links, text selections and editor block drags alone.
+  const dragProps = (available: boolean) => {
+    const enabled = available && !busy && !review
+    function over(event: DragEvent<HTMLElement>) {
+      if (!isFileDrag(event)) return
+      event.preventDefault()
+      event.stopPropagation()
+      event.dataTransfer.dropEffect = enabled ? 'copy' : 'none'
+      setHover(enabled ? event.currentTarget : null)
+    }
+    return {
+      onDragEnterCapture: over,
+      onDragOverCapture: over,
+      onDragLeaveCapture(event: DragEvent<HTMLElement>) {
+        if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
+        const row = event.currentTarget
+        setHover(prev => prev === row ? null : prev)
+      },
+    }
+  }
+
+  const receive = (
+    event: DragEvent<HTMLElement>,
+    resolve: ((point: { left: number; top: number }) => DropTarget | null) | null,
+  ) => {
+    if (!isFileDrag(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+    setHover(null)
+    if (!resolve || busy || review) return
+    const files = Array.from(event.dataTransfer.files)
+    const directory = Array.from(event.dataTransfer.items ?? []).some(item => item.webkitGetAsEntry?.()?.isDirectory)
+    const error = dropError(directory ? [] : files, kind)
+    if (error) {
+      notify.error(error)
+      return
+    }
+    const target = resolve({ left: event.clientX, top: event.clientY })
+    if (!target) {
+      notify.error('This destination is no longer available.')
+      return
+    }
+    submitted.current = false
+    setReview({ target, files })
+  }
+
+  const close = () => setReview(null)
+  const submit = () => {
+    if (!review || submitted.current) return
+    submitted.current = true
+    close()
+    void run(() => review.target.accept(review.files))
+  }
+  const ui = (
+    <>
+      {hover && kind !== 'cover' && kind !== 'attachment' && (
+        <div className="fl-file-hint" role="status">
+          <Icon name="upload" size={19} />
+          <div><strong>{text.hint}</strong><div className="fl-small fl-muted">Review before {kind === 'import' ? 'importing' : 'uploading'}</div></div>
+        </div>
+      )}
+      <Modal
+        open={!!review}
+        title={text.title}
+        onClose={close}
+        footer={<>
+          <Button onClick={close}>Cancel</Button>
+          <Button variant="primary" icon="upload" onClick={submit}>{text.action}</Button>
+        </>}
+      >
+        {review && (
+          <div className="fl-file-review">
+            <p>{text.detail} <strong>{review.target.label}</strong>.</p>
+            <ul>
+              {review.files.map((file, i) => (
+                <li key={i}>
+                  <Icon name={isRaster(file) ? 'image' : 'file'} size={17} />
+                  <bdi>{file.name}</bdi>
+                  <span className="fl-faint">{formatAttachmentSize(file.size)}</span>
+                  {review.files.length > 1 && (
+                    <IconButton
+                      icon="close"
+                      label={`Remove ${file.name}`}
+                      size="sm"
+                      onClick={() => setReview({ ...review, files: review.files.filter((_, index) => index !== i) })}
+                    />
+                  )}
+                </li>
+              ))}
+            </ul>
+            <div className="fl-small fl-muted">
+              {review.files.length} {review.files.length === 1 ? 'file' : 'files'} · {formatAttachmentSize(review.files.reduce((sum, file) => sum + file.size, 0))} total
+            </div>
+          </div>
+        )}
+      </Modal>
+    </>
+  )
+  return { dragProps, receive, ui, hover, busy, run }
+}

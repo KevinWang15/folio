@@ -7,6 +7,7 @@ import { api, ApiError } from '../api.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
 import { Alert, LoadingStatus, Badge, Button, confirm, EmptyState, Field, Icon, Modal } from '../ui/index.ts'
+import { usePageImport } from '../workspace/usePageImport.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 import { newPageKey } from '../workspace/documentActions.ts'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
@@ -38,6 +39,7 @@ function FlatTreeList({ nodes, depth = 0 }: { nodes: readonly DocumentTreeNode[]
 export function SpacePage() {
   const { id = '' } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const importing = usePageImport()
   const { loadTree, treesBySpace, createDoc, refreshSpaces } = useWorkspace()
   const [space, setSpace] = useState<SpaceSummary | null>(null)
   const tree = treesBySpace[id]
@@ -133,7 +135,8 @@ export function SpacePage() {
         ) : null
       }
     >
-      <div className="fl-page">
+      {importing.ui}
+      <div className="fl-page" {...importing.bind(!loading && space?.id === id ? space : undefined)}>
         <div className="fl-page__inner" {...(space ? pageDataContext(`Space: ${space.name}`, spaceContextKey) : {})}>
           {loading ? (
             <LoadingStatus>Loading space…</LoadingStatus>
@@ -149,7 +152,7 @@ export function SpacePage() {
                     <Badge tone="accent">{space.orgPath.join(' / ')}</Badge>
                   </div>
                   {space.description && <p className="fl-muted" style={{ marginTop: 6 }}>{space.description}</p>}
-                  <div className="fl-faint fl-small" style={{ marginTop: 8 }}>{space.docCount} documents</div>
+                  <div className="fl-faint fl-small" style={{ marginTop: 8 }}>{space.docCount} documents{space.canCreateDoc && ' · Drop Markdown or text files here to import'}</div>
                 </div>
                 {space.canWrite && space.kind === 'wiki' && (
                   <div style={{ display: 'flex', gap: 6 }}>

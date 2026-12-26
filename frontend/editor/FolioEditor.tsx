@@ -29,6 +29,7 @@ import {
   MARKORA_EXTENSION_API_VERSION,
   Plugin,
   PluginKey,
+  TextSelection,
 } from 'markora/extension-api'
 import { createMentionsExtension, type MentionItem } from 'markora/mentions'
 import {
@@ -148,6 +149,7 @@ export interface FolioEditorHandle {
   setOverlapPolicy(policy: OverlappingHighlightPolicy): void
   openInlineAi(): void
   openFindBar(): void
+  prepareFileDrop(point: { left: number; top: number }): ((files: File[]) => void) | null
   insertAttachment(input: { url: string; name: string; kind: AttachmentKind }): void
   flush(): void
 }
@@ -618,6 +620,8 @@ export function FolioEditor({
           maxFileBytes: ATTACHMENT_FILE_MAX_BYTES,
           maxFiles: ATTACHMENT_MAX_FILES,
           async upload({ file, source, signal, reportProgress }) {
+            // Drops are intercepted by the canvas and resubmitted as approved host uploads.
+            if (source === 'drop') throw new Error('Drop files on the document to review them first.')
             const forcedKind = source === 'upload' ? uploadKindByFileRef.current.get(file) : undefined
             const uploaded = await uploadAttachment(file, {
               kind: forcedKind,
@@ -1219,6 +1223,29 @@ export function FolioEditor({
     openFindBar() {
       setFindOpen(true)
       requestAnimationFrame(() => findInputRef.current?.focus())
+    },
+    prepareFileDrop(point) {
+      const editor = editorRef.current
+      if (!editor || editor.isDestroyed || !canWrite || !editor.view.editable) return null
+      // Resolve the drop point before the dialog covers the editor. A drop in
+      // the canvas margins appends to the document, never replacing selected text.
+      const { view } = editor
+      const original = view.state.doc
+      const position = view.posAtCoords(point)?.pos ?? original.content.size
+      return files => {
+        if (editor !== editorRef.current || editor.isDestroyed || !view.editable ||
+            modeRef.current !== 'editing' || sourceModeRef.current) {
+          throw new Error('The editor changed. Drop the files again to review them.')
+        }
+        const { state } = view
+        // A collaborator may have edited the page while the review was open.
+        if (!original.eq(state.doc)) throw new Error('The document changed. Drop the files again to choose where to insert them.')
+        const at = state.doc.resolve(position)
+        const cursor = TextSelection.between(at, at)
+        if (!cursor.empty) throw new Error('Choose a text position to insert the files.')
+        view.dispatch(state.tr.setSelection(cursor))
+        editor.assets.upload(files)
+      }
     },
     insertAttachment({ url, name, kind }) {
       const editor = editorRef.current

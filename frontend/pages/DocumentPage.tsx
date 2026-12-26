@@ -10,6 +10,7 @@ import {
 import { docContentPath, docPath, FAVORITES_PATH, type DocumentDetail } from '#shared/documents.ts'
 import { api, ApiError, rawFetch, isAbortError } from '../api.ts'
 import { syncPreferences } from '../lib/preferences.ts'
+import { useFileDrop } from '../components/useFileDrop.tsx'
 import { FileUploadField } from '../components/FileUploadField.tsx'
 import { appendShareToken, attachmentDownloadHref, deleteAttachment, listDocumentAttachments } from '../lib/attachments.ts'
 import { notify } from '../lib/notify.ts'
@@ -78,6 +79,9 @@ export function DocumentPage({
   const [syncState, setSyncState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [mode, setMode] = useState<EditorMode>('editing')
   const [sourceMode, setSourceMode] = useState(false)
+  const uploadDestination = [doc?.spaceName, title || doc?.title || 'Untitled'].filter(Boolean).join(' / ')
+  const acceptsFiles = doc?.id === docId && doc.capabilities.canWrite && mode === 'editing' && !sourceMode
+  const drop = useFileDrop('insert', `${docId}:${acceptsFiles}:${doc?.yjsEpoch}`)
   const [wideCanvas, setWideCanvas] = useState(readStoredWideCanvas)
   const [wsStatus, setWsStatus] = useState<CollabWsStatus>('connecting')
   const [activeHeadingPos, setActiveHeadingPos] = useState<number | null>(null)
@@ -682,7 +686,16 @@ export function DocumentPage({
         </div>
       ) : (
         <div className="fl-studio" {...pagePartsContext(`Document studio: ${title || doc.title}`)}>
-          <div ref={canvasScrollRef} className="fl-studio__canvas-scroll">
+          {drop.ui}
+          <div
+            ref={canvasScrollRef}
+            className="fl-studio__canvas-scroll"
+            {...drop.dragProps(acceptsFiles)}
+            onDropCapture={event => drop.receive(event, acceptsFiles ? point => {
+              const accept = editorRef.current?.prepareFileDrop(point)
+              return accept ? { label: uploadDestination, accept } : null
+            } : null)}
+          >
             <div
               className={`fl-studio__doc ${wideCanvas ? 'fl-studio__doc--wide' : ''}`}
               {...pageDataContext(`Document: ${title || doc.title}`, docContextKey)}
@@ -812,6 +825,7 @@ export function DocumentPage({
                 {doc.capabilities.canWrite && (
                   <FileUploadField
                     compact
+                    destination={uploadDestination}
                     documentId={doc.id}
                     shareToken={shareToken}
                     sharePassword={sharePassword}
@@ -1016,6 +1030,7 @@ export function DocumentPage({
             }
           >
             <FileUploadField
+              destination={uploadDestination}
               documentId={doc.id}
               shareToken={shareToken}
               sharePassword={sharePassword}
