@@ -316,11 +316,22 @@
 
 // Document Studio (Feishu Docs Canvas + Right Rail)
 .fl-studio {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
   overflow: hidden;
   background: var(--fl-bg-elevated);
+
+  &[data-compact] &__rail {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(340px, 92%);
+    z-index: var(--fl-layer-popover);
+    box-shadow: var(--fl-shadow-lg);
+  }
+
+  &[data-compact] &__canvas-scroll { padding-inline: 16px; }
 
   &__canvas-scroll {
     --fl-canvas-pad-top: 56px;
@@ -589,27 +600,68 @@
   }
 }
 
-// Editor formatting toolbar: a quiet sticky strip whose hairline doubles as the header/body divider.
+// Pin search and formatting together, even when jumping between matches.
+.fl-editor-tools {
+  container-type: inline-size;
+  position: sticky;
+  top: calc(6px - var(--fl-canvas-pad-top, 0px));
+  z-index: var(--fl-layer-sticky);
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius);
+  background: color-mix(in srgb, var(--fl-bg-subtle) 62%, var(--fl-bg-elevated));
+  box-shadow: var(--fl-shadow);
+}
+
+.fl-editor-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1 0 auto;
+  max-width: 35px;
+  height: 32px;
+  padding: 0;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: var(--fl-text-muted);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+  &:where(:hover:enabled) {
+    background: var(--fl-bg-hover);
+    color: var(--fl-text);
+  }
+  &:disabled { opacity: 0.42; cursor: default; }
+  &[aria-pressed='true'], &[aria-expanded='true'], &[data-active] {
+    background: var(--fl-accent-soft);
+    color: var(--fl-accent-text);
+  }
+  &--style {
+    flex-grow: 0;
+    max-width: none;
+    font: inherit;
+    font-size: 0.86rem;
+    font-weight: 560;
+    color: var(--fl-text);
+    white-space: nowrap;
+  }
+}
+
 .fl-editor-toolbar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 2px;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--fl-border);
-  background: color-mix(in srgb, var(--fl-bg-elevated) 92%, transparent);
-  backdrop-filter: blur(10px);
-  position: sticky;
-  // Sticky offsets are measured inside the scroller's padding; cancel it so the strip pins flush under the top bar.
-  top: calc(-1 * var(--fl-canvas-pad-top, 0px));
-  z-index: var(--fl-layer-sticky);
+  padding: 5px;
+  // Last resort for split views too narrow even for the three pinned controls.
+  overflow-x: auto;
+  scrollbar-width: thin;
 
   &__sep {
-    width: 1px;
-    height: 16px;
-    background: var(--fl-border);
-    margin: 0 6px;
-    flex-shrink: 0;
+    display: flex;
+    justify-content: center;
+    height: 17px;
+    flex: none;
+    &::before { content: ''; width: 1px; background: var(--fl-border-strong); }
+    &:last-of-type { margin-left: auto; }
   }
 
   &__btn {
@@ -636,18 +688,24 @@
 .fl-find-bar {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 6px;
-  padding: 6px 10px;
-  border-radius: var(--fl-radius-sm);
-  border: 1px solid var(--fl-border);
-  background: var(--fl-bg-elevated);
-  box-shadow: var(--fl-shadow);
+  padding: 7px 10px;
+  .fl-editor-toolbar + & { border-top: 1px solid var(--fl-border); }
+  .fl-input { flex: 1; min-width: 96px; }
+  &__replace {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+}
 
-  .fl-input {
-    width: auto;
-    flex: 1;
-    min-width: 120px;
+@container (width < 460px) {
+  .fl-find-bar {
+    > .fl-input { flex: 1 1 calc(100% - 28px); }
+    > .fl-btn:last-of-type { margin-left: auto; }
   }
 }
 
@@ -802,6 +860,17 @@
   }
 }
 
+// Keep document actions reachable when the sidebar leaves a narrow header.
+@media (max-width: 1160px) {
+  .fl-main:has(.fl-studio) .fl-topbar__right {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    > * { flex-shrink: 0; }
+  }
+}
+
 // Mobile backdrop for collapsible drawer sidebar
 .fl-mobile-backdrop {
   display: none;
@@ -863,16 +932,6 @@
   .fl-studio__canvas-scroll {
     --fl-canvas-pad-top: 20px;
     padding: var(--fl-canvas-pad-top) 16px 84px;
-  }
-
-  .fl-studio__rail {
-    position: fixed;
-    top: var(--fl-topbar);
-    right: 0;
-    bottom: 0;
-    width: min(340px, 92vw);
-    z-index: var(--fl-layer-popover);
-    box-shadow: var(--fl-shadow-lg);
   }
 
   .fl-grid-pat {

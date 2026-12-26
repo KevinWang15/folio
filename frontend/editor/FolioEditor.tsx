@@ -1,9 +1,10 @@
-import { Fragment, useCallback, useEffect, useImperativeHandle, useRef, useState, type ChangeEvent, type Ref } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ChangeEvent, type Ref } from 'react'
 import { diffLines } from 'diff'
 import {
   createEditor,
   type CreateEditorOptions,
   type MarkdownEditor,
+  type MarkdownEditorCommands,
   type MarkdownEditorAssetUploadSnapshot,
 } from 'markora'
 import {
@@ -67,9 +68,8 @@ import { withBase } from '../lib/base.ts'
 import { notify } from '../lib/notify.ts'
 import { changedBlocks, revealChanged } from '../lib/reveal.ts'
 import { cx } from '../lib/utils.ts'
-import { hasHooks, runHook, useHookValue } from '../plugins/registry.ts'
-import type { RenderItem } from '../plugins/types.ts'
-import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
+import { hasHooks, runHook } from '../plugins/registry.ts'
+import { EditorToolbar, type ToolbarState } from './EditorToolbar.tsx'
 import { Button, Icon, IconButton } from '../ui/index.ts'
 import { createFolioAttachmentExtension } from './attachmentExtension.ts'
 import { InlineAICopilot } from './InlineAICopilot.tsx'
@@ -154,34 +154,13 @@ export interface FolioEditorHandle {
   flush(): void
 }
 
-interface ToolbarState {
-  bold: boolean
-  italic: boolean
-  strike: boolean
-  code: boolean
-  link: boolean
-  h1: boolean
-  h2: boolean
-  h3: boolean
-  bulletList: boolean
-  orderedList: boolean
-  taskList: boolean
-  blockquote: boolean
-  codeBlock: boolean
-  table: boolean
-  canUndo: boolean
-  canRedo: boolean
-}
-
 const EMPTY_TOOLBAR: ToolbarState = {
   bold: false,
   italic: false,
   strike: false,
   code: false,
   link: false,
-  h1: false,
-  h2: false,
-  h3: false,
+  heading: undefined,
   bulletList: false,
   orderedList: false,
   taskList: false,
@@ -200,9 +179,7 @@ function readToolbarState(editor: MarkdownEditor): ToolbarState {
     strike: isActive.mark('strike'),
     code: isActive.mark('code'),
     link: isActive.mark('link'),
-    h1: isActive.heading(1),
-    h2: isActive.heading(2),
-    h3: isActive.heading(3),
+    heading: isActive.heading() ? ([1, 2, 3, 4, 5, 6] as const).find(level => isActive.heading(level)) : undefined,
     bulletList: isActive.bulletList(),
     orderedList: isActive.orderedList(),
     taskList: isActive.taskList(),
@@ -351,7 +328,7 @@ export function FolioEditor({
   const [activeUploads, setActiveUploads] = useState<readonly MarkdownEditorAssetUploadSnapshot[]>([])
   const [uploadAlert, setUploadAlert] = useState<string | null>(null)
   const [lightbox, setLightbox] = useState<{ images: LightboxImage[]; index: number | null }>({ images: [], index: null })
-  const pluginToolbarActions = useHookValue('editor.toolbarActions', [] as RenderItem[], items => items)
+  const tableButton = useRef<HTMLButtonElement>(null)
   const [findOpen, setFindOpen] = useState(false)
   const [findQuery, setFindQuery] = useState('')
   const [findCaseSensitive, setFindCaseSensitive] = useState(false)
@@ -407,9 +384,11 @@ export function FolioEditor({
       const barWidth = 280
       const barHeight = 38
       const left = Math.max(12, Math.min(window.innerWidth - barWidth - 12, (start.left + end.right) / 2 - barWidth / 2))
-      // Flip below selection when too close to the top bar.
+      // Keep first-line selections clear of the sticky formatting controls.
+      const controls = frameRef.current?.querySelector('.fl-editor-tools')
+      const minimumTop = Math.max(58, (controls?.getBoundingClientRect().bottom ?? 0) + 6)
       const aboveTop = start.top - barHeight - 8
-      const top = aboveTop >= 58 ? aboveTop : Math.min(window.innerHeight - barHeight - 12, end.bottom + 8)
+      const top = aboveTop >= minimumTop ? aboveTop : Math.min(window.innerHeight - barHeight - 12, end.bottom + 8)
       setFloatingRect({ top, left, text, from: sel.from, to: sel.to })
     } catch {
       setFloatingRect(null)
@@ -533,7 +512,11 @@ export function FolioEditor({
     })
 
     const findHighlight = createFindHighlightExtension()
-    const markoraUi = createFolioMarkoraUi()
+    const markoraUi = createFolioMarkoraUi(canWrite ? () => {
+      if (!tableButton.current) return false
+      tableButton.current.focus()
+      return true
+    } : undefined)
     openLinkFnRef.current = markoraUi.openLinkAtSelection
 
     collabExtRef.current = collab
@@ -777,13 +760,23 @@ export function FolioEditor({
     }
     el.addEventListener('focusout', onFocusOut)
 
+    // Yjs finishes moving undo/redo entries after the synchronous editor events.
+    let pendingToolbarUpdate = false
+    const refreshToolbar = () => {
+      if (pendingToolbarUpdate) return
+      pendingToolbarUpdate = true
+      queueMicrotask(() => {
+        pendingToolbarUpdate = false
+        if (!editor.isDestroyed) setToolbar(readToolbarState(editor))
+      })
+    }
     const unsubUpdate = editor.subscribe('update', () => {
       extractOutline(editor)
-      setToolbar(readToolbarState(editor))
+      refreshToolbar()
     })
 
     const unsubSel = editor.subscribe('selection', () => {
-      setToolbar(readToolbarState(editor))
+      refreshToolbar()
       updateFloatingPosition(editor)
     })
 
@@ -927,6 +920,7 @@ export function FolioEditor({
         if (active && frameRef.current?.contains(active)) {
           e.preventDefault()
           setFindOpen(true)
+          findInputRef.current?.select()
         }
       }
     }
@@ -934,22 +928,39 @@ export function FolioEditor({
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const scrollMatchIntoView = useCallback((match: { from: number; to: number }) => {
-    const editor = editorRef.current
-    if (!editor || editor.isDestroyed) return
-    try {
-      const domPos = editor.view.domAtPos(match.from)
-      const target = domPos.node instanceof Element ? domPos.node : domPos.node.parentElement
-      target?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    } catch { /* ignore */ }
+  // Keep the active decoration in the visible part of the canvas. At a text
+  // boundary domAtPos can return a whole block instead of the highlighted span.
+  const revealMatch = useCallback(() => {
+    const frame = frameRef.current
+    const tools = frame?.querySelector('.fl-editor-tools')
+    const canvas = frame?.closest('.fl-studio__canvas-scroll')
+    const match = frame?.querySelector('.fl-find-match--active')
+    if (!match || !tools || !canvas) return
+    const rect = match.getBoundingClientRect()
+    const top = tools.getBoundingClientRect().bottom + 12
+    const bottom = canvas.getBoundingClientRect().bottom - 12
+    if (rect.top < top || rect.bottom > bottom) {
+      canvas.scrollBy({ top: rect.top - (top + bottom - rect.height) / 2 })
+    }
   }, [])
+
+  useEffect(() => {
+    const tools = frameRef.current?.querySelector('.fl-editor-tools')
+    const canvas = tools?.closest('.fl-studio__canvas-scroll')
+    if (!findOpen || sourceMode || !tools || !canvas) return
+    const observer = new ResizeObserver(revealMatch)
+    observer.observe(tools)
+    observer.observe(canvas)
+    return () => observer.disconnect()
+  }, [findOpen, sourceMode, revealMatch])
 
   const applyFindHighlights = useCallback((matches: Array<{ from: number; to: number }>, activeIndex: number) => {
     const editor = editorRef.current
     if (!editor || editor.isDestroyed) return
     const tr = editor.view.state.tr.setMeta(findHighlightKey, { matches, activeIndex } satisfies FindHighlightState)
     editor.view.dispatch(tr)
-  }, [])
+    if (activeIndex >= 0) revealMatch()
+  }, [revealMatch])
 
   const computeFindMatches = useCallback((query: string, caseSensitive: boolean, inSource: boolean, sourceText: string) => {
     if (!query) return []
@@ -988,9 +999,8 @@ export function FolioEditor({
     if (!sourceMode) {
       // Never call editor.focus() while typing in Find — paint ProseMirror decorations and scroll only!
       applyFindHighlights(matches, matches.length > 0 ? 0 : -1)
-      if (matches[0]) scrollMatchIntoView(matches[0])
     }
-  }, [findCaseSensitive, computeFindMatches, sourceMode, rawSource, applyFindHighlights, scrollMatchIntoView])
+  }, [findCaseSensitive, computeFindMatches, sourceMode, rawSource, applyFindHighlights])
 
   const closeFindBar = useCallback(() => {
     setFindOpen(false)
@@ -1011,7 +1021,6 @@ export function FolioEditor({
       }
     } else {
       applyFindHighlights(findMatches, next)
-      scrollMatchIntoView(match)
     }
   }
 
@@ -1306,11 +1315,22 @@ export function FolioEditor({
     return true
   }
 
+  const runFormatting = (apply: (commands: MarkdownEditorCommands) => void) => {
+    const editor = editorRef.current
+    if (!editor || editor.isDestroyed || !editor.view.editable) return
+    const collab = collabExtRef.current
+    const history = collab && editor.extensions.get(collab).commands
+    // Undoing a formatting action should leave the text just typed in place.
+    history?.stopCapturing()
+    apply(editor.commands)
+    history?.stopCapturing()
+  }
+
   const openInsertLink = () => {
     const editor = editorRef.current
     if (!editor || editor.isDestroyed) return
     if (toolbar.link) {
-      editor.commands.removeLink()
+      runFormatting(c => c.removeLink())
       return
     }
     openLinkFnRef.current?.(editor.view)
@@ -1376,112 +1396,92 @@ export function FolioEditor({
           />
         </>
       )}
-      {canWrite && !sourceMode && mode !== 'viewing' && (
-        <div className="fl-editor-toolbar" role="toolbar" aria-label="Document formatting">
-          <IconButton icon="undo" label="Undo" size="sm" disabled={!toolbar.canUndo} onClick={() => editorRef.current?.commands.undo()} />
-          <IconButton icon="redo" label="Redo" size="sm" disabled={!toolbar.canRedo} onClick={() => editorRef.current?.commands.redo()} />
-          <span className="fl-editor-toolbar__sep" />
-          <button type="button" className={`fl-editor-toolbar__btn ${toolbar.h1 ? 'is-active' : ''}`} aria-pressed={toolbar.h1} onClick={() => editorRef.current?.commands.setHeading(1)}>H1</button>
-          <button type="button" className={`fl-editor-toolbar__btn ${toolbar.h2 ? 'is-active' : ''}`} aria-pressed={toolbar.h2} onClick={() => editorRef.current?.commands.setHeading(2)}>H2</button>
-          <button type="button" className={`fl-editor-toolbar__btn ${toolbar.h3 ? 'is-active' : ''}`} aria-pressed={toolbar.h3} onClick={() => editorRef.current?.commands.setHeading(3)}>H3</button>
-          <span className="fl-editor-toolbar__sep" />
-          <IconButton icon="bold" label="Bold" size="sm" aria-pressed={toolbar.bold} onClick={() => editorRef.current?.commands.toggleMark('strong')} />
-          <IconButton icon="italic" label="Italic" size="sm" aria-pressed={toolbar.italic} onClick={() => editorRef.current?.commands.toggleMark('em')} />
-          <IconButton icon="strike" label="Strikethrough" size="sm" aria-pressed={toolbar.strike} onClick={() => editorRef.current?.commands.toggleMark('strike')} />
-          <IconButton icon="code" label="Inline code" size="sm" aria-pressed={toolbar.code} onClick={() => editorRef.current?.commands.toggleMark('code')} />
-          <IconButton icon="link" label={toolbar.link ? 'Remove link' : 'Insert link'} size="sm" aria-pressed={toolbar.link} onClick={openInsertLink} />
-          <span className="fl-editor-toolbar__sep" />
-          <IconButton icon="list" label="Bullet list" size="sm" aria-pressed={toolbar.bulletList} onClick={() => editorRef.current?.commands.toggleBulletList()} />
-          <IconButton icon="listOrdered" label="Numbered list" size="sm" aria-pressed={toolbar.orderedList} onClick={() => editorRef.current?.commands.toggleOrderedList()} />
-          <IconButton icon="listTodo" label="Task checklist" size="sm" aria-pressed={toolbar.taskList} onClick={() => editorRef.current?.commands.toggleTaskList()} />
-          <IconButton icon="quote" label="Quote" size="sm" aria-pressed={toolbar.blockquote} onClick={() => editorRef.current?.commands.toggleBlockquote()} />
-          <IconButton icon="codeBlock" label="Code block" size="sm" aria-pressed={toolbar.codeBlock} onClick={() => editorRef.current?.commands.setCodeBlock()} />
-          <IconButton icon="table" label="Insert table" size="sm" aria-pressed={toolbar.table} onClick={() => editorRef.current?.commands.insertTable({ rows: 3, columns: 3 })} />
-          {toolbar.table && (
-            <>
-              <button type="button" className="fl-editor-toolbar__btn" onClick={() => editorRef.current?.commands.addTableRow('after')}>+Row</button>
-              <button type="button" className="fl-editor-toolbar__btn" onClick={() => editorRef.current?.commands.addTableColumn('after')}>+Col</button>
-              <button type="button" className="fl-editor-toolbar__btn" onClick={() => editorRef.current?.commands.deleteTable()}>Del Table</button>
-            </>
+      {(findOpen || (canWrite && !sourceMode && mode !== 'viewing')) && (
+        <div className="fl-editor-tools">
+          {canWrite && !sourceMode && mode !== 'viewing' && (
+            <EditorToolbar
+              state={toolbar}
+              execute={runFormatting}
+              tableButton={tableButton}
+              onLink={openInsertLink}
+              onUpload={kind => {
+                const inputs = { image: imageInputRef, video: videoInputRef, file: fileInputRef }
+                inputs[kind].current?.click()
+              }}
+              findOpen={findOpen}
+              onFind={() => findOpen ? closeFindBar() : setFindOpen(true)}
+            />
           )}
-          <span className="fl-editor-toolbar__sep" />
-          <IconButton icon="image" label="Upload image" size="sm" onClick={() => imageInputRef.current?.click()} />
-          <IconButton icon="video" label="Upload video" size="sm" onClick={() => videoInputRef.current?.click()} />
-          <IconButton icon="paperclip" label="Attach file or HTML" size="sm" onClick={() => fileInputRef.current?.click()} />
-          <span className="fl-editor-toolbar__sep" />
-          <IconButton icon="search" label="Find in document (Ctrl/Cmd+F)" size="sm" aria-pressed={findOpen} onClick={() => (findOpen ? closeFindBar() : setFindOpen(true))} />
-          {pluginToolbarActions.map(item => (
-            <ErrorBoundary key={item.id} label={`plugin-toolbar:${item.id}`} fallback={() => null}>
-              <Fragment>{item.render()}</Fragment>
-            </ErrorBoundary>
-          ))}
-        </div>
-      )}
-
-      {findOpen && (
-        <div className="fl-find-bar" role="search" aria-label="Find in document">
-          <Icon name="search" size={14} />
-          <input
-            ref={findInputRef}
-            className="fl-input fl-input--sm"
-            autoFocus
-            placeholder="Find in document…"
-            value={findQuery}
-            onChange={e => runInDocFind(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter') {
-                e.preventDefault()
-                jumpFind(e.shiftKey ? -1 : 1)
-              } else if (e.key === 'Escape') {
-                e.preventDefault()
-                closeFindBar()
-              }
-            }}
-          />
-          <button
-            type="button"
-            className={cx('fl-editor-toolbar__btn', findCaseSensitive && 'is-active')}
-            aria-pressed={findCaseSensitive}
-            title="Match case"
-            onClick={() => runInDocFind(findQuery, !findCaseSensitive)}
-          >
-            Aa
-          </button>
-          <span className="fl-muted fl-small" role="status" aria-live="polite" style={{ minWidth: 56, textAlign: 'center' }}>
-            {findMatches.length > 0 ? `${findIdx + 1} / ${findMatches.length}` : findQuery ? '0 matches' : ''}
-          </span>
-          <IconButton icon="chevronLeft" label="Previous match" size="sm" disabled={findMatches.length === 0} onClick={() => jumpFind(-1)} />
-          <IconButton icon="chevronRight" label="Next match" size="sm" disabled={findMatches.length === 0} onClick={() => jumpFind(1)} />
-          {canWrite && mode === 'editing' && (
-            <button
-              type="button"
-              className={cx('fl-editor-toolbar__btn', showReplace && 'is-active')}
-              aria-pressed={showReplace}
-              onClick={() => setShowReplace(v => !v)}
-            >
-              Replace
-            </button>
-          )}
-          <IconButton icon="close" label="Close find bar" size="sm" onClick={closeFindBar} />
-          {showReplace && canWrite && mode === 'editing' && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', paddingTop: 4 }}>
+          {findOpen && (
+            <div className="fl-find-bar" role="search" aria-label="Find in document">
+              <Icon name="search" size={14} />
               <input
+                ref={findInputRef}
                 className="fl-input fl-input--sm"
-                placeholder="Replace with…"
-                value={replaceQuery}
-                onChange={e => setReplaceQuery(e.target.value)}
+                autoFocus
+                aria-label="Find in document"
+                placeholder="Find in document…"
+                value={findQuery}
+                onChange={e => runInDocFind(e.target.value)}
                 onKeyDown={e => {
                   if (e.key === 'Enter') {
                     e.preventDefault()
-                    replaceCurrent()
+                    jumpFind(e.shiftKey ? -1 : 1)
                   } else if (e.key === 'Escape') {
                     e.preventDefault()
                     closeFindBar()
                   }
                 }}
               />
-              <Button size="sm" disabled={findMatches.length === 0} onClick={replaceCurrent}>Replace</Button>
-              <Button size="sm" disabled={findMatches.length === 0} onClick={replaceAll}>All</Button>
+              <button
+                type="button"
+                className={cx('fl-editor-toolbar__btn', findCaseSensitive && 'is-active')}
+                aria-pressed={findCaseSensitive}
+                aria-label="Match case"
+                title="Match case"
+                onClick={() => runInDocFind(findQuery, !findCaseSensitive)}
+              >
+                Aa
+              </button>
+              <span className="fl-muted fl-small" role="status" aria-live="polite" style={{ minWidth: 56, textAlign: 'center' }}>
+                {findMatches.length > 0 ? `${findIdx + 1} / ${findMatches.length}` : findQuery ? '0 matches' : ''}
+              </span>
+              <IconButton icon="chevronLeft" label="Previous match" size="sm" disabled={findMatches.length === 0} onClick={() => jumpFind(-1)} />
+              <IconButton icon="chevronRight" label="Next match" size="sm" disabled={findMatches.length === 0} onClick={() => jumpFind(1)} />
+              {canWrite && mode === 'editing' && (
+                <button
+                  type="button"
+                  className={cx('fl-editor-toolbar__btn', showReplace && 'is-active')}
+                  aria-expanded={showReplace}
+                  aria-pressed={showReplace}
+                  onClick={() => setShowReplace(v => !v)}
+                >
+                  Replace
+                </button>
+              )}
+              <IconButton icon="close" label="Close find bar" size="sm" onClick={closeFindBar} />
+              {showReplace && canWrite && mode === 'editing' && (
+                <div className="fl-find-bar__replace">
+                  <input
+                    className="fl-input fl-input--sm"
+                    aria-label="Replace with"
+                    placeholder="Replace with…"
+                    value={replaceQuery}
+                    onChange={e => setReplaceQuery(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        replaceCurrent()
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault()
+                        closeFindBar()
+                      }
+                    }}
+                  />
+                  <Button size="sm" disabled={findMatches.length === 0} onClick={replaceCurrent}>Replace</Button>
+                  <Button size="sm" disabled={findMatches.length === 0} onClick={replaceAll}>All</Button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1555,9 +1555,9 @@ export function FolioEditor({
         >
           {canWrite && (
             <>
-              <IconButton icon="bold" label="Bold" size="sm" aria-pressed={toolbar.bold} onClick={() => editorRef.current?.commands.toggleMark('strong')} />
-              <IconButton icon="italic" label="Italic" size="sm" aria-pressed={toolbar.italic} onClick={() => editorRef.current?.commands.toggleMark('em')} />
-              <IconButton icon="strike" label="Strikethrough" size="sm" aria-pressed={toolbar.strike} onClick={() => editorRef.current?.commands.toggleMark('strike')} />
+              <IconButton icon="bold" label="Bold" size="sm" aria-pressed={toolbar.bold} onClick={() => runFormatting(c => c.toggleMark('strong'))} />
+              <IconButton icon="italic" label="Italic" size="sm" aria-pressed={toolbar.italic} onClick={() => runFormatting(c => c.toggleMark('em'))} />
+              <IconButton icon="strike" label="Strikethrough" size="sm" aria-pressed={toolbar.strike} onClick={() => runFormatting(c => c.toggleMark('strike'))} />
               <IconButton icon="code" label="Inline code" size="sm" aria-pressed={toolbar.code} onClick={() => editorRef.current?.commands.toggleMark('code')} />
               <span className="fl-floating-toolbar__sep" />
             </>

@@ -85,6 +85,7 @@ export function DocumentPage({
   const [wideCanvas, setWideCanvas] = useState(readStoredWideCanvas)
   const [wsStatus, setWsStatus] = useState<CollabWsStatus>('connecting')
   const [activeHeadingPos, setActiveHeadingPos] = useState<number | null>(null)
+  const [compactStudio, setCompactStudio] = useState(false)
   const canvasScrollRef = useRef<HTMLDivElement>(null)
   const titleInputRef = useRef<HTMLTextAreaElement>(null)
   const [rail, setRail] = useState<RightRail>(() =>
@@ -145,6 +146,22 @@ export function DocumentPage({
     el.style.height = 'auto'
     el.style.height = `${el.scrollHeight}px`
   }, [title, doc?.id])
+
+  // The outline can squeeze the editor even on desktop with a wide sidebar.
+  // Close it once on entering a narrow layout. Explicitly reopened panels overlay the page.
+  useEffect(() => {
+    const studio = canvasScrollRef.current?.parentElement
+    if (!studio) return
+    let compact = false
+    const observer = new ResizeObserver(([entry]) => {
+      const next = entry.contentRect.width < 680
+      if (next && !compact) setRail(current => current === 'outline' ? null : current)
+      compact = next
+      setCompactStudio(next)
+    })
+    observer.observe(studio)
+    return () => observer.disconnect()
+  }, [loading, doc?.id])
 
   // Outline scroll-spy: track which heading is currently nearest the top of the reading canvas.
   useEffect(() => {
@@ -685,7 +702,7 @@ export function DocumentPage({
           </div>
         </div>
       ) : (
-        <div className="fl-studio" {...pagePartsContext(`Document studio: ${title || doc.title}`)}>
+        <div className="fl-studio" data-compact={compactStudio || undefined} {...pagePartsContext(`Document studio: ${title || doc.title}`)}>
           {drop.ui}
           <div
             ref={canvasScrollRef}

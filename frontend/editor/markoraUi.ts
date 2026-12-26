@@ -46,7 +46,7 @@ function positionNear(popover: HTMLElement, anchor: HTMLElement, preferAbove = f
  * languages, and floating table editing — replacing blocking `window.prompt()` calls and
  * Markora's default no-op overlays with accessible floating popovers styled via `--fl-*` tokens.
  */
-export function createFolioMarkoraUi(): {
+export function createFolioMarkoraUi(focusTableButton?: () => boolean): {
   ui: EditorUiFactory
   openLinkAtSelection: (view: EditorView) => void
 } {
@@ -357,7 +357,8 @@ export function createFolioMarkoraUi(): {
       destroy: () => closeLang(false),
     }
 
-    // --- 4. Floating table toolbar ---
+    // The main toolbar provides table actions to writers. Keep the floating
+    // controls for suggest-only editors, which have no formatting toolbar.
     let tableBar: HTMLDivElement | null = null
 
     const destroyTableBar = () => {
@@ -367,6 +368,7 @@ export function createFolioMarkoraUi(): {
 
     const tableToolbar = {
       update(view: EditorView) {
+        if (focusTableButton) return
         if (!view.editable) {
           destroyTableBar()
           return
@@ -421,6 +423,7 @@ export function createFolioMarkoraUi(): {
         positionNear(tableBar, tableDom, true)
       },
       focus() {
+        if (focusTableButton) return focusTableButton()
         const first = tableBar?.querySelector<HTMLButtonElement>('button')
         if (!first) return false
         first.focus()

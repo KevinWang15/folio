@@ -86,9 +86,28 @@ export function Modal({
 }
 
 export type MenuEntry =
-  | { kind: 'item'; id: string; label: string; icon?: IconName; danger?: boolean; disabled?: boolean; actionKey?: string; onSelect: () => void | Promise<void> }
+  | {
+      kind: 'item'
+      id: string
+      label: ReactNode
+      icon?: IconName
+      danger?: boolean
+      disabled?: boolean
+      checked?: boolean
+      radio?: boolean
+      actionKey?: string
+      onSelect: () => void | Promise<void>
+    }
   | { kind: 'sep'; id: string }
   | { kind: 'label'; id: string; label: string }
+  | { kind: 'custom'; id: string; content: ReactNode }
+
+interface MenuAnchor {
+  x: number
+  y: number
+  element?: Element | null
+  align?: 'start' | 'end'
+}
 
 function FloatingMenuBody({
   anchor,
@@ -96,7 +115,7 @@ function FloatingMenuBody({
   returnFocusTo,
   onClose,
 }: {
-  anchor: { x: number; y: number; element?: Element | null }
+  anchor: MenuAnchor
   entries: readonly MenuEntry[]
   returnFocusTo?: HTMLElement | null
   onClose: () => void
@@ -118,20 +137,22 @@ function FloatingMenuBody({
       const el = menuRef.current
       if (!el) return
       const width = el.offsetWidth || 220
-      const height = el.offsetHeight || 240
       const pad = 8
       let baseX = anchor.x
       let baseY = anchor.y
-      if (anchor.element && anchor.element.isConnected) {
+      let above = anchor.y
+      if (anchor.element?.isConnected) {
         const rect = anchor.element.getBoundingClientRect()
-        baseX = rect.left
-        baseY = rect.bottom + 4
+        baseX = anchor.align === 'end' ? rect.right - width : rect.left
+        baseY = rect.bottom + 6
+        above = rect.top - 6
       }
       const left = Math.max(pad, Math.min(baseX, window.innerWidth - width - pad))
-      let top = baseY
-      if (top + height > window.innerHeight - pad) {
-        top = Math.max(pad, baseY - height)
-      }
+      const below = window.innerHeight - pad - baseY
+      const room = Math.max(below, above - pad)
+      el.style.maxHeight = `${Math.min(window.innerHeight - 2 * pad, Math.max(140, room))}px`
+      const height = el.offsetHeight
+      const top = height > below && above - pad > below ? above - height : baseY
       el.style.left = `${left}px`
       el.style.top = `${Math.max(pad, Math.min(top, window.innerHeight - height - pad))}px`
     }
@@ -150,9 +171,10 @@ function FloatingMenuBody({
   useEffect(() => {
     const menu = menuRef.current
     const items = () =>
-      Array.from(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [])
+      Array.from(menu?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? [])
 
-    items()[0]?.focus()
+    const selected = menu?.querySelector<HTMLButtonElement>('[role="menuitemradio"][aria-checked="true"]')
+    ;(selected ?? items()[0])?.focus()
 
     const restoreFocus = () => {
       const target = triggerRef.current
@@ -162,6 +184,7 @@ function FloatingMenuBody({
     }
 
     const onPointerDown = (e: PointerEvent) => {
+      if (anchor.element?.matches('[aria-haspopup="menu"]') && anchor.element.contains(e.target as Node)) return
       if (menu && !menu.contains(e.target as Node)) onCloseRef.current()
     }
     const onKeyDown = (e: KeyboardEvent) => {
@@ -200,7 +223,7 @@ function FloatingMenuBody({
       window.removeEventListener('pointerdown', onPointerDown, true)
       window.removeEventListener('keydown', onKeyDown, true)
     }
-  }, [])
+  }, [anchor.element])
 
   return createPortal(
     <div
@@ -210,6 +233,7 @@ function FloatingMenuBody({
       style={{ left: Math.max(8, Math.min(anchor.x, window.innerWidth - 230)), top: Math.max(8, anchor.y) }}
     >
       {entries.map(entry => {
+        if (entry.kind === 'custom') return <div key={entry.id} className="fl-menu__custom">{entry.content}</div>
         if (entry.kind === 'sep') return <div key={entry.id} role="separator" className="fl-menu__sep" />
         if (entry.kind === 'label') return <div key={entry.id} role="presentation" className="fl-menu__label">{entry.label}</div>
         return (
@@ -217,7 +241,8 @@ function FloatingMenuBody({
             key={entry.id}
             actionKey={entry.actionKey}
             type="button"
-            role="menuitem"
+            role={entry.radio ? 'menuitemradio' : entry.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+            aria-checked={entry.checked}
             disabled={entry.disabled}
             className={cx('fl-menu__item', entry.danger && 'fl-menu__item--danger')}
             onClick={() => {
@@ -227,6 +252,7 @@ function FloatingMenuBody({
           >
             {entry.icon && <Icon name={entry.icon} size={15} />}
             <span>{entry.label}</span>
+            {entry.checked && <Icon name="check" size={15} style={{ marginLeft: 'auto' }} />}
           </ActionButton>
         )
       })}
@@ -241,7 +267,7 @@ export function FloatingMenu({
   returnFocusTo,
   onClose,
 }: {
-  anchor: { x: number; y: number; element?: Element | null } | null
+  anchor: MenuAnchor | null
   entries: readonly MenuEntry[]
   returnFocusTo?: HTMLElement | null
   onClose: () => void

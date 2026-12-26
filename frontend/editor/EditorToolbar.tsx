@@ -1,0 +1,233 @@
+import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from 'react'
+import type { MarkdownEditorCommands, MarkdownEditorHeadingLevel } from 'markora'
+import { useHookValue } from '../plugins/registry.ts'
+import type { RenderItem } from '../plugins/types.ts'
+import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
+import { FloatingMenu, Icon, type IconName, type MenuEntry } from '../ui/index.ts'
+import { layoutToolbar, type ToolSlot } from './toolbarLayout.ts'
+
+const headings = [1, 2, 3, 4, 5, 6] as const
+
+export interface ToolbarState {
+  heading: MarkdownEditorHeadingLevel | undefined
+  bold: boolean
+  italic: boolean
+  strike: boolean
+  code: boolean
+  link: boolean
+  bulletList: boolean
+  orderedList: boolean
+  taskList: boolean
+  blockquote: boolean
+  codeBlock: boolean
+  table: boolean
+  canUndo: boolean
+  canRedo: boolean
+}
+
+interface Tool extends ToolSlot {
+  icon?: IconName
+  label: string
+  shortcut?: string
+  disabled?: boolean
+  pressed?: boolean
+  run?: () => void
+  menu?: 'style' | 'table'
+}
+
+interface Props {
+  state: ToolbarState
+  execute: (apply: (commands: MarkdownEditorCommands) => void) => void
+  onLink: () => void
+  onUpload: (kind: 'image' | 'video' | 'file') => void
+  findOpen: boolean
+  onFind: () => void
+  tableButton: Ref<HTMLButtonElement>
+}
+
+function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.key === 'ArrowDown' && event.target instanceof HTMLButtonElement && event.target.hasAttribute('aria-haspopup')) {
+    event.preventDefault()
+    event.target.click()
+    return
+  }
+  if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
+  const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'))
+  const current = buttons.indexOf(event.target as HTMLButtonElement)
+  if (current < 0) return
+  event.preventDefault()
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+    : (current + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length
+  buttons[next].focus()
+}
+
+function PluginAction({ action }: { action: RenderItem }) {
+  return action.render()
+}
+
+export function EditorToolbar({ state, execute, onLink, onUpload, findOpen, onFind, tableButton }: Props) {
+  const root = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
+  const [tabStop, setTabStop] = useState('style')
+  const [menu, setMenu] = useState<{ name: 'style' | 'table' | 'more'; element: HTMLButtonElement } | null>(null)
+  const plugins = useHookValue('editor.toolbarActions', [] as RenderItem[], items => items)
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      setWidth(Math.floor(entry.contentRect.width))
+      setMenu(null)
+    })
+    observer.observe(root.current!)
+    return () => observer.disconnect()
+  }, [])
+
+  const command = (apply: (commands: MarkdownEditorCommands) => void) => () => execute(apply)
+
+  const groups: Tool[][] = [
+    [
+      { rank: 2, icon: 'undo', label: 'Undo', shortcut: 'Z', disabled: !state.canUndo, run: command(c => c.undo()) },
+      { rank: 2, icon: 'redo', label: 'Redo', shortcut: 'Shift+Z', disabled: !state.canRedo, run: command(c => c.redo()) },
+    ],
+    [{ rank: 0, wide: true, label: 'Text style', menu: 'style' }],
+    [
+      { rank: 1, icon: 'bold', label: 'Bold', shortcut: 'B', pressed: state.bold, run: command(c => c.toggleMark('strong')) },
+      { rank: 1, icon: 'italic', label: 'Italic', shortcut: 'I', pressed: state.italic, run: command(c => c.toggleMark('em')) },
+      { rank: 5, icon: 'strike', label: 'Strikethrough', pressed: state.strike, run: command(c => c.toggleMark('strike')) },
+      { rank: 5, icon: 'code', label: 'Inline code', pressed: state.code, run: command(c => c.toggleMark('code')) },
+      { rank: 3, icon: 'link', label: state.link ? 'Remove link' : 'Insert link', pressed: state.link, run: onLink },
+    ],
+    [
+      { rank: 4, icon: 'list', label: 'Bullet list', pressed: state.bulletList, run: command(c => c.toggleBulletList()) },
+      { rank: 4, icon: 'listOrdered', label: 'Numbered list', pressed: state.orderedList, run: command(c => c.toggleOrderedList()) },
+      { rank: 4, icon: 'listTodo', label: 'Task checklist', pressed: state.taskList, run: command(c => c.toggleTaskList()) },
+    ],
+    [
+      { rank: 7, icon: 'quote', label: 'Quote', pressed: state.blockquote, run: command(c => c.toggleBlockquote()) },
+      { rank: 7, icon: 'codeBlock', label: 'Code block', pressed: state.codeBlock, run: command(c => c.setCodeBlock()) },
+      state.table
+        ? { rank: 0, icon: 'table', label: 'Table actions', menu: 'table' }
+        : { rank: 7, icon: 'table', label: 'Insert table', run: command(c => c.insertTable({ rows: 3, columns: 3 })) },
+    ],
+    [
+      { rank: 6, icon: 'image', label: 'Upload image', run: () => onUpload('image') },
+      { rank: 6, icon: 'video', label: 'Upload video', run: () => onUpload('video') },
+      { rank: 6, icon: 'paperclip', label: 'Attach file or HTML', run: () => onUpload('file') },
+    ],
+    [{ rank: 0, icon: 'search', label: 'Find in document (Ctrl/Cmd+F)', pressed: findOpen, run: onFind }],
+  ]
+  const { visible, hidden, more, button, styleWidth, gap, divider } = layoutToolbar(groups, width, plugins.length > 0)
+  const tabKey = (tabStop === 'more' && more) || visible.flat().some(tool => tool.icon === tabStop && !tool.disabled)
+    ? tabStop : 'style'
+  const styleName = state.heading ? `Heading ${state.heading}` : 'Paragraph'
+  const styleLabel = styleWidth > 80 ? styleName : state.heading ? `H${state.heading}` : 'Text'
+  const toggle = (name: NonNullable<typeof menu>['name'], element: HTMLButtonElement) => {
+    setMenu(current => current?.name === name ? null : { name, element })
+  }
+
+  const entries = (): MenuEntry[] => {
+    if (menu?.name === 'style') {
+      return [
+        { kind: 'item', id: 'p', label: 'Paragraph', radio: true, checked: !state.heading, onSelect: command(c => c.setParagraph()) },
+        { kind: 'sep', id: 'headings' },
+        ...headings.map(level => ({
+          kind: 'item' as const, id: `h${level}`, radio: true, checked: state.heading === level,
+          label: <span style={{ fontSize: `${19 - level}px`, fontWeight: 600 }}>Heading {level}</span>,
+          onSelect: command(c => c.setHeading(level)),
+        })),
+      ]
+    }
+    if (menu?.name === 'table') {
+      return [
+        { kind: 'item', id: 'rowBefore', label: 'Insert row above', onSelect: command(c => c.addTableRow('before')) },
+        { kind: 'item', id: 'rowAfter', label: 'Insert row below', onSelect: command(c => c.addTableRow('after')) },
+        { kind: 'item', id: 'deleteRow', label: 'Delete row', onSelect: command(c => c.deleteTableRow()) },
+        { kind: 'sep', id: 'columns' },
+        { kind: 'item', id: 'colBefore', label: 'Insert column left', onSelect: command(c => c.addTableColumn('before')) },
+        { kind: 'item', id: 'colAfter', label: 'Insert column right', onSelect: command(c => c.addTableColumn('after')) },
+        { kind: 'item', id: 'deleteCol', label: 'Delete column', onSelect: command(c => c.deleteTableColumn()) },
+        { kind: 'sep', id: 'align' },
+        ...(['left', 'center', 'right'] as const).map(side => ({
+          kind: 'item' as const, id: side, label: `Align column ${side}`, onSelect: command(c => c.setTableColumnAlignment(side)),
+        })),
+        { kind: 'sep', id: 'delete' },
+        { kind: 'item', id: 'deleteTable', label: 'Delete table', icon: 'trash', danger: true, onSelect: command(c => c.deleteTable()) },
+      ]
+    }
+    const result: MenuEntry[] = []
+    for (const group of hidden) {
+      if (result.length) result.push({ kind: 'sep', id: `sep-${group[0].icon}` })
+      for (const tool of group) {
+        result.push({
+          kind: 'item', id: tool.label, icon: tool.icon, label: tool.label, checked: tool.pressed,
+          disabled: tool.disabled, onSelect: tool.run!,
+        })
+      }
+    }
+    if (plugins.length) {
+      result.push({ kind: 'label', id: 'plugins', label: 'Plugins' })
+      for (const action of plugins) {
+        result.push({ kind: 'custom', id: `plugin-${action.id}`, content: (
+          <ErrorBoundary label={`plugin-toolbar:${action.id}`} fallback={() => null}>
+            <PluginAction action={action} />
+          </ErrorBoundary>
+        ) })
+      }
+    }
+    return result
+  }
+
+  return (
+    <div className="fl-editor-toolbar" ref={root} role="toolbar" aria-label="Document formatting" style={{ gap }} onKeyDown={moveFocus}>
+      {visible.map((group, i) => (
+        <Fragment key={group[0].label}>
+          {i > 0 && <span className="fl-editor-toolbar__sep" style={{ width: divider }} />}
+          {i === visible.length - 1 && more && (
+            <button
+              type="button"
+              className="fl-editor-tool"
+              style={{ flexBasis: button }}
+              title="More formatting"
+              aria-label="More formatting"
+              tabIndex={tabKey === 'more' ? 0 : -1}
+              onFocus={() => setTabStop('more')}
+              aria-expanded={menu?.name === 'more'}
+              aria-haspopup="menu"
+              onClick={e => toggle('more', e.currentTarget)}
+            >
+              <Icon name="more" size={18} strokeWidth={3.4} />
+            </button>
+          )}
+          {group.map(tool => (
+            <button
+              key={tool.icon ?? 'style'}
+              ref={tool.menu === 'table' ? tableButton : undefined}
+              type="button"
+              className={`fl-editor-tool${tool.wide ? ' fl-editor-tool--style' : ''}`}
+              style={{ flexBasis: tool.wide ? styleWidth : button }}
+              aria-label={tool.wide ? `Text style, ${styleName}` : tool.label}
+              title={tool.wide ? `Text style · ${styleName}` : tool.shortcut ? `${tool.label} (Ctrl/Cmd+${tool.shortcut})` : tool.label}
+              tabIndex={tabKey === (tool.icon ?? 'style') ? 0 : -1}
+              onFocus={() => setTabStop(tool.icon ?? 'style')}
+              disabled={tool.disabled}
+              aria-pressed={tool.pressed}
+              aria-haspopup={tool.menu ? 'menu' : undefined}
+              aria-expanded={tool.menu ? menu?.name === tool.menu : undefined}
+              data-active={tool.menu === 'table' || (tool.wide && state.heading) || undefined}
+              onMouseDown={event => event.preventDefault()}
+              onClick={event => tool.menu ? toggle(tool.menu, event.currentTarget) : tool.run?.()}
+            >
+              {tool.icon ? <Icon name={tool.icon} size={16} /> : <>{styleLabel}<Icon name="chevronDown" size={13} /></>}
+            </button>
+          ))}
+        </Fragment>
+      ))}
+      {menu && (menu.name !== 'more' || more) && (menu.name !== 'table' || state.table) && (
+        <FloatingMenu
+          key={menu.name}
+          anchor={{ x: 0, y: 0, element: menu.element, align: menu.name === 'style' ? 'start' : 'end' }}
+          entries={entries()}
+          onClose={() => setMenu(null)}
+        />
+      )}
+    </div>
+  )
+}
