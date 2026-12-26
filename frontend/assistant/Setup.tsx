@@ -8,6 +8,7 @@ import { usePendingAction } from '../ui/usePendingAction.ts'
 import { useAssistant } from './config.ts'
 import { endpointOf, findModel, formatKeyProblem, listedModels, type AssistantProvider } from './gateway.ts'
 import { useAiKeyStore } from './keyStore.ts'
+import { ModelPicker } from './ModelPicker.tsx'
 import { ProviderMark } from './ProviderMark.tsx'
 import illustration from './folio-ai.svg'
 
@@ -110,8 +111,8 @@ export function Setup({ active }: { active: boolean }) {
         reportError({ message: formatKeyProblem(result, endpointOf(baseUrl)?.host ?? 'the API'), detail: result.detail })
         return
       }
-      setDiscoveredModels(result.models.slice(0, 40))
-      if (!values.model?.trim()) setValues(prev => ({ ...prev, model: result.models[0] }))
+      setDiscoveredModels(result.models)
+      return result.models
     } finally {
       setDiscovering(false)
     }
@@ -246,56 +247,45 @@ export function Setup({ active }: { active: boolean }) {
               const inputId = `${id}-${field.name}`
               const secret = field.type === 'password'
               const isModelField = field.name === 'model' && selected.supportsOpenAiProbe
-              const listId = isModelField ? `${id}-models` : undefined
               return (
                 <div key={field.name} className="fl-field">
                   <label htmlFor={inputId} className="fl-field__label">
                     {field.label}
                     {!field.required && <span className="fl-muted"> (optional)</span>}
                   </label>
-                  <span className="fl-ai-input">
-                    <input
+                  {isModelField ? (
+                    <ModelPicker
                       id={inputId}
-                      className="fl-ai-input__bare"
-                      autoComplete="off"
-                      spellCheck={false}
-                      list={listId}
-                      required={field.required}
                       placeholder={field.placeholder}
-                      type={secret && revealed[field.name] ? 'text' : field.type ?? 'text'}
-                      value={values[field.name] ?? ''}
-                      onChange={e => changeField(field.name, e.target.value)}
+                      value={values.model ?? ''}
+                      models={discoveredModels}
+                      loading={discovering}
+                      discover={discover}
+                      onChange={model => changeField('model', model)}
                     />
-                    {isModelField && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        busy={discovering}
-                        onClick={discover}
-                        title="Query /models on this endpoint"
-                      >
-                        List models
-                      </Button>
-                    )}
-                    {secret && (
-                      <IconButton
-                        icon={revealed[field.name] ? 'eyeOff' : 'eye'}
-                        size="sm"
-                        aria-pressed={Boolean(revealed[field.name])}
-                        label={`${revealed[field.name] ? 'Hide' : 'Show'} ${field.label.toLowerCase()}`}
-                        onClick={() => setRevealed({ ...revealed, [field.name]: !revealed[field.name] })}
+                  ) : (
+                    <span className="fl-ai-input">
+                      <input
+                        id={inputId}
+                        className="fl-ai-input__bare"
+                        autoComplete="off"
+                        spellCheck={false}
+                        required={field.required}
+                        placeholder={field.placeholder}
+                        type={secret && revealed[field.name] ? 'text' : field.type ?? 'text'}
+                        value={values[field.name] ?? ''}
+                        onChange={e => changeField(field.name, e.target.value)}
                       />
-                    )}
-                  </span>
-                  {listId && discoveredModels.length > 0 && (
-                    <>
-                      <datalist id={listId}>
-                        {discoveredModels.map(m => <option key={m} value={m} />)}
-                      </datalist>
-                      <span className="fl-small fl-muted" role="status">
-                        {discoveredModels.length} model suggestion{discoveredModels.length === 1 ? '' : 's'}. Clear the field to see suggestions.
-                      </span>
-                    </>
+                      {secret && (
+                        <IconButton
+                          icon={revealed[field.name] ? 'eyeOff' : 'eye'}
+                          size="sm"
+                          aria-pressed={Boolean(revealed[field.name])}
+                          label={`${revealed[field.name] ? 'Hide' : 'Show'} ${field.label.toLowerCase()}`}
+                          onClick={() => setRevealed({ ...revealed, [field.name]: !revealed[field.name] })}
+                        />
+                      )}
+                    </span>
                   )}
                 </div>
               )
