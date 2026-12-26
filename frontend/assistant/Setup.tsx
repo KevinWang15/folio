@@ -6,6 +6,8 @@ import { usePendingAction } from '../ui/usePendingAction.ts'
 import { useAssistant } from './config.ts'
 import { endpointOf, findModel, formatKeyProblem, listedModels, type AssistantProvider } from './gateway.ts'
 import { useAiKeyStore } from './keyStore.ts'
+import { ProviderMark } from './ProviderMark.tsx'
+import illustration from './folio-ai.svg'
 
 /**
  * Browser-direct model setup with live endpoint/key/model probing (`findModel`) and
@@ -34,12 +36,14 @@ export function Setup() {
   const [error, setError] = useState<{ message: string; detail?: string } | null>(null)
   const probeAbort = useRef<AbortController | null>(null)
   const id = useId()
+  const headingRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => () => probeAbort.current?.abort(), [])
 
   const choose = (provider?: AssistantProvider) => {
     probeAbort.current?.abort()
     setSelected(provider)
+    requestAnimationFrame(() => headingRef.current?.focus())
     setValues(
       provider && provider.id === connection?.provider.id
         ? { ...connection.values }
@@ -125,13 +129,31 @@ export function Setup() {
 
   return (
     <section className="fl-ai-setup" aria-labelledby={`${id}-title`}>
-      <h3 id={`${id}-title`}>{selected ? selected.name : 'Choose a model provider'}</h3>
-      <p className="fl-ai-setup-intro">
-        Folio AI connects directly from your browser with full document tools, virtual JS workspace, image input, and page element picking — bounded by your RBAC permissions.
-      </p>
+      {selected && providers.length > 1 && (
+        <button className="fl-ai-back" type="button" disabled={busy || checking || discovering} onClick={() => choose()}>
+          <Icon name="arrowLeft" size={15} /> All providers
+        </button>
+      )}
+      <div className="fl-ai-setup-heading">
+        {selected ? (
+          <ProviderMark provider={selected.id} />
+        ) : (
+          <img src={illustration} alt="" width={200} height={108} className="fl-ai-illustration" />
+        )}
+        <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1}>
+          {selected ? selected.name : 'Choose an AI provider'}
+        </h2>
+        <p>
+          {selected
+            ? selected.description
+            : 'Connect your own model to search your workspace, summarize documents, and draft new pages.'}
+        </p>
+      </div>
 
       {keyState.status === 'loading' && !connection && (
-        <p className="fl-muted fl-small">Loading your saved AI connection…</p>
+        <p className="fl-row fl-small fl-muted" role="status">
+          <span className="fl-spinner" aria-hidden="true" /> Loading your saved connection…
+        </p>
       )}
 
       {keyState.status === 'failed' && !connection && (
@@ -154,11 +176,10 @@ export function Setup() {
         <form
           onSubmit={event => {
             event.preventDefault()
-            if (!busy) submit(() => handleSubmit(false))
+            if (!busy && !discovering) submit(() => handleSubmit(false))
           }}
         >
-          <p className="fl-muted fl-small">{selected.description}</p>
-          <fieldset disabled={busy || checking} className="fl-ai-fields">
+          <fieldset disabled={busy || checking || discovering} className="fl-ai-fields">
             <legend className="fl-sr-only">{selected.name} settings</legend>
             {selected.fields?.map(field => {
               const inputId = `${id}-${field.name}`
@@ -189,10 +210,10 @@ export function Setup() {
                         size="sm"
                         variant="ghost"
                         busy={discovering}
-                        onClick={() => discover()}
+                        onClick={discover}
                         title="Query /models on this endpoint"
                       >
-                        List
+                        List models
                       </Button>
                     )}
                     {secret && (
@@ -225,47 +246,48 @@ export function Setup() {
           <div className="fl-ai-note">
             <Icon name="lock" size={14} />
             <p>
-              Model requests stream directly from your browser to <strong>{destination ?? 'the configured endpoint'}</strong> — Folio never proxies your prompts.
-              {canPersistKey ? ' Your key is saved to your account so you stay connected across sessions.' : ' Your key stays in this browser.'}
+              Your browser sends requests directly to <strong>{destination ?? 'the configured endpoint'}</strong>.
+              {canPersistKey ? ' Folio saves your API key to your account.' : ' Your key stays in this browser.'}
             </p>
           </div>
 
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {providers.length > 1 && <Button disabled={busy || checking} onClick={() => choose()}>Other providers</Button>}
+          <div className="fl-ai-setup-actions">
+            <Button type="submit" size="lg" variant="primary" busy={checking} disabled={busy || discovering}>
+              {checking ? 'Connecting…' : connection ? 'Save changes' : 'Connect'}
+            </Button>
             {connection && (
               <Button disabled={busy} onClick={() => { probeAbort.current?.abort(); setPage('chat') }}>
                 Cancel
               </Button>
             )}
-            <Button type="submit" variant="primary" busy={checking} disabled={busy}>
-              {checking ? 'Connecting…' : connection ? 'Verify & Save' : 'Verify & Connect'}
-            </Button>
-            {error && (values.model ?? '').trim() && (
-              <Button size="sm" disabled={busy || checking} onClick={() => submit(() => handleSubmit(true))}>
-                Save without probing
+            {error && selected.supportsOpenAiProbe && (values.model ?? '').trim() && (
+              <Button size="sm" disabled={busy || checking || discovering} onClick={() => submit(() => handleSubmit(true))}>
+                Connect without testing
               </Button>
             )}
           </div>
         </form>
       ) : (
-        <ul className="fl-ai-providers">
-          {providers.map(provider => (
-            <li key={provider.id}>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => choose(provider)}
-                className={provider.featured ? 'fl-ai-provider--featured' : undefined}
-              >
-                <span>
-                  <strong>{provider.name}</strong>
-                  <span>{provider.description}</span>
-                </span>
-                <Icon name="chevronRight" size={16} />
-              </button>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="fl-ai-providers">
+            {providers.map(provider => (
+              <li key={provider.id}>
+                <button type="button" disabled={busy} onClick={() => choose(provider)}>
+                  <ProviderMark provider={provider.id} />
+                  <span className="fl-ai-provider-copy">
+                    <strong>{provider.name}</strong>
+                    <span>{provider.description}</span>
+                  </span>
+                  <Icon name="chevronRight" size={17} />
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="fl-ai-provider-note">
+            <Icon name="lock" size={14} />
+            <span>Your browser connects directly to the provider.</span>
+          </p>
+        </>
       )}
 
       {connection && (
@@ -273,7 +295,7 @@ export function Setup() {
           <p>
             <strong>Connected to {connection.provider.name}.</strong> Disconnecting removes the saved key while keeping your conversation history.
           </p>
-          <Button disabled={busy || checking} onClick={() => handleDisconnect()}>Disconnect</Button>
+          <Button disabled={busy || checking || discovering} onClick={handleDisconnect}>Disconnect</Button>
         </div>
       )}
     </section>

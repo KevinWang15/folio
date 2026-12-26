@@ -22,6 +22,7 @@ import { Icon, type IconName } from '../ui/index.ts'
 import { activityOf, activitySummary, callState, toolLabel, type CallState } from './activity.ts'
 import { AnswerMarkdown } from './AnswerMarkdown.tsx'
 import { useAssistant } from './config.ts'
+import illustration from './folio-ai.svg'
 
 function argsSummary(args: Record<string, unknown> | undefined): string {
   if (!args) return ''
@@ -259,9 +260,7 @@ export function EmptyChat() {
   const { copy } = useAssistant().config
   return (
     <div className="fl-ai-empty">
-      <span className="fl-ai-empty-mark" aria-hidden="true">
-        <Icon name="sparkles" size={22} />
-      </span>
+      <img src={illustration} alt="" width={144} height={78} className="fl-ai-illustration" />
       <h3>{copy.heading}</h3>
       <p>{copy.intro}</p>
       <div className="fl-ai-suggestions">
@@ -273,8 +272,8 @@ export function EmptyChat() {
             autoSend
             className="fl-ai-suggestion"
           >
+            <Icon name={item.icon} size={17} />
             <span>{item.label}</span>
-            <Icon name="chevronRight" size={14} />
           </ThreadPrimitive.Suggestion>
         ))}
       </div>

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="108" viewBox="0 0 200 108" fill="none">
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#73dfff"/>
+      <stop offset=".48" stop-color="#249fff"/>
+      <stop offset="1" stop-color="#0754e2"/>
+    </linearGradient>
+    <linearGradient id="edge" x1=".2" y1="0" x2=".5" y2="1">
+      <stop stop-color="#ceffff"/>
+      <stop offset="1" stop-color="#98bfff" stop-opacity=".3"/>
+    </linearGradient>
+    <linearGradient id="rear" x1="0" y1="0" x2=".7" y2="1">
+      <stop stop-color="#4da1ff" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#0263ef" stop-opacity=".18"/>
+    </linearGradient>
+    <linearGradient id="star" x1=".4" y1=".4" x2=".8" y2="1">
+      <stop stop-color="white"/>
+      <stop offset="1" stop-color="#94dcff"/>
+    </linearGradient>
+    <path id="spark" d="M0-19C2-19 2-11 7-6S19-2 19 0 11 2 6 7 2 19 0 19-2 11-7 6-19 2-19 0-11-2-6-7-2-19 0-19"/>
+  </defs>
+  <g fill="#4ea9ff">
+    <use href="#spark" transform="translate(42 57) scale(.34)"/>
+    <use href="#spark" transform="translate(146 23) scale(.39)"/>
+    <circle cx="62" cy="18" r="2" opacity=".55"/>
+    <circle cx="155" cy="65" r="2.2" opacity=".65"/>
+    <circle cx="53" cy="85" r="1.5" opacity=".8"/>
+    <circle cx="165" cy="39" r="1.5" opacity=".55"/>
+    <circle cx="31" cy="31" r="1.4" opacity=".6"/>
+  </g>
+  <rect x="66" y="19" width="58" height="71" rx="10" transform="rotate(-15 95 55)" fill="url(#rear)" stroke="#359fff" stroke-opacity=".75"/>
+  <g transform="rotate(8 102 54)">
+    <path d="M73 26Q73 16 83 16H112L131 35V79Q131 89 121 89H83Q73 89 73 79Z" fill="url(#paper)" stroke="url(#edge)" stroke-width="1.4"/>
+    <path d="M112 16V28Q112 35 119 35H131Z" fill="#d0f4ff" opacity=".9"/>
+    <path d="M85 41H108M85 51H115M85 61H99" stroke="#ecfcff" stroke-linecap="round" stroke-width="3.4"/>
+  </g>
+  <use href="#spark" transform="translate(122 77) scale(1.16)" fill="url(#star)" stroke="#237cf2" stroke-width="2.8" stroke-linejoin="round" paint-order="stroke"/>
+  <use href="#spark" transform="translate(138 53) scale(.39)" fill="white" stroke="#3d9bff" stroke-width="5" paint-order="stroke"/>
+</svg>

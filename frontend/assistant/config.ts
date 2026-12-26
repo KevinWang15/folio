@@ -1,5 +1,6 @@
 import { createContext, useContext, type MouseEvent } from 'react'
 import type { ToolSet } from 'ai'
+import type { IconName } from '../ui/icons.ts'
 import type { AssistantProvider } from './gateway.ts'
 
 export interface PageTool {
@@ -14,7 +15,7 @@ interface ChatCopy {
   heading: string
   intro: string
   placeholder: string
-  suggestions: readonly { label: string; prompt: string }[]
+  suggestions: readonly { icon: IconName; label: string; prompt: string }[]
   history?: { title: string; description: string; empty: string }
 }
 

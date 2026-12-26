@@ -27,6 +27,7 @@ import { askConnectionKey, askScopeKey, useAiKeyStore } from './keyStore.ts'
 import { AssistantMessage, Composer, EditComposer, EmptyChat, UserMessage } from './messages.tsx'
 import { FOLIO_ASSISTANT_ID } from './askHost.ts'
 import { createServerConversationStore } from './serverStore.ts'
+import { ProviderMark } from './ProviderMark.tsx'
 import { Setup } from './Setup.tsx'
 
 const CHAT_COMPONENTS = { UserMessage, AssistantMessage, EditComposer, Empty: EmptyChat, Composer }
@@ -90,6 +91,7 @@ function AssistantSurface({
   const panelRef = useRef<HTMLElement>(null)
   const id = useId()
   const secondary = Boolean(connection) && page !== 'chat'
+  const showHeader = !embedded || Boolean(connection)
 
   useEffect(() => {
     if (!requestedPage) return
@@ -113,12 +115,15 @@ function AssistantSurface({
   }
 
   const connected = config.providers?.find(p => p.id === connection?.provider.id)
-  const model = connection ? connected?.model(connection.values) ?? connection.provider.name : 'Choose a model to start'
-  const status = busy ? 'Working…' : config.subtitle && connection ? `${config.subtitle} · ${model}` : model
+  const model = connection ? connected?.model(connection.values) ?? connection.provider.name : null
+  const headerTitle = embedded && model ? model : title
+  const subtitle = config.subtitle && model ? `${config.subtitle} · ${model}` : model
+  const status = busy ? 'Working…' : embedded ? null : subtitle
 
   const body = (
     <>
       <header
+        hidden={!showHeader}
         className="fl-ai-header"
         {...(movable ? { ...layout.headerProps, 'aria-describedby': `${id}-move-help` } : {})}
       >
@@ -129,19 +134,21 @@ function AssistantSurface({
         )}
         {secondary ? (
           <IconButton icon="arrowLeft" label="Back to chat" size="sm" disabled={busy} onClick={() => setPage('chat')} />
+        ) : embedded && connection ? (
+          <ProviderMark provider={connection.provider.id} />
         ) : (
           <span className="fl-ai-mark" aria-hidden="true">
             <Icon name="sparkles" size={15} />
           </span>
         )}
         <div className="fl-ai-title">
-          <h2 id={`${id}-title`}>{title}</h2>
-          <span className={busy ? 'is-busy' : undefined}>{status}</span>
+          <h2 id={`${id}-title`} className="fl-truncate">{headerTitle}</h2>
+          {status && <span className={busy ? 'is-busy' : undefined}>{status}</span>}
         </div>
         <div className="fl-ai-header-actions">
           {connection && <IconButton icon="edit" label="New conversation" size="sm" disabled={busy} onClick={newConversation} />}
           {connection && <IconButton icon="history" label="Conversations" size="sm" disabled={busy} onClick={() => setPage('history')} />}
-          <IconButton icon="settings" label="Model settings" size="sm" disabled={busy} onClick={() => setPage('settings')} />
+          {connection && <IconButton icon="settings" label="Model settings" size="sm" disabled={busy} onClick={() => setPage('settings')} />}
           {!embedded && !narrow && (
             <IconButton
               icon={layout.maximized ? 'collapse' : 'expand'}
@@ -161,7 +168,7 @@ function AssistantSurface({
       )}
 
       {(!connection || page === 'settings') && (
-        <div className="fl-ai-scroll">
+        <div className="fl-ai-scroll fl-ai-setup-scroll">
           <Setup key={connection?.provider.id ?? 'none'} />
         </div>
       )}
@@ -198,7 +205,7 @@ function AssistantSurface({
 
   if (embedded) {
     return (
-      <section className="fl-ai-embedded" aria-labelledby={`${id}-title`}>
+      <section className="fl-ai-embedded" aria-label={title}>
         {body}
       </section>
     )
@@ -335,7 +342,7 @@ export default function AskRoot({
       id: FOLIO_ASSISTANT_ID,
       storagePrefix: scopeKey,
       title: activeDoc ? 'Folio AI · Document Studio' : 'Ask Folio AI',
-      subtitle: activeDoc ? activeDoc.title : 'Workspace Knowledge & Tools',
+      subtitle: activeDoc?.title,
       systemPrompt,
       providers,
       tools: pageTools,
@@ -348,13 +355,12 @@ export default function AskRoot({
       copy: activeDoc
         ? {
             heading: `Co-author "${activeDoc.title}"`,
-            intro:
-              'Ask questions across your workspace, attach parts of the page or screenshots, or ask me to edit this document directly or via Tracked Suggestions.',
-            placeholder: 'Ask about this doc, workspace, or request an edit…',
+            intro: 'Ask about this document or suggest edits for review.',
+            placeholder: 'Ask or request an edit…',
             suggestions: [
-              { label: 'Summarize this document & key decisions', prompt: 'Read the open draft and summarize its key points and decisions concisely.' },
-              { label: 'Polish clarity as Tracked Suggestions', prompt: 'Read the open draft and propose clarity and conciseness improvements as Tracked Suggestions.' },
-              { label: 'Find related docs across English & Chinese', prompt: 'Search the workspace for documents related to this open draft and link them.' },
+              { icon: 'outline', label: 'Summarize key decisions', prompt: 'Read the open draft and summarize its key points and decisions concisely.' },
+              { icon: 'suggest', label: 'Suggest clearer wording', prompt: 'Read the open draft and propose clarity and conciseness improvements as Tracked Suggestions.' },
+              { icon: 'search', label: 'Find related documents', prompt: 'Search the workspace for documents related to this open draft and link them.' },
             ],
             history: {
               title: 'Conversations',
@@ -363,14 +369,13 @@ export default function AskRoot({
             },
           }
         : {
-            heading: 'Ask Folio AI',
-            intro:
-              'Search across authorized English & Chinese documents, inspect spaces and versions, run JS calculations in the virtual workspace, or pick any element on the page.',
-            placeholder: 'Ask anything about your docs, or attach a page region…',
+            heading: 'What would you like to work on?',
+            intro: 'Ask about your documents, attach a screenshot, or start a draft.',
+            placeholder: 'Ask about your docs…',
             suggestions: [
-              { label: 'What knowledge spaces and key docs exist?', prompt: 'List the spaces I can access and summarize the main guides or RFCs.' },
-              { label: 'What is our remote work & reimbursement policy?', prompt: 'Search our docs for remote work and reimbursement policies (including Chinese guides) and summarize them.' },
-              { label: 'Draft a new Engineering RFC document', prompt: 'Create a structured Engineering RFC document in my Personal Space with context, goals, architecture, and rollout sections.' },
+              { icon: 'book', label: 'Explore my spaces', prompt: 'List the spaces I can access and summarize the main guides or RFCs.' },
+              { icon: 'search', label: 'Find remote work policies', prompt: 'Search our docs for remote work and reimbursement policies (including Chinese guides) and summarize them.' },
+              { icon: 'edit', label: 'Draft an engineering RFC', prompt: 'Create a structured Engineering RFC document in my Personal Space with context, goals, architecture, and rollout sections.' },
             ],
             history: {
               title: 'Conversations',

@@ -10,14 +10,13 @@ export interface AssistantProvider extends ProviderPreset {
   model: (values: ProviderValues) => string
   baseUrlOf: (values: ProviderValues) => string
   supportsOpenAiProbe?: boolean
-  featured?: boolean
 }
 
 /** Browser-direct custom OpenAI-compatible BYOK provider (OpenAI, OpenRouter, LiteLLM, Ollama, vLLM, etc.). */
 const compatibleProvider: AssistantProvider = {
   id: 'compatible',
-  name: 'OpenAI-Compatible Endpoint (BYOK)',
-  description: 'Connect directly from your browser to OpenAI, OpenRouter, LiteLLM, Ollama, or any OpenAI-compatible API.',
+  name: 'OpenAI & compatible APIs',
+  description: 'OpenAI, OpenRouter, Ollama, or a custom endpoint',
   defaultValues: { baseURL: 'https://api.openai.com/v1', apiKey: '', model: 'gpt-4o-mini' },
   fields: [
     { name: 'baseURL', label: 'API Base URL', type: 'url', placeholder: 'https://api.openai.com/v1', required: true },
@@ -38,6 +37,8 @@ const nativePresets: AssistantProvider[] = defaultProviders
   .filter(p => p.id === 'anthropic' || p.id === 'google')
   .map(p => ({
     ...p,
+    name: p.id === 'anthropic' ? 'Anthropic Claude' : p.name,
+    description: p.id === 'anthropic' ? 'Use your Anthropic API key' : 'Use your Google AI Studio key',
     destination: () => (p.id === 'anthropic' ? 'api.anthropic.com' : 'generativelanguage.googleapis.com'),
     model: values => values.model || p.defaultValues?.model || p.name,
     baseUrlOf: () => (p.id === 'anthropic' ? 'https://api.anthropic.com' : 'https://generativelanguage.googleapis.com'),
@@ -50,7 +51,7 @@ function createGatewayProvider(gateway: AiGatewayPublicConfig): AssistantProvide
   return {
     id: 'workspace-gateway',
     name: gateway.name,
-    description: `Connect directly from your browser to ${host} using your virtual API key.`,
+    description: `Workspace gateway at ${host}`,
     defaultValues: { baseURL: gateway.url, apiKey: '', model: gateway.models[0] ?? '' },
     fields: [
       { name: 'apiKey', label: 'Virtual API Key', type: 'password', placeholder: 'Enter your gateway key', required: true },
@@ -64,7 +65,6 @@ function createGatewayProvider(gateway: AiGatewayPublicConfig): AssistantProvide
     model: values => values.model || gateway.models[0] || 'Workspace model',
     baseUrlOf: () => gateway.url.replace(/\/+$/, ''),
     supportsOpenAiProbe: true,
-    featured: true,
   }
 }
 

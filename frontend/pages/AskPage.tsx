@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useAskHost } from '../assistant/askHost.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { EmptyState, Icon } from '../ui/index.ts'
+import { EmptyState, Icon, LoadingStatus } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
 export function AskPage() {
@@ -29,7 +29,9 @@ export function AskPage() {
       }
     >
       {canUseAi ? (
-        <div ref={slotRef} style={{ height: '100%', display: 'flex', flexDirection: 'column' }} />
+        <div ref={slotRef} className="fl-ai-slot">
+          <LoadingStatus>Loading Folio AI…</LoadingStatus>
+        </div>
       ) : (
         <div className="fl-page">
           <EmptyState

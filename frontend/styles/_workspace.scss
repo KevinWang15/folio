@@ -51,12 +51,13 @@
   }
 
   &__search {
-    margin: 4px 14px 10px;
+    margin: 4px 12px 10px;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     height: var(--fl-control);
-    padding: 0 12px;
+    padding: 0 9px;
+    white-space: nowrap;
     border-radius: var(--fl-radius-sm);
     border: 1px solid transparent;
     background: var(--fl-bg-subtle);
@@ -66,7 +67,8 @@
     cursor: pointer;
     transition: border-color 0.14s, background 0.14s, color 0.14s;
     &:hover { border-color: var(--fl-border); background: var(--fl-bg-hover); color: var(--fl-text-muted); }
-    .fl-kbd { margin-left: auto; }
+    .fl-kbd { flex: none; margin-left: auto; }
+    span:first-of-type { @include mixins.truncate; }
   }
 
   &__scroll {
@@ -216,27 +218,38 @@
   &__row:hover &__actions,
   &__row:has(:focus-visible) &__actions { opacity: 1; pointer-events: auto; }
 
-  // Quiet placeholder under an expanded space with no pages (indented to the child level).
   &__empty {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-    height: 28px;
-    padding-left: 50px;
+    gap: 0 6px;
+    min-height: 30px;
+    padding-left: 42px;
     font-size: 0.82rem;
-    color: var(--fl-text-faint);
+    color: var(--fl-text-muted);
+
     button {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      &:disabled { opacity: 0.6; cursor: not-allowed; }
-      padding: 0;
+      min-height: 28px;
+      padding: 0 8px;
       border: 0;
+      border-radius: var(--fl-radius-xs);
+      white-space: nowrap;
       background: transparent;
-      color: var(--fl-text-muted);
+      color: inherit;
       font: inherit;
       cursor: pointer;
-      &:hover { color: var(--fl-accent-text); text-decoration: underline; text-underline-offset: 0.18em; }
+
+      &:not(:disabled):hover { color: var(--fl-accent-text); background: var(--fl-bg-hover); }
+      &:disabled { opacity: 0.6; cursor: not-allowed; }
+      &[aria-busy='true'] { color: var(--fl-accent-text); }
+    }
+
+    &[role='alert'] {
+      padding-left: 12px;
+      button { color: var(--fl-accent-text); }
     }
   }
 }

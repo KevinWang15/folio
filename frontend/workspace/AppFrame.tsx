@@ -568,13 +568,15 @@ export function AppFrame({
                     )}
                     {open && !treeErrors[sp.id] && treesBySpace[sp.id] !== undefined && nodes.length === 0 && (
                       <div className="fl-tree__empty" role="none">
-                        <span>No pages yet</span>
-                        {sp.canCreateDoc && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <ActionButton actionKey={newPageKey(sp.id)} onClick={() => handleCreateInSpace(sp.id)}>New page</ActionButton>
-                          </>
-                        )}
+                        {sp.canCreateDoc ? (
+                          <ActionButton
+                            leading={<Icon name="plus" size={15} />}
+                            actionKey={newPageKey(sp.id)}
+                            onClick={() => handleCreateInSpace(sp.id)}
+                          >
+                            New page
+                          </ActionButton>
+                        ) : <span>No pages yet</span>}
                       </div>
                     )}
                     {open && nodes.length > 0 && (
