@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { Toaster } from 'sonner'
 import { onAppUpdate } from './api.ts'
@@ -137,7 +138,10 @@ export function App() {
               <UpdateBanner />
               <AppRoutes />
               <ConfirmHost />
-              <Toaster className="fl-toaster" position="bottom-right" closeButton />
+              {createPortal(
+                <Toaster className="fl-toaster" position="bottom-right" closeButton />,
+                document.getElementById('toast-root')!,
+              )}
             </AskHostProvider>
           </WorkspaceProvider>
         </SessionProvider>

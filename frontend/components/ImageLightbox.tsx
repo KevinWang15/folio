@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { showModalWithToasts } from '../ui/floatingHost.ts'
 import { IconButton } from '../ui/index.ts'
 
 export interface LightboxImage {
@@ -52,7 +53,7 @@ export function ImageLightbox({ images, index, onIndexChange }: ImageLightboxPro
     const dialog = dialogRef.current
     if (!dialog) return
     if (open) {
-      if (!dialog.open) dialog.showModal()
+      return showModalWithToasts(dialog)
     } else if (dialog.open) {
       dialog.close()
     }

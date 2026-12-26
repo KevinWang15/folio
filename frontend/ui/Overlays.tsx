@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cx } from '../lib/utils.ts'
-import { floatingHost } from './floatingHost.ts'
+import { floatingHost, showModalWithToasts } from './floatingHost.ts'
 import { Icon, type IconName } from './Icon.tsx'
 import { ActionButton, IconButton } from './Primitives.tsx'
 
@@ -37,7 +37,7 @@ export function Modal({
     if (!dialog) return
     if (open) {
       dirtyRef.current = false
-      if (!dialog.open) dialog.showModal()
+      return showModalWithToasts(dialog)
     } else if (dialog.open) {
       dialog.close()
     }
