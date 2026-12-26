@@ -8,7 +8,8 @@ import {
   type AttachmentMetadata,
 } from '#shared/attachments.ts'
 import { docContentPath, docPath, FAVORITES_PATH, type DocumentDetail } from '#shared/documents.ts'
-import { api, ApiError, rawFetch } from '../api.ts'
+import { api, ApiError, rawFetch, isAbortError } from '../api.ts'
+import { syncPreferences } from '../lib/preferences.ts'
 import { FileUploadField } from '../components/FileUploadField.tsx'
 import { appendShareToken, attachmentDownloadHref, deleteAttachment, listDocumentAttachments } from '../lib/attachments.ts'
 import { notify } from '../lib/notify.ts'
@@ -128,7 +129,7 @@ export function DocumentPage({
     const width = next ? 'wide' : 'normal'
     try { localStorage.setItem('folio.editorWidth', width) } catch { /* ignore */ }
     if (session?.user) {
-      return api<void>('/api/settings', { method: 'PATCH', body: { editorWidth: width } }).catch(() => undefined)
+      return syncPreferences({ editorWidth: width })
     }
   }, [session?.user, wideCanvas])
 
@@ -325,7 +326,10 @@ export function DocumentPage({
             setDoc(prev => (prev && prev.id === targetDocId ? updated : prev))
             void refreshTree(targetSpaceId).catch(() => undefined)
           })
-          .catch(() => undefined)
+          .catch((error: unknown) => {
+            if (isAbortError(error)) return
+            notify.error('Could not save the document title.')
+          })
       },
       applyPatch: (patch, asSuggestion) => {
         const ok = editorRef.current?.applyAiPatch(patch, asSuggestion) ?? false
@@ -409,8 +413,12 @@ export function DocumentPage({
         setSyncState('saved')
       }
       void refreshTree(targetSpaceId).catch(() => undefined)
-    } catch {
-      if (activeDocIdRef.current === targetDocId) setSyncState('error')
+    } catch (error) {
+      if (isAbortError(error)) return
+      if (activeDocIdRef.current === targetDocId) {
+        setSyncState('error')
+        notify.error('Could not save the document title.')
+      }
     }
   }
 

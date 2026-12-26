@@ -14,6 +14,7 @@ import {
 } from '@kevinwang15/byok-ai'
 import { AI_CONFIG_PATH, type AiClientConfigResponse, type AiGatewayPublicConfig } from '#shared/ai.ts'
 import { api } from '../api.ts'
+import { notify } from '../lib/notify.ts'
 import { PAGE_DATA_READER, readPageData } from '../lib/pageContext.ts'
 import { PAGE_PARTS_READER, pagePartsReader } from '../lib/pageParts.ts'
 import { hasHooks, runHook, usePluginRegistryVersion } from '../plugins/registry.ts'
@@ -66,6 +67,20 @@ function useNarrowViewport(): boolean {
     return () => mq.removeEventListener('change', onChange)
   }, [])
   return narrow
+}
+
+// Stay mounted across portal moves so reopening a failed conversation won't replay a toast.
+function AssistantNotices() {
+  const { error, text } = useAskAI()
+  useEffect(() => {
+    if (error?.reason === 'failed') {
+      const status = error.status ? ` (HTTP ${error.status})` : ''
+      notify.error(`AI request failed${status}. See the conversation for details.`)
+    } else if (error?.reason === 'connectionLost' || error?.reason === 'empty' || error?.reason === 'attachmentFailed') {
+      notify.error(text.problem(error))
+    }
+  }, [error, text])
+  return null
 }
 
 /** Shared body used in both the floating resizable panel AND the embedded `/ask` slot (never mounted twice). */
@@ -169,7 +184,7 @@ function AssistantSurface({
 
       {(!connection || page === 'settings') && (
         <div className="fl-ai-scroll fl-ai-setup-scroll">
-          <Setup key={connection?.provider.id ?? 'none'} />
+          <Setup key={connection?.provider.id ?? 'none'} active={embedded || open} />
         </div>
       )}
 
@@ -419,6 +434,7 @@ export default function AskRoot({
       maxOutputTokens={limits.maxOutputTokens}
       maxToolCalls={limits.maxToolCalls}
     >
+      <AssistantNotices />
       <AssistantContext.Provider value={contextValue}>
         {portalTarget &&
           createPortal(

@@ -889,6 +889,9 @@ details[open] > :is(.fl-ai-tools-summary, .fl-ai-tool-row) .fl-ai-chevron { tran
 }
 .fl-ai-error {
   margin: 0;
+  overflow-wrap: anywhere;
+  p { margin: 0; }
+  p + button { margin-top: 8px; }
   padding: 9px 12px;
   border-radius: var(--fl-radius-sm);
   background: var(--fl-danger-soft);

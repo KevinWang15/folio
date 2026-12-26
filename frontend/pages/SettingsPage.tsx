@@ -11,6 +11,7 @@ import {
   type TokenSummary,
 } from '#shared/tokens.ts'
 import { api, ApiError } from '../api.ts'
+import { syncPreferences } from '../lib/preferences.ts'
 import { useAskHost } from '../assistant/askHost.ts'
 import { useAiKeyStore } from '../assistant/keyStore.ts'
 import { AvatarUploadDialog } from '../components/AvatarUploadDialog.tsx'
@@ -224,7 +225,7 @@ export function SettingsPage() {
                       if (editorWidth === w) return
                       setEditorWidth(w)
                       try { localStorage.setItem('folio.editorWidth', w) } catch { /* ignore */ }
-                      return api('/api/settings', { method: 'PATCH', body: { editorWidth: w } }).catch(() => undefined)
+                      return syncPreferences({ editorWidth: w })
                     }}
                   >
                     {w === 'normal' ? 'Standard' : 'Wide'}

@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import { api } from '../api.ts'
+import { syncPreferences } from '../lib/preferences.ts'
 import { resolveTheme, toggleTheme, useTheme } from '../lib/theme.ts'
 import { IconButton } from '../ui/index.ts'
 
@@ -19,7 +19,7 @@ export function ThemeToggle({
       size={size}
       onClick={e => {
         const mode = toggleTheme({ x: e.clientX, y: e.clientY })
-        if (persist) return api('/api/settings', { method: 'PATCH', body: { theme: mode } }).catch(() => undefined)
+        if (persist) return syncPreferences({ theme: mode })
       }}
     />
   )

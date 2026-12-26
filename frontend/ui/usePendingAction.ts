@@ -1,4 +1,5 @@
 import { useCallback, useId, useSyncExternalStore, type FormEvent } from 'react'
+import { isAbortError } from '../api.ts'
 import { notify } from '../lib/notify.ts'
 import { PendingActions } from '../lib/pendingActions.ts'
 
@@ -13,7 +14,7 @@ export function usePendingAction(actionKey?: string) {
   const owner = useSyncExternalStore(subscribe, () => actions.owner(key))
   const run = useCallback((action: () => unknown) => {
     return actions.run(key, action, id).catch(err => {
-      if (err instanceof DOMException && err.name === 'AbortError') return
+      if (isAbortError(err)) return
       notify.error(err instanceof Error ? err.message : 'Action failed. Please try again.')
     })
   }, [key, id])

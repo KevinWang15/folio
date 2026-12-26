@@ -2,6 +2,10 @@ import type { ErrorAnswer } from '#shared/errors.ts'
 import { withBase } from './lib/base.ts'
 import { hasHooks, runAsyncHook } from './plugins/registry.ts'
 
+export const isAbortError = (err: unknown) =>
+  (err instanceof DOMException && err.name === 'AbortError')
+  || (err instanceof Error && err.name === 'AbortError')
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: ErrorAnswer['code'] | 'unknown'

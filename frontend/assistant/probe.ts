@@ -1,12 +1,13 @@
 export type KeyProblem =
-  | { problem: 'unreachable' | 'rejected' | 'noModel' | 'budget' | 'rateLimited' | 'unreadable'; detail?: string }
+  | { problem: 'unreachable' | 'timeout' | 'emptyList' | 'rejected' | 'noModel' | 'budget' | 'rateLimited' | 'unreadable'; detail?: string }
+  | { problem: 'invalidEndpoint'; message: string; detail?: never }
   | { problem: 'status'; status: number; detail?: string }
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 const NOT_CHAT = /image|dall-e|imagen|flux|seedream|video|veo|sora|kling|embed|rerank|whisper|tts|transcribe|speech|moderation|ocr/i
 const MAX_MODEL_TRIES = 6
 
-const REFUSALS: Record<string, Exclude<KeyProblem, { problem: 'status' }>['problem']> = {
+const REFUSALS: Record<string, 'noModel' | 'rejected' | 'budget'> = {
   model_blocked: 'noModel',
   provider_blocked: 'noModel',
   access_blocked: 'rejected',
@@ -25,8 +26,9 @@ export function endpointOf(raw: string | undefined): URL | null {
 export function validateEndpointUrl(raw: string | undefined): string | undefined {
   const url = endpointOf(raw)
   if (!url) return 'Enter a valid API base URL.'
+  if (url.username || url.password) return 'Remove embedded credentials from the API base URL.'
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname))) {
-    return 'Use HTTPS, or HTTP for localhost.'
+    return 'Use HTTPS for this API. HTTP is only allowed for localhost.'
   }
   return undefined
 }
@@ -44,22 +46,25 @@ function gatewayErrorDetail(body: unknown, apiKey: string): string | undefined {
           ? record.error
           : undefined
   if (!raw) return undefined
-  let text = raw.replace(/\s+/g, ' ').trim()
-  if (!text || /^<!doctype\b|^<html\b/i.test(text)) return undefined
   const secret = apiKey.trim()
-  if (secret.length >= 6 && text.includes(secret)) text = text.split(secret).join('[redacted]')
+  const redacted = secret ? raw.replaceAll(secret, '[redacted]') : raw
+  let text = redacted.replace(/\s+/g, ' ').trim()
+  if (!text || /^<!doctype\b|^<html\b/i.test(text)) return undefined
   if (text.length > 400) text = `${text.slice(0, 399).trimEnd()}…`
   return text || undefined
 }
 
 export function formatKeyProblem(problem: KeyProblem, host: string): string {
   switch (problem.problem) {
+    case 'invalidEndpoint': return problem.message
+    case 'timeout': return `${host} took too long to respond. Try again.`
+    case 'emptyList': return 'No chat models were listed. Enter a model ID manually.'
     case 'unreachable': return `Could not reach ${host} from your browser (check URL and CORS settings).`
     case 'rejected': return `The API key was rejected by ${host}.`
     case 'budget': return `This key has exceeded its budget at ${host}.`
-    case 'rateLimited': return `${host} rate-limited the probe request. Please try again shortly.`
+    case 'rateLimited': return `${host} rate-limited this request. Please try again shortly.`
     case 'noModel': return `No compatible chat model with tool support answered for this key at ${host}.`
-    case 'unreadable': return `${host} returned an unexpected non-OpenAI response.`
+    case 'unreadable': return `${host} returned an unexpected response. Check the API base URL.`
     case 'status': return `${host} returned HTTP ${problem.status}.`
   }
 }
@@ -71,49 +76,76 @@ const probeBody = (model: string) => ({
   tools: [{ type: 'function', function: { name: 'ping', description: 'Connectivity check', parameters: { type: 'object', properties: {} } } }],
 })
 
-async function tryModel(baseUrl: string, apiKey: string, model: string, signal?: AbortSignal): Promise<KeyProblem | undefined> {
-  const cleanBase = baseUrl.replace(/\/+$/, '')
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+// Keep probes independent of the UI. Automatic fallbacks and background key loading
+// must not produce a separate notification for every attempt.
+async function requestProvider(
+  baseUrl: string,
+  apiKey: string,
+  signal: AbortSignal | undefined,
+  model?: string,
+): Promise<{ body: Record<string, unknown> } | KeyProblem> {
+  const message = validateEndpointUrl(baseUrl)
+  if (message) return { problem: 'invalidEndpoint', message }
+
+  const cleanBase = baseUrl.trim().replace(/\/+$/, '')
+  const headers: Record<string, string> = {}
   if (apiKey.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`
+  if (model) headers['Content-Type'] = 'application/json'
 
   let response: Response
+  let body: unknown
   try {
-    response = await fetch(`${cleanBase}/chat/completions`, {
-      method: 'POST',
+    signal?.throwIfAborted()
+    response = await fetch(`${cleanBase}/${model ? 'chat/completions' : 'models'}`, {
+      method: model ? 'POST' : 'GET',
       headers,
-      body: JSON.stringify(probeBody(model)),
+      body: model ? JSON.stringify(probeBody(model)) : undefined,
       signal,
     })
-  } catch {
-    return { problem: 'unreachable' }
+    // Even an HTML or empty error response has a useful HTTP status.
+    body = await response.json().catch((error: unknown) => {
+      if (error instanceof SyntaxError) return null
+      throw error
+    })
+  } catch (error) {
+    const reason: unknown = signal?.aborted ? signal.reason : error
+    return { problem: reason instanceof Error && reason.name === 'TimeoutError' ? 'timeout' : 'unreachable' }
   }
 
-  const body = (await response.json().catch(() => null)) as { type?: unknown; choices?: unknown; error?: unknown; message?: unknown } | null
-  const detail = gatewayErrorDetail(body, apiKey)
-  const extra = detail ? { detail } : {}
-  if (response.status === 401) return { problem: 'rejected', ...extra }
-  if (response.status === 402) return { problem: 'budget', ...extra }
-  if (response.status === 429) return { problem: 'rateLimited', ...extra }
-  const refused = typeof body?.type === 'string' ? REFUSALS[body.type] : undefined
-  if (!response.ok) return refused ? { problem: refused, ...extra } : { problem: 'status', status: response.status, ...extra }
-  if (!Array.isArray(body?.choices)) return { problem: 'unreadable' }
+  const record = body && typeof body === 'object' ? body as Record<string, unknown> : null
+  if (!response.ok) {
+    const detail = gatewayErrorDetail(body, apiKey)
+    if (response.status === 401) return { problem: 'rejected', detail }
+    if (response.status === 402) return { problem: 'budget', detail }
+    if (response.status === 429) return { problem: 'rateLimited', detail }
+    if (typeof record?.type === 'string' && Object.hasOwn(REFUSALS, record.type)) {
+      return { problem: REFUSALS[record.type], detail }
+    }
+    return { problem: 'status', status: response.status, detail }
+  }
+  return record ? { body: record } : { problem: 'unreadable' }
+}
+
+async function tryModel(baseUrl: string, apiKey: string, model: string, signal?: AbortSignal): Promise<KeyProblem | undefined> {
+  const result = await requestProvider(baseUrl, apiKey, signal, model)
+  if ('problem' in result) return result
+  if (!Array.isArray(result.body.choices)) return { problem: 'unreadable' }
   return undefined
 }
 
-export async function listedModels(baseUrl: string, apiKey: string, signal?: AbortSignal): Promise<string[]> {
-  try {
-    const cleanBase = baseUrl.replace(/\/+$/, '')
-    const headers: Record<string, string> = {}
-    if (apiKey.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`
-    const response = await fetch(`${cleanBase}/models`, { headers, signal })
-    const body = (await response.json()) as { data?: { id?: unknown }[] }
-    const ids = (body.data ?? []).flatMap(item =>
-      typeof item.id === 'string' && !NOT_CHAT.test(item.id) ? [item.id] : [],
-    )
-    return [...ids.filter(id => !id.includes('/')), ...ids.filter(id => id.includes('/'))]
-  } catch {
-    return []
+export async function listedModels(baseUrl: string, apiKey: string, signal?: AbortSignal): Promise<{ models: string[] } | KeyProblem> {
+  const result = await requestProvider(baseUrl, apiKey, signal)
+  if ('problem' in result) return result
+  const { data } = result.body
+  if (!Array.isArray(data)) return { problem: 'unreadable' }
+  const ids = new Set<string>()
+  for (const item of data) {
+    if (typeof item?.id === 'string' && item.id.trim()) ids.add(item.id.trim())
   }
+  if (data.length && !ids.size) return { problem: 'unreadable' }
+  const chat = [...ids].filter(id => !NOT_CHAT.test(id))
+  if (!chat.length) return { problem: 'emptyList' }
+  return { models: [...chat.filter(id => !id.includes('/')), ...chat.filter(id => id.includes('/'))] }
 }
 
 export async function findModel({
@@ -128,28 +160,26 @@ export async function findModel({
   signal?: AbortSignal
 }): Promise<{ model: string } | KeyProblem> {
   const initial = preferredModels.map(m => m.trim()).filter(Boolean)
-  if (initial.length > 0) {
-    const first = await tryModel(baseUrl, apiKey, initial[0], signal)
+  let first: KeyProblem | undefined
+  if (initial.length) {
+    first = await tryModel(baseUrl, apiKey, initial[0], signal)
     if (!first) return { model: initial[0] }
     if (first.problem !== 'noModel' && first.problem !== 'status') return first
-    const discovered = await listedModels(baseUrl, apiKey, signal)
-    const rest = [...new Set([...initial.slice(1), ...discovered])].slice(0, MAX_MODEL_TRIES - 1)
-    for (const candidate of rest) {
-      if (signal?.aborted) break
-      if (!(await tryModel(baseUrl, apiKey, candidate, signal))) return { model: candidate }
-    }
-    return first
   }
 
-  const discovered = (await listedModels(baseUrl, apiKey, signal)).slice(0, MAX_MODEL_TRIES)
-  if (discovered.length === 0) return { problem: 'noModel' }
-  let firstErr: KeyProblem = { problem: 'noModel' }
-  for (let i = 0; i < discovered.length; i++) {
-    if (signal?.aborted) break
-    const err = await tryModel(baseUrl, apiKey, discovered[i], signal)
-    if (!err) return { model: discovered[i] }
-    if (i === 0) firstErr = err
-    if (err.problem !== 'noModel' && err.problem !== 'status') return err
+  const discovered = await listedModels(baseUrl, apiKey, signal)
+  // Some compatible APIs support completions but do not implement /models.
+  // Preserve the original completion error and any explicit fallback candidates.
+  if ('problem' in discovered && (!first || discovered.problem === 'timeout')) return discovered
+  const candidates = new Set([...initial.slice(1), ...('models' in discovered ? discovered.models : [])])
+  if (initial.length) candidates.delete(initial[0])
+  let attempts = first ? 1 : 0
+  for (const model of candidates) {
+    if (signal?.aborted || attempts++ >= MAX_MODEL_TRIES) break
+    const error = await tryModel(baseUrl, apiKey, model, signal)
+    if (!error) return { model }
+    if (error.problem !== 'noModel' && error.problem !== 'status') return error
+    first ??= error
   }
-  return firstErr
+  return first ?? { problem: 'noModel' }
 }

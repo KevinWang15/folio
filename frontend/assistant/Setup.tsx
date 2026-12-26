@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useAskAI, type ProviderValues } from '@kevinwang15/byok-ai'
+import { isAbortError } from '../api.ts'
+import { notify } from '../lib/notify.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { Button, Icon, IconButton } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
@@ -9,11 +11,18 @@ import { useAiKeyStore } from './keyStore.ts'
 import { ProviderMark } from './ProviderMark.tsx'
 import illustration from './folio-ai.svg'
 
+interface SetupError {
+  message: string
+  detail?: string
+  offerHttps?: boolean
+  canSkipProbe?: boolean
+}
+
 /**
  * Browser-direct model setup with live endpoint/key/model probing (`findModel`) and
  * cross-device server key persistence (`/api/ai/keys`, never proxying LLM requests).
  */
-export function Setup() {
+export function Setup({ active }: { active: boolean }) {
   const { providers } = useAssistant()
   const { session } = useSession()
   const { connection, connect, disconnect, setPage, busy, text } = useAskAI()
@@ -33,12 +42,16 @@ export function Setup() {
   const { busy: checking, run: submit } = usePendingAction()
   const [discovering, setDiscovering] = useState(false)
   const [discoveredModels, setDiscoveredModels] = useState<string[]>([])
-  const [error, setError] = useState<{ message: string; detail?: string } | null>(null)
+  const [error, setError] = useState<SetupError | null>(null)
+  const { busy: disconnecting, run: removeKey } = usePendingAction()
+  const disabled = busy || checking || discovering || disconnecting
   const probeAbort = useRef<AbortController | null>(null)
   const id = useId()
   const headingRef = useRef<HTMLHeadingElement>(null)
 
-  useEffect(() => () => probeAbort.current?.abort(), [])
+  useEffect(() => {
+    if (active) return () => probeAbort.current?.abort()
+  }, [active])
 
   const choose = (provider?: AssistantProvider) => {
     probeAbort.current?.abort()
@@ -54,17 +67,51 @@ export function Setup() {
     setError(null)
   }
 
+  const reportError = (failure: SetupError) => {
+    setError(failure)
+    // Only the summary goes through the toast/plugin hook. Provider details stay in the form.
+    notify.error(failure.message)
+  }
+
+  const changeField = (field: string, value: string) => {
+    setValues(prev => ({ ...prev, [field]: value }))
+    setError(null)
+    if (field !== 'model') setDiscoveredModels([])
+  }
+
+  const validSettings = (provider: AssistantProvider) => {
+    setError(null)
+    const message = provider.validate?.(values)
+    if (!message) return true
+    const url = endpointOf(values.baseURL)
+    const offerHttps = provider.id === 'compatible' && url?.protocol === 'http:' && !url.username && !url.password
+    reportError({ message, offerHttps })
+    return false
+  }
+
+  const beginProbe = () => {
+    probeAbort.current?.abort()
+    const abort = new AbortController()
+    probeAbort.current = abort
+    return abort
+  }
+
   const discover = async () => {
-    if (!selected?.supportsOpenAiProbe) return
+    if (!selected?.supportsOpenAiProbe || !validSettings(selected)) return
     const baseUrl = selected.baseUrlOf(values)
-    if (!baseUrl) return
+    const abort = beginProbe()
+    setDiscoveredModels([])
     setDiscovering(true)
     try {
-      const models = await listedModels(baseUrl, (values.apiKey ?? '').trim(), AbortSignal.timeout(8_000))
-      setDiscoveredModels(models.slice(0, 40))
-      if (models.length > 0 && !(values.model ?? '').trim()) {
-        setValues(prev => ({ ...prev, model: models[0]! }))
+      const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(8_000)])
+      const result = await listedModels(baseUrl, values.apiKey ?? '', signal)
+      if (abort.signal.aborted) return
+      if ('problem' in result) {
+        reportError({ message: formatKeyProblem(result, endpointOf(baseUrl)?.host ?? 'the API'), detail: result.detail })
+        return
       }
+      setDiscoveredModels(result.models.slice(0, 40))
+      if (!values.model?.trim()) setValues(prev => ({ ...prev, model: result.models[0] }))
     } finally {
       setDiscovering(false)
     }
@@ -73,64 +120,78 @@ export function Setup() {
   const destination = selected?.destination(values)
 
   const handleSubmit = async (skipProbe = false) => {
-    if (!selected) return
-    setError(null)
-    const validation = selected.validate?.(values)
-    if (validation) {
-      setError({ message: validation })
-      return
-    }
+    if (!selected || !validSettings(selected)) return
 
     const baseUrl = selected.baseUrlOf(values)
     const apiKey = (values.apiKey ?? '').trim()
     let resolvedModel = (values.model ?? '').trim()
 
     if (selected.supportsOpenAiProbe && (!skipProbe || !resolvedModel)) {
-      probeAbort.current?.abort()
-      const abort = new AbortController()
-      probeAbort.current = abort
+      const abort = beginProbe()
+      const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(30_000)])
       const preferred = resolvedModel ? [resolvedModel] : []
-      const probed = await findModel({ baseUrl, apiKey, preferredModels: preferred, signal: abort.signal })
+      const probed = await findModel({ baseUrl, apiKey, preferredModels: preferred, signal })
       if (abort.signal.aborted) return
       if ('problem' in probed) {
-        const host = endpointOf(baseUrl)?.host ?? baseUrl
-        setError({ message: formatKeyProblem(probed, host), detail: probed.detail })
+        const host = endpointOf(baseUrl)?.host ?? 'the API'
+        reportError({
+          message: formatKeyProblem(probed, host),
+          detail: probed.detail,
+          canSkipProbe: Boolean(resolvedModel) && probed.problem !== 'invalidEndpoint',
+        })
         return
       }
       resolvedModel = probed.model
     } else if (!resolvedModel) {
-      setError({ message: 'Enter a model ID.' })
+      reportError({ message: 'Enter a model ID.' })
       return
     }
 
     const finalValues: ProviderValues = { ...values, baseURL: baseUrl, apiKey, model: resolvedModel }
     const problem = connect(selected, finalValues)
     if (problem) {
-      setError({ message: text.connectProblem(problem) })
+      reportError({ message: text.connectProblem(problem) })
       return
     }
     if (canPersistKey) {
       try {
         await controller.save({ providerId: selected.id, baseUrl, apiKey, model: resolvedModel })
-      } catch {
-        // Browser connection already active; server sync is best-effort if network flickered.
+      } catch (error) {
+        if (isAbortError(error)) return
+        notify.warning('Connected in this browser, but Folio could not save your AI key to your account. Try saving again in AI settings.')
       }
     }
     setPage('chat')
   }
 
+  const retrySavedKey = async () => {
+    const failure = await controller.retry(canPersistKey)
+    if (!failure) return
+    if (failure.stage === 'model') {
+      notify.error(formatKeyProblem(failure.problem, endpointOf(failure.key.baseUrl)?.host ?? 'the API'))
+    } else if (!isAbortError(failure.error)) {
+      notify.error('Could not load your saved AI key. Try again.')
+    }
+  }
+
   const handleDisconnect = async () => {
     probeAbort.current?.abort()
-    disconnect()
     if (canPersistKey) {
-      await controller.remove().catch(() => undefined)
+      try {
+        await controller.remove()
+      } catch (error) {
+        if (isAbortError(error)) return
+        notify.error('Could not remove your saved AI key. Try disconnecting again.')
+        return
+      }
     }
+    disconnect()
   }
 
   return (
     <section className="fl-ai-setup" aria-labelledby={`${id}-title`}>
       {selected && providers.length > 1 && (
-        <button className="fl-ai-back" type="button" disabled={busy || checking || discovering} onClick={() => choose()}>
+        <button className="fl-ai-back" type="button" disabled={disabled} onClick={() => choose()}>
           <Icon name="arrowLeft" size={15} /> All providers
         </button>
       )}
@@ -164,10 +225,10 @@ export function Setup() {
                 ? `Could not load your saved AI key: ${keyState.failure.error.message}`
                 : formatKeyProblem(
                     keyState.failure.problem,
-                    endpointOf(keyState.failure.key.baseUrl)?.host ?? keyState.failure.key.baseUrl,
+                    endpointOf(keyState.failure.key.baseUrl)?.host ?? 'the API',
                   )}
             </span>
-            <Button size="sm" onClick={() => controller.retry(canPersistKey)}>Retry</Button>
+            <Button size="sm" disabled={disabled} onClick={retrySavedKey}>Retry</Button>
           </div>
         </div>
       )}
@@ -176,10 +237,10 @@ export function Setup() {
         <form
           onSubmit={event => {
             event.preventDefault()
-            if (!busy && !discovering) submit(() => handleSubmit(false))
+            if (!disabled) submit(() => handleSubmit(false))
           }}
         >
-          <fieldset disabled={busy || checking || discovering} className="fl-ai-fields">
+          <fieldset disabled={disabled} className="fl-ai-fields">
             <legend className="fl-sr-only">{selected.name} settings</legend>
             {selected.fields?.map(field => {
               const inputId = `${id}-${field.name}`
@@ -203,7 +264,7 @@ export function Setup() {
                       placeholder={field.placeholder}
                       type={secret && revealed[field.name] ? 'text' : field.type ?? 'text'}
                       value={values[field.name] ?? ''}
-                      onChange={e => setValues({ ...values, [field.name]: e.target.value })}
+                      onChange={e => changeField(field.name, e.target.value)}
                     />
                     {isModelField && (
                       <Button
@@ -227,9 +288,14 @@ export function Setup() {
                     )}
                   </span>
                   {listId && discoveredModels.length > 0 && (
-                    <datalist id={listId}>
-                      {discoveredModels.map(m => <option key={m} value={m} />)}
-                    </datalist>
+                    <>
+                      <datalist id={listId}>
+                        {discoveredModels.map(m => <option key={m} value={m} />)}
+                      </datalist>
+                      <span className="fl-small fl-muted" role="status">
+                        {discoveredModels.length} model suggestion{discoveredModels.length === 1 ? '' : 's'}. Clear the field to see suggestions.
+                      </span>
+                    </>
                   )}
                 </div>
               )
@@ -239,6 +305,11 @@ export function Setup() {
           {error && (
             <div className="fl-ai-error" role="alert">
               <p>{error.message}</p>
+              {error.offerHttps && (
+                <Button size="sm" onClick={() => changeField('baseURL', values.baseURL.trim().replace(/^http:/i, 'https:'))}>
+                  Use HTTPS
+                </Button>
+              )}
               {error.detail && <p className="fl-mono fl-small" style={{ marginTop: 4, opacity: 0.85 }}>{error.detail}</p>}
             </div>
           )}
@@ -252,16 +323,16 @@ export function Setup() {
           </div>
 
           <div className="fl-ai-setup-actions">
-            <Button type="submit" size="lg" variant="primary" busy={checking} disabled={busy || discovering}>
+            <Button type="submit" size="lg" variant="primary" busy={checking} disabled={busy || discovering || disconnecting}>
               {checking ? 'Connecting…' : connection ? 'Save changes' : 'Connect'}
             </Button>
             {connection && (
-              <Button disabled={busy} onClick={() => { probeAbort.current?.abort(); setPage('chat') }}>
+              <Button disabled={busy || disconnecting} onClick={() => { probeAbort.current?.abort(); setPage('chat') }}>
                 Cancel
               </Button>
             )}
-            {error && selected.supportsOpenAiProbe && (values.model ?? '').trim() && (
-              <Button size="sm" disabled={busy || checking || discovering} onClick={() => submit(() => handleSubmit(true))}>
+            {error?.canSkipProbe && (
+              <Button size="sm" disabled={disabled} onClick={() => submit(() => handleSubmit(true))}>
                 Connect without testing
               </Button>
             )}
@@ -272,7 +343,7 @@ export function Setup() {
           <ul className="fl-ai-providers">
             {providers.map(provider => (
               <li key={provider.id}>
-                <button type="button" disabled={busy} onClick={() => choose(provider)}>
+                <button type="button" disabled={disabled} onClick={() => choose(provider)}>
                   <ProviderMark provider={provider.id} />
                   <span className="fl-ai-provider-copy">
                     <strong>{provider.name}</strong>
@@ -295,7 +366,7 @@ export function Setup() {
           <p>
             <strong>Connected to {connection.provider.name}.</strong> Disconnecting removes the saved key while keeping your conversation history.
           </p>
-          <Button disabled={busy || checking || discovering} onClick={handleDisconnect}>Disconnect</Button>
+          <Button disabled={disabled} busy={disconnecting} onClick={() => removeKey(handleDisconnect)}>Disconnect</Button>
         </div>
       )}
     </section>

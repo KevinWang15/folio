@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Mous
 import { Link, useLocation, useNavigate } from 'react-router'
 import { docPath, type DocumentTreeNode } from '#shared/documents.ts'
 import { NOTIFICATIONS_PATH } from '#shared/notifications.ts'
-import { api } from '../api.ts'
+import { api, isAbortError } from '../api.ts'
+import { syncPreferences } from '../lib/preferences.ts'
 import { useAskHost } from '../assistant/askHost.ts'
 import { withBase } from '../lib/base.ts'
 import { notify } from '../lib/notify.ts'
@@ -241,7 +242,7 @@ export function AppFrame({
     setCollapsed(next)
     try { localStorage.setItem('folio.sidebar', next ? 'collapsed' : 'open') } catch { /* ignore */ }
     if (session?.user) {
-      return api('/api/settings', { method: 'PATCH', body: { sidebarCollapsed: next } }).catch(() => undefined)
+      return syncPreferences({ sidebarCollapsed: next })
     }
   })
 
@@ -822,8 +823,13 @@ export function AppFrame({
                 }}
                 onClick={async () => {
                   if (!n.readAt) {
-                    await api(`${NOTIFICATIONS_PATH}/${n.id}/read`, { method: 'POST' }).catch(() => undefined)
-                    await refreshNotifications()
+                    try {
+                      await api(`${NOTIFICATIONS_PATH}/${n.id}/read`, { method: 'POST' })
+                      await refreshNotifications()
+                    } catch (error) {
+                      if (isAbortError(error)) return
+                      notify.error('Could not mark this notification as read.')
+                    }
                   }
                   if (n.documentId) {
                     setNotifOpen(false)

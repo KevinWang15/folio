@@ -11,7 +11,7 @@ import {
 } from '#shared/documents.ts'
 import { ORG_PATH, type OrgTreeView } from '#shared/access.ts'
 import { SPACES_PATH } from '#shared/spaces.ts'
-import { api, ApiError } from '../api.ts'
+import { api, ApiError, isAbortError } from '../api.ts'
 import { useAskHost } from '../assistant/askHost.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
@@ -161,13 +161,21 @@ export function HomePage() {
   const openCreateSpace = async () => {
     setSpaceModalError(null)
     setNewSpaceOpen(true)
-    const tree = await api<OrgTreeView>(ORG_PATH).catch(() => null)
-    setOrgs(tree)
-    if (tree && !spaceOrgId) setSpaceOrgId(tree.rootId)
+    setOrgs(null)
+    try {
+      const tree = await api<OrgTreeView>(ORG_PATH)
+      setOrgs(tree)
+      setSpaceOrgId(current => tree.nodes.some(node => node.id === current) ? current : tree.rootId)
+    } catch (error) {
+      if (isAbortError(error)) return
+      const message = 'Could not load organizations. Reopen this dialog to try again.'
+      setSpaceModalError(message)
+      notify.error(message)
+    }
   }
 
   const submitNewSpace = async () => {
-    if (!spaceName.trim() || !spaceOrgId) return
+    if (!orgs || !spaceName.trim() || !spaceOrgId) return
     setSpaceModalError(null)
     try {
       const sp = await api<{ id: string }>(SPACES_PATH, {
@@ -181,7 +189,10 @@ export function HomePage() {
       notify.success('Created Wiki space')
       navigate(`/spaces/${sp.id}`)
     } catch (err) {
-      setSpaceModalError(err instanceof Error ? err.message : 'Failed to create space')
+      if (isAbortError(err)) return
+      const message = err instanceof Error ? err.message : 'Failed to create space'
+      setSpaceModalError(message)
+      notify.error(message)
     }
   }
 
@@ -419,7 +430,7 @@ export function HomePage() {
         footer={
           <>
             <Button onClick={() => setNewSpaceOpen(false)}>Cancel</Button>
-            <Button variant="primary" disabled={!spaceName.trim() || !spaceOrgId} actionKey="new-space" onClick={submitNewSpace}>
+            <Button variant="primary" disabled={!orgs || !spaceName.trim() || !spaceOrgId} actionKey="new-space" onClick={submitNewSpace}>
               Create Space
             </Button>
           </>

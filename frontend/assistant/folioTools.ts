@@ -18,6 +18,7 @@ import { searchPath, type SearchResults } from '#shared/search.ts'
 import { SPACES_PATH, spaceTreePath, type SpaceSummary } from '#shared/spaces.ts'
 import { applyPatch, excerpt, PATCH_MAX } from '#shared/textPatch.ts'
 import { api } from '../api.ts'
+import { syncPreferences } from '../lib/preferences.ts'
 import { switchTheme } from '../lib/theme.ts'
 import type { PageTool, PageTools } from './config.ts'
 
@@ -397,7 +398,7 @@ export function createFolioTools({
         inputSchema: z.object({ theme: z.enum(['light', 'dark', 'system']) }).strict(),
         execute: async ({ theme }) => {
           switchTheme(theme)
-          void api('/api/settings', { method: 'PATCH', body: { theme } }).catch(() => undefined)
+          void syncPreferences({ theme })
           return { ok: true, theme }
         },
       }),

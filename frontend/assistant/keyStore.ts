@@ -25,7 +25,7 @@ export interface KeyController {
   state: () => KeyState
   subscribe: (listener: () => void) => () => void
   start: (allowed: boolean) => void
-  retry: (allowed: boolean) => void
+  retry: (allowed: boolean) => Promise<KeyFailure | undefined>
   save: (input: SaveAiKeyInput) => Promise<StoredAiKey>
   remove: () => Promise<void>
 }
@@ -43,7 +43,7 @@ const GUEST_CONTROLLER: KeyController = {
   state: () => IDLE_STATE,
   subscribe: () => () => undefined,
   start: () => undefined,
-  retry: () => undefined,
+  retry: async () => undefined,
   save: () => Promise.reject(new Error('Sign in required')),
   remove: () => Promise.resolve(),
 }
@@ -113,12 +113,13 @@ function createKeyController(username: string): KeyController {
     }
   }
 
-  const launch = () => {
+  const launch = async () => {
     const runId = ++generation
     set({ status: 'loading' })
-    void runLoad(runId).then(next => {
-      if (runId === generation) set(next)
-    })
+    const next = await runLoad(runId)
+    if (runId !== generation) return
+    set(next)
+    if (next.status === 'failed') return next.failure
   }
 
   return {
@@ -129,11 +130,11 @@ function createKeyController(username: string): KeyController {
     },
     start(allowed) {
       if (!allowed || state.status !== 'idle') return
-      launch()
+      void launch()
     },
-    retry(allowed) {
+    async retry(allowed) {
       if (!allowed || state.status === 'loading') return
-      launch()
+      return launch()
     },
     async save(input) {
       const runId = ++generation

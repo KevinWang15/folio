@@ -6,7 +6,7 @@ import {
   type AttachmentKind,
   type UploadedAttachment,
 } from '#shared/attachments.ts'
-import { ApiError } from '../api.ts'
+import { ApiError, isAbortError } from '../api.ts'
 import { primeAttachmentMeta, uploadAttachment } from '../lib/attachments.ts'
 import { cx } from '../lib/utils.ts'
 import { Alert, Button, Icon } from '../ui/index.ts'
@@ -38,10 +38,6 @@ interface FileUploadFieldProps {
   onUploaded: (uploaded: UploadedAttachment) => void | Promise<void>
   onUploadingChange?: (uploading: boolean) => void
 }
-
-const isAbortError = (err: unknown) =>
-  (err instanceof DOMException && err.name === 'AbortError')
-  || (err instanceof Error && err.name === 'AbortError')
 
 /**
  * Reusable drag-and-drop & click-to-browse uploader supporting files up to 500 MB (10 MB for

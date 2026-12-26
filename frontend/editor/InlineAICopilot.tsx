@@ -115,6 +115,7 @@ function InlineAICopilotBody({
         }
       }
       const final = await run.result
+      if (controller.signal.aborted) return
       if (final.status === 'unavailable') {
         setError(
           final.reason === 'noKey'
@@ -125,12 +126,14 @@ function InlineAICopilotBody({
         )
       } else if (final.status === 'failed') {
         setError(final.error ?? 'Inline AI request failed.')
+        notify.error('Inline AI request failed. See Copilot for details.')
       } else if (final.text && !acc) {
         setOutput(final.text)
       }
     } catch (err) {
       if (!controller.signal.aborted) {
         setError(err instanceof Error ? err.message : 'Inline AI request failed.')
+        notify.error('Inline AI request failed. See Copilot for details.')
       }
     } finally {
       if (abortRef.current === controller) {

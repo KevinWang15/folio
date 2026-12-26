@@ -1,6 +1,6 @@
 import { AI_CONFIG_PATH, type AiClientConfigResponse } from '#shared/ai.ts'
 import { SESSION_PATH, type Session } from '#shared/session.ts'
-import { api } from '../api.ts'
+import { api, isAbortError } from '../api.ts'
 import { createFolioReadTools } from '../assistant/folioTools.ts'
 import { buildAssistantProviders } from '../assistant/gateway.ts'
 import { keyControllerFor, loadSavedConnection, type KeyState } from '../assistant/keyStore.ts'
@@ -58,11 +58,23 @@ export async function aiStatus(): Promise<AiStatus> {
 
 export async function runAi(options: AiRunOptions, stop: AbortSignal): Promise<AiRun> {
   const signal = options.signal ? AbortSignal.any([stop, options.signal]) : stop
-  const session = await api<Session>(SESSION_PATH, { signal }).catch(() => null)
-  if (!session?.user) return endedRun({ status: 'unavailable', reason: 'signedOut' })
+  let session: Session
+  try {
+    session = await api<Session>(SESSION_PATH, { signal })
+  } catch (error) {
+    if (signal.aborted || isAbortError(error)) return endedRun({ status: 'cancelled' })
+    return endedRun({ status: 'failed', error: 'Could not check your Folio session. Try again.' })
+  }
+  if (!session.user) return endedRun({ status: 'unavailable', reason: 'signedOut' })
   if (!session.abilities.global.includes('ai.use')) return endedRun({ status: 'unavailable', reason: 'notAllowed' })
   const conn = await resolveConnection(session, signal)
   if (signal.aborted) return endedRun({ status: 'cancelled' })
-  if (!conn) return endedRun({ status: 'unavailable', reason: 'noKey' })
+  if (!conn) {
+    const state = keyControllerFor(session.user.username).state()
+    if (state.status === 'failed' || state.status === 'loading') {
+      return endedRun({ status: 'failed', error: 'Could not load your saved AI connection. Retry in AI settings.' })
+    }
+    return endedRun({ status: 'unavailable', reason: 'noKey' })
+  }
   return startAiRun(conn, { ...options, signal }, createFolioReadTools())
 }
