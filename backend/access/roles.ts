@@ -19,12 +19,12 @@ export async function writeSystemRoles(db: Database): Promise<void> {
   })
 }
 
-async function systemRoleId(client: Client, name: SystemRole): Promise<string> {
+export async function systemRoleId(client: Client, name: SystemRole): Promise<string> {
   const { rows: [role] } = await client.query<{ id: string }>('SELECT id FROM roles WHERE name = $1 AND system', [name])
   return role.id
 }
 
-export const BINDING_COLUMNS = 'subject, user_id, group_id, role_id, node_id, reach, space_id, document_id'
+export const BINDING_COLUMNS = 'subject, user_id, group_id, role_id, node_id, reach, space_id, document_id, document_reach, excluded_ids'
 
 export function bindingValues(subject: BindingSubject, roleId: string, place: BindingScope) {
   return [
@@ -36,6 +36,8 @@ export function bindingValues(subject: BindingSubject, roleId: string, place: Bi
     place.kind === 'organization' ? place.reach : null,
     place.kind === 'space' ? place.spaceId : null,
     place.kind === 'document' ? place.documentId : null,
+    place.kind === 'document' ? place.reach ?? 'self' : 'self',
+    place.kind === 'document' ? [...(place.excludedIds ?? [])].sort() : [],
   ]
 }
 
@@ -50,7 +52,7 @@ export async function bindSystemRole(
       ? { ...place, nodeId: (await client.query<{ id: string }>('SELECT org_root() AS id')).rows[0].id }
       : place
   await client.query(
-    `INSERT INTO bindings (${BINDING_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING`,
+    `INSERT INTO bindings (${BINDING_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING`,
     bindingValues(subject, await systemRoleId(client, name), resolvedPlace),
   )
 }

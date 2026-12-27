@@ -9,6 +9,8 @@ import {
 } from '#shared/attachments.ts'
 import { docContentPath, docPath, FAVORITES_PATH, type DocumentDetail } from '#shared/documents.ts'
 import { api, ApiError, rawFetch, isAbortError } from '../api.ts'
+import { exportDocument } from '../lib/exportDocument.ts'
+import { MarkdownText } from '../ui/MarkdownText.tsx'
 import { syncPreferences } from '../lib/preferences.ts'
 import { useFileDrop } from '../components/useFileDrop.tsx'
 import { FileUploadField } from '../components/FileUploadField.tsx'
@@ -56,7 +58,11 @@ export function DocumentPage({
   forcedDocId,
   shareToken,
   sharePassword,
+  sharedNavigation,
+  allowExport = true,
 }: {
+  sharedNavigation?: React.ReactNode
+  allowExport?: boolean
   forcedDocId?: string
   shareToken?: string
   sharePassword?: string
@@ -456,33 +462,6 @@ export function DocumentPage({
     }
   }
 
-  const exportDocument = async (format: 'md' | 'html') => {
-    if (!doc) return
-    try {
-      const qs = new URLSearchParams({ format })
-      if (shareToken) qs.set('shareToken', shareToken)
-      const headers: Record<string, string> = {}
-      if (sharePassword) headers['X-Share-Password'] = sharePassword
-      const res = await rawFetch(`${docPath(doc.id)}/export?${qs.toString()}`, { headers })
-      if (!res.ok) {
-        const errBody = await res.json().catch(() => null) as { error?: string } | null
-        throw new Error(errBody?.error || `Export failed (HTTP ${res.status})`)
-      }
-      const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      const safeName = (title || doc.title || 'document').replace(/[/\\?%*:|"<>]/g, '_').slice(0, 120) || 'document'
-      a.href = url
-      a.download = `${safeName}.${format}`
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 5_000)
-    } catch (err) {
-      notify.error(err instanceof Error ? err.message : 'Export failed.')
-    }
-  }
-
   const reloadAttachments = useCallback(async (signal?: AbortSignal) => {
     if (!docId) return
     try {
@@ -537,8 +516,10 @@ export function DocumentPage({
         { kind: 'item', id: 'wide', actionKey: 'editor-width', label: wideCanvas ? 'Standard page width' : 'Wide page width', icon: 'sidebar', onSelect: toggleWideCanvas },
         { kind: 'item', id: 'source', label: sourceMode ? 'Switch to Visual editor' : 'Switch to Markdown source', icon: 'code', onSelect: () => setSourceMode(s => !s) },
         { kind: 'sep', id: 's1' },
-        { kind: 'item', id: 'export-md', actionKey: documentMenuKey(doc.id), label: 'Export Markdown (.md)', icon: 'download', onSelect: () => exportDocument('md') },
-        { kind: 'item', id: 'export-html', actionKey: documentMenuKey(doc.id), label: 'Export HTML (.html)', icon: 'download', onSelect: () => exportDocument('html') },
+        ...allowExport ? [
+          { kind: 'item' as const, id: 'export-md', actionKey: documentMenuKey(doc.id), label: 'Export Markdown (.md)', icon: 'download' as const, onSelect: () => exportDocument(doc, 'md', shareToken, sharePassword) },
+          { kind: 'item' as const, id: 'export-html', actionKey: documentMenuKey(doc.id), label: 'Export HTML (.html)', icon: 'download' as const, onSelect: () => exportDocument(doc, 'html', shareToken, sharePassword) },
+        ] : [],
         ...(doc.capabilities.canDelete
           ? [
               { kind: 'sep' as const, id: 's2' },
@@ -570,7 +551,7 @@ export function DocumentPage({
 
   const topbarLeft = doc ? (
     <div className="fl-breadcrumbs">
-      <span className="fl-breadcrumbs__ancestors" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+      {sharedNavigation ?? <span className="fl-breadcrumbs__ancestors" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
         <Link to={`/spaces/${doc.spaceId}`}>{doc.spaceName}</Link>
         {doc.breadcrumbs.map(b => (
           <span key={b.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -579,7 +560,7 @@ export function DocumentPage({
           </span>
         ))}
         <span>/</span>
-      </span>
+      </span>}
       <span className="fl-breadcrumbs__current">{title || doc.title}</span>
       {session?.user && (
         <IconButton
@@ -684,6 +665,16 @@ export function DocumentPage({
       <span className="fl-topbar__sep" />
     </>
   ) : null
+
+  if (doc && doc.id === docId && !loading && doc.capabilities.canReview === false && !doc.capabilities.canWrite) {
+    return <AppFrame activeDocId={docId} topbarLeft={topbarLeft}>
+      <div className="fl-page"><article className="fl-reader__article">
+        <h1>{doc.title}</h1>
+        <MarkdownText content={doc.markdown} resolveUrl={url => appendShareToken(url, shareToken)} />
+        {docAttachments.map(file => <p key={file.id}><a href={appendShareToken(file.url, shareToken)}>{file.filename}</a></p>)}
+      </article></div>
+    </AppFrame>
+  }
 
   return (
     <AppFrame activeDocId={docId} topbarLeft={topbarLeft} topbarRight={topbarRight}>

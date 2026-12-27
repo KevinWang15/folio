@@ -36,6 +36,7 @@ import { searchRoutes } from './search/routes.ts'
 import { createIndexSync, type IndexSync } from './search/sync.ts'
 import { settingsRoutes } from './settings/routes.ts'
 import { createShareRepository } from './shares/repository.ts'
+import { sharingRoutes } from './shares/invitations.ts'
 import { createSpaceRepository } from './spaces/repository.ts'
 import { spaceRoutes } from './spaces/routes.ts'
 import { createTokenRepository, type TokenRepository } from './tokens/repository.ts'
@@ -59,6 +60,7 @@ const STATE_CHANGING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
 function scrubSensitiveUrl(url: string | undefined): string {
   if (!url) return ''
+  url = url.replace(/(\/(?:s|api\/shares)\/)[^/?]+/, '$1[redacted]')
   const qIdx = url.indexOf('?')
   if (qIdx < 0) return url
   try {
@@ -290,6 +292,7 @@ export async function createApp(options: {
     onOrgChanged: event => {
       void syncRef?.syncOrgs(event)
     },
+    onBindingRemoved: id => collab.evictBinding(id),
     onAccessChanged: userId => {
       collab.evictUser(userId, 'Access updated')
     },
@@ -470,7 +473,8 @@ export async function createApp(options: {
     accessRoutes(scope, { service: accessService, authn })
     auditRoutes(scope, { db, authn, access })
     spaceRoutes(scope, { spaces, authn })
-    documentRoutes(scope, { docs, shares, authn, site: config.site, secure: secureCookies })
+    sharingRoutes(scope, { db, service: accessService, authn, send: config.signupMailer, site: config.site })
+    documentRoutes(scope, { db, docs, shares, authn, site: config.site, secure: secureCookies })
     versionRoutes(scope, { versions, shares, authn, secure: secureCookies })
     commentRoutes(scope, { comments, shares, authn, secure: secureCookies })
     attachmentRoutes(scope, { db, authn, shares, storage: attachmentStorage, secure: secureCookies })

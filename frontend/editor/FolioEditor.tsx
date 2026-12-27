@@ -13,6 +13,7 @@ import {
   createWebSocketSync,
   createYjsCommentsSync,
   pickCollabColor,
+  seedYDocFromMarkdown,
   Y,
   type CollabPeer,
 } from 'markora/collab'
@@ -404,6 +405,18 @@ export function FolioEditor({
     const awareness = new Awareness(doc)
     const userColor = pickCollabColor(userRef.current.username || userRef.current.name)
 
+    // Markora disables mutating editor commands in viewing mode. Hydrate an
+    // empty room through its Markdown codec after sync, without ever enabling
+    // editing. Peers starting from the same snapshot use the same Yjs IDs so
+    // that a later writer joining an uninitialized room cannot duplicate it.
+    const snapshot = defineMarkdownEditorExtension({
+      name: 'folio-snapshot',
+      version: '1.0.0',
+      compatibility: { extensionApi: MARKORA_EXTENSION_API_VERSION, markora: '^0.1.0' },
+      createRuntime: ({ codec }) => ({
+        state: { getCodec: () => codec },
+      }),
+    })
     const collab = createCollabExtension({
       doc,
       awareness,
@@ -586,7 +599,7 @@ export function FolioEditor({
             : []),
         ],
       },
-      extensions: [collab, comments, suggestions, mentions, attachments, findHighlight],
+      extensions: [snapshot, collab, comments, suggestions, mentions, attachments, findHighlight],
       resources: {
         links: { target: '_blank' },
         resolveUrl: ({ url }) => appendShareToken(url, shareToken),
@@ -702,6 +715,18 @@ export function FolioEditor({
     onWsStatusRef.current?.('connecting')
 
     let wsHandle: ReturnType<typeof createWebSocketSync> | null = null
+    const hydrateSnapshot = () => {
+      if (!initialMarkdown || doc.getXmlFragment('prosemirror').length) return
+      const initial = new Y.Doc()
+      try {
+        // Reserved only on the temporary snapshot, never on an editing peer.
+        initial.clientID = 0
+        seedYDocFromMarkdown(editor.extensions.get(snapshot).state.getCodec(), initial, initialMarkdown)
+        Y.applyUpdate(doc, Y.encodeStateAsUpdate(initial))
+      } finally {
+        initial.destroy()
+      }
+    }
     let seeded = false
     let resyncing = false
 
@@ -730,9 +755,7 @@ export function FolioEditor({
       onSynced(synced) {
         if (synced && !seeded && !editor.isDestroyed) {
           seeded = true
-          if (initialMarkdown) {
-            editor.extensions.get(collab).commands.seedFromMarkdown(initialMarkdown, { force: false })
-          }
+          hydrateSnapshot()
           extractOutline(editor)
           setToolbar(readToolbarState(editor))
           void hydratePersistedComments()
@@ -743,9 +766,7 @@ export function FolioEditor({
         // Only seed offline fallback if WS explicitly fails/disconnects before first sync (no 900ms race timer!)
         if (status === 'disconnected' && !seeded && !resyncing && !editor.isDestroyed) {
           seeded = true
-          if (initialMarkdown) {
-            editor.extensions.get(collab).commands.seedFromMarkdown(initialMarkdown, { force: false })
-          }
+          hydrateSnapshot()
           extractOutline(editor)
           setToolbar(readToolbarState(editor))
           void hydratePersistedComments()

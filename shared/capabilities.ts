@@ -54,6 +54,7 @@ const CAPABILITIES = {
 
   // Documents (Feishu-style granular permissions: view / comment / suggest / edit / manage)
   'doc.read': 'document',
+  'doc.review': 'document',
   'doc.comment': 'document',
   'doc.suggest': 'document',
   'doc.write': 'document',
@@ -94,6 +95,7 @@ const CONDITIONS = {
       'space-binding.write',
       'doc.create',
       'doc.read',
+      'doc.review',
       'doc.comment',
       'doc.suggest',
       'doc.write',
@@ -207,18 +209,23 @@ export const SYSTEM_ROLES = {
     description: 'Manage a Wiki space, its settings, pages, and space-level permissions',
     permissions: ofScope('space').map(cap => permission(cap)),
   },
-  DocViewer: {
-    description: 'Read-only access to documents',
+  DocPublicReader: {
+    description: 'Read published pages and their attachments',
     permissions: [permission('doc.read')],
+  },
+  DocViewer: {
+    description: 'Read documents, discussion and history',
+    permissions: [permission('doc.read'), permission('doc.review')],
   },
   DocCommenter: {
     description: 'Read, highlight/comment, and propose tracked suggestions on documents',
-    permissions: [permission('doc.read'), permission('doc.comment'), permission('doc.suggest')],
+    permissions: [permission('doc.read'), permission('doc.review'), permission('doc.comment'), permission('doc.suggest')],
   },
   DocEditor: {
     description: 'Read, comment, suggest, edit, and restore versions of documents',
     permissions: [
       permission('doc.read'),
+      permission('doc.review'),
       permission('doc.comment'),
       permission('doc.suggest'),
       permission('doc.write'),
@@ -236,11 +243,18 @@ export type SystemRole = keyof typeof SYSTEM_ROLES
 export const ORG_REACHES = ['self', 'descendants', 'ancestors'] as const
 export type OrgReach = (typeof ORG_REACHES)[number]
 
+export const DOCUMENT_REACHES = ['self', 'children', 'descendants', 'subtree'] as const
+export type DocumentReach = (typeof DOCUMENT_REACHES)[number]
+export interface DocumentScope {
+  reach?: DocumentReach
+  excludedIds?: string[]
+}
+
 export type BindingScope =
   | { kind: 'global' }
   | { kind: 'organization'; nodeId: string; reach: OrgReach }
   | { kind: 'space'; spaceId: string }
-  | { kind: 'document'; documentId: string }
+  | ({ kind: 'document'; documentId: string } & DocumentScope)
 
 /** Where a role's capabilities may be bound, by its scope kind. */
 export const BINDABLE_AT = {

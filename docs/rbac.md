@@ -38,9 +38,8 @@ global role does not expose the staff directory.
 
 ## Sharing contract
 
-The original schema matches a document binding or link to exactly one ID.
-The hierarchy extension below preserves that behavior for existing grants
-and links. New reach choices are explicit. Examples use A with children B
+Migration `0013_document_sharing.sql` keeps every existing document binding
+and share link on its original page. New reach choices are explicit. Examples use A with children B
 and C and a grandchild D under B.
 
 | Reach rooted at A | Pages covered |
@@ -75,6 +74,56 @@ role. Opening a link never gives a permanent user grant. Invitations must
 be accepted by the intended account and authority must be checked again at
 acceptance. Personal accounts can invite by address without searching users.
 
+## Using Share
+
+- **People** sends a seven-day invitation through the configured sign-up
+  mailer. Pending invitations grant no access. A verified account can
+  accept in Home. An account without a verified address must also present
+  the emailed proof. Opening the email only displays a review screen.
+  Cancel a pending invitation or remove the resulting grant under People.
+- **Share links** returns a secret URL under `/s/` once. A password and
+  sign-in requirement are optional. A new viewer link in the dialog
+  defaults to current content. Enable discussion and history explicitly
+  if needed. Commenters and editors receive review access. Existing and
+  legacy API links retain their review behavior.
+- **Publish** adds an `anyone` binding for `DocPublicReader`. The URL
+  `/p/<root>` is a public identifier. Published documents can also appear
+  in search and document APIs. Unpublishing removes this binding. If a
+  parent is already published, change that grant at the parent.
+- Each option starts with **This page only**. To share a tree, choose
+  **This page and its subpages** and uncheck any branches to omit. For
+  `children` or `descendants` without the root, use the Access screen.
+  The shared reader navigates only the pages under the chosen grant.
+  Direct recipients can find covered pages in **Shared with Me**.
+
+### Read and review
+
+`doc.read` covers the current page and its files. `doc.review` additionally
+allows access to discussion, version history and the collaborative state
+when the page is readable. Reading those resources requires both checks.
+A public reader role has only `doc.read`. Existing custom roles with
+`doc.read` keep their former review rights under the same conditions.
+The separate public reader renders saved Markdown without joining a live
+editor room. Other explicit grants can still grant review or editing.
+
+### Enforcement
+
+The sharing service validates the link credential, then projects its
+permissions into a request-local binding. The evaluator in
+[policy.ts](../backend/access/policy.ts) evaluates this binding together
+with any independent grants. A successful email acceptance writes a
+persistent role binding under the same transaction lock used by grant
+changes. Only token hashes are stored in the database.
+
+The SQL function `document_scope_ids` expands non-exact grants using the
+indexed parent relationship. It stays within one space and skips excluded
+branches and trashed pages. A request uses these IDs for capability checks
+and bulk visibility. There are no per-child grants to clean up. A move
+that expands the audience requires authority over the branch and explicit
+`confirmAccessChange` on the move request. Deleted bindings invalidate
+collaboration sessions that used them. Expired and revoked links cannot
+authorize a new request.
+
 ## Files
 
 Every document attachment has exactly one owning document recorded in
@@ -89,6 +138,13 @@ Pasting a URL, changing a cover or copying Markdown cannot grant access to
 the underlying file. Removing the reference leaves the file in A. Deleting
 the file breaks other references. Permanent deletion of A removes its
 files. A downloaded copy cannot be recalled.
+
+For a secret link, the browser resolves the link first. The server sets
+an HttpOnly cookie for media requests. File URLs carry a `shareRef`
+identifier. A copied reference alone gives no access. The server rechecks
+the link, its current coverage and the owning document on every request.
+Opening a password-protected link can require unlocking it again when
+the browser's unlock cookie expires or another protected link replaces it.
 
 ## Implementation and review checklist
 

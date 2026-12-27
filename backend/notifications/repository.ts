@@ -70,6 +70,7 @@ export function createNotificationRepository(db: Database): NotificationReposito
         // Never leak private document titles or mention snippets to users who cannot read the document.
         const recipient = await loadPrincipal(db, user.id)
         if (!can(tree, recipient, 'doc.read', target, { ownerId: doc.ownerId })) continue
+        if (!can(tree, recipient, 'doc.review', target, { ownerId: doc.ownerId })) continue
         await this.notify({
           userId: user.id,
           kind: 'mention',
@@ -84,9 +85,12 @@ export function createNotificationRepository(db: Database): NotificationReposito
     async list(userId) {
       const reader = await loadReader(db, userId)
       authorize(reader, 'notification.read')
-      const vis = docVisibilityOf(reader)
-      const visibilityPredicate = `(n.document_id IS NULL OR (d.id IS NOT NULL AND sp.archived_at IS NULL AND ${docSeenWhere(2, 'd', 'sp')}))`
-      const params = [userId, ...docSeenParams(vis)]
+      const params = [userId, ...docSeenParams(docVisibilityOf(reader))]
+      // Old mention snippets must disappear if a reviewer only retains public access.
+      const review = docSeenWhere(params.length + 1)
+      params.push(...docSeenParams(docVisibilityOf(reader, 'doc.review')))
+      const visibilityPredicate = `(n.document_id IS NULL OR (d.id IS NOT NULL AND sp.archived_at IS NULL
+        AND ${docSeenWhere(2)} AND (n.kind <> 'mention' OR ${review})))`
 
       const [rowsRes, unreadRes] = await Promise.all([
         db.query<{

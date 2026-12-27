@@ -40,7 +40,7 @@ export const AUDIT_ACTIONS = {
   org: ['create', 'update', 'delete'],
   rbac: ['role_create', 'role_update', 'role_delete', 'group_create', 'group_update', 'group_delete', 'member_add', 'member_remove', 'manager_add', 'manager_remove', 'bind', 'unbind'],
   space: ['create', 'update', 'delete'],
-  document: ['create', 'update', 'move', 'trash', 'restore', 'purge', 'version_restore', 'share_create', 'share_revoke'],
+  document: ['create', 'update', 'move', 'trash', 'restore', 'purge', 'version_restore', 'share_create', 'share_revoke', 'invite', 'cancel_invite', 'accept_invite'],
   settings: ['update'],
   ai: ['key_save', 'key_delete'],
 } as const

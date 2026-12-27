@@ -76,6 +76,7 @@ async function hydrateAndVerifyHits(
       if (!liveDoc) continue
       if (spaceIdFilter && liveDoc.spaceId !== spaceIdFilter) continue
       if (!can(reader.tree, reader.principal, 'doc.read', onDocument(liveDoc), { ownerId: liveDoc.ownerId })) continue
+      if (!can(reader.tree, reader.principal, 'doc.review', onDocument(liveDoc), { ownerId: liveDoc.ownerId })) continue
       verified.push({ ...hit, documentId: liveDoc.id, documentTitle: liveDoc.title, spaceId: liveDoc.spaceId, spaceName: liveDoc.spaceName })
     } else if (hit.kind === 'space') {
       const live = liveSpaces.get(hit.id)

@@ -9,7 +9,7 @@ import * as Y from 'yjs'
 import { isUuid } from '#shared/ids.ts'
 import type { Database } from '../db.ts'
 import { loadReader, withShareGrant } from '../access/load.ts'
-import { can, onDocument } from '../access/policy.ts'
+import { grantingBindings, onDocument } from '../access/policy.ts'
 import { cookieNames, type Authentication } from '../auth/authentication.ts'
 import type { ShareRepository } from '../shares/repository.ts'
 
@@ -34,6 +34,7 @@ export interface CollabHub {
   attach(server: HttpServer): void
   evictRoom(docId: string, reason?: string): void
   evictUser(userId?: string, reason?: string): void
+  evictBinding(bindingId: string): void
   evictShare(shareId: string, reason?: string): void
   getStats(): { rooms: number; connections: number }
   close(): Promise<void>
@@ -41,7 +42,9 @@ export interface CollabHub {
 
 interface ClientAuth {
   userId: string | null
+  bindingIds: Set<string>
   shareId: string | null
+  expiresAt?: Date | null
   canWrite: boolean
   canSuggest: boolean
   canComment: boolean
@@ -298,6 +301,7 @@ export function createCollabHub({
 
   const rooms = new Map<string, Room>()
   const loadingRooms = new Map<string, Promise<Room>>()
+  let accessGeneration = 0
   const roomEvictGen = new Map<string, number>()
   const connectionsByIp = new Map<string, number>()
   const socketMeta = new WeakMap<WebSocket, { alive: boolean; invalidFrames: number; windowStart: number; framesInWindow: number }>()
@@ -560,17 +564,37 @@ export function createCollabHub({
     const target = onDocument(doc)
     const ctx = { ownerId: doc.ownerId }
 
-    const canRead = can(reader.tree, reader.principal, 'doc.read', target, ctx)
-    if (!canRead) return null
+    // Track one sufficient grant for each negotiated capability. Removing
+    // unrelated grants (including publication) must leave other editors alone.
+    const bindingIds = new Set<string>()
+    const has = (capability: 'doc.read' | 'doc.review' | 'doc.suggest' | 'doc.comment' | 'doc.write') => {
+      const grants = grantingBindings(reader.tree, reader.principal, capability, target, ctx)
+      const grant = grants.find(b => b.via.type !== 'anyone') ?? grants[0]
+      if (!grant) return false
+      bindingIds.add(grant.id)
+      return true
+    }
+    if (!has('doc.read') || !has('doc.review')) return null
+    const canSuggest = has('doc.suggest')
+    const canComment = has('doc.comment')
+    const canWrite = has('doc.write')
 
-    const canSuggest = can(reader.tree, reader.principal, 'doc.suggest', target, ctx)
-    const canComment = can(reader.tree, reader.principal, 'doc.comment', target, ctx)
-    const canWrite = can(reader.tree, reader.principal, 'doc.write', target, ctx)
-
-    return { userId, shareId: share?.id ?? null, canWrite, canSuggest, canComment }
+    const used = share && (share.coveredIds?.has(doc.id) ?? (share.documentId === doc.id || share.spaceId === doc.spaceId))
+    return { userId, bindingIds, shareId: used ? share.id : null, expiresAt: used ? share.expiresAt : null, canWrite, canSuggest, canComment }
   }
 
   function handleConnection(ws: WebSocket, room: Room, auth: ClientAuth, ip: string): void {
+    if (auth.expiresAt) {
+      const expiry = auth.expiresAt.getTime()
+      let timer: NodeJS.Timeout
+      const expire = () => {
+        const remaining = expiry - Date.now()
+        if (remaining <= 0) ws.close(4003, 'Share link expired')
+        else timer = setTimeout(expire, Math.min(remaining, 2_147_483_647))
+      }
+      expire()
+      ws.once('close', () => clearTimeout(timer))
+    }
     ws.binaryType = 'arraybuffer'
     totalConnections += 1
     incIp(ip)
@@ -748,6 +772,7 @@ export function createCollabHub({
         const rawEpoch = parsed.query.get('epoch')
         const clientEpoch = rawEpoch !== null && /^\d+$/.test(rawEpoch) ? Number(rawEpoch) : null
 
+        const generation = accessGeneration
         void authorizeUpgrade(parsed.docId, req, parsed.query, ip)
           .then(async auth => {
             if (socket.destroyed || closing) return
@@ -766,6 +791,10 @@ export function createCollabHub({
               return
             }
             wss.handleUpgrade(req, socket, head, ws => {
+              if (generation !== accessGeneration || (auth.expiresAt && auth.expiresAt.getTime() <= Date.now())) {
+                ws.close(1013, 'Access changed during connection. Reconnect to recheck.')
+                return
+              }
               if (closing || room.destroyed) {
                 ws.close(1013, 'Server closing')
                 return
@@ -802,12 +831,23 @@ export function createCollabHub({
     },
 
     evictRoom(docId, reason = 'Document updated — resyncing') {
+      accessGeneration++
       roomEvictGen.set(docId, (roomEvictGen.get(docId) ?? 0) + 1)
       const room = rooms.get(docId)
       if (room) room.destroy(4001, reason)
     },
 
+    evictBinding(bindingId) {
+      accessGeneration++
+      for (const room of rooms.values()) {
+        for (const [ws, entry] of room.clients) {
+          if (entry.auth.bindingIds.has(bindingId)) ws.close(4003, 'Access changed')
+        }
+      }
+    },
+
     evictUser(userId, reason = 'Access changed') {
+      accessGeneration++
       for (const room of rooms.values()) {
         for (const [ws, entry] of [...room.clients.entries()]) {
           if (!userId || entry.auth.userId === userId) {
@@ -818,6 +858,7 @@ export function createCollabHub({
     },
 
     evictShare(shareId, reason = 'Share link revoked') {
+      accessGeneration++
       for (const room of rooms.values()) {
         for (const [ws, entry] of [...room.clients.entries()]) {
           if (entry.auth.shareId === shareId) {

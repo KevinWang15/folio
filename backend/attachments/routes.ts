@@ -249,8 +249,11 @@ export function attachmentRoutes(
     // Every attachment read goes strictly through policy.ts — never serves private files unauthenticated.
     if (row.documentId !== null) {
       if (!row.docSpaceId || !row.docOwnerId) throw new ApiProblem('attachmentNotFound')
-      const query = (request.query ?? {}) as { shareToken?: string; sharePassword?: string }
-      const shareToken = query.shareToken ?? (request.headers['x-share-token'] as string | undefined)
+      const query = (request.query ?? {}) as { shareToken?: string; sharePassword?: string; shareRef?: string }
+      const ref = query.shareRef
+      const mediaToken = typeof ref === 'string' && isUuid(ref)
+        ? request.cookies[`${SHARE_UNLOCK_COOKIE}_media_${ref}`] : undefined
+      const shareToken = mediaToken ?? query.shareToken ?? (request.headers['x-share-token'] as string | undefined)
       const sharePassword = query.sharePassword ?? (request.headers['x-share-password'] as string | undefined)
       const share = await shares.resolveOptional(shareToken, {
         signedIn: user !== null,

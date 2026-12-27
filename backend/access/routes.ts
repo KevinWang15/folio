@@ -9,12 +9,12 @@ import {
   USERS_PATH,
   type NewBinding,
 } from '#shared/access.ts'
-import { isCapability, ORG_REACHES, type BindingScope, type Capability } from '#shared/capabilities.ts'
+import { isCapability, ORG_REACHES, DOCUMENT_REACHES, type BindingScope, type Capability } from '#shared/capabilities.ts'
 import { actorFromRequest } from '../audit.ts'
 import type { Authentication } from '../auth/authentication.ts'
 import { routeAccess } from '../auth/routeAuthz.ts'
 import { ApiProblem } from '../errors.ts'
-import { filled, nullableText, optionalText, uuid } from '../schemas.ts'
+import { filled, nullableText, optionalText, sharingFields, uuid } from '../schemas.ts'
 import type { AccessService } from './service.ts'
 
 export function accessRoutes(
@@ -293,7 +293,7 @@ export function accessRoutes(
                   properties: { kind: { const: 'organization' }, nodeId: uuid, reach: { type: 'string', enum: [...ORG_REACHES] } },
                 },
                 { type: 'object', additionalProperties: false, required: ['kind', 'spaceId'], properties: { kind: { const: 'space' }, spaceId: uuid } },
-                { type: 'object', additionalProperties: false, required: ['kind', 'documentId'], properties: { kind: { const: 'document' }, documentId: uuid } },
+                { type: 'object', additionalProperties: false, required: ['kind', 'documentId'], properties: { kind: { const: 'document' }, documentId: uuid, ...sharingFields, reach: { type: 'string', enum: [...DOCUMENT_REACHES] } } },
               ],
             },
           },

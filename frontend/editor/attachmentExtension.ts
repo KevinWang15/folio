@@ -220,7 +220,7 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
     extractAttachmentId = defaultExtractAttachmentId,
   } = options
 
-  const RESERVED_TRANSPORT_PARAMS = new Set(['shareToken', 'sharePassword', 'download'])
+  const RESERVED_TRANSPORT_PARAMS = new Set(['shareToken', 'sharePassword', 'shareRef', 'download'])
 
   const canonicalUrlOf = (href: string | null | undefined): string | null => {
     if (!href) return null

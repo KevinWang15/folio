@@ -17,6 +17,7 @@ import {
   type BindingScope,
   type Capability,
   type CapabilityScope,
+  type DocumentReach,
   type OrgReach,
 } from '#shared/capabilities.ts'
 import { attachmentUrl } from '#shared/notifications.ts'
@@ -24,6 +25,7 @@ import { SYSTEM_ACTOR, writeAudit, type AuditActor } from '../audit.ts'
 import type { Client, Database } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import type { Accounts } from '../auth/accounts.ts'
+import { checkDocumentGrant } from './documentScope.ts'
 import { authorize } from './authorize.ts'
 import { loadPrincipal, loadPrincipalsBatch, loadReader, loadTree, storedPermissions, type Reader } from './load.ts'
 import { withAccessLock as runWithAccessLock } from './lock.ts'
@@ -49,6 +51,7 @@ import { ADMINISTRATOR, BINDING_COLUMNS, bindingValues, bindSystemRole } from '.
 
 export interface AccessHooks {
   onOrgChanged?: (event?: { deletedIds?: string[]; cascade?: boolean }) => void
+  onBindingRemoved?: (bindingId: string) => void
   onAccessChanged?: (userId?: string) => void
   onDocsChanged?: (docIds: string[]) => void
   deleteAttachmentObject?: (storageKey: string) => Promise<void>
@@ -202,6 +205,8 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     spaceOrgNodeId: string | null
     spaceOwnerId: string | null
     documentId: string | null
+    documentReach: DocumentReach
+    excludedIds: string[]
     documentTitle: string | null
     docSpaceId: string | null
     docOrgNodeId: string | null
@@ -228,7 +233,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
               r.id AS "roleId", r.name AS "roleName", r.permissions,
               b.node_id AS "nodeId", b.reach,
               b.space_id AS "spaceId", sp.name AS "spaceName", sp.org_node_id AS "spaceOrgNodeId", sp.owner_id AS "spaceOwnerId",
-              b.document_id AS "documentId", d.title AS "documentTitle", d.space_id AS "docSpaceId", dsp.org_node_id AS "docOrgNodeId", d.owner_id AS "docOwnerId",
+              b.document_id AS "documentId", b.document_reach AS "documentReach", b.excluded_ids AS "excludedIds", d.title AS "documentTitle", d.space_id AS "docSpaceId", dsp.org_node_id AS "docOrgNodeId", d.owner_id AS "docOwnerId",
               b.created_at AS "createdAt"
          FROM bindings b
          JOIN roles r ON r.id = b.role_id
@@ -257,7 +262,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
       if (row.documentId !== null && row.docSpaceId) {
         target = onDocument({ id: row.documentId, spaceId: row.docSpaceId, orgNodeId: row.docOrgNodeId })
         place = { kind: 'document', documentId: row.documentId, spaceId: row.docSpaceId, orgNodeId: row.docOrgNodeId }
-        scope = { kind: 'document', documentId: row.documentId }
+        scope = { kind: 'document', documentId: row.documentId, reach: row.documentReach, excludedIds: row.excludedIds }
         scopeLabel = row.documentTitle ?? row.documentId
         resource = { ownerId: row.docOwnerId }
       } else if (row.spaceId !== null) {
@@ -939,14 +944,14 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
             const pPath = params.length - 1
             const pSub = params.length
             where.push(
-              `(b.document_id = $${pDoc}
+              `((b.document_id = $${pDoc} OR $${pDoc} = ANY(document_scope_ids(b.document_id, b.document_reach, b.excluded_ids)))
                 OR b.space_id = $${pSpace}
                 OR (b.node_id = $${pOrg} AND b.reach = 'self')
                 OR (b.node_id = ANY($${pPath}::uuid[]) AND b.reach = 'descendants')
                 OR (b.node_id = ANY($${pSub}::uuid[]) AND b.reach = 'ancestors'))`,
             )
           } else {
-            where.push(`(b.document_id = $${pDoc} OR b.space_id = $${pSpace})`)
+            where.push(`((b.document_id = $${pDoc} OR $${pDoc} = ANY(document_scope_ids(b.document_id, b.document_reach, b.excluded_ids))) OR b.space_id = $${pSpace})`)
           }
           isInherited = row => row.documentId !== filter.targetId
         } else {
@@ -999,6 +1004,9 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         }
 
         const { place, resource } = await resolvePlace(client, input.scope)
+        if (input.scope.kind === 'document') {
+          await checkDocumentGrant(client, reader, input.scope.documentId, input.scope, 'doc-binding.write', rolePerms)
+        }
         const shapeProblem = bindingShapeProblem(rolePerms, place)
         if (shapeProblem) throw new ApiProblem('invalidInput', { detail: shapeProblem })
         const authProblem = bindingAuthorityProblem(reader.tree, reader.principal, place, resource)
@@ -1006,7 +1014,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
 
         try {
           const { rows: [inserted] } = await client.query<{ id: string }>(
-            `INSERT INTO bindings (${BINDING_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            `INSERT INTO bindings (${BINDING_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
              RETURNING id`,
             bindingValues(input.subject, role.id, input.scope),
           )
@@ -1028,7 +1036,6 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     },
 
     async deleteBinding(actorId, bindingId, auditActor) {
-      let affectedUserId: string | undefined
       await withAccessLock(db, async client => {
         const reader = await loadReader(client, actorId)
         const { rows: [row] } = await client.query<{
@@ -1072,7 +1079,6 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         const authProblem = bindingAuthorityProblem(reader.tree, reader.principal, place, resource)
         if (authProblem) throw new ApiProblem('missingCapability', { detail: authProblem })
         await client.query('DELETE FROM bindings WHERE id = $1', [bindingId])
-        if (row.subject === 'user' && row.userId) affectedUserId = row.userId
         await writeAudit(client, actorOf(actorId, auditActor), {
           action: 'rbac.unbind',
           targetType: 'Binding',
@@ -1080,7 +1086,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           before: { subject: row.subject, userId: row.userId, groupId: row.groupId, roleName: row.roleName, scope: bindingScope(place) },
         })
       }, auditActor)
-      hooks.onAccessChanged?.(affectedUserId)
+      hooks.onBindingRemoved?.(bindingId)
     },
 
     async listUsers(actorId) {
@@ -1531,7 +1537,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
                 : { kind: 'document', documentId: binding.place.documentId, spaceId: binding.place.spaceId, orgNodeId: binding.place.orgNodeId }
         const placeResource: ResourceContext | undefined =
           binding.place.kind === 'document'
-            ? resource
+            ? { ownerId: binding.place.anchorOwnerId }
             : binding.place.kind === 'space'
               ? { ownerId: parentSpaceOwnerId }
               : undefined

@@ -6,7 +6,8 @@ import { ApiProblem } from '../errors.ts'
 import { authorize } from '../access/authorize.ts'
 import { loadReader } from '../access/load.ts'
 import { withAccessLock } from '../access/lock.ts'
-import { onDocument, SHARE_ROLE_MAP } from '../access/policy.ts'
+import { checkDocumentGrant, scopedPages } from '../access/documentScope.ts'
+import { can, onDocument, SHARE_ROLE_MAP } from '../access/policy.ts'
 import { createPasswordRateLimiter, hashPassword, verifyPassword } from '../auth/password.ts'
 
 export interface ResolvedShareGrant {
@@ -15,6 +16,9 @@ export interface ResolvedShareGrant {
   spaceId: string | null
   role: ShareLinkRole
   allowExport: boolean
+  includeReview: boolean
+  expiresAt: Date | null
+  coveredIds?: ReadonlySet<string>
   /** Signed proof suitable for setting in an HttpOnly share-unlock cookie (avoiding password in URLs & repeated scrypt). */
   unlockProof?: string
 }
@@ -76,6 +80,9 @@ export function createShareRepository(
         id: string
         documentId: string | null
         spaceId: string | null
+        reach: 'self' | 'subtree'
+        excludedIds: string[]
+        includeReview: boolean
         tokenPreview: string
         role: ShareLinkRole
         accessScope: ShareLinkScope
@@ -87,13 +94,14 @@ export function createShareRepository(
         createdAt: Date
       }>(
         `SELECT s.id, s.document_id AS "documentId", s.space_id AS "spaceId",
+                s.document_reach AS reach, s.excluded_ids AS "excludedIds", s.include_review AS "includeReview",
                 s.token_preview AS "tokenPreview", s.role, s.access_scope AS "accessScope",
                 (s.password_hash IS NOT NULL) AS "hasPassword",
                 s.allow_export AS "allowExport", s.expires_at AS "expiresAt",
                 s.revoked_at AS "revokedAt", u.name AS "createdByName", s.created_at AS "createdAt"
            FROM share_links s
            LEFT JOIN users u ON u.id = s.created_by
-          WHERE s.document_id = $1 AND s.revoked_at IS NULL
+          WHERE s.document_id = $1 AND s.revoked_at IS NULL AND (s.expires_at IS NULL OR s.expires_at > now())
           ORDER BY s.created_at DESC`,
         [documentId],
       )
@@ -101,6 +109,9 @@ export function createShareRepository(
         id: r.id,
         documentId: r.documentId,
         spaceId: r.spaceId,
+        reach: r.reach,
+        excludedIds: r.excludedIds,
+        includeReview: r.includeReview,
         tokenPreview: r.tokenPreview,
         role: r.role,
         accessScope: r.accessScope,
@@ -120,7 +131,10 @@ export function createShareRepository(
       const preTarget = onDocument(preDoc)
       const preCtx = { ownerId: preDoc.ownerId }
       authorize(preReader, 'doc.share', preTarget, preCtx)
-      for (const perm of SHARE_ROLE_MAP[req.role].permissions) {
+      const includeReview = req.role !== 'viewer' ||
+        (req.includeReview ?? can(preReader.tree, preReader.principal, 'doc.review', preTarget, preCtx))
+      const permissions = SHARE_ROLE_MAP[req.role].permissions.filter(p => includeReview || p.capability !== 'doc.review')
+      for (const perm of permissions) {
         authorize(preReader, perm.capability, preTarget, preCtx)
       }
 
@@ -143,25 +157,21 @@ export function createShareRepository(
         db,
         async client => {
           const reader = await loadReader(client, userId)
-          const doc = await loadDocTarget(documentId, client)
-          const target = onDocument(doc)
-          const ctx = { ownerId: doc.ownerId }
-          authorize(reader, 'doc.share', target, ctx)
-          for (const perm of SHARE_ROLE_MAP[req.role].permissions) {
-            authorize(reader, perm.capability, target, ctx)
-          }
+          await checkDocumentGrant(client, reader, documentId, req, 'doc.share', permissions)
 
           const { rows: [row] } = await client.query<{ id: string; createdAt: Date }>(
-            `INSERT INTO share_links (document_id, token_hash, token_preview, role, access_scope, password_hash, allow_export, expires_at, created_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+            `INSERT INTO share_links (document_id, token_hash, token_preview, role, access_scope, password_hash, allow_export, expires_at, created_by,
+               document_reach, excluded_ids, include_review)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
              RETURNING id, created_at AS "createdAt"`,
-            [documentId, hashToken(token), tokenPreview, req.role, req.accessScope, passwordHash, req.allowExport ?? true, expiresAt, userId],
+            [documentId, hashToken(token), tokenPreview, req.role, req.accessScope, passwordHash, req.allowExport ?? true, expiresAt, userId,
+              req.reach ?? 'self', req.excludedIds ?? [], includeReview],
           )
           await writeAudit(client, auditActor ?? { type: 'user', userId }, {
             action: 'document.share_create',
             targetType: 'ShareLink',
             targetId: row.id,
-            after: { documentId, role: req.role, accessScope: req.accessScope, hasPassword: passwordHash !== null },
+            after: { documentId, reach: req.reach ?? 'self', excludedIds: req.excludedIds ?? [], role: req.role, accessScope: req.accessScope, hasPassword: passwordHash !== null },
           })
           const { rows: [creator] } = await client.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [userId])
           return {
@@ -169,6 +179,9 @@ export function createShareRepository(
               id: row.id,
               documentId,
               spaceId: null,
+              reach: req.reach ?? 'self',
+              excludedIds: req.excludedIds ?? [],
+              includeReview,
               tokenPreview,
               role: req.role,
               accessScope: req.accessScope,
@@ -219,6 +232,9 @@ export function createShareRepository(
         spaceId: string | null
         role: ShareLinkRole
         accessScope: ShareLinkScope
+        reach: 'self' | 'subtree'
+        excludedIds: string[]
+        includeReview: boolean
         passwordHash: string | null
         allowExport: boolean
         expiresAt: Date | null
@@ -226,6 +242,7 @@ export function createShareRepository(
       }>(
         `SELECT id, document_id AS "documentId", space_id AS "spaceId",
                 role, access_scope AS "accessScope", password_hash AS "passwordHash",
+                document_reach AS reach, excluded_ids AS "excludedIds", include_review AS "includeReview",
                 allow_export AS "allowExport", expires_at AS "expiresAt", revoked_at AS "revokedAt"
            FROM share_links
           WHERE token_hash = $1`,
@@ -254,8 +271,14 @@ export function createShareRepository(
           unlockProof = signShareUnlock(row.id, row.passwordHash)
         }
       }
+      const coveredIds = row.documentId && row.reach === 'subtree'
+        ? new Set((await scopedPages(db, row.documentId, row)).map(p => p.id))
+        : undefined
       return {
         id: row.id,
+        coveredIds,
+        expiresAt: row.expiresAt,
+        includeReview: row.includeReview,
         documentId: row.documentId,
         spaceId: row.spaceId,
         role: row.role,

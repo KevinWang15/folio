@@ -10,6 +10,7 @@ import {
   type CapabilityScope,
   type DocumentCapability,
   type OrganizationCapability,
+  type DocumentScope,
   type OrgReach,
   type Permission,
   type PermissionCondition,
@@ -29,7 +30,7 @@ export type Place =
   | { kind: 'global' }
   | { kind: 'organization'; nodeId: string; reach: OrgReach }
   | { kind: 'space'; spaceId: string; orgNodeId: string | null }
-  | { kind: 'document'; documentId: string; spaceId: string; orgNodeId: string | null }
+  | ({ kind: 'document'; documentId: string; spaceId: string; orgNodeId: string | null; anchorOwnerId?: string | null; coveredIds?: ReadonlySet<string> } & DocumentScope)
 
 export type Target =
   | { kind: 'global' }
@@ -81,7 +82,7 @@ export const SHARE_ROLE_MAP = {
  */
 export function principalWithShareBinding(
   principal: Principal,
-  share: { id: string; role: ShareLinkRole },
+  share: { id: string; role: ShareLinkRole; includeReview?: boolean },
   place: Extract<Place, { kind: 'space' | 'document' }>,
 ): Principal {
   const mapped = SHARE_ROLE_MAP[share.role]
@@ -89,7 +90,7 @@ export function principalWithShareBinding(
     id: `share:${share.id}`,
     via: { type: 'share', id: share.id },
     roleName: mapped.name,
-    permissions: mapped.permissions,
+    permissions: share.includeReview === false ? SYSTEM_ROLES.DocPublicReader.permissions : mapped.permissions,
     place,
   }
   return {
@@ -116,7 +117,7 @@ function covers(tree: OrgTree, place: Place, target: Target): boolean {
       if (place.kind === 'space') return place.spaceId === target.spaceId
       return place.kind === 'organization' && target.orgNodeId !== null && coversNode(tree, place, target.orgNodeId)
     case 'document':
-      if (place.kind === 'document') return place.documentId === target.documentId
+      if (place.kind === 'document') return place.spaceId === target.spaceId && (place.coveredIds?.has(target.documentId) ?? place.documentId === target.documentId)
       if (place.kind === 'space') return place.spaceId === target.spaceId
       return place.kind === 'organization' && target.orgNodeId !== null && coversNode(tree, place, target.orgNodeId)
   }
@@ -145,7 +146,7 @@ function permissionMatches(
     && permission.conditions.every(cond => conditionHolds(principal, cond, resource))
 }
 
-function grantingBindings(
+export function grantingBindings(
   tree: OrgTree,
   principal: Principal,
   capability: Capability,
@@ -306,7 +307,7 @@ export function grantedDocuments(
   return new Set(
     principal.bindings.flatMap(binding =>
       binding.place.kind === 'document' && binding.permissions.some(p => p.capability === capability && p.conditions.length === 0)
-        ? [binding.place.documentId]
+        ? [...(binding.place.coveredIds ?? [binding.place.documentId])]
         : [],
     ),
   )
@@ -322,9 +323,8 @@ export function grantedOwnDocuments(
   return new Set(
     principal.bindings.flatMap(binding =>
       binding.place.kind === 'document'
-      && !unconditional.has(binding.place.documentId)
       && binding.permissions.some(p => p.capability === capability && hasOnlyOwnerCondition(p))
-        ? [binding.place.documentId]
+        ? [...(binding.place.coveredIds ?? [binding.place.documentId])].filter(id => !unconditional.has(id))
         : [],
     ),
   )
@@ -370,7 +370,7 @@ export function bindingScope(place: Place): BindingScope {
     case 'global': return { kind: 'global' }
     case 'organization': return { kind: 'organization', nodeId: place.nodeId, reach: place.reach }
     case 'space': return { kind: 'space', spaceId: place.spaceId }
-    case 'document': return { kind: 'document', documentId: place.documentId }
+    case 'document': return { kind: 'document', documentId: place.documentId, reach: place.reach, excludedIds: place.excludedIds }
   }
 }
 

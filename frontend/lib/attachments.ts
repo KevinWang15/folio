@@ -116,10 +116,18 @@ function appendQueryParam(url: string, key: string, value: string): string {
   return `${base}${sep}${encodeURIComponent(key)}=${encodeURIComponent(value)}${hash}`
 }
 
+const mediaRefs = new Map<string, string>()
+
+export function registerShareMedia(token: string, id: string) {
+  mediaRefs.set(token, id)
+  return () => { mediaRefs.delete(token) }
+}
+
 export function appendShareToken(url: string, shareToken?: string): string {
   const baseUrl = url.startsWith('/api/attachments/') ? withBase(url) : url
   if (!shareToken || !url.startsWith('/api/attachments/')) return baseUrl
-  return appendQueryParam(baseUrl, 'shareToken', shareToken)
+  const ref = mediaRefs.get(shareToken)
+  return ref ? appendQueryParam(baseUrl, 'shareRef', ref) : baseUrl
 }
 
 export function attachmentDownloadHref(url: string, shareToken?: string): string {

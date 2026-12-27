@@ -13,6 +13,9 @@ import {
   type UpdateDocumentMetaRequest,
 } from '#shared/documents.ts'
 import { countWords, extractHeadings, markdownText } from '#shared/markdown.ts'
+import { ofScope } from '#shared/capabilities.ts'
+import { inheritedAudience } from '../access/documentScope.ts'
+import { withAccessLock } from '../access/lock.ts'
 import { writeAudit, type AuditActor } from '../audit.ts'
 import type { Client, Database } from '../db.ts'
 import { transaction } from '../db.ts'
@@ -115,6 +118,7 @@ function capabilitiesFor(
   const ctx = { ownerId: doc.ownerId }
 
   return {
+    canReview: can(effective.tree, effective.principal, 'doc.review', target, ctx),
     canRead: can(effective.tree, effective.principal, 'doc.read', target, ctx),
     canComment: can(effective.tree, effective.principal, 'doc.comment', target, ctx),
     canSuggest: can(effective.tree, effective.principal, 'doc.suggest', target, ctx),
@@ -306,6 +310,7 @@ export function createDocumentRepository(
         if (node.parentId && byId.has(node.parentId)) {
           byId.get(node.parentId)!.children.push(node)
         } else {
+          node.parentId = null
           roots.push(node)
         }
       }
@@ -316,7 +321,11 @@ export function createDocumentRepository(
       const reader = await loadReader(db, userId)
       if (view === 'favorites') authorize(reader, 'favorite.read')
       // Trash exposes deleted doc metadata only to callers with `doc.delete` (never read-only viewers).
-      const vis = docVisibilityOf(reader, view === 'trash' ? 'doc.delete' : 'doc.read')
+      // Anonymous publications alone should never populate a personal drive.
+      const personal = { ...reader, principal: { ...reader.principal, bindings: reader.principal.bindings.filter(b =>
+        b.via.type !== 'anyone' && (view !== 'shared' || b.place.kind === 'document'),
+      ) } }
+      const vis = docVisibilityOf(view === 'recent' || view === 'shared' ? personal : reader, view === 'trash' ? 'doc.delete' : 'doc.read')
       const accessWhere = docSeenWhere(2, 'd', 'sp')
 
       let extraWhere = 'AND d.trashed_at IS NULL'
@@ -383,18 +392,19 @@ export function createDocumentRepository(
 
       return {
         ...toSummary(row),
+        parentId: breadcrumbs.some(p => p.id === row.parentId) ? row.parentId : null,
         coverUrl: row.coverUrl,
         markdown: row.markdown,
         yjsEpoch: row.yjsEpoch,
         breadcrumbs,
         capabilities: caps,
-        openCommentCount: Number(countsRes.rows[0]?.comments ?? 0),
-        versionCount: Number(countsRes.rows[0]?.versions ?? 0),
+        openCommentCount: caps.canReview ? Number(countsRes.rows[0]?.comments ?? 0) : 0,
+        versionCount: caps.canReview ? Number(countsRes.rows[0]?.versions ?? 0) : 0,
       }
     },
 
     async create(userId, req, auditActor) {
-      const docId = await transaction(db, async client => {
+      const docId = await withAccessLock(db, async client => {
         const reader = await loadReader(client, userId)
         const { rows: [space] } = await client.query<{ id: string; orgNodeId: string | null; ownerId: string | null }>(
           'SELECT id, org_node_id AS "orgNodeId", owner_id AS "ownerId" FROM spaces WHERE id = $1 AND archived_at IS NULL',
@@ -584,7 +594,7 @@ export function createDocumentRepository(
     },
 
     async move(userId, docId, req, auditActor) {
-      const { movedIds, crossSpace } = await transaction(db, async client => {
+      const { movedIds, accessChanged } = await withAccessLock(db, async client => {
         const reader = await loadReader(client, userId)
         const row = await loadDocRow(userId, docId, false, client)
         if (!row) throw new ApiProblem('documentNotFound')
@@ -638,31 +648,23 @@ export function createDocumentRepository(
           if (cycle?.found) throw new ApiProblem('cycleDetected')
         }
 
-        const affected: string[] = [docId]
-        if (targetSpaceId !== row.spaceId) {
-          // Verify caller has `doc.write` on every descendant before moving subtree across spaces.
-          const { rows: descendants } = await client.query<{ id: string; spaceId: string; orgNodeId: string | null; ownerId: string }>(
-            `WITH RECURSIVE sub AS (
-               SELECT id, ARRAY[id] AS seen FROM documents WHERE parent_id = $1
-               UNION ALL
-               SELECT d.id, s.seen || d.id FROM documents d JOIN sub s ON d.parent_id = s.id WHERE NOT (d.id = ANY(s.seen))
-             )
-             SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
-               FROM documents d
-               JOIN spaces sp ON sp.id = d.space_id
-              WHERE d.id IN (SELECT id FROM sub)`,
-            [docId],
-          )
-          for (const child of descendants) {
-            authorize(reader, 'doc.write', onDocument(child), { ownerId: child.ownerId })
-            affected.push(child.id)
-          }
-          if (descendants.length > 0) {
-            await client.query(
-              'UPDATE documents SET space_id = $2, updated_at = now() WHERE id = ANY($1::uuid[])',
-              [descendants.map(d => d.id), targetSpaceId],
-            )
-          }
+        const crossSpace = targetSpaceId !== row.spaceId
+        const reparent = crossSpace || req.targetParentId !== row.parentId
+        const { rows: branch } = await client.query<{ id: string; spaceId: string; orgNodeId: string | null; ownerId: string }>(
+          `WITH RECURSIVE branch(id) AS (
+             SELECT $1::uuid
+             UNION
+             SELECT d.id FROM documents d JOIN branch b ON d.parent_id = b.id WHERE $2
+           )
+           SELECT d.id, d.space_id AS "spaceId", s.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
+             FROM branch JOIN documents d ON d.id = branch.id JOIN spaces s ON s.id = d.space_id`,
+          [docId, reparent],
+        )
+        const affected = branch.map(page => page.id)
+        const before = reparent ? await inheritedAudience(client, row.spaceId, affected) : new Set<string>()
+        if (crossSpace) {
+          await client.query('UPDATE documents SET space_id = $2, updated_at = now() WHERE id = ANY($1::uuid[])',
+            [affected, targetSpaceId])
         }
 
         await client.query(
@@ -676,6 +678,25 @@ export function createDocumentRepository(
           [docId, targetSpaceId, req.targetParentId, req.sortOrder ?? null, userId],
         )
 
+        const after = reparent ? await inheritedAudience(client, targetSpaceId, affected) : before
+        const expands = crossSpace || [...after].some(key => !before.has(key))
+        const accessChanged = expands || before.size !== after.size
+        if (accessChanged) {
+          for (const page of branch) {
+            // Authorize against the original snapshot. Never rely on rights
+            // that this very move would give to the caller.
+            const target = onDocument(page)
+            const ctx = { ownerId: page.ownerId }
+            authorize(reader, 'doc-binding.write', target, ctx)
+            if (expands) {
+              for (const capability of ofScope('document')) authorize(reader, capability, target, ctx)
+            }
+          }
+          if (expands && !req.confirmAccessChange) {
+            throw new ApiProblem('conflict', { detail: 'This move can give more people access to the branch and its files. Confirm the access change before moving.' })
+          }
+        }
+
         await writeAudit(client, auditActor ?? { type: 'user', userId }, {
           action: 'document.move',
           targetType: 'Document',
@@ -683,9 +704,14 @@ export function createDocumentRepository(
           before: { spaceId: row.spaceId, parentId: row.parentId },
           after: { spaceId: targetSpaceId, parentId: req.targetParentId, movedCount: affected.length },
         })
-        return { movedIds: affected, crossSpace: targetSpaceId !== row.spaceId }
+        if (accessChanged) {
+          const moved = await loadDocRow(userId, docId, false, client)
+          if (!moved) throw new ApiProblem('documentNotFound')
+          authorize(await loadReader(client, userId), 'doc.read', onDocument(moved), { ownerId: moved.ownerId })
+        }
+        return { movedIds: affected, accessChanged }
       })
-      if (crossSpace) hooks.onDocsEvicted?.(movedIds, 'Document moved to another space')
+      if (accessChanged) hooks.onDocsEvicted?.(movedIds, 'Document access changed after move')
       hooks.onDocsChanged?.({ docIds: movedIds, includeComments: true })
       return this.get(userId, docId)
     },
@@ -708,7 +734,7 @@ export function createDocumentRepository(
     },
 
     async trash(userId, docId, auditActor) {
-      const trashedIds = await transaction(db, async client => {
+      const trashedIds = await withAccessLock(db, async client => {
         const reader = await loadReader(client, userId)
         const row = await loadDocRow(userId, docId, false, client)
         if (!row) throw new ApiProblem('documentNotFound')
@@ -750,7 +776,7 @@ export function createDocumentRepository(
     },
 
     async restoreFromTrash(userId, docId, auditActor) {
-      await transaction(db, async client => {
+      await withAccessLock(db, async client => {
         const reader = await loadReader(client, userId)
         const row = await loadDocRow(userId, docId, true, client)
         if (!row || !row.trashedAt) throw new ApiProblem('documentNotFound')
@@ -780,7 +806,7 @@ export function createDocumentRepository(
     },
 
     async purge(userId, docId, auditActor) {
-      const storageKeys = await transaction(db, async client => {
+      const storageKeys = await withAccessLock(db, async client => {
         const reader = await loadReader(client, userId)
         const row = await loadDocRow(userId, docId, true, client)
         if (!row) throw new ApiProblem('documentNotFound')

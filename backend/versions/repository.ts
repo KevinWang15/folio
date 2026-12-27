@@ -81,6 +81,7 @@ export function createVersionRepository(
       const doc = await loadDoc(documentId)
       const reader = withShareGrant(await loadReader(db, userId), share, doc)
       authorize(reader, 'doc.read', onDocument(doc), { ownerId: doc.ownerId })
+      authorize(reader, 'doc.review', onDocument(doc), { ownerId: doc.ownerId })
       const { rows } = await db.query<{
         id: string
         documentId: string
@@ -117,6 +118,7 @@ export function createVersionRepository(
       const doc = await loadDoc(documentId)
       const reader = withShareGrant(await loadReader(db, userId), share, doc)
       authorize(reader, 'doc.read', onDocument(doc), { ownerId: doc.ownerId })
+      authorize(reader, 'doc.review', onDocument(doc), { ownerId: doc.ownerId })
       return loadVersionRow(documentId, versionId)
     },
 
@@ -191,6 +193,7 @@ export function createVersionRepository(
       const doc = await loadDoc(documentId)
       const reader = withShareGrant(await loadReader(db, userId), share, doc)
       authorize(reader, 'doc.read', onDocument(doc), { ownerId: doc.ownerId })
+      authorize(reader, 'doc.review', onDocument(doc), { ownerId: doc.ownerId })
 
       const [fromVer, toVer] = await Promise.all([
         fromId ? loadVersionRow(documentId, fromId) : Promise.resolve(null),

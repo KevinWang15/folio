@@ -2,6 +2,7 @@ export type DocumentType = 'doc' | 'folder'
 
 export interface DocumentCapabilities {
   canRead: boolean
+  canReview?: boolean
   canComment: boolean
   canSuggest: boolean
   canWrite: boolean
@@ -80,6 +81,7 @@ export interface UpdateDocumentMetaRequest {
 }
 
 export interface MoveDocumentRequest {
+  confirmAccessChange?: boolean
   targetSpaceId?: string
   targetParentId: string | null
   sortOrder?: number
@@ -159,12 +161,31 @@ export interface CommentThreadView {
 export type ShareLinkRole = 'viewer' | 'commenter' | 'editor'
 export type ShareLinkScope = 'anyone' | 'signed_in'
 
-export interface ShareLinkView {
+export interface SharingScope {
+  reach?: 'self' | 'subtree'
+  excludedIds?: string[]
+}
+
+export interface SharedPage {
+  id: string
+  parentId: string | null
+  title: string
+}
+
+export interface DocumentInvitation extends SharingScope {
+  id: string
+  role: ShareLinkRole
+  email: string
+  expiresAt: string
+}
+
+export interface ShareLinkView extends SharingScope {
   id: string
   documentId: string | null
   spaceId: string | null
   tokenPreview: string
   role: ShareLinkRole
+  includeReview?: boolean
   accessScope: ShareLinkScope
   hasPassword: boolean
   allowExport: boolean
@@ -174,8 +195,9 @@ export interface ShareLinkView {
   createdAt: string
 }
 
-export interface CreateShareLinkRequest {
+export interface CreateShareLinkRequest extends SharingScope {
   role: ShareLinkRole
+  includeReview?: boolean
   accessScope: ShareLinkScope
   password?: string | null
   allowExport?: boolean
@@ -210,3 +232,15 @@ export const docAttachmentsPath = (id: string) => `${docPath(id)}/attachments`
 export const TEMPLATES_PATH = '/api/templates'
 export const FAVORITES_PATH = '/api/favorites'
 export const SHARES_RESOLVE_PATH = '/api/shares'
+
+export interface PendingInvitation extends DocumentInvitation {
+  documentId: string
+  title: string
+  inviter: string
+}
+
+export interface SharingDetails {
+  pages: SharedPage[]
+  invitations: DocumentInvitation[]
+  mailEnabled: boolean
+}

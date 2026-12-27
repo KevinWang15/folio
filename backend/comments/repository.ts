@@ -211,6 +211,7 @@ export function createCommentRepository(
       const doc = await loadDoc(documentId)
       const reader = withShareGrant(await loadReader(db, userId), share, doc)
       authorize(reader, 'doc.read', onDocument(doc), { ownerId: doc.ownerId })
+      authorize(reader, 'doc.review', onDocument(doc), { ownerId: doc.ownerId })
       return queryThreads(documentId)
     },
 

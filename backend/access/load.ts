@@ -1,4 +1,4 @@
-import { parsePermissions, type OrgReach, type Permission } from '#shared/capabilities.ts'
+import { parsePermissions, type DocumentReach, type OrgReach, type Permission } from '#shared/capabilities.ts'
 import type { ShareLinkRole } from '#shared/documents.ts'
 import type { Client } from '../db.ts'
 import { principalWithShareBinding, type EffectiveBinding, type Place, type Principal } from './policy.ts'
@@ -14,6 +14,8 @@ export interface ShareGrantForPolicy {
   documentId: string | null
   spaceId: string | null
   role: ShareLinkRole
+  coveredIds?: ReadonlySet<string>
+  includeReview?: boolean
 }
 
 /** Fail-closed decoder for role permissions stored in JSONB. */
@@ -44,6 +46,10 @@ interface RawBindingRow {
   spaceOrgNodeId: string | null
   documentId: string | null
   docSpaceId: string | null
+  docOwnerId: string | null
+  documentReach: DocumentReach
+  excludedIds: string[]
+  coveredIds: string[] | null
   docOrgNodeId: string | null
 }
 
@@ -54,7 +60,11 @@ function decodeBinding(row: RawBindingRow): EffectiveBinding | null {
   let place: Place
   if (row.documentId !== null) {
     if (!row.docSpaceId) return null
-    place = { kind: 'document', documentId: row.documentId, spaceId: row.docSpaceId, orgNodeId: row.docOrgNodeId }
+    place = {
+      kind: 'document', documentId: row.documentId, spaceId: row.docSpaceId, orgNodeId: row.docOrgNodeId, anchorOwnerId: row.docOwnerId,
+      reach: row.documentReach, excludedIds: row.excludedIds,
+      coveredIds: row.documentReach === 'self' ? undefined : new Set(row.coveredIds ?? []),
+    }
   } else if (row.spaceId !== null) {
     place = { kind: 'space', spaceId: row.spaceId, orgNodeId: row.spaceOrgNodeId }
   } else if (row.nodeId !== null && row.reach !== null) {
@@ -83,8 +93,9 @@ export async function loadPrincipal(client: Client, userId: string | null): Prom
             r.name AS "roleName", r.permissions,
             b.node_id AS "nodeId", b.reach,
             b.space_id AS "spaceId", sp.org_node_id AS "spaceOrgNodeId",
-            b.document_id AS "documentId",
-            d.space_id AS "docSpaceId", dsp.org_node_id AS "docOrgNodeId"
+            b.document_id AS "documentId", b.document_reach AS "documentReach", b.excluded_ids AS "excludedIds",
+            CASE WHEN b.document_reach <> 'self' THEN document_scope_ids(b.document_id,b.document_reach,b.excluded_ids) END AS "coveredIds",
+            d.space_id AS "docSpaceId", d.owner_id AS "docOwnerId", dsp.org_node_id AS "docOrgNodeId"
        FROM bindings b
        JOIN roles r ON r.id = b.role_id
        LEFT JOIN groups g ON g.id = b.group_id
@@ -127,8 +138,9 @@ export async function loadPrincipalsBatch(client: Client, userIds: readonly stri
               r.name AS "roleName", r.permissions,
               b.node_id AS "nodeId", b.reach,
               b.space_id AS "spaceId", sp.org_node_id AS "spaceOrgNodeId",
-              b.document_id AS "documentId",
-              d.space_id AS "docSpaceId", dsp.org_node_id AS "docOrgNodeId"
+              b.document_id AS "documentId", b.document_reach AS "documentReach", b.excluded_ids AS "excludedIds",
+              CASE WHEN b.document_reach <> 'self' THEN document_scope_ids(b.document_id,b.document_reach,b.excluded_ids) END AS "coveredIds",
+              d.space_id AS "docSpaceId", d.owner_id AS "docOwnerId", dsp.org_node_id AS "docOrgNodeId"
          FROM bindings b
          JOIN roles r ON r.id = b.role_id
          LEFT JOIN groups g ON g.id = b.group_id
@@ -210,7 +222,7 @@ export function withShareGrant(
   doc: { id: string; spaceId: string; orgNodeId: string | null },
 ): Reader {
   if (!share) return reader
-  if (share.documentId && share.documentId === doc.id) {
+  if (share.documentId && (share.coveredIds?.has(doc.id) ?? share.documentId === doc.id)) {
     return {
       tree: reader.tree,
       principal: principalWithShareBinding(reader.principal, share, {

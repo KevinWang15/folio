@@ -292,10 +292,11 @@ export function createMcpServer({ api, site, version }: { api: ApiCaller; site: 
       id: z.string().uuid(),
       targetParentId: z.string().uuid().nullable(),
       targetSpaceId: z.string().uuid().optional(),
+      confirmAccessChange: z.boolean().optional().describe('Only after the user confirms the expanded audience for this branch and its files.'),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  }, ({ id, targetParentId, targetSpaceId }) => runTool(() =>
-    api('POST', `${docPath(id)}/move`, { targetParentId, ...(targetSpaceId && { targetSpaceId }) }),
+  }, ({ id, targetParentId, targetSpaceId, confirmAccessChange }) => runTool(() =>
+    api('POST', `${docPath(id)}/move`, { targetParentId, confirmAccessChange, ...(targetSpaceId && { targetSpaceId }) }),
   ))
 
   server.registerTool('trash_document', {

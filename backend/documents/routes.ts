@@ -17,19 +17,24 @@ import { cookieNames, cookieOptions, type Authentication } from '../auth/authent
 import { routeAccess } from '../auth/routeAuthz.ts'
 import { ApiProblem } from '../errors.ts'
 import { escapeHtml, sanitizeExportHtml } from '../lib/sanitizeHtml.ts'
-import { filled, nullableText, nullableUuid, optionalText, uuid } from '../schemas.ts'
+import { filled, nullableText, nullableUuid, optionalText, sharingFields, uuid } from '../schemas.ts'
+import type { Database } from '../db.ts'
+import { readablePage, scopedPages } from '../access/documentScope.ts'
+import { loadReader, withShareGrant } from '../access/load.ts'
 import type { ShareRepository } from '../shares/repository.ts'
 import type { DocumentRepository } from './repository.ts'
 
 export function documentRoutes(
   app: FastifyInstance,
   {
+    db,
     docs,
     shares,
     authn,
     site,
     secure,
   }: {
+    db: Database
     docs: DocumentRepository
     shares: ShareRepository
     authn: Authentication
@@ -206,6 +211,7 @@ export function documentRoutes(
           required: ['targetParentId'],
           properties: {
             targetSpaceId: uuid,
+            confirmAccessChange: { type: 'boolean' },
             targetParentId: nullableUuid(),
             sortOrder: { type: 'number' },
           },
@@ -377,6 +383,8 @@ export function documentRoutes(
           additionalProperties: false,
           required: ['role', 'accessScope'],
           properties: {
+            ...sharingFields,
+            includeReview: { type: 'boolean' },
             role: { type: 'string', enum: ['viewer', 'commenter', 'editor'] },
             accessScope: { type: 'string', enum: ['anyone', 'signed_in'] },
             password: nullableText(128),
@@ -405,14 +413,41 @@ export function documentRoutes(
     },
   )
 
+  // A published tree has an anonymous reader just like any other request. Bound
+  // navigation to the public binding rooted here, even when the visitor is staff.
+  app.get<{ Params: { id: string }; Querystring: { pageId?: string } }>(
+    '/api/publications/:id',
+    { config: routeAccess.reader(), schema: {
+      params: { type: 'object', required: ['id'], properties: { id: uuid } },
+      querystring: { type: 'object', properties: { pageId: uuid } },
+    } },
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store')
+      const reader = await loadReader(db, null)
+      const root = request.params.id
+      reader.principal = { ...reader.principal, bindings: reader.principal.bindings.filter(b =>
+        b.via.type === 'anyone' && b.place.kind === 'document' && b.place.documentId === root,
+      ) }
+      if (!reader.principal.bindings.length) throw new ApiProblem('documentNotFound')
+      const visible = (await scopedPages(db, root, { reach: 'subtree' })).filter(page => readablePage(reader, page))
+      const id = request.query.pageId ?? root
+      if (!visible.some(p => p.id === root) || !visible.some(p => p.id === id)) throw new ApiProblem('documentNotFound')
+      const doc = await docs.get(null, id)
+      return {
+        pages: visible.map(p => ({ id: p.id, title: p.title, parentId: p.id === root ? null : p.parentId })),
+        document: { id, title: doc.title, markdown: doc.markdown, coverUrl: doc.coverUrl, updatedAt: doc.updatedAt },
+      }
+    },
+  )
+
   // Resolve a share link token
-  app.post<{ Params: { token: string }; Body: { password?: string } }>(
+  app.post<{ Params: { token: string }; Body: { password?: string; pageId?: string } }>(
     `${SHARES_RESOLVE_PATH}/:token/resolve`,
     {
       config: routeAccess.reader(),
       schema: {
         params: { type: 'object', required: ['token'], properties: { token: filled(120) } },
-        body: { type: 'object', additionalProperties: false, properties: { password: optionalText(128) } },
+        body: { type: 'object', additionalProperties: false, properties: { password: optionalText(128), pageId: uuid } },
       },
     },
     async (request, reply) => {
@@ -425,12 +460,25 @@ export function documentRoutes(
         clientIp: request.ip,
       })
       if (!grant.documentId) throw new ApiProblem('shareNotFound')
-      const doc = await docs.get(user?.id ?? null, grant.documentId, grant)
+      const id = request.body.pageId ?? grant.documentId
+      if (!(grant.coveredIds?.has(id) ?? grant.documentId === id)) throw new ApiProblem('documentNotFound')
+      const doc = await docs.get(user?.id ?? null, id, grant)
+      const guest = await loadReader(db, null)
+      const pages = grant.coveredIds
+        ? (await scopedPages(db, grant.documentId, { reach: 'subtree' }))
+          .filter(p => grant.coveredIds!.has(p.id) && readablePage(withShareGrant(guest, grant, p), p))
+          .map(p => ({ id: p.id, title: p.title, parentId: p.id === grant.documentId ? null : p.parentId }))
+        : [{ id: doc.id, title: doc.title, parentId: null }]
+      // A media URL carries only an identifier. The credential stays in a
+      // short-lived HttpOnly cookie, and the server rechecks it on each read.
+      reply.setCookie(`${SHARE_UNLOCK_COOKIE}_media_${grant.id}`, request.params.token, {
+        ...shareCookieOpts, maxAge: 12 * 60 * 60,
+      })
       if (grant.unlockProof) {
         reply.setCookie(SHARE_UNLOCK_COOKIE, grant.unlockProof, { ...shareCookieOpts, maxAge: 12 * 60 * 60 })
       }
-      const { unlockProof: _omit, ...publicGrant } = grant
-      return { grant: publicGrant, document: doc }
+      const { unlockProof: _omit, coveredIds: _ids, ...publicGrant } = grant
+      return { grant: publicGrant, pages, document: doc }
     },
   )
 }

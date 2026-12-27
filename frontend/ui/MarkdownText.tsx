@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react'
-import { Lexer, type Token, type Tokens } from 'marked'
+import { Lexer, walkTokens, type Token, type Tokens } from 'marked'
 import { safeHref } from '../lib/safeHref.ts'
 
 /**
@@ -147,7 +147,10 @@ function renderBlocks(tokens: Token[]): ReactNode {
   })
 }
 
-export function MarkdownText({ content }: { content: string }) {
+export function MarkdownText({ content, resolveUrl }: { content: string; resolveUrl?: (url: string) => string }) {
   const tokens = Lexer.lex(content || '', { gfm: true })
+  if (resolveUrl) walkTokens(tokens, token => {
+    if (token.type === 'image' || token.type === 'link') token.href = resolveUrl(token.href)
+  })
   return <div className="fl-md">{renderBlocks(tokens)}</div>
 }

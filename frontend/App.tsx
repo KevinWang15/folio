@@ -15,6 +15,7 @@ import { LoginPage } from './pages/LoginPage.tsx'
 import { SignupPage } from './pages/SignupPage.tsx'
 import { OrgPage } from './pages/OrgPage.tsx'
 import { SettingsPage } from './pages/SettingsPage.tsx'
+import { InvitationsPage } from './pages/InvitationsPage.tsx'
 import { SharedDocPage } from './pages/SharedDocPage.tsx'
 import { SpacePage } from './pages/SpacePage.tsx'
 import { setPluginNavigate } from './plugins/bridge.ts'
@@ -92,7 +93,9 @@ function AppRoutes() {
   const baseRoutes: RouteDefinition[] = [
     { path: '/login', element: <LoginPage /> },
     { path: '/signup', element: <SignupPage /> },
-    { path: '/s/:token', element: <SharedDocPage /> },
+    { path: '/s/:token/:pageId?', element: <SharedDocPage /> },
+    { path: '/p/:root/:pageId?', element: <SharedDocPage /> },
+    { path: '/invitations', element: <InvitationsPage /> },
     // Intentionally outside RequireAuth so a broken client plugin can always be rescued at /plugins
     { path: '/plugins', element: <Suspense fallback={<RouteFallback />}><PluginsPage /></Suspense> },
     { path: '/', element: <RequireAuth><HomePage /></RequireAuth> },

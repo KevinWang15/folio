@@ -19,6 +19,8 @@ import {
 import {
   ALL_CAPABILITIES,
   BINDABLE_AT,
+  DOCUMENT_REACHES,
+  type DocumentReach,
   ORG_REACHES,
   conditionsForCapability,
   ofScope,
@@ -170,6 +172,7 @@ export function AccessPage() {
   const [bindOrgId, setBindOrgId] = useState('')
   const [bindReach, setBindReach] = useState<OrgReach>('descendants')
   const [bindSpaceId, setBindSpaceId] = useState('')
+  const [bindDocReach, setBindDocReach] = useState<DocumentReach>('self')
   const [bindDocId, setBindDocId] = useState('')
 
   // Explain Access state
@@ -218,7 +221,7 @@ export function AccessPage() {
       const sp = spaces.find(s => s.id === scope.spaceId)
       return `Space: ${sp ? sp.name : scope.spaceId}`
     }
-    return `Document: ${scope.documentId.slice(0, 8)}…`
+    return `Document: ${scope.documentId.slice(0, 8)}… (${scope.reach ?? 'self'})`
   }, [orgTree, spaces])
 
   const canImpersonate = canGlobal('user.impersonate') && !session?.impersonator
@@ -463,7 +466,7 @@ export function AccessPage() {
         setBindingModalError('Select a target document.')
         return
       }
-      scope = { kind: 'document', documentId: bindDocId.trim() }
+      scope = { kind: 'document', documentId: bindDocId.trim(), reach: bindDocReach }
     }
 
     const subject: NewBinding['subject'] =
@@ -749,7 +752,7 @@ export function AccessPage() {
                             <Badge>{SCOPE_LABELS[b.role.scope]}</Badge>
                           </td>
                           <td className="fl-small">
-                            {b.scopeLabel}
+                            {b.scopeLabel}{b.scope.kind === 'document' && ' · ' + (b.scope.reach ?? 'self')}
                             {b.inherited && <> <Badge>Inherited</Badge></>}
                           </td>
                           <td className="fl-table__actions">
@@ -1291,7 +1294,17 @@ export function AccessPage() {
           </Field>
         )}
         {effectiveBindScopeKind === 'document' && (
-          <DocumentPicker value={bindDocId} onChange={setBindDocId} label="Target Document" />
+          <>
+            <DocumentPicker value={bindDocId} onChange={id => { setBindDocId(id); setBindDocReach('self') }} label="Target Document" />
+            <Field label="Pages covered">
+              <select className="fl-select" value={bindDocReach} onChange={e => setBindDocReach(e.target.value as DocumentReach)}>
+                {DOCUMENT_REACHES.map(reach => <option key={reach} value={reach}>{{
+                  self: 'This page only', children: 'Direct subpages only', descendants: 'All subpages only',
+                  subtree: 'This page and all subpages',
+                }[reach]}</option>)}
+              </select>
+            </Field>
+          </>
         )}
       </Modal>
     </AppFrame>

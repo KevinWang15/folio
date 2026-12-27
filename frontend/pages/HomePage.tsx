@@ -15,6 +15,7 @@ import { api, ApiError, isAbortError } from '../api.ts'
 import { useAskHost } from '../assistant/askHost.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
+import { Invitations } from './InvitationsPage.tsx'
 import { useSession } from '../session/SessionProvider.tsx'
 import { ActionButton, Alert, Badge, LoadingStatus, Button, confirm, EmptyState, Field, Icon, IconButton, Modal, Tabs } from '../ui/index.ts'
 import { favoriteKey, newPageKey } from '../workspace/documentActions.ts'
@@ -231,6 +232,7 @@ export function HomePage() {
             </div>
           </div>
 
+          {session?.user && <Invitations key={session.user.id} />}
           {!session?.user ? (
             <div className="fl-card" style={{ padding: 28, textAlign: 'center' }}>
               <h2>Sign in to access your documents &amp; Wiki spaces</h2>
