@@ -282,6 +282,20 @@ test('DocCommenter Yjs server validation allows tracked suggestions & comments w
   const u2 = Y.encodeStateAsUpdate(d2, sv2)
   assert.equal(isAllowedNonWriterUpdate(base, u2, { canSuggest: true, canComment: true }), true)
 
+  // Overlapping marks from the real y-prosemirror binding include hashes.
+  // A prefix that would not decode as the corresponding mark is insufficient.
+  for (const [mark, allowed] of [['suggestion_insert--FwnSOlzm', true], ['suggestion_insert--unknown', false]] as const) {
+    const draft = cloneFromBase()
+    const paragraph = draft.getXmlFragment('prosemirror').get(0) as Y.XmlElement
+    const text = paragraph.get(0) as Y.XmlText
+    text.insert(6, 'new ', { [mark]: { id: 'insert' } })
+    text.format(0, 5, { 'suggestion_delete--Zx31/ab=': { id: 'delete' } })
+    const update = Y.encodeStateAsUpdate(draft, Y.encodeStateVector(base))
+    assert.equal(isAllowedNonWriterUpdate(base, update, { canSuggest: true, canComment: true }), allowed)
+    assert.equal(isAllowedNonWriterUpdate(base, update, { canSuggest: false, canComment: true }), false)
+    draft.destroy()
+  }
+
   // 3. Updating markora-comments Y.Map is ALLOWED for canComment
   const d3 = cloneFromBase()
   const sv3 = Y.encodeStateVector(d3)

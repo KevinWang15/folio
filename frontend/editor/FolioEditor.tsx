@@ -1,3 +1,4 @@
+import { connectRoom, type CollabWsStatus, type SaveState } from './roomSync.ts'
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ChangeEvent, type Ref } from 'react'
 import { diffLines } from 'diff'
 import {
@@ -10,10 +11,8 @@ import {
 import {
   Awareness,
   createCollabExtension,
-  createWebSocketSync,
   createYjsCommentsSync,
   pickCollabColor,
-  seedYDocFromMarkdown,
   Y,
   type CollabPeer,
 } from 'markora/collab'
@@ -75,7 +74,7 @@ import { InlineAICopilot } from './InlineAICopilot.tsx'
 import { createFolioMarkoraUi } from './markoraUi.ts'
 
 export type EditorMode = 'editing' | 'suggesting' | 'viewing'
-export type CollabWsStatus = 'connecting' | 'connected' | 'disconnected'
+
 
 interface FindHighlightState {
   matches: ReadonlyArray<{ from: number; to: number }>
@@ -246,7 +245,9 @@ export function FolioEditor({
   canSuggest,
   ready,
   onReadyChange,
-  onSaveMarkdown,
+  onMarkdownChange,
+  onSaveState,
+  onRemoteTitle,
   onPeersChange,
   onWsStatusChange,
   onHeadingsChange,
@@ -272,7 +273,9 @@ export function FolioEditor({
   canSuggest: boolean
   ready: boolean
   onReadyChange: (ready: boolean) => void
-  onSaveMarkdown: (markdown: string) => void
+  onMarkdownChange: (markdown: string) => void
+  onSaveState: (state: SaveState) => void
+  onRemoteTitle: (title: string) => void
   onPeersChange: (peers: readonly CollabPeer[]) => void
   onWsStatusChange?: (status: CollabWsStatus) => void
   onHeadingsChange: (headings: OutlineHeading[]) => void
@@ -297,7 +300,8 @@ export function FolioEditor({
   const attachmentsExtRef = useRef<ReturnType<typeof createFolioAttachmentExtension> | null>(null)
   const collabExtRef = useRef<ReturnType<typeof createCollabExtension> | null>(null)
 
-  const onSaveRef = useRef(onSaveMarkdown)
+  const remoteTitleRef = useRef(onRemoteTitle)
+  const onMarkdownRef = useRef(onMarkdownChange)
   const onPeersRef = useRef(onPeersChange)
   const onWsStatusRef = useRef(onWsStatusChange)
   const onHeadingsRef = useRef(onHeadingsChange)
@@ -310,7 +314,8 @@ export function FolioEditor({
   const modeRef = useRef(mode)
 
   useEffect(() => {
-    onSaveRef.current = onSaveMarkdown
+    remoteTitleRef.current = onRemoteTitle
+    onMarkdownRef.current = onMarkdownChange
     onPeersRef.current = onPeersChange
     onWsStatusRef.current = onWsStatusChange
     onHeadingsRef.current = onHeadingsChange
@@ -409,21 +414,10 @@ export function FolioEditor({
     const awareness = new Awareness(doc)
     const userColor = pickCollabColor(userRef.current.username || userRef.current.name)
 
-    // Markora disables mutating editor commands in viewing mode. Hydrate an
-    // empty room through its Markdown codec after sync, without ever enabling
-    // editing. Peers starting from the same snapshot use the same Yjs IDs so
-    // that a later writer joining an uninitialized room cannot duplicate it.
-    const snapshot = defineMarkdownEditorExtension({
-      name: 'folio-snapshot',
-      version: '1.0.0',
-      compatibility: { extensionApi: MARKORA_EXTENSION_API_VERSION, markora: '^0.1.0' },
-      createRuntime: ({ codec }) => ({
-        state: { getCodec: () => codec },
-      }),
-    })
     const collab = createCollabExtension({
       doc,
       awareness,
+      initialMarkdown: canReview ? undefined : initialMarkdown,
       user: {
         id: userRef.current.id,
         name: userRef.current.name,
@@ -597,7 +591,7 @@ export function FolioEditor({
             : []),
         ],
       },
-      extensions: [snapshot, collab, comments, suggestions, mentions, attachments, findHighlight],
+      extensions: [collab, comments, suggestions, mentions, attachments, findHighlight],
       resources: {
         links: { target: '_blank' },
         resolveUrl: ({ url }) => attachmentHref(url, shareRef),
@@ -633,11 +627,9 @@ export function FolioEditor({
       },
       onChange: (md, context) => {
         const isRemoteCollab = context.origin.startsWith('extension:markora-collab')
-        if (!sourceModeRef.current || !isRemoteCollab) {
-          setRawSource(md)
-        }
-        // Only persist local edits — never trigger N-way write amplification on remote Yjs syncs.
-        if (initialized && canWrite && !isRemoteCollab) onSaveRef.current(md)
+        if (!initialized || disposed) return
+        if (!sourceModeRef.current || isRemoteCollab) setRawSource(md)
+        onMarkdownRef.current(md)
       },
     }
 
@@ -701,28 +693,11 @@ export function FolioEditor({
     const wsUrl = new URL(`${wsProto}//${window.location.host}${withBase(`/ws/docs/${encodeURIComponent(documentId)}`)}`)
     wsUrl.searchParams.set('epoch', String(yjsEpoch))
     if (shareRef) wsUrl.searchParams.set('shareRef', shareRef)
-    if (canReview) onWsStatusRef.current?.('connecting')
-
-    let wsHandle: ReturnType<typeof createWebSocketSync> | null = null
-    const hydrateSnapshot = () => {
-      if (!initialMarkdown || doc.getXmlFragment('prosemirror').length) return
-      const initial = new Y.Doc()
-      try {
-        // Reserved only on the temporary snapshot, never on an editing peer.
-        initial.clientID = 0
-        seedYDocFromMarkdown(editor.extensions.get(snapshot).state.getCodec(), initial, initialMarkdown)
-        Y.applyUpdate(doc, Y.encodeStateAsUpdate(initial))
-      } finally {
-        initial.destroy()
-      }
-    }
-    let resyncing = false
-
-    // An open socket can still have an empty, unsynced editor. Only expose it
-    // after receiving the room state or applying the offline snapshot.
     const finishInitialLoad = () => {
-      if (initialized || disposed || resyncing || editor.isDestroyed) return
-      hydrateSnapshot()
+      if (initialized || disposed || editor.isDestroyed) return
+      const markdown = editor.getMarkdown()
+      setRawSource(markdown)
+      onMarkdownRef.current(markdown)
       extractOutline(editor)
       setToolbar(readToolbarState(editor))
       initialized = true
@@ -730,36 +705,16 @@ export function FolioEditor({
       if (canReview) void hydratePersistedComments()
     }
 
-    const EpochAwareWebSocket = class extends globalThis.WebSocket {
-      constructor(url: string | URL, protocols?: string | string[]) {
-        super(url, protocols)
-        this.addEventListener('close', event => {
-          if (!disposed && !resyncing && (event.code === 4001 || event.code === 4003)) {
-            resyncing = true
-            // Destroy sync transport immediately so stale Y.Doc NEVER reconnects over a restored version!
-            wsHandle?.destroy()
-            if (event.code === 4001) {
-              notify.info('Document was updated — reloading latest version…')
-              onEpochResyncRef.current()
-            } else {
-              notify.error('Your access to this document changed.')
-              onEpochResyncRef.current()
-            }
-          }
-        })
-      }
-    }
-
-    wsHandle = canReview ? createWebSocketSync(doc, awareness, wsUrl.href, {
-      WebSocket: EpochAwareWebSocket as unknown as typeof WebSocket,
-      onSynced(synced) {
-        if (synced) finishInitialLoad()
-      },
-      onStatusChange(status) {
-        if (disposed || resyncing) return
-        onWsStatusRef.current?.(status)
-        // A timeout alone cannot establish that the room is empty.
-        if (status === 'disconnected') finishInitialLoad()
+    // Never infer an empty document from a timeout or failed first connection.
+    const wsHandle = canReview ? connectRoom(doc, awareness, wsUrl.href, {
+      ready: finishInitialLoad,
+      status: status => onWsStatusRef.current?.(status),
+      save: onSaveState,
+      title: title => remoteTitleRef.current(title),
+      reset(code) {
+        if (code === 4001) notify.info('Document was updated — reloading latest version…')
+        else notify.error('Your access to this document changed.')
+        onEpochResyncRef.current()
       },
     }) : null
     if (!canReview) finishInitialLoad()
@@ -851,7 +806,7 @@ export function FolioEditor({
     }
     // Rebuild the editor when the document, snapshot or effective permissions change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [documentId, yjsEpoch, shareRef, canReview, canWrite, canComment, canSuggest, onReadyChange])
+  }, [documentId, yjsEpoch, shareRef, canReview, canWrite, canComment, canSuggest, onReadyChange, onSaveState])
 
   // Switch Editing / Suggesting / Viewing mode in-place
   useEffect(() => {
@@ -1045,7 +1000,7 @@ export function FolioEditor({
       setRawSource(nextText)
       const editor = editorRef.current
       if (editor && !editor.isDestroyed) editor.commands.reconcileMarkdown(nextText, { emitChange: false })
-      onSaveRef.current(nextText)
+      onMarkdownRef.current(nextText)
       const nextMatches = computeFindMatches(findQuery, findCaseSensitive, true, nextText)
       setFindMatches(nextMatches)
       setFindIdx(nextMatches.length > 0 ? Math.min(findIdx, nextMatches.length - 1) : 0)
@@ -1073,7 +1028,7 @@ export function FolioEditor({
       setRawSource(nextText)
       const editor = editorRef.current
       if (editor && !editor.isDestroyed) editor.commands.reconcileMarkdown(nextText, { emitChange: false })
-      onSaveRef.current(nextText)
+      onMarkdownRef.current(nextText)
       setFindMatches([])
       setFindIdx(0)
       notify.success(`Replaced ${findMatches.length} occurrence${findMatches.length === 1 ? '' : 's'}`)
@@ -1119,7 +1074,7 @@ export function FolioEditor({
         editor.commands.reconcileMarkdown(markdown, { emitChange: true })
         revealChanged(changedBlocks(editor, before), { overlayIn: frameRef.current ?? undefined })
       }
-      onSaveRef.current(markdown)
+      onMarkdownRef.current(markdown)
     },
     jumpToHeading(pos: number) {
       const editor = editorRef.current
@@ -1215,7 +1170,7 @@ export function FolioEditor({
         }
         editor.commands.reconcileMarkdown(applied.text, { emitChange: true })
         revealChanged(changedBlocks(editor, before), { overlayIn: frameRef.current ?? undefined })
-        onSaveRef.current(applied.text)
+        onMarkdownRef.current(applied.text)
       }
       return true
     },
@@ -1551,7 +1506,7 @@ export function FolioEditor({
               // Never fall back to resetMarkdown() when reconcileMarkdown returns false (false = semantically unchanged).
               editor.commands.reconcileMarkdown(next, { emitChange: false })
             }
-            onSaveRef.current(next)
+            onMarkdownRef.current(next)
           }}
         />
       )}

@@ -7,6 +7,9 @@ import * as awarenessProtocol from 'y-protocols/awareness'
 import * as syncProtocol from 'y-protocols/sync'
 import * as Y from 'yjs'
 import { isUuid } from '#shared/ids.ts'
+import type { DocumentRepository } from '../documents/repository.ts'
+import { loadRoomDocument, roomMarkdown } from './markdown.ts'
+import type { RoomEvent } from '#shared/collab.ts'
 import type { Database } from '../db.ts'
 import { loadReader, withShareGrant } from '../access/load.ts'
 import { grantingBindings, onDocument } from '../access/policy.ts'
@@ -25,13 +28,14 @@ const MAX_CLIENTS_PER_ROOM = 50
 const MAX_TOTAL_CONNECTIONS = 500
 const MAX_CONNECTIONS_PER_IP = 30
 const MAX_FRAMES_PER_SECOND = 120
-const SAVE_DEBOUNCE_MS = 2_000
+const SAVE_DEBOUNCE_MS = 650
 const SAVE_RETRY_MS = 5_000
 const IDLE_TTL_MS = 10 * 60_000
 const HEARTBEAT_MS = 25_000
 
 export interface CollabHub {
   attach(server: HttpServer): void
+  rename(docId: string, title: string): void
   evictRoom(docId: string, reason?: string): void
   evictUser(userId?: string, reason?: string): void
   evictBinding(bindingId: string): void
@@ -50,6 +54,11 @@ interface ClientAuth {
   canComment: boolean
 }
 
+// y-prosemirror suffixes overlapping mark names with the eight-character
+// hash of the mark. Match its exact wire format, never an arbitrary prefix.
+const insertedMark = /^suggestion_insert(?:--[a-zA-Z0-9+/=]{8})?$/
+const deletedMark = /^suggestion_delete(?:--[a-zA-Z0-9+/=]{8})?$/
+
 function serializeYNode(node: unknown, stripSuggestions: boolean): unknown {
   if (node instanceof Y.XmlElement) {
     const attrs = Object.entries(node.getAttributes()).sort(([a], [b]) => a.localeCompare(b))
@@ -59,9 +68,9 @@ function serializeYNode(node: unknown, stripSuggestions: boolean): unknown {
     const ops: Array<{ insert: unknown; attrs?: [string, unknown][] }> = []
     for (const op of node.toDelta() as Array<{ insert?: unknown; attributes?: Record<string, unknown> }>) {
       const attrs = op.attributes ?? {}
-      if (stripSuggestions && 'suggestion_insert' in attrs) continue
+      if (stripSuggestions && Object.keys(attrs).some(key => insertedMark.test(key))) continue
       const cleanAttrs = Object.entries(attrs)
-        .filter(([k]) => !stripSuggestions || k !== 'suggestion_delete')
+        .filter(([k]) => !stripSuggestions || !deletedMark.test(k))
         .sort(([a], [b]) => a.localeCompare(b))
       const prev = ops[ops.length - 1]
       if (
@@ -125,7 +134,7 @@ export function isAllowedNonWriterUpdate(
   }
 }
 
-function safeSend(ws: WebSocket, payload: Uint8Array): void {
+function safeSend(ws: WebSocket, payload: Uint8Array | string): void {
   if (ws.readyState !== WebSocket.OPEN) return
   if (ws.bufferedAmount > MAX_BUFFERED_BYTES) {
     ws.terminate()
@@ -140,6 +149,10 @@ function safeSend(ws: WebSocket, payload: Uint8Array): void {
   } catch {
     // ignore closed socket
   }
+}
+
+function sendEvent(ws: WebSocket, event: RoomEvent) {
+  safeSend(ws, JSON.stringify(event))
 }
 
 function abortUpgrade(socket: Duplex, statusCode: number, statusText: string): void {
@@ -259,6 +272,7 @@ function parseDocWsPath(rawUrl: string, basePath: string): { docId: string; quer
 
 export function createCollabHub({
   db,
+  saveRoom,
   authn,
   shares,
   site,
@@ -268,6 +282,7 @@ export function createCollabHub({
   onError,
 }: {
   db: Database
+  saveRoom: DocumentRepository['saveRoom']
   authn: Authentication
   shares: ShareRepository
   site?: string
@@ -281,10 +296,12 @@ export function createCollabHub({
   interface Room {
     docId: string
     epoch: number
+    title: string
     doc: Y.Doc
     awareness: awarenessProtocol.Awareness
-    clients: Map<WebSocket, { controlledIds: Set<number>; auth: ClientAuth; ip: string }>
+    clients: Map<WebSocket, { controlledIds: Set<number>; auth: ClientAuth; ip: string; checkpoint?: { id: number; revision: number } }>
     ownerByClientId: Map<number, WebSocket>
+    content: { revision: number; authorId: string | null } | null
     dirty: boolean
     revision: number
     persistInFlight: Promise<void> | null
@@ -337,21 +354,14 @@ export function createCollabHub({
 
     const startGen = roomEvictGen.get(docId) ?? 0
     const promise = (async (): Promise<Room> => {
-      const { rows: [row] } = await db.query<{ yjsState: Buffer | null; yjsEpoch: number }>(
-        'SELECT yjs_state AS "yjsState", yjs_epoch AS "yjsEpoch" FROM documents WHERE id = $1 AND trashed_at IS NULL',
+      const { rows: [row] } = await db.query<{ yjsState: Buffer | null; yjsEpoch: number; title: string; markdown: string }>(
+        'SELECT title, markdown, yjs_state AS "yjsState", yjs_epoch AS "yjsEpoch" FROM documents WHERE id = $1 AND trashed_at IS NULL',
         [docId],
       )
       if (!row) throw new Error('ROOM_DOC_MISSING')
-      const doc = new Y.Doc({ gc: true })
-      let initialBytes = 0
-      if (row.yjsState && row.yjsState.byteLength > 0) {
-        try {
-          Y.applyUpdate(doc, new Uint8Array(row.yjsState))
-          initialBytes = row.yjsState.byteLength
-        } catch (err) {
-          onError?.(err, `Corrupt Yjs state for document ${docId}; resetting room state`)
-        }
-      }
+      const doc = loadRoomDocument(row.yjsState, row.markdown)
+      const fragment = doc.getXmlFragment('prosemirror')
+      const initialBytes = row.yjsState?.byteLength ?? Y.encodeStateAsUpdate(doc).byteLength
       const awareness = new awarenessProtocol.Awareness(doc)
       awareness.setLocalState(null)
       const internal = awareness as unknown as { _checkInterval?: ReturnType<typeof setInterval> }
@@ -372,6 +382,8 @@ export function createCollabHub({
       const room: Room = {
         docId,
         epoch: row.yjsEpoch,
+        title: row.title,
+        content: null,
         doc,
         awareness,
         clients: new Map(),
@@ -387,40 +399,50 @@ export function createCollabHub({
           if (room.idleTimer || room.destroyed || room.clients.size > 0) return
           room.idleTimer = setTimeout(() => {
             room.idleTimer = null
-            if (room.clients.size === 0 && !room.destroyed) room.destroy()
+            if (room.clients.size === 0 && !room.destroyed) {
+              if (room.dirty) room.armIdleTimer()
+              else room.destroy()
+            }
           }, IDLE_TTL_MS)
           room.idleTimer.unref?.()
         },
         persistNow() {
           if (!room.dirty || room.destroyed) return Promise.resolve()
           if (room.persistInFlight) return room.persistInFlight
-          const snapshotRev = room.revision
-          const encoded = Buffer.from(Y.encodeStateAsUpdate(room.doc))
-          room.approxBytes = encoded.byteLength
-          const work = (async () => {
+          const work = Promise.resolve().then(async () => {
+            // Both representations must describe the very same revision. Do
+            // the capture synchronously before awaiting the database.
+            const snapshotRev = room.revision
             try {
-              const { rowCount } = await db.query(
-                'UPDATE documents SET yjs_state = $2 WHERE id = $1 AND trashed_at IS NULL AND yjs_epoch = $3',
-                [docId, encoded, room.epoch],
-              )
-              if (rowCount === 0) {
+              const state = Buffer.from(Y.encodeStateAsUpdate(doc))
+              room.approxBytes = state.byteLength
+              const content = room.content && { authorId: room.content.authorId, markdown: roomMarkdown(doc) }
+              const committed = await saveRoom(docId, { epoch: room.epoch, state, content })
+              if (!committed) {
                 // Document was restored, overwritten via API, or trashed concurrently: evict stale room without overwriting.
                 room.dirty = false
                 room.destroy(4001, 'Document updated — resyncing')
                 return
               }
-              if (room.revision === snapshotRev) {
-                room.dirty = false
-              } else if (!room.destroyed) {
-                scheduleRetry()
+              if (room.content && room.content.revision <= snapshotRev) room.content = null
+              room.dirty = room.revision !== snapshotRev
+              for (const [client, peer] of room.clients) {
+                if (peer.checkpoint && peer.checkpoint.revision <= snapshotRev) {
+                  sendEvent(client, { type: 'saved', id: peer.checkpoint.id })
+                  delete peer.checkpoint
+                }
               }
+              if (room.dirty && !room.destroyed) scheduleSave()
             } catch (err) {
+              for (const [client, peer] of room.clients) {
+                if (peer.checkpoint) sendEvent(client, { type: 'save-error', id: peer.checkpoint.id })
+              }
               onError?.(err, `Failed to persist Yjs state for document ${docId}`)
               if (!room.destroyed) scheduleRetry()
             } finally {
               room.persistInFlight = null
             }
-          })()
+          })
           room.persistInFlight = work
           return work
         },
@@ -434,7 +456,6 @@ export function createCollabHub({
         },
         destroy(closeCode = 1001, reason = 'Room closed') {
           if (room.destroyed) return
-          const shouldPersist = room.dirty && closeCode !== 4001 && !closing
           room.destroyed = true
           if (room.saveTimer) clearTimeout(room.saveTimer)
           if (room.idleTimer) clearTimeout(room.idleTimer)
@@ -442,15 +463,6 @@ export function createCollabHub({
           room.idleTimer = null
           doc.off('update', onDocUpdate)
           awareness.off('update', onAwarenessUpdate)
-          if (shouldPersist) {
-            const encoded = Buffer.from(Y.encodeStateAsUpdate(room.doc))
-            void db
-              .query(
-                'UPDATE documents SET yjs_state = $2 WHERE id = $1 AND trashed_at IS NULL AND yjs_epoch = $3',
-                [docId, encoded, room.epoch],
-              )
-              .catch(err => onError?.(err, `Failed final Yjs persist for document ${docId}`))
-          }
           for (const [ws, entry] of [...room.clients.entries()]) {
             totalConnections = Math.max(0, totalConnections - 1)
             decIp(entry.ip)
@@ -465,8 +477,6 @@ export function createCollabHub({
       }
 
       const scheduleSave = () => {
-        room.dirty = true
-        room.revision += 1
         if (room.saveTimer || room.destroyed) return
         room.saveTimer = setTimeout(() => {
           room.saveTimer = null
@@ -475,8 +485,14 @@ export function createCollabHub({
         room.saveTimer.unref?.()
       }
 
-      const onDocUpdate = (update: Uint8Array, origin: unknown) => {
+      const onDocUpdate = (update: Uint8Array, origin: unknown, _doc: Y.Doc, tx: Y.Transaction) => {
         if (room.destroyed) return
+        room.dirty = true
+        room.revision++
+        const auth = origin instanceof WebSocket ? room.clients.get(origin)?.auth : null
+        if (auth?.canWrite && Array.from(tx.changedParentTypes.keys()).some(type => Object.is(type, fragment))) {
+          room.content = { revision: room.revision, authorId: auth.userId }
+        }
         room.approxBytes += update.byteLength
         scheduleSave()
         const msg = encodeDocUpdate(update)
@@ -623,7 +639,15 @@ export function createCollabHub({
       }
 
       if (!isBinary) {
-        ws.close(1003, 'Binary frames required')
+        // A checkpoint follows all preceding Yjs frames on this socket.
+        // Retain only the newest request per peer while a save is pending.
+        const peer = room.clients.get(ws)
+        const text = rawData.toString()
+        if (peer && text.length <= 64 && /^checkpoint:[0-9]{1,15}$/.test(text)) {
+          const id = Number(text.slice('checkpoint:'.length))
+          if (room.dirty) peer.checkpoint = { id, revision: room.revision }
+          else sendEvent(ws, { type: 'saved', id })
+        } else recordInvalid()
         return
       }
       const data = rawData instanceof ArrayBuffer
@@ -659,6 +683,8 @@ export function createCollabHub({
             }
             // Non-writers (`DocCommenter`) may only apply validated suggestion-mark or comment-map updates.
             if (!auth.canWrite && !isAllowedNonWriterUpdate(room.doc, update, auth)) {
+              // A rejected change must never be acknowledged by a later checkpoint.
+              ws.close(4003, 'Change not permitted')
               return
             }
             Y.applyUpdate(room.doc, update, ws)
@@ -721,6 +747,7 @@ export function createCollabHub({
     ws.on('error', cleanup)
 
     safeSend(ws, encodeSyncStep1(room.doc))
+    sendEvent(ws, { type: 'title', title: room.title })
     const existingIds = [...room.awareness.getStates().keys()]
     if (existingIds.length > 0) {
       safeSend(ws, encodeAwarenessMessage(room.awareness, existingIds))
@@ -819,6 +846,14 @@ export function createCollabHub({
             abortUpgrade(socket, 500, 'Internal Server Error')
           })
       })
+    },
+
+    rename(docId, title) {
+      const room = rooms.get(docId)
+      if (room) {
+        room.title = title
+        for (const ws of room.clients.keys()) sendEvent(ws, { type: 'title', title })
+      }
     },
 
     evictRoom(docId, reason = 'Document updated — resyncing') {

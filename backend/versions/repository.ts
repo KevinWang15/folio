@@ -13,7 +13,7 @@ import type { ResolvedShareGrant } from '../shares/repository.ts'
 export interface VersionRepository {
   list(userId: string | null, documentId: string, share?: ResolvedShareGrant | null): Promise<DocumentVersionSummary[]>
   get(userId: string | null, documentId: string, versionId: string, share?: ResolvedShareGrant | null): Promise<DocumentVersionDetail>
-  createNamed(userId: string, documentId: string, input: { label: string; description?: string; markdown?: string; title?: string }, share?: ResolvedShareGrant | null): Promise<DocumentVersionSummary>
+  createNamed(userId: string, documentId: string, input: { label: string; description?: string }, share?: ResolvedShareGrant | null): Promise<DocumentVersionSummary>
   diff(userId: string | null, documentId: string, fromId: string | null, toId: string | null, share?: ResolvedShareGrant | null): Promise<VersionDiffResponse>
   restore(userId: string, documentId: string, versionId: string, auditActor?: AuditActor, share?: ResolvedShareGrant | null): Promise<{ restoredVersion: DocumentVersionSummary; yjsEpoch: number }>
 }
@@ -144,8 +144,7 @@ export function createVersionRepository(
         authorizeReview(reader, doc)
         authorize(reader, 'doc.write', onDocument(doc), { ownerId: doc.ownerId })
 
-        const title = input.title?.trim() || doc.title
-        const markdown = input.markdown ?? doc.markdown
+        const { title, markdown } = doc
         const words = countWords(markdown)
 
         const { rows: [latest] } = await client.query<{ maxNum: number }>(

@@ -61,7 +61,7 @@ export function versionRoutes(
     },
   )
 
-  app.post<{ Params: { id: string }; Body: { label: string; description?: string; markdown?: string; title?: string } }>(
+  app.post<{ Params: { id: string }; Body: { label: string; description?: string } }>(
     `${DOCS_PATH}/:id/versions`,
     {
       config: routeAccess.authenticated(),
@@ -75,8 +75,6 @@ export function versionRoutes(
           properties: {
             label: filled(120),
             description: optionalText(500),
-            title: optionalText(240),
-            markdown: { type: 'string', maxLength: 2_000_000 },
           },
         },
       },

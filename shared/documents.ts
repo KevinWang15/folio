@@ -95,9 +95,9 @@ export interface SaveDocumentContentRequest {
   title?: string
   changeSummary?: string
   createSnapshot?: boolean
-  /** `'editor'` when saving from a live collaborative Markora session; external REST/MCP writes omit this so server resets stale Yjs state. */
+  /** Whole-document writes replace the room. Live editors must use WebSocket sync. */
   source?: 'editor' | 'api'
-  /** Client's current `yjsEpoch` when `source === 'editor'`; rejects stale post-restore autosaves with 409. */
+  /** Optional optimistic precondition for a whole-document replacement. */
   yjsEpoch?: number
 }
 

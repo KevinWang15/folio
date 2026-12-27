@@ -18,6 +18,18 @@ Read [Authorization and sharing](docs/rbac.md) for the RBAC model, document hier
 - **Browser-Direct Ask AI, Inline Copilot & MCP Server:** Zero-proxy browser-direct `@kevinwang15/byok-ai` assistant with per-user saved credentials (`/api/ai/keys`), live model probing, workspace search/read/edit tools, inline selection copilot outputting directly to Tracked Suggestions, and an authenticated stateless Streamable HTTP MCP endpoint (`/mcp`).
 - **Client-Side ZIP Plugin System:** Extensible browser-local plugin runtime (IndexedDB storage, CRC-32 + streaming ZIP-bomb-safe extraction, ES module URL rewriting, middleware hook chains, `ctx.ai` browser runs, cross-tab sync, and safe mode via `/plugins?safeMode=1`).
 
+## How collaborative saves work
+
+A document has one live Yjs room per editing epoch. Run one Folio server instance. Independent in-memory hubs do not exchange updates. Anyone with `doc.read` can read the committed Markdown. Joining the live editor also requires `doc.review`, and changing the body requires `doc.write`. Reviewers and commenters retain their existing restrictions.
+
+- The server loads the persisted Yjs state or seeds a new room from Markdown. Editors wait for initial sync. If the first connection fails, Folio shows the last saved document read-only while reconnecting.
+- After initial sync, edits merge in Yjs. Keep the tab on the document until it reconnects and says **Saved**. Offline changes live in memory. Leaving the document before syncing can lose them.
+- The server captures the binary state and its Markora Markdown projection together. It locks the document, checks its epoch, and commits the state, content, word count and any automatic version in one transaction. The index refresh follows commit. Unaccepted suggestions stay out of canonical Markdown. Comment updates alone do not rewrite the body.
+- WebSocket binary frames carry Yjs and presence. An editor sends a text `checkpoint:<id>` after its updates. The server replies with a JSON `saved` event for that ID only after a commit covering the checkpoint. On failure it sends `save-error` and retries. A reconnect resends pending changes and requests a new acknowledgement.
+- Renames use a separate metadata PATCH and propagate to peers. Named versions capture committed state. Restoring a version or replacing the whole document through REST or MCP starts a new epoch and disconnects the old room. The editor sends no HTTP body snapshots.
+
+When adding a persisted editor extension, register its schema and Markdown contributions in both `frontend/editor/FolioEditor.tsx` and `backend/collab/markdown.ts`. Keep browser behavior separate, as in `shared/attachmentSchema.ts`. Run `npm run check` and verify a round trip with `tests/room-markdown.test.ts`.
+
 ## Drag and drop
 
 Drop files to review their names, sizes and destination. Remove individual

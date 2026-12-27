@@ -217,18 +217,6 @@ export async function createApp(options: {
     },
   })
 
-  const collab = createCollabHub({
-    db,
-    authn,
-    shares,
-    site: config.site,
-    basePath: prefix,
-    secure: secureCookies,
-    trustProxy: Boolean(config.trustProxy),
-    onError: (err, msg) => app.log.error(err, msg),
-  })
-  collabRef = collab
-
   const notifications = createNotificationRepository(db)
   const attachmentStorage = config.attachmentsS3
     ? createS3AttachmentStorage(config.attachmentsS3)
@@ -239,6 +227,7 @@ export async function createApp(options: {
     onDocsChanged: event => {
       void syncRef?.syncDocs(event)
     },
+    onTitleChanged: (id, title) => collab.rename(id, title),
     onDocEpochBumped: docId => {
       collab.evictRoom(docId, 'Document updated — resyncing')
     },
@@ -246,6 +235,19 @@ export async function createApp(options: {
       for (const id of docIds) collab.evictRoom(id, reason)
     },
   })
+
+  const collab = createCollabHub({
+    db,
+    saveRoom: docs.saveRoom,
+    authn,
+    shares,
+    site: config.site,
+    basePath: prefix,
+    secure: secureCookies,
+    trustProxy: Boolean(config.trustProxy),
+    onError: (err, msg) => app.log.error(err, msg),
+  })
+  collabRef = collab
 
   const spaces = createSpaceRepository(
     db,

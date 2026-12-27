@@ -44,7 +44,15 @@ export interface DocumentChangeEvent {
   includeComments?: boolean
 }
 
+export interface RoomSnapshot {
+  epoch: number
+  state: Buffer
+  // Only authenticated or link-authorized writers can advance canonical text.
+  content: { markdown: string; authorId: string | null } | null
+}
+
 export interface DocumentRepository {
+  saveRoom(docId: string, snapshot: RoomSnapshot): Promise<boolean>
   getTree(userId: string | null, spaceId: string): Promise<DocumentTreeNode[]>
   listHome(userId: string, view: 'recent' | 'favorites' | 'shared' | 'trash' | 'all'): Promise<DocumentSummary[]>
   get(userId: string | null, docId: string, share?: ResolvedShareGrant | null): Promise<DocumentDetail>
@@ -159,6 +167,7 @@ export function createDocumentRepository(
   hooks: {
     deleteAttachmentObject?: (storageKey: string) => Promise<void>
     onDocsChanged?: (event: DocumentChangeEvent) => void
+    onTitleChanged?: (docId: string, title: string) => void
     onDocEpochBumped?: (docId: string, epoch: number) => void
     onDocsEvicted?: (docIds: string[], reason: string) => void
   } = {},
@@ -550,17 +559,46 @@ export function createDocumentRepository(
           after: { title: req.title !== undefined ? (req.title.trim() || 'Untitled') : row.title, isPinned: req.isPinned ?? row.isPinned },
         })
       })
+      if (req.title !== undefined) hooks.onTitleChanged?.(docId, req.title.trim() || 'Untitled')
       hooks.onDocsChanged?.({ docIds: [docId], includeComments: req.title !== undefined })
       return this.get(userId, docId, share)
     },
 
+    // The hub validates each operation at admission. Persist a single merged
+    // revision, never a client-supplied text snapshot or a stale client title.
+    async saveRoom(docId, { epoch, state, content }) {
+      const result = await transaction(db, async client => {
+        const { rows: [row] } = await client.query<{ markdown: string; title: string }>(
+          `SELECT markdown, title FROM documents
+            WHERE id = $1 AND yjs_epoch = $2 AND trashed_at IS NULL FOR UPDATE`,
+          [docId, epoch],
+        )
+        if (!row) return 'stale'
+        if (!content || content.markdown === row.markdown) {
+          await client.query('UPDATE documents SET yjs_state = $2 WHERE id = $1', [docId, state])
+          return 'state'
+        }
+
+        const { markdown, authorId } = content
+        const words = countWords(markdown)
+        await client.query(
+          `UPDATE documents SET yjs_state = $2, markdown = $3, word_count = $4,
+                  updated_by = COALESCE($5, updated_by), updated_at = now() WHERE id = $1`,
+          [docId, state, markdown, words, authorId],
+        )
+        await maybeCreateVersionSnapshotLocked(client, docId, row.title, markdown, state, words, authorId)
+        return 'content'
+      })
+      if (result === 'content') hooks.onDocsChanged?.({ docIds: [docId] })
+      return result !== 'stale'
+    },
+
     async saveContent(userId, docId, req, share = null) {
-      const isExternalApiWrite = req.source !== 'editor'
       const result = await transaction(db, async client => {
         const reader = await loadReader(client, userId)
         // Lock document row FOR UPDATE so version_number and yjs_epoch never race across concurrent saves.
-        const { rows: [locked] } = await client.query<{ yjsState: Buffer | null }>(
-          'SELECT yjs_state AS "yjsState" FROM documents WHERE id = $1 AND trashed_at IS NULL FOR UPDATE',
+        const { rows: [locked] } = await client.query(
+          'SELECT id FROM documents WHERE id = $1 AND trashed_at IS NULL FOR UPDATE',
           [docId],
         )
         if (!locked) throw new ApiProblem('documentNotFound')
@@ -569,8 +607,8 @@ export function createDocumentRepository(
         const effective = withShareGrant(reader, share, row)
         authorize(effective, 'doc.read', onDocument(row), { ownerId: row.ownerId })
         authorize(effective, 'doc.write', onDocument(row), { ownerId: row.ownerId })
-        if (!isExternalApiWrite && req.yjsEpoch !== undefined && req.yjsEpoch !== row.yjsEpoch) {
-          throw new ApiProblem('conflict', { detail: 'Document was updated elsewhere; reload before saving.' })
+        if (req.source === 'editor' || (req.yjsEpoch !== undefined && req.yjsEpoch !== row.yjsEpoch)) {
+          throw new ApiProblem('conflict', { detail: 'Reload the document to sync with its current editing session.' })
         }
 
         const nextTitle = req.title !== undefined ? (req.title.trim() || 'Untitled') : row.title
@@ -581,13 +619,13 @@ export function createDocumentRepository(
               SET title = $2,
                   markdown = $3,
                   word_count = $4,
-                  yjs_state = CASE WHEN $6::boolean THEN NULL ELSE yjs_state END,
-                  yjs_epoch = CASE WHEN $6::boolean THEN yjs_epoch + 1 ELSE yjs_epoch END,
+                  yjs_state = NULL,
+                  yjs_epoch = yjs_epoch + 1,
                   updated_by = COALESCE($5, updated_by),
                   updated_at = now()
             WHERE id = $1
             RETURNING updated_at AS "updatedAt", yjs_epoch AS "yjsEpoch"`,
-          [docId, nextTitle, req.markdown, words, userId, isExternalApiWrite],
+          [docId, nextTitle, req.markdown, words, userId],
         )
 
         const versionCreated = await maybeCreateVersionSnapshotLocked(
@@ -595,7 +633,7 @@ export function createDocumentRepository(
           docId,
           nextTitle,
           req.markdown,
-          isExternalApiWrite ? null : locked.yjsState,
+          null,
           words,
           userId,
           { force: Boolean(req.createSnapshot), changeSummary: req.changeSummary },
@@ -610,9 +648,7 @@ export function createDocumentRepository(
         }
       })
 
-      if (isExternalApiWrite) {
-        hooks.onDocEpochBumped?.(docId, result.yjsEpoch)
-      }
+      hooks.onDocEpochBumped?.(docId, result.yjsEpoch)
       hooks.onDocsChanged?.({ docIds: [docId], includeComments: result.titleChanged })
       return {
         updatedAt: result.updatedAt,

@@ -1,3 +1,4 @@
+import type { CollabWsStatus, SaveState } from '../editor/roomSync.ts'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import type { CollabPeer } from 'markora/collab'
@@ -7,8 +8,8 @@ import {
   formatAttachmentSize,
   type AttachmentMetadata,
 } from '#shared/attachments.ts'
-import { docContentPath, docPath, FAVORITES_PATH, type DocumentDetail } from '#shared/documents.ts'
-import { api, ApiError, rawFetch, isAbortError } from '../api.ts'
+import { docPath, FAVORITES_PATH, type DocumentDetail } from '#shared/documents.ts'
+import { api, ApiError, isAbortError } from '../api.ts'
 import { exportDocument } from '../lib/exportDocument.ts'
 import { MarkdownText } from '../ui/MarkdownText.tsx'
 import { syncPreferences } from '../lib/preferences.ts'
@@ -29,7 +30,7 @@ import { AppFrame } from '../workspace/AppFrame.tsx'
 import { documentMenuKey, favoriteKey } from '../workspace/documentActions.ts'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 import { classifyAttachmentFile } from '../editor/attachmentExtension.ts'
-import { FolioEditor, OutlineList, type CollabWsStatus, type EditorMode, type FolioEditorHandle, type OutlineHeading } from '../editor/FolioEditor.tsx'
+import { FolioEditor, OutlineList, type EditorMode, type FolioEditorHandle, type OutlineHeading } from '../editor/FolioEditor.tsx'
 import { ShareModal } from '../editor/ShareModal.tsx'
 import { VersionHistoryDrawer } from '../editor/VersionHistoryDrawer.tsx'
 
@@ -110,11 +111,14 @@ export function DocumentPage({
 
   const [title, setTitle] = useState('')
   const [liveMarkdown, setLiveMarkdown] = useState('')
-  const [syncState, setSyncState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [bodySync, setBodySync] = useState<SaveState>('idle')
+  const [titleSync, setTitleSync] = useState<SaveState>('idle')
+  const syncState = (['error', 'saving', 'saved'] as const).find(s => bodySync === s || titleSync === s) ?? 'idle'
   const [mode, setMode] = useState<EditorMode>('editing')
   const [sourceMode, setSourceMode] = useState(false)
   const uploadDestination = [doc?.spaceName, title || doc?.title || 'Untitled'].filter(Boolean).join(' / ')
-  const acceptsFiles = editorReady && !!doc?.capabilities.canWrite && mode === 'editing' && !sourceMode
+  const canEditBody = !!doc?.capabilities.canWrite && doc.capabilities.canReview
+  const acceptsFiles = editorReady && canEditBody && mode === 'editing' && !sourceMode
   const drop = useFileDrop('insert', `${docId}:${acceptsFiles}:${doc?.yjsEpoch}`)
   const [wideCanvas, setWideCanvas] = useState(readStoredWideCanvas)
   const [wsStatus, setWsStatus] = useState<CollabWsStatus>('connecting')
@@ -141,22 +145,12 @@ export function DocumentPage({
   const docAttachments = attachments?.docId === docId ? attachments.files : undefined
   const attachmentsLabel = docAttachments ? `Attachments (${docAttachments.length})` : 'Attachments'
   const [moreAnchor, setMoreAnchor] = useState<{ x: number; y: number; element?: Element | null } | null>(null)
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const pendingSaveRef = useRef<{
-    docId: string
-    markdown: string
-    title: string
-    yjsEpoch: number
-    shareRef?: string
-  } | null>(null)
-  const saveSeqRef = useRef(0)
   const activeDocIdRef = useRef(docId)
-  const titleRef = useRef(title)
+  const editingTitle = useRef(false)
   const handledCommentDeepLinkRef = useRef<string | null>(null)
   const loadAbortRef = useRef<AbortController | null>(null)
 
   useEffect(() => { activeDocIdRef.current = docId }, [docId])
-  useEffect(() => { titleRef.current = title }, [title])
 
   // Sync hydrated server editorWidth preference
   useEffect(() => {
@@ -220,8 +214,8 @@ export function DocumentPage({
   }, [headings])
 
   const liveWordCount = useMemo(
-    () => (liveMarkdown ? countMarkdownWords(liveMarkdown) : (doc?.wordCount ?? 0)),
-    [liveMarkdown, doc?.wordCount],
+    () => countMarkdownWords(liveMarkdown),
+    [liveMarkdown],
   )
 
   const loadDocument = useCallback(async () => {
@@ -236,7 +230,9 @@ export function DocumentPage({
     setPeers([])
     setHeadings([])
     setCounts({ openComments: 0, suggestions: 0 })
-    setSyncState('idle')
+    setTitleSync('idle')
+    setBodySync('idle')
+    editingTitle.current = false
     setSourceMode(false)
     setShareOpen(false)
     setHistoryOpen(false)
@@ -249,7 +245,7 @@ export function DocumentPage({
       setTitle(data.title)
       setLiveMarkdown(data.markdown)
       setCounts({ openComments: data.openCommentCount, suggestions: 0 })
-      setMode(data.capabilities.canWrite ? 'editing' : data.capabilities.canSuggest ? 'suggesting' : 'viewing')
+      setMode(data.capabilities.canWrite && data.capabilities.canReview ? 'editing' : data.capabilities.canSuggest ? 'suggesting' : 'viewing')
     } catch (err) {
       if (!abort.signal.aborted) {
         setError(err instanceof Error ? err.message : 'Document not found')
@@ -257,81 +253,14 @@ export function DocumentPage({
     }
   }, [docId, shareRef])
 
-  const flushPendingSave = useCallback((opts?: { keepalive?: boolean }) => {
-    if (saveTimerRef.current) {
-      clearTimeout(saveTimerRef.current)
-      saveTimerRef.current = null
-    }
-    const pending = pendingSaveRef.current
-    if (!pending) return
-    pendingSaveRef.current = null
-    const seq = ++saveSeqRef.current
-
-    if (opts?.keepalive) {
-      void rawFetch(docContentPath(pending.docId), {
-        method: 'PUT',
-        keepalive: true,
-        headers: { 'Content-Type': 'application/json' },
-        shareRef: pending.shareRef,
-        body: JSON.stringify({
-          markdown: pending.markdown,
-          title: pending.title,
-          source: 'editor',
-          yjsEpoch: pending.yjsEpoch,
-        }),
-      }).catch(() => undefined)
-      return
-    }
-
-    void api<{ updatedAt: string; wordCount: number }>(docContentPath(pending.docId), {
-      method: 'PUT',
-      shareRef: pending.shareRef,
-      body: {
-        markdown: pending.markdown,
-        title: pending.title,
-        source: 'editor',
-        yjsEpoch: pending.yjsEpoch,
-      },
-    })
-      .then(res => {
-        if (activeDocIdRef.current !== pending.docId) return
-        setDoc(prev => (prev && prev.id === pending.docId ? { ...prev, markdown: pending.markdown, wordCount: res.wordCount, updatedAt: res.updatedAt } : prev))
-        if (saveSeqRef.current === seq) setSyncState('saved')
-      })
-      .catch(err => {
-        if (activeDocIdRef.current !== pending.docId) return
-        if (err instanceof ApiError && err.code === 'conflict') {
-          notify.info('Document was updated elsewhere — reloading latest version…')
-          void loadDocument()
-          return
-        }
-        if (saveSeqRef.current === seq) setSyncState('error')
-      })
-  }, [loadDocument])
-
-  const flushEditor = useCallback(() => {
-    editorRef.current?.flush()
-  }, [])
-
   useEffect(() => {
     let active = true
     void Promise.resolve().then(() => { if (active) void loadDocument() })
     return () => {
       active = false
       loadAbortRef.current?.abort()
-      flushEditor()
-      flushPendingSave()
     }
-  }, [loadDocument, flushEditor, flushPendingSave])
-
-  useEffect(() => {
-    const onPageHide = () => {
-      flushEditor()
-      flushPendingSave({ keepalive: true })
-    }
-    window.addEventListener('pagehide', onPageHide)
-    return () => window.removeEventListener('pagehide', onPageHide)
-  }, [flushEditor, flushPendingSave])
+  }, [loadDocument])
 
   useEffect(() => {
     document.title = `${doc ? title || doc.title : 'Document'} · Folio`
@@ -361,7 +290,7 @@ export function DocumentPage({
       documentId: doc.id,
       title: title || doc.title,
       spaceName: doc.spaceName,
-      canWrite: doc.capabilities.canWrite,
+      canWrite: canEditBody,
       canSuggest: doc.capabilities.canSuggest,
       getMarkdown: () => editorRef.current?.getMarkdown() ?? doc.markdown,
       setMarkdown: (md: string) => {
@@ -390,7 +319,7 @@ export function DocumentPage({
       },
     })
     return () => setActiveDoc(null)
-  }, [doc, editorReady, title, shareRef, refreshTree, setActiveDoc])
+  }, [doc, editorReady, canEditBody, title, shareRef, refreshTree, setActiveDoc])
 
   const docContextKey = pageKey('doc', docId)
   const outlineContextKey = pageKey('doc-outline', docId)
@@ -428,41 +357,38 @@ export function DocumentPage({
     ),
   )
 
-  const persistMarkdown = useCallback((markdown: string) => {
-    if (!doc) return
-    setLiveMarkdown(markdown)
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
-    setSyncState('saving')
-    pendingSaveRef.current = {
-      docId: doc.id,
-      markdown,
-      title: titleRef.current,
-      yjsEpoch: doc.yjsEpoch,
-      shareRef,
-    }
-    saveTimerRef.current = setTimeout(() => {
-      flushPendingSave()
-    }, 650)
-  }, [doc, shareRef, flushPendingSave])
+  const remoteTitle = (next: string) => {
+    if (!doc || doc.id !== activeDocIdRef.current) return
+    if (!editingTitle.current && titleSync !== 'error') setTitle(next)
+    if (doc.title === next) return
+    setDoc(prev => prev?.id === doc.id ? { ...prev, title: next } : prev)
+    void refreshTree(doc.spaceId).catch(() => undefined)
+  }
 
   const commitTitle = async () => {
+    if (!editingTitle.current) return
+    editingTitle.current = false
     if (!doc || !doc.capabilities.canWrite) return
     const next = title.trim() || 'Untitled'
-    if (next === doc.title) return
+    if (next === doc.title) {
+      setTitle(next)
+      setTitleSync('idle')
+      return
+    }
     const targetDocId = doc.id
     const targetSpaceId = doc.spaceId
-    setSyncState('saving')
+    setTitleSync('saving')
     try {
       const updated = await api<DocumentDetail>(docPath(targetDocId), { method: 'PATCH', shareRef, body: { title: next } })
       if (activeDocIdRef.current === targetDocId) {
         setDoc(prev => (prev && prev.id === targetDocId ? updated : prev))
-        setSyncState('saved')
+        setTitleSync('saved')
       }
       void refreshTree(targetSpaceId).catch(() => undefined)
     } catch (error) {
       if (isAbortError(error)) return
       if (activeDocIdRef.current === targetDocId) {
-        setSyncState('error')
+        setTitleSync('error')
         notify.error('Could not save the document title.')
       }
     }
@@ -616,7 +542,7 @@ export function DocumentPage({
           value={mode}
           onChange={setMode}
           options={[
-            { value: 'editing', label: 'Edit', icon: 'edit', disabled: !doc.capabilities.canWrite },
+            { value: 'editing', label: 'Edit', icon: 'edit', disabled: !canEditBody },
             { value: 'suggesting', label: 'Suggest', icon: 'suggest', disabled: !doc.capabilities.canSuggest },
             { value: 'viewing', label: 'View', icon: 'eye' },
           ]}
@@ -758,7 +684,10 @@ export function DocumentPage({
                 value={title}
                 readOnly={!editorReady || !doc.capabilities.canWrite}
                 placeholder="Untitled document"
-                onChange={e => setTitle(e.target.value.replace(/\r?\n/g, ' '))}
+                onChange={e => {
+                  editingTitle.current = true
+                  setTitle(e.target.value.replace(/\r?\n/g, ' '))
+                }}
                 onBlur={() => void commitTitle()}
                 onKeyDown={e => {
                   if (e.key === 'Enter') {
@@ -791,7 +720,15 @@ export function DocumentPage({
               </div>
 
               <ErrorBoundary label="editor">
-                {!editorReady && <DocumentLoading retry={loadDocument} />}
+                {!editorReady && (wsStatus === 'disconnected' ? (
+                  <div className="fl-reader__article">
+                    <p role="status">Showing the last saved version. Editing will resume when connected.</p>
+                    <MarkdownText content={doc.markdown} resolveUrl={url => attachmentHref(url, shareRef)} />
+                  </div>
+                ) : <DocumentLoading retry={loadDocument} />)}
+                {bodySync === 'error' && (
+                  <p role="alert">Changes are unsaved. Keep this page open while Folio retries.</p>
+                )}
                 <FolioEditor
                   ref={editorRef}
                   ready={editorReady}
@@ -811,11 +748,13 @@ export function DocumentPage({
                   sourceMode={sourceMode}
                   commentsContainer={commentsEl}
                   suggestionsContainer={suggestionsEl}
-                  canWrite={doc.capabilities.canWrite}
+                  canWrite={canEditBody}
                   canReview={doc.capabilities.canReview}
                   canComment={doc.capabilities.canComment}
                   canSuggest={doc.capabilities.canSuggest}
-                  onSaveMarkdown={persistMarkdown}
+                  onMarkdownChange={setLiveMarkdown}
+                  onSaveState={setBodySync}
+                  onRemoteTitle={remoteTitle}
                   onPeersChange={setPeers}
                   onWsStatusChange={setWsStatus}
                   onHeadingsChange={setHeadings}
@@ -1039,8 +978,7 @@ export function DocumentPage({
             open={historyOpen}
             onClose={() => setHistoryOpen(false)}
             documentId={doc.id}
-            currentMarkdown={liveMarkdown}
-            currentTitle={title || doc.title}
+            canSave={syncState !== 'saving' && syncState !== 'error' && editorReady}
             shareRef={shareRef}
             canWrite={Boolean(session?.user) && doc.capabilities.canWrite}
             canRestore={Boolean(session?.user) && doc.capabilities.canRestoreVersion}

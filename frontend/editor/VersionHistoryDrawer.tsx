@@ -19,8 +19,7 @@ export function VersionHistoryDrawer({
   open,
   onClose,
   documentId,
-  currentMarkdown,
-  currentTitle,
+  canSave,
   shareRef,
   canWrite,
   canRestore,
@@ -29,8 +28,7 @@ export function VersionHistoryDrawer({
   open: boolean
   onClose: () => void
   documentId: string
-  currentMarkdown: string
-  currentTitle: string
+  canSave: boolean
   shareRef?: string
   canWrite: boolean
   canRestore: boolean
@@ -97,13 +95,13 @@ export function VersionHistoryDrawer({
   }, [open, documentId, selectedId, compareToId, showChanges, shareRef])
 
   const saveNamed = async () => {
-    if (!label.trim()) return
+    if (!canSave || !label.trim()) return
     setSaving(true)
     setDrawerError(null)
     try {
       const created = await api<DocumentVersionSummary>(docVersionsPath(documentId), {
         method: 'POST', shareRef,
-        body: { label: label.trim(), description: description.trim() || undefined, title: currentTitle, markdown: currentMarkdown },
+        body: { label: label.trim(), description: description.trim() || undefined },
       })
       setLabel('')
       setDescription('')
@@ -149,7 +147,7 @@ export function VersionHistoryDrawer({
               value={label}
               onChange={e => setLabel(e.target.value)}
             />
-            <Button variant="primary" busy={saving} disabled={!label.trim()} onClick={() => saveNamed()}>
+            <Button variant="primary" busy={saving} disabled={!label.trim() || !canSave} onClick={() => saveNamed()}>
               Save
             </Button>
           </div>
