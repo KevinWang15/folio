@@ -2,6 +2,8 @@
 
 **Folio** is an enterprise-ready collaborative Markdown workspace and Wiki knowledge base designed for engineering, product, and operations teams.
 
+Read [Authorization and sharing](docs/rbac.md) for the RBAC model, document hierarchy, guest access and attachment rules.
+
 ## Key Capabilities
 
 - **Visual Markdown Authoring (`markora`):** WYSIWYG block editor with live Markdown round-trip, compact formatting & table toolbar, in-document find (`Ctrl/Cmd+F`), slash commands (`/`), code blocks, GitHub-style callouts, task checklists, `@mentions`, image/file uploads with status/retry, and auto-generated floating outline.

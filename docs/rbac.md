@@ -1,0 +1,105 @@
+# Authorization and sharing in Folio
+
+## How a request gets permission
+
+Folio uses role-based access control (RBAC). To decide whether someone can
+read a document, the server asks whether **any one effective binding** covers
+that document and grants `doc.read` with all its conditions satisfied.
+
+1. Authenticate the session or personal access token. Anonymous requests have
+   a principal with a null user ID. A personal access token also needs the
+   corresponding API scope. A token scope alone grants no document access.
+2. Load the principal's user, group and universal (`anyone`) bindings. A valid
+   share credential can contribute another binding for the current request.
+3. Look up the real resource and its location on the server. Pass these and
+   any required condition context into the evaluator in
+   [policy.ts](../backend/access/policy.ts).
+4. Deny when no binding grants the capability. Grants are additive. Revoking
+   one leaves independent grants intact. The owning user's permissions come
+   from actual bindings, including the grants on their personal space.
+
+A role is a set of permissions. Each permission identifies a capability and
+zero or more typed conditions. For example, `ownerIsPrincipal` requires a
+signed-in principal whose ID matches the resource owner. `managerIsPrincipal`
+checks group management. Missing condition context fails closed. The
+[vocabulary](../shared/capabilities.ts) defines valid combinations.
+
+| Capability scope | Examples | Where a binding can apply |
+| --- | --- | --- |
+| Global | Directory lookup, settings | Globally |
+| Organization | Manage an org, create a wiki | Org node with organizational reach |
+| Space | Browse a space, create pages | Space or organization |
+| Document | Read, comment, suggest, write, share, manage grants | Document, space or organization |
+
+A document grant alone does not grant browsing rights to its space. An
+organization's reach is independent of the page hierarchy. A private account
+gets a Personal role and SpaceAdmin and DocManager on its own space. Its
+global role does not expose the staff directory.
+
+## Sharing contract
+
+The original schema matches a document binding or link to exactly one ID.
+The hierarchy extension below preserves that behavior for existing grants
+and links. New reach choices are explicit. Examples use A with children B
+and C and a grandchild D under B.
+
+| Reach rooted at A | Pages covered |
+| --- | --- |
+| `self` (default) | A |
+| `children` | B and C |
+| `descendants` | B, C and D |
+| `subtree` | A, B, C and D |
+
+Use the parent's children to grant access to siblings. A branch exclusion
+prunes that branch for **this grant only**. The root and any excluded
+branches are stored once. Saving a page does not copy permissions onto it.
+Creating or moving pages changes membership in the hierarchy. Moving a
+branch out removes inherited rights while preserving its direct grants.
+Check delegation authority across affected pages before expanding access.
+A contributor who can edit one page must not be able to publish someone
+else's pages by moving them.
+
+| Operation | Source of authority |
+| --- | --- |
+| Grant access to a user or group | Persistent role binding |
+| Invite by email | Pending invitation, then a user binding upon acceptance |
+| Open a secret link | Temporary binding from the verified link |
+| Publish for all readers | Document binding for `anyone` |
+| Unpublish or revoke | Remove the corresponding grant or invalidate the credential |
+
+A public URL identifies a root. A secret URL carries a credential. They
+have different consequences if forwarded. The sharing service checks
+expiration, revocation, password, login requirement and link export settings.
+The role supplied by a link goes through the same evaluator as a stored
+role. Opening a link never gives a permanent user grant. Invitations must
+be accepted by the intended account and authority must be checked again at
+acceptance. Personal accounts can invite by address without searching users.
+
+## Files
+
+Every document attachment has exactly one owning document recorded in
+`attachments.document_id`. For bytes, previews, metadata, video ranges and
+downloads, check `doc.read` on that document before serving a response,
+including a cached response. Upload and deletion require write access.
+The files panel includes files that are absent from the current Markdown.
+A share's export switch covers the Markdown and HTML export endpoints.
+
+If A owns a PDF and B links to it, a reader of B still needs access to A.
+Pasting a URL, changing a cover or copying Markdown cannot grant access to
+the underlying file. Removing the reference leaves the file in A. Deleting
+the file breaks other references. Permanent deletion of A removes its
+files. A downloaded copy cannot be recalled.
+
+## Implementation and review checklist
+
+- Resolve permissions for individual records and bulk visibility from the
+  same effective bindings. See [load.ts](../backend/access/load.ts) and
+  [visibility.ts](../backend/access/visibility.ts). Apply the same rules to
+  search hydration, history, comments, AI tools, MCP and collaboration.
+- Treat a role name in a UI as a label. Check the actual capability at
+  request time. Keep share-specific restrictions attached to that link.
+- Serialize access changes under the access transaction lock and recheck
+  authority there. Revalidate active collaborators when access changes.
+- Test with an owner, an unrelated signed-in user and an anonymous reader.
+  Check direct URLs, the shared tree, search, attachment requests, overlapping
+  grants, moves, trash, invitation acceptance and revocation.
