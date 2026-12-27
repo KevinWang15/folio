@@ -446,7 +446,7 @@ export function accessRoutes(
     },
   )
 
-  // People & Group lookup (for @mentions, Share modal, Group managers, Owner pickers)
+  // People & Group lookup (for Share modal, Group managers, Owner pickers)
   app.get<{ Querystring: { q?: string; excludeGroupId?: string } }>(
     PEOPLE_PATH,
     {

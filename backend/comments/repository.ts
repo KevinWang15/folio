@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import type { CommentMessageView, CommentThreadView } from '#shared/documents.ts'
+import { extractMentionsFromText } from 'markora/mentions'
+import type { CommentMessageView, CommentThreadView, MentionCandidate } from '#shared/documents.ts'
 import type { Database } from '../db.ts'
 import { transaction } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import { authorize, authorizeReview } from '../access/authorize.ts'
 import { loadReader, withShareGrant } from '../access/load.ts'
+import { mentionRecipients } from '../access/mentions.ts'
 import { can, onDocument } from '../access/policy.ts'
 import type { NotificationRepository } from '../notifications/repository.ts'
 import type { ResolvedShareGrant } from '../shares/repository.ts'
@@ -40,6 +42,7 @@ export interface IndexedCommentRecord {
 }
 
 export interface CommentRepository {
+  mentions(userId: string, documentId: string, query: string, share: ResolvedShareGrant | null): Promise<MentionCandidate[]>
   list(userId: string | null, documentId: string, share?: ResolvedShareGrant | null): Promise<CommentThreadView[]>
   syncFromEditor(userId: string | null, actorName: string, documentId: string, threads: readonly SyncedThreadPayload[], share?: ResolvedShareGrant | null): Promise<void>
   createThread(userId: string | null, actorName: string, documentId: string, input: { quoteText?: string; color?: string; body: string }, share?: ResolvedShareGrant | null): Promise<CommentThreadView>
@@ -48,16 +51,6 @@ export interface CommentRepository {
   deleteThread(userId: string | null, documentId: string, threadId: string, share?: ResolvedShareGrant | null): Promise<void>
   listAllForIndex(): Promise<IndexedCommentRecord[]>
   listForDocumentIndex(documentId: string): Promise<IndexedCommentRecord[]>
-}
-
-const MENTION_RE = /(?:^|[\s(])@([a-zA-Z0-9][a-zA-Z0-9._-]{0,40})/g
-
-function extractMentionHandles(text: string): string[] {
-  const handles = new Set<string>()
-  for (const match of text.matchAll(MENTION_RE)) {
-    handles.add(match[1])
-  }
-  return [...handles]
 }
 
 export function createCommentRepository(
@@ -76,7 +69,7 @@ export function createCommentRepository(
       `SELECT d.id, d.title, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
          FROM documents d
          JOIN spaces sp ON sp.id = d.space_id
-        WHERE d.id = $1 AND d.trashed_at IS NULL`,
+        WHERE d.id = $1 AND d.trashed_at IS NULL AND sp.archived_at IS NULL`,
       [documentId],
     )
     if (!doc) throw new ApiProblem('documentNotFound')
@@ -207,6 +200,19 @@ export function createCommentRepository(
   }
 
   return {
+    async mentions(userId, documentId, query, share) {
+      const doc = await loadDoc(documentId)
+      const reader = withShareGrant(await loadReader(db, userId), share, doc)
+      authorizeReview(reader, doc)
+      const target = onDocument(doc)
+      const ctx = { ownerId: doc.ownerId }
+      if (!can(reader.tree, reader.principal, 'doc.write', target, ctx)
+        && !can(reader.tree, reader.principal, 'doc.suggest', target, ctx)) {
+        authorize(reader, 'doc.comment', target, ctx)
+      }
+      return mentionRecipients(db, reader.tree, doc, userId, { query })
+    },
+
     async list(userId, documentId, share = null) {
       const doc = await loadDoc(documentId)
       const reader = withShareGrant(await loadReader(db, userId), share, doc)
@@ -232,11 +238,11 @@ export function createCommentRepository(
         // Serialize concurrent comment syncs / replies per document.
         await client.query('SELECT id FROM documents WHERE id = $1 AND trashed_at IS NULL FOR UPDATE', [documentId])
 
-        const existingMsgs = await client.query<{ id: string }>(
-          'SELECT m.id FROM document_comment_messages m JOIN document_comments c ON c.id = m.thread_id WHERE c.document_id = $1',
+        const existingMsgs = await client.query<{ id: string; mentions: string[] }>(
+          'SELECT m.id, m.mentions FROM document_comment_messages m JOIN document_comments c ON c.id = m.thread_id WHERE c.document_id = $1',
           [documentId],
         )
-        const knownMsgIds = new Set(existingMsgs.rows.map(r => r.id))
+        const priorMentions = new Map(existingMsgs.rows.map(r => [r.id, new Set(r.mentions.map(h => h.toLowerCase()))]))
 
         // Guard against cross-document thread/message ID collisions (IDOR prevention).
         const incomingThreadIds = threads.map(t => t.id)
@@ -314,10 +320,10 @@ export function createCommentRepository(
           }
 
           for (const m of t.messages) {
-            const handles = extractMentionHandles(m.body)
+            const handles = extractMentionsFromText(m.body)
             // Always derive author_id & author_name server-side for newly inserted messages (prevents spoofing),
             // and restrict edits of existing messages to the original author or document writers.
-            await client.query(
+            const saved = await client.query(
               `INSERT INTO document_comment_messages (id, thread_id, author_id, author_name, author_color, body, mentions, updated_at)
                VALUES ($1, $2, $3, $4, $5, $6, $7::text[], now())
                ON CONFLICT (id) DO UPDATE
@@ -325,21 +331,25 @@ export function createCommentRepository(
                      mentions = excluded.mentions,
                      updated_at = now()
                WHERE document_comment_messages.thread_id = $2
+                 AND document_comment_messages.body IS DISTINCT FROM excluded.body
                  AND ($8::boolean OR (document_comment_messages.author_id IS NOT NULL AND document_comment_messages.author_id = $3))`,
               [m.id, t.id, userId, actorName, m.authorColor ?? null, m.body, handles, canWrite],
             )
-            if (!knownMsgIds.has(m.id) && handles.length > 0 && newMentions.length < 20) {
-              newMentions.push({ handles: handles.slice(0, 10), snippet: m.body })
-            }
+            // A full editor snapshot can contain unchanged or non-writable messages.
+            if (!saved.rowCount || !handles.length || newMentions.length >= 20) continue
+            const prior = priorMentions.get(m.id)
+            const added = handles.map(h => h.toLowerCase()).filter(h => !prior?.has(h))
+            if (added.length) newMentions.push({ handles: added.slice(0, 10), snippet: m.body })
           }
         }
       })
 
       const seenHandles = new Set<string>()
       for (const item of newMentions) {
-        const fresh = item.handles.filter(h => !seenHandles.has(h))
+        if (seenHandles.size >= 20) break
+        const fresh = item.handles.filter(h => !seenHandles.has(h)).slice(0, 20 - seenHandles.size)
         for (const h of fresh) seenHandles.add(h)
-        if (fresh.length === 0 || seenHandles.size > 20) continue
+        if (fresh.length === 0) continue
         await notifications.notifyMentions({
           handles: fresh,
           actorId: userId,
@@ -359,7 +369,7 @@ export function createCommentRepository(
       authorize(reader, 'doc.comment', onDocument(doc), { ownerId: doc.ownerId })
       const threadId = `t_${randomUUID().slice(0, 12)}`
       const msgId = `m_${randomUUID().slice(0, 12)}`
-      const handles = extractMentionHandles(input.body)
+      const handles = extractMentionsFromText(input.body)
       await transaction(db, async client => {
         await client.query(
           `INSERT INTO document_comments (id, document_id, quote_text, color, status, created_by)
@@ -389,7 +399,7 @@ export function createCommentRepository(
 
     async addReply(userId, actorName, documentId, threadId, body, share = null) {
       const msgId = `m_${randomUUID().slice(0, 12)}`
-      const handles = extractMentionHandles(body)
+      const handles = [...extractMentionsFromText(body)]
       const { docTitle, createdAt } = await transaction(db, async client => {
         const doc = await loadDoc(documentId)
         const reader = withShareGrant(await loadReader(client, userId), share, doc)

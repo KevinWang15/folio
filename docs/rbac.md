@@ -132,6 +132,27 @@ role grants only the listed permissions. Review actions check both
 The public reader renders saved Markdown without joining a live editor room.
 Other explicit grants can still grant review or editing.
 
+### Document mentions
+
+Signed-in collaborators with read and review access plus permission to
+comment, suggest or edit can search `GET /api/docs/:id/mentions?q=…`.
+The requester may use an active share session. Anonymous sessions cannot
+search. The response contains up to eight other active users, identified
+by ID, display name and handle. It contains no email or group fields.
+The global directory still requires `people.read`.
+
+A recipient must have independent `doc.read` and `doc.review` grants on
+the document through a user or group binding. Public access and temporary
+link sessions do not establish membership. Folio evaluates scope, subtree
+exclusions and conditions for each candidate, then repeats the check
+before delivering a comment notification. A mention never grants access.
+
+The visual editor, source editor and comment fields use the same search.
+Only usernames that round-trip as a Markdown `@handle` are suggested.
+New mentions in posted comments, replies and comment edits notify the
+recipient. Body mentions are inline references. Opening or saving a
+document does not notify everyone already mentioned in the text.
+
 ### Enforcement
 
 The sharing service validates the link credential, then projects its

@@ -1,5 +1,5 @@
 import { connectRoom, type CollabWsStatus, type SaveState } from './roomSync.ts'
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ChangeEvent, type Ref } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ChangeEvent, type Ref } from 'react'
 import { diffLines } from 'diff'
 import {
   createEditor,
@@ -32,7 +32,7 @@ import {
   PluginKey,
   TextSelection,
 } from 'markora/extension-api'
-import { createMentionsExtension, type MentionItem } from 'markora/mentions'
+import { attachMentionAutocomplete, createMentionsExtension } from 'markora/mentions'
 import {
   createSuggestionsExtension,
   createSuggestionsPanel,
@@ -42,8 +42,6 @@ import 'markora/collab.css'
 import 'markora/comments.css'
 import 'markora/suggestions.css'
 import 'markora/mentions.css'
-import { PEOPLE_PATH, type PersonLookupItem } from '#shared/access.ts'
-import { useSession } from '../session/SessionProvider.tsx'
 import {
   ATTACHMENT_FILE_MAX_BYTES,
   ATTACHMENT_IMAGE_ACCEPT,
@@ -71,6 +69,7 @@ import { EditorToolbar, type ToolbarState } from './EditorToolbar.tsx'
 import { Button, Icon, IconButton } from '../ui/index.ts'
 import { createFolioAttachmentExtension } from './attachmentExtension.ts'
 import { InlineAICopilot } from './InlineAICopilot.tsx'
+import { documentMentions } from './mentions.ts'
 import { createFolioMarkoraUi } from './markoraUi.ts'
 
 export type EditorMode = 'editing' | 'suggesting' | 'viewing'
@@ -357,23 +356,12 @@ export function FolioEditor({
     onHeadingsRef.current(list)
   }, [])
 
-  const canLookupPeople = useSession().canGlobal('people.read')
-  const fetchMentions = useCallback(async (query: string): Promise<MentionItem[]> => {
-    if (!canLookupPeople) return []
-    try {
-      const res = await api<{ items: PersonLookupItem[] }>(`${PEOPLE_PATH}?q=${encodeURIComponent(query)}`)
-      return res.items.map(item => ({
-        id: item.id,
-        handle: item.handle,
-        label: item.name,
-        description: item.subtitle,
-        color: pickCollabColor(item.handle),
-        avatarUrl: item.avatar,
-      }))
-    } catch {
-      return []
-    }
-  }, [canLookupPeople])
+  const canMention = !!currentUser.id && canReview && (canWrite || canComment || canSuggest)
+  const directory = useMemo(() => canMention ? documentMentions(documentId, shareRef) : undefined,
+    [canMention, documentId, shareRef])
+  const mentions = useMemo(() => createMentionsExtension({
+    items: directory ?? [], enabled: !!directory,
+  }), [directory])
 
   const updateFloatingPosition = useCallback((editor: MarkdownEditor) => {
     const sel = editor.view.state.selection
@@ -460,7 +448,7 @@ export function FolioEditor({
       allowInReadOnly: canComment,
       // Disable Markora's duplicate floating selection pill so Folio's unified toolbar never collides.
       selectionAction: false,
-      mentions: fetchMentions,
+      mentions: canComment ? directory : undefined,
       onHighlightClick: () => {
         onOpenCommentsRef.current?.()
       },
@@ -502,10 +490,6 @@ export function FolioEditor({
         const openCount = editorRef.current?.extensions.get(comments).state.getThreads({ status: 'open' }).length ?? 0
         onCountsRef.current({ openComments: openCount, suggestions: list.length })
       },
-    })
-
-    const mentions = createMentionsExtension({
-      items: fetchMentions,
     })
 
     const attachments = createFolioAttachmentExtension({
@@ -806,7 +790,7 @@ export function FolioEditor({
     }
     // Rebuild the editor when the document, snapshot or effective permissions change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [documentId, yjsEpoch, shareRef, canReview, canWrite, canComment, canSuggest, onReadyChange, onSaveState])
+  }, [documentId, yjsEpoch, shareRef, canReview, canWrite, canComment, canSuggest, mentions, onReadyChange, onSaveState])
 
   // Switch Editing / Suggesting / Viewing mode in-place
   useEffect(() => {
@@ -845,7 +829,7 @@ export function FolioEditor({
       comments: com,
       container: commentsContainer,
       currentUser: { id: currentUser.id, name: currentUser.name, color: pickCollabColor(currentUser.username) },
-      mentions: fetchMentions,
+      mentions: canComment ? directory : undefined,
       richBody: true,
       formattingToolbar: true,
     })
@@ -854,7 +838,7 @@ export function FolioEditor({
       commentsPanelRef.current = null
       panel.destroy()
     }
-  }, [commentsContainer, documentId, yjsEpoch, currentUser.id, currentUser.name, currentUser.username, fetchMentions])
+  }, [commentsContainer, documentId, yjsEpoch, currentUser.id, currentUser.name, currentUser.username, canComment, directory])
 
   // Keep Markora's Suggestions panel persistently mounted inside the rail container
   useEffect(() => {
@@ -868,6 +852,18 @@ export function FolioEditor({
     })
     return () => panel.destroy()
   }, [suggestionsContainer, documentId, yjsEpoch])
+
+  // Only the visible editing surface should react to a trigger. Source edits
+  // also update the hidden visual editor through reconcileMarkdown.
+  useEffect(() => {
+    const editor = editorRef.current
+    if (!editor || editor.isDestroyed || !directory) return
+    editor.extensions.get(mentions).commands.setEnabled(!sourceMode)
+    const area = sourceAreaRef.current
+    if (!sourceMode || !area || !canWrite || mode !== 'editing') return
+    const picker = attachMentionAutocomplete(area, { items: directory })
+    return () => picker.destroy()
+  }, [sourceMode, directory, mentions, mode, canWrite, yjsEpoch])
 
   // Sync raw source textarea when toggling sourceMode (flushing pending visual edits first)
   useEffect(() => {

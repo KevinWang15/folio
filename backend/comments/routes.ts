@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { DOCS_PATH } from '#shared/documents.ts'
+import { DOCS_PATH, type MentionResponse } from '#shared/documents.ts'
 import type { Authentication } from '../auth/authentication.ts'
 import { routeAccess } from '../auth/routeAuthz.ts'
 import { ApiProblem } from '../errors.ts'
@@ -51,6 +51,23 @@ export function commentRoutes(
   app: FastifyInstance,
   { comments, shares, authn }: { comments: CommentRepository; shares: ShareRepository; authn: Authentication },
 ) {
+  app.get<{ Params: { id: string }; Querystring: { q?: string; shareRef?: string } }>(
+    `${DOCS_PATH}/:id/mentions`,
+    {
+      config: routeAccess.authenticated(),
+      schema: {
+        params: { type: 'object', required: ['id'], properties: { id: uuid } },
+        querystring: { type: 'object', properties: { q: optionalText(64), shareRef: uuid } },
+      },
+    },
+    async (request, reply): Promise<MentionResponse> => {
+      const user = await authn.require(request, 'comments:read')
+      const share = await shares.forRequest(request, true)
+      reply.header('Cache-Control', 'private, no-store')
+      return { items: await comments.mentions(user.id, request.params.id, request.query.q ?? '', share) }
+    },
+  )
+
   app.get<{ Params: { id: string }; Querystring: { shareRef?: string } }>(
     `${DOCS_PATH}/:id/comments`,
     { config: routeAccess.reader(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },

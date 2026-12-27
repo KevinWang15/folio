@@ -296,6 +296,92 @@ test('email invites bind only after intended recipient accepts and recheck the s
   assert.equal((await read(doc(root), reader.cookie)).statusCode, 404)
 })
 
+test('mentions list only independently authorized reviewers and never require the global directory', async t => {
+  const { owner, reader, db, app, read, send, remove, doc, bind, root, child, other } = await fixture(t)
+  const path = doc(root) + '/mentions'
+  const people = async (url = path, cookie = owner.cookie) => {
+    const res = await read(url, cookie)
+    assert.equal(res.statusCode, 200, res.body)
+    assert.match(String(res.headers['cache-control']), /no-store/)
+    return res.json().items
+  }
+
+  assert.equal((await read('/api/access/people', owner.cookie)).statusCode, 403)
+  assert.equal((await read(path)).statusCode, 401)
+  assert.equal((await read(path, reader.cookie)).statusCode, 403)
+  assert.deepEqual(await people(), [])
+  const viewer = await bind('self', [], 'DocViewer')
+  assert.deepEqual(await people(), [])
+  await remove(BINDINGS_PATH + '/' + viewer)
+  const reviewer = await bind('subtree', [child])
+  assert.equal((await read(path, reader.cookie)).statusCode, 403)
+  assert.deepEqual(await people(), [{ id: reader.id, handle: 'robin', name: 'robin' }])
+  assert.deepEqual(await people(doc(child) + '/mentions'), [])
+  assert.deepEqual(await people(doc(other) + '/mentions'), [])
+  assert.deepEqual(await people(path + '?q=%25'), [])
+  assert.equal((await people(path + '?q=ROB')).length, 1)
+  assert.equal((await read(path + '?q=' + 'a'.repeat(65), owner.cookie)).statusCode, 400)
+  await remove(BINDINGS_PATH + '/' + reviewer)
+
+  const { rows: [group] } = await db.query<{ id: string }>("INSERT INTO groups (name) VALUES ('Observers') RETURNING id")
+  await db.query('INSERT INTO group_memberships(group_id, user_id) VALUES ($1, $2)', [group.id, reader.id])
+  await db.query(`INSERT INTO bindings(subject, group_id, role_id, document_id, document_reach)
+                  VALUES ('group', $1, $2, $3, 'subtree')`, [group.id, await systemRoleId(db, 'DocCommenter'), root])
+  await db.query("UPDATE users SET name = '林 Robin' WHERE id = $1", [reader.id])
+  assert.deepEqual(await people(doc(child) + '/mentions?q=' + encodeURIComponent('林')),
+    [{ id: reader.id, handle: 'robin', name: '林 Robin' }])
+  assert.deepEqual(await people(path, reader.cookie), [{ id: owner.id, handle: 'olive', name: 'olive' }])
+  await db.query('UPDATE users SET disabled_at = now() WHERE id = $1', [reader.id])
+  assert.deepEqual(await people(), [])
+  await db.query('UPDATE users SET disabled_at = NULL WHERE id = $1', [reader.id])
+  await db.query('DELETE FROM group_memberships WHERE group_id = $1', [group.id])
+  assert.deepEqual(await people(), [])
+
+  const link = await send(doc(root) + '/shares', { role: 'commenter', accessScope: 'anyone' })
+  const session = await openShare(app, link.json().token)
+  const withRef = path + '?shareRef=' + session.ref
+  assert.equal((await read(withRef, session.cookie)).statusCode, 401)
+  assert.deepEqual(await people(withRef, reader.cookie + '; ' + session.cookie), [{ id: owner.id, handle: 'olive', name: 'olive' }])
+  assert.deepEqual(await people(), [], 'a temporary share does not make someone a recipient')
+})
+
+test('mentions in comments and replies use the editor grammar and recheck access on delivery', async t => {
+  const { reader, read, send, remove, doc, bind, root } = await fixture(t)
+  const grant = await bind('self')
+  const inbox = async () => (await read('/api/notifications', reader.cookie)).json().unreadCount
+  const threads = doc(root) + '/comments'
+  const thread = await send(threads, { body: 'Skip `@robin`, user@robin.test and @robin/pkg' })
+  assert.equal(thread.statusCode, 201)
+  assert.equal(await inbox(), 0)
+  const reply = await send(threads + '/' + thread.json().id + '/replies', { body: 'Hi **@Robin**, @robin.' })
+  assert.equal(reply.statusCode, 201)
+  assert.deepEqual(reply.json().mentions, ['Robin'])
+  assert.equal(await inbox(), 1)
+  await remove(BINDINGS_PATH + '/' + grant)
+  await send(threads, { body: 'Another @robin' })
+  await bind('self')
+  assert.equal(await inbox(), 1, 'revoked recipients never receive the private snippet')
+})
+
+test('comment sync notifies newly added mentions once across edits and repeated snapshots', async t => {
+  const { app, reader, owner, read, doc, bind, root } = await fixture(t)
+  await bind('self')
+  const sync = async (body: string) => {
+    const res = await app.inject({
+      method: 'PUT', url: doc(root) + '/comments/sync', headers: { cookie: owner.cookie },
+      payload: { threads: [{ id: 'thread', messages: [{ id: 'message', authorName: 'Olive', body }] }] },
+    })
+    assert.equal(res.statusCode, 204, res.body)
+  }
+  const inbox = async () => (await read('/api/notifications', reader.cookie)).json().unreadCount
+  await sync('Initial message')
+  assert.equal(await inbox(), 0)
+  await sync('Could @robin check this?')
+  await sync('Could @robin check this?')
+  await sync('Thank you, @ROBIN.')
+  assert.equal(await inbox(), 1)
+})
+
 test('publication cannot keep a former reviewer in a room or expose comment notifications', { timeout: 20_000 }, async t => {
   const { app, collab, owner, reader, db, bind, doc, root, leaf, read, send, remove } = await fixture(t)
   const grantId = await bind('subtree')

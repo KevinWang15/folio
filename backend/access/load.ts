@@ -115,7 +115,11 @@ export async function loadPrincipal(client: Client, userId: string | null, scope
 /**
  * Batch-loads principals for many users in 2 constant queries (eliminating N+1 `loadPrincipal` loops).
  */
-export async function loadPrincipalsBatch(client: Client, userIds: readonly string[]): Promise<Map<string, Principal>> {
+export async function loadPrincipalsBatch(
+  client: Client,
+  userIds: readonly string[],
+  { includePublic = true }: { includePublic?: boolean } = {},
+): Promise<Map<string, Principal>> {
   const result = new Map<string, Principal>()
   if (userIds.length === 0) return result
 
@@ -138,12 +142,12 @@ export async function loadPrincipalsBatch(client: Client, userIds: readonly stri
          LEFT JOIN spaces sp ON sp.id = b.space_id
          LEFT JOIN documents d ON d.id = b.document_id
          LEFT JOIN spaces dsp ON dsp.id = d.space_id
-        WHERE b.subject = 'anyone'
+        WHERE ($2::boolean AND b.subject = 'anyone')
            OR (b.subject = 'user' AND b.user_id = ANY($1::uuid[]))
            OR (b.subject = 'group' AND b.group_id IN (
              SELECT gm.group_id FROM group_memberships gm WHERE gm.user_id = ANY($1::uuid[])
            ))`,
-      [userIds],
+      [userIds, includePublic],
     ),
   ])
 

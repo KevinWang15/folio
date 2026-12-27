@@ -1,8 +1,8 @@
 import type { NotificationKind, NotificationsResponse, NotificationView } from '#shared/notifications.ts'
 import type { Database } from '../db.ts'
 import { authorize } from '../access/authorize.ts'
-import { loadPrincipal, loadReader, loadTree } from '../access/load.ts'
-import { can, onDocument } from '../access/policy.ts'
+import { loadReader, loadTree } from '../access/load.ts'
+import { mentionRecipients } from '../access/mentions.ts'
 import { docSeenParams, docSeenWhere, docVisibilityOf } from '../access/visibility.ts'
 
 export interface NotificationRepository {
@@ -51,26 +51,13 @@ export function createNotificationRepository(db: Database): NotificationReposito
         `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
            FROM documents d
            JOIN spaces sp ON sp.id = d.space_id
-          WHERE d.id = $1 AND d.trashed_at IS NULL`,
+          WHERE d.id = $1 AND d.trashed_at IS NULL AND sp.archived_at IS NULL`,
         [documentId],
       )
       if (!doc) return
 
-      const [tree, usersRes] = await Promise.all([
-        loadTree(db),
-        db.query<{ id: string }>(
-          'SELECT id FROM users WHERE lower(username) = ANY($1::text[])',
-          [normalized],
-        ),
-      ])
-
-      const target = onDocument(doc)
-      for (const user of usersRes.rows) {
-        if (user.id === actorId) continue
-        // Never leak private document titles or mention snippets to users who cannot read the document.
-        const recipient = await loadPrincipal(db, user.id)
-        if (!can(tree, recipient, 'doc.read', target, { ownerId: doc.ownerId })) continue
-        if (!can(tree, recipient, 'doc.review', target, { ownerId: doc.ownerId })) continue
+      const recipients = await mentionRecipients(db, await loadTree(db), doc, actorId, { handles: normalized })
+      for (const user of recipients) {
         await this.notify({
           userId: user.id,
           kind: 'mention',
