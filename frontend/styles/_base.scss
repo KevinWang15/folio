@@ -25,7 +25,13 @@
     font-optical-sizing: auto;
   }
 
-  #root { height: 100%; }
+  // The update banner takes its natural height above the active route.
+  #root {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    height: 100dvh;
+  }
 
   h1, h2, h3, h4 { margin: 0; line-height: 1.3; letter-spacing: -0.014em; font-weight: 640; }
   h1 { font-size: 1.6rem; letter-spacing: -0.022em; }

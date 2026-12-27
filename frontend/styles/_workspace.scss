@@ -5,7 +5,8 @@
 .fl-shell {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
   background: var(--fl-bg);
 }
@@ -606,9 +607,16 @@
   &.is-active { color: var(--fl-accent-text); border-left-color: var(--fl-accent); font-weight: 540; }
 }
 
+.fl-route-loading {
+  flex: 1;
+  display: grid;
+  place-items: center;
+}
+
 // Auth page layout
 .fl-auth-page {
-  min-height: 100dvh;
+  position: relative;
+  flex: 1 0 auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   place-items: center;

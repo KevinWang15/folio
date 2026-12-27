@@ -30,10 +30,10 @@ const PluginsPage = lazy(() =>
   import('./pages/PluginsPage.tsx').then(mod => ({ default: mod.PluginsPage })),
 )
 
-function RouteFallback() {
+function RouteFallback({ children }: { children: ReactNode }) {
   return (
-    <div style={{ display: 'grid', placeItems: 'center', minHeight: '100dvh' }}>
-      <LoadingStatus>Loading page…</LoadingStatus>
+    <div className="fl-route-loading">
+      <LoadingStatus>{children}</LoadingStatus>
     </div>
   )
 }
@@ -42,13 +42,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
   const { loading, loadError, session, refresh } = useSession()
   const location = useLocation()
 
-  if (loading) {
-    return (
-      <div style={{ display: 'grid', placeItems: 'center', minHeight: '100dvh' }}>
-        <LoadingStatus>Loading session…</LoadingStatus>
-      </div>
-    )
-  }
+  if (loading) return <RouteFallback>Loading session…</RouteFallback>
 
   if (loadError) {
     return (
@@ -97,7 +91,7 @@ function AppRoutes() {
     { path: '/p/:root/:pageId?', element: <SharedDocPage /> },
     { path: '/invitations', element: <InvitationsPage /> },
     // Intentionally outside RequireAuth so a broken client plugin can always be rescued at /plugins
-    { path: '/plugins', element: <Suspense fallback={<RouteFallback />}><PluginsPage /></Suspense> },
+    { path: '/plugins', element: <Suspense fallback={<RouteFallback>Loading page…</RouteFallback>}><PluginsPage /></Suspense> },
     { path: '/', element: <RequireAuth><HomePage /></RequireAuth> },
     { path: '/spaces/:id', element: <RequireAuth><SpacePage /></RequireAuth> },
     { path: '/docs/:id', element: <RequireAuth><DocumentPage /></RequireAuth> },
