@@ -8,6 +8,7 @@ import {
   formatAttachmentSize,
   type AttachmentMetadata,
 } from '#shared/attachments.ts'
+import { countWords } from '#shared/markdown.ts'
 import { docPath, FAVORITES_PATH, type DocumentDetail } from '#shared/documents.ts'
 import { api, ApiError, isAbortError } from '../api.ts'
 import { exportDocument } from '../lib/exportDocument.ts'
@@ -35,17 +36,6 @@ import { ShareModal } from '../editor/ShareModal.tsx'
 import { VersionHistoryDrawer } from '../editor/VersionHistoryDrawer.tsx'
 
 type RightRail = null | 'outline' | 'comments' | 'suggestions' | 'files'
-
-function countMarkdownWords(markdown: string): number {
-  const cjk = (markdown.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) ?? []).length
-  const latin = markdown
-    .replace(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g, ' ')
-    .replace(/[#*_`~[\]()>!|-]/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean).length
-  return cjk + latin
-}
 
 function readStoredWideCanvas(): boolean {
   try {
@@ -214,7 +204,7 @@ export function DocumentPage({
   }, [headings])
 
   const liveWordCount = useMemo(
-    () => countMarkdownWords(liveMarkdown),
+    () => countWords(liveMarkdown),
     [liveMarkdown],
   )
 
