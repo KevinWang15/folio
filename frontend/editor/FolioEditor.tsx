@@ -49,7 +49,7 @@ import {
   ATTACHMENT_VIDEO_ACCEPT,
   type AttachmentKind,
 } from '#shared/attachments.ts'
-import { docCommentsPath, type CommentThreadView } from '#shared/documents.ts'
+import { COMMENT_MAX_LENGTH, docCommentsPath, type CommentThreadView } from '#shared/documents.ts'
 import { applyPatch } from '#shared/textPatch.ts'
 import { api } from '../api.ts'
 import { ImageLightbox, type LightboxImage } from '../components/ImageLightbox.tsx'
@@ -146,7 +146,7 @@ export interface FolioEditorHandle {
   setOverlapPolicy(policy: OverlappingHighlightPolicy): void
   openInlineAi(): void
   openFindBar(): void
-  prepareFileDrop(point: { left: number; top: number }): ((files: File[]) => void) | null
+  prepareFileDrop(point: { left: number; top: number }, commentTarget?: Node): ((files: File[]) => void) | null
   insertAttachment(input: { url: string; name: string; kind: AttachmentKind }): void
   flush(): void
 }
@@ -363,6 +363,51 @@ export function FolioEditor({
     items: directory ?? [], enabled: !!directory,
   }), [directory])
 
+  // Each surface owns its editor state. All files belong to the open document.
+  const createAttachments = useCallback(() => createFolioAttachmentExtension({
+    allowVideoPlayer: true,
+    resolveHref: url => attachmentHref(url, shareRef),
+    resolveDownloadHref: url => attachmentDownloadHref(url, shareRef),
+    extractAttachmentId: extractAttachmentIdFromHref,
+    loadMeta: id => loadAttachmentMeta(id, { shareRef }),
+  }), [shareRef])
+
+  const editorResources = useCallback((surface: 'document' | 'comment' | 'reader'): NonNullable<CreateEditorOptions['resources']> => ({
+    links: { target: '_blank' },
+    resolveUrl: ({ url }) => attachmentHref(url, shareRef),
+    onClick(request) {
+      if (request.kind !== 'image' || request.loadState !== 'loaded') return false
+      const isViewing = surface === 'reader' || (surface === 'document' && (modeRef.current === 'viewing' || !canWrite))
+      if (!isViewing && !(request.event.metaKey || request.event.ctrlKey)) return false
+      const gallery = collectGalleryImages(surface === 'document' ? hostRef.current : null, {
+        url: request.url, alt: request.label || request.title,
+      })
+      setLightbox(gallery)
+      return true
+    },
+    assets: canWrite && surface !== 'reader' ? {
+      allowedMimeTypes: ['*/*'],
+      maxFileBytes: ATTACHMENT_FILE_MAX_BYTES,
+      maxFiles: ATTACHMENT_MAX_FILES,
+      async upload({ file, source, signal, reportProgress }) {
+        // Drops are intercepted in capture and resubmitted as approved host uploads.
+        if (source === 'drop') throw new Error('Review dropped files before uploading.')
+        const forcedKind = source === 'upload' ? uploadKindByFileRef.current.get(file) : undefined
+        const uploaded = await uploadAttachment(file, {
+          kind: forcedKind,
+          documentId,
+          shareRef,
+          signal,
+          onProgress: reportProgress,
+        })
+        onAttachmentUploadedRef.current?.()
+        return uploaded.kind === 'image'
+          ? { kind: 'image', url: uploaded.url, alt: uploaded.filename }
+          : { kind: 'link', url: uploaded.url, label: uploaded.filename }
+      },
+    } : undefined,
+  }), [canWrite, documentId, shareRef])
+
   const updateFloatingPosition = useCallback((editor: MarkdownEditor) => {
     const sel = editor.view.state.selection
     if (sel.empty) {
@@ -492,13 +537,7 @@ export function FolioEditor({
       },
     })
 
-    const attachments = createFolioAttachmentExtension({
-      allowVideoPlayer: true,
-      resolveHref: url => attachmentHref(url, shareRef),
-      resolveDownloadHref: url => attachmentDownloadHref(url, shareRef),
-      extractAttachmentId: extractAttachmentIdFromHref,
-      loadMeta: id => loadAttachmentMeta(id, { shareRef }),
-    })
+    const attachments = createAttachments()
 
     const findHighlight = createFindHighlightExtension()
     const markoraUi = createFolioMarkoraUi(canWrite ? () => {
@@ -576,39 +615,7 @@ export function FolioEditor({
         ],
       },
       extensions: [collab, comments, suggestions, mentions, attachments, findHighlight],
-      resources: {
-        links: { target: '_blank' },
-        resolveUrl: ({ url }) => attachmentHref(url, shareRef),
-        onClick(request) {
-          if (request.kind !== 'image' || request.loadState !== 'loaded') return false
-          const isViewing = modeRef.current === 'viewing' || !canWrite
-          if (!isViewing && !(request.event.metaKey || request.event.ctrlKey)) return false
-          const gallery = collectGalleryImages(hostRef.current, { url: request.url, alt: request.label || request.title })
-          setLightbox(gallery)
-          return true
-        },
-        assets: {
-          allowedMimeTypes: ['*/*'],
-          maxFileBytes: ATTACHMENT_FILE_MAX_BYTES,
-          maxFiles: ATTACHMENT_MAX_FILES,
-          async upload({ file, source, signal, reportProgress }) {
-            // Drops are intercepted by the canvas and resubmitted as approved host uploads.
-            if (source === 'drop') throw new Error('Drop files on the document to review them first.')
-            const forcedKind = source === 'upload' ? uploadKindByFileRef.current.get(file) : undefined
-            const uploaded = await uploadAttachment(file, {
-              kind: forcedKind,
-              documentId,
-              shareRef,
-              signal,
-              onProgress: reportProgress,
-            })
-            onAttachmentUploadedRef.current?.()
-            return uploaded.kind === 'image'
-              ? { kind: 'image', url: uploaded.url, alt: uploaded.filename }
-              : { kind: 'link', url: uploaded.url, label: uploaded.filename }
-          },
-        },
-      },
+      resources: editorResources('document'),
       onChange: (md, context) => {
         const isRemoteCollab = context.origin.startsWith('extension:markora-collab')
         if (!initialized || disposed) return
@@ -790,7 +797,7 @@ export function FolioEditor({
     }
     // Rebuild the editor when the document, snapshot or effective permissions change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [documentId, yjsEpoch, shareRef, canReview, canWrite, canComment, canSuggest, mentions, onReadyChange, onSaveState])
+  }, [documentId, yjsEpoch, shareRef, canReview, canWrite, canComment, canSuggest, mentions, createAttachments, editorResources, onReadyChange, onSaveState])
 
   // Switch Editing / Suggesting / Viewing mode in-place
   useEffect(() => {
@@ -830,15 +837,23 @@ export function FolioEditor({
       container: commentsContainer,
       currentUser: { id: currentUser.id, name: currentUser.name, color: pickCollabColor(currentUser.username) },
       mentions: canComment ? directory : undefined,
-      richBody: true,
-      formattingToolbar: true,
+      markdown: {
+        createEditor,
+        maxLength: COMMENT_MAX_LENGTH,
+        configure: ({ editable }) => ({
+          extensions: [createAttachments()],
+          ui: editable ? createFolioMarkoraUi('inline').ui : undefined,
+          resources: editorResources(editable ? 'comment' : 'reader'),
+          callouts: true,
+        }),
+      },
     })
     commentsPanelRef.current = panel
     return () => {
       commentsPanelRef.current = null
       panel.destroy()
     }
-  }, [commentsContainer, documentId, yjsEpoch, currentUser.id, currentUser.name, currentUser.username, canComment, directory])
+  }, [commentsContainer, documentId, yjsEpoch, currentUser.id, currentUser.name, currentUser.username, canComment, directory, createAttachments, editorResources])
 
   // Keep Markora's Suggestions panel persistently mounted inside the rail container
   useEffect(() => {
@@ -1196,8 +1211,9 @@ export function FolioEditor({
       setFindOpen(true)
       requestAnimationFrame(() => findInputRef.current?.focus())
     },
-    prepareFileDrop(point) {
-      const editor = editorRef.current
+    prepareFileDrop(point, commentTarget) {
+      const resolveEditor = () => commentTarget ? commentsPanelRef.current?.editorAt(commentTarget) : editorRef.current
+      const editor = resolveEditor()
       if (!editor || editor.isDestroyed || !canWrite || !editor.view.editable) return null
       // Resolve the drop point before the dialog covers the editor. A drop in
       // the canvas margins appends to the document, never replacing selected text.
@@ -1205,8 +1221,8 @@ export function FolioEditor({
       const original = view.state.doc
       const position = view.posAtCoords(point)?.pos ?? original.content.size
       return files => {
-        if (editor !== editorRef.current || editor.isDestroyed || !view.editable ||
-            modeRef.current !== 'editing' || sourceModeRef.current) {
+        if (editor !== resolveEditor() || editor.isDestroyed || !view.editable ||
+            (!commentTarget && (modeRef.current !== 'editing' || sourceModeRef.current))) {
           throw new Error('The editor changed. Drop the files again to review them.')
         }
         const { state } = view

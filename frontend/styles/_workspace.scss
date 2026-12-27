@@ -542,7 +542,23 @@
   }
 }
 
+.mdw-comment-markdown .fl-attachment-meta { display: none; }
+
 .fl-md-table-bar {
+  &--inline {
+    display: flex;
+    align-items: center;
+    justify-content: start;
+    margin-top: 6px;
+    border-top: 1px solid var(--fl-border);
+    .fl-editor-toolbar__btn {
+      height: 24px;
+      min-width: 0;
+      width: auto;
+      padding: 2px 4px;
+      font-size: 11px;
+    }
+  }
   padding: 4px 6px;
   gap: 2px;
   flex-wrap: wrap;
@@ -1129,7 +1145,9 @@
 }
 
 // Markora `@folio/attachments` inline chips & HTML5 video players
-.fl-studio__editor-host {
+.fl-studio__editor-host,
+.mdw-comment-markdown,
+.mdw-comment-markdown-body {
   .ProseMirror .mdw-image[data-mdw-image-state='loaded'] .mdw-image-frame > img {
     cursor: zoom-in;
   }
@@ -1261,13 +1279,14 @@
 
     .fl-attachment-rename {
       display: inline-flex;
+      min-width: 0;
       align-items: center;
       gap: 0.4em;
       padding: 0.16em 0.45em;
     }
 
     .fl-attachment-rename-input {
-      min-width: 10rem;
+      min-width: 0;
       max-width: 22rem;
       padding: 0.1em 0.4em;
       border: 1px solid var(--fl-accent);
@@ -1313,6 +1332,9 @@
 
       .fl-video-fallback {
         display: flex;
+        line-height: 1.45;
+        text-align: center;
+        white-space: normal;
         flex-wrap: wrap;
         align-items: center;
         justify-content: center;

@@ -74,6 +74,12 @@ function DocumentLoading({ withTitle, retry }: { withTitle?: boolean; retry: () 
   )
 }
 
+function commentDropTarget(target: EventTarget) {
+  if (!(target instanceof Element)) return null
+  const field = target.closest<HTMLElement>('.mdw-comment-markdown')
+  return field?.querySelector<HTMLElement>('.mdw-comment-markdown__canvas:not([hidden])') ?? null
+}
+
 export function DocumentPage({
   forcedDocId,
   shareRef,
@@ -109,7 +115,8 @@ export function DocumentPage({
   const uploadDestination = [doc?.spaceName, title || doc?.title || 'Untitled'].filter(Boolean).join(' / ')
   const canEditBody = !!doc?.capabilities.canWrite && doc.capabilities.canReview
   const acceptsFiles = editorReady && canEditBody && mode === 'editing' && !sourceMode
-  const drop = useFileDrop('insert', `${docId}:${acceptsFiles}:${doc?.yjsEpoch}`)
+  const acceptsCommentFiles = editorReady && canEditBody && !!doc?.capabilities.canComment
+  const drop = useFileDrop('insert', `${docId}:${acceptsFiles}:${acceptsCommentFiles}:${doc?.yjsEpoch}`)
   const [wideCanvas, setWideCanvas] = useState(readStoredWideCanvas)
   const [wsStatus, setWsStatus] = useState<CollabWsStatus>('connecting')
   const [activeHeadingPos, setActiveHeadingPos] = useState<number | null>(null)
@@ -915,7 +922,17 @@ export function DocumentPage({
                     <option value="dontCreateNewHighlight">Block overlap</option>
                   </select>
                 </div>
-                <div ref={setCommentsEl} />
+                <div
+                  ref={setCommentsEl}
+                  {...drop.dragProps(acceptsCommentFiles, commentDropTarget)}
+                  onDropCapture={event => {
+                    const target = acceptsCommentFiles && commentDropTarget(event.target)
+                    drop.receive(event, target ? point => {
+                      const accept = editorRef.current?.prepareFileDrop(point, target)
+                      return accept ? { label: `a comment on ${uploadDestination}`, accept } : null
+                    } : null)
+                  }}
+                />
               </div>
 
               <div

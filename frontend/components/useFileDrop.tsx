@@ -60,14 +60,15 @@ export function useFileDrop(kind: FileDropKind, scope: string, actionKey?: strin
 
   // Capture file drops before the editor's native handlers can enqueue uploads.
   // Leave links, text selections and editor block drags alone.
-  const dragProps = (available: boolean) => {
+  const dragProps = (available: boolean, locate?: (target: EventTarget) => HTMLElement | null) => {
     const enabled = available && !busy && !review
     function over(event: DragEvent<HTMLElement>) {
       if (!isFileDrag(event)) return
       event.preventDefault()
       event.stopPropagation()
-      event.dataTransfer.dropEffect = enabled ? 'copy' : 'none'
-      setHover(enabled ? event.currentTarget : null)
+      const target = locate ? locate(event.target) : event.currentTarget
+      event.dataTransfer.dropEffect = enabled && target ? 'copy' : 'none'
+      setHover(enabled ? target : null)
     }
     return {
       onDragEnterCapture: over,
@@ -75,7 +76,7 @@ export function useFileDrop(kind: FileDropKind, scope: string, actionKey?: strin
       onDragLeaveCapture(event: DragEvent<HTMLElement>) {
         if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
         const row = event.currentTarget
-        setHover(prev => prev === row ? null : prev)
+        setHover(prev => row.contains(prev) ? null : prev)
       },
     }
   }

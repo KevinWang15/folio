@@ -46,7 +46,7 @@ function positionNear(popover: HTMLElement, anchor: HTMLElement, preferAbove = f
  * languages, and floating table editing — replacing blocking `window.prompt()` calls and
  * Markora's default no-op overlays with accessible floating popovers styled via `--fl-*` tokens.
  */
-export function createFolioMarkoraUi(focusTableButton?: () => boolean): {
+export function createFolioMarkoraUi(tableControls?: 'inline' | (() => boolean)): {
   ui: EditorUiFactory
   openLinkAtSelection: (view: EditorView) => void
 } {
@@ -357,8 +357,10 @@ export function createFolioMarkoraUi(focusTableButton?: () => boolean): {
       destroy: () => closeLang(false),
     }
 
-    // The main toolbar provides table actions to writers. Keep the floating
-    // controls for suggest-only editors, which have no formatting toolbar.
+    // Compact composers keep table controls next to their own table. They scroll
+    // and hide with the editor, including when switching to Markdown source.
+    const inlineTables = tableControls === 'inline'
+    const focusTableButton = typeof tableControls === 'function' ? tableControls : undefined
     let tableBar: HTMLDivElement | null = null
 
     const destroyTableBar = () => {
@@ -386,7 +388,7 @@ export function createFolioMarkoraUi(focusTableButton?: () => boolean): {
 
         if (!tableBar) {
           const bar = doc.createElement('div')
-          bar.className = 'fl-md-popover fl-md-table-bar'
+          bar.className = inlineTables ? 'fl-md-table-bar fl-md-table-bar--inline' : 'fl-md-popover fl-md-table-bar'
           bar.setAttribute('role', 'toolbar')
           bar.setAttribute('aria-label', 'Table actions')
           bar.addEventListener('mousedown', e => e.preventDefault())
@@ -416,11 +418,12 @@ export function createFolioMarkoraUi(focusTableButton?: () => boolean): {
           addBtn('Right', 'Align column right', () => options.setTableColumnAlignment(view, 'right'))
           addBtn('Del Table', 'Delete table', () => options.removeActiveTable(view), true)
 
-          root.append(bar)
+          const container = inlineTables ? options.hostElement : root
+          container.append(bar)
           tableBar = bar
         }
 
-        positionNear(tableBar, tableDom, true)
+        if (!inlineTables) positionNear(tableBar, tableDom, true)
       },
       focus() {
         if (focusTableButton) return focusTableButton()

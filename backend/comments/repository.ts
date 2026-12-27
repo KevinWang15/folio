@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { extractMentionsFromText } from 'markora/mentions'
+import { commentMentionHandles } from '../markdown.ts'
 import type { CommentMessageView, CommentThreadView, MentionCandidate } from '#shared/documents.ts'
 import type { Database } from '../db.ts'
 import { transaction } from '../db.ts'
@@ -320,7 +320,7 @@ export function createCommentRepository(
           }
 
           for (const m of t.messages) {
-            const handles = extractMentionsFromText(m.body)
+            const handles = commentMentionHandles(m.body)
             // Always derive author_id & author_name server-side for newly inserted messages (prevents spoofing),
             // and restrict edits of existing messages to the original author or document writers.
             const saved = await client.query(
@@ -369,7 +369,7 @@ export function createCommentRepository(
       authorize(reader, 'doc.comment', onDocument(doc), { ownerId: doc.ownerId })
       const threadId = `t_${randomUUID().slice(0, 12)}`
       const msgId = `m_${randomUUID().slice(0, 12)}`
-      const handles = extractMentionsFromText(input.body)
+      const handles = commentMentionHandles(input.body)
       await transaction(db, async client => {
         await client.query(
           `INSERT INTO document_comments (id, document_id, quote_text, color, status, created_by)
@@ -399,7 +399,7 @@ export function createCommentRepository(
 
     async addReply(userId, actorName, documentId, threadId, body, share = null) {
       const msgId = `m_${randomUUID().slice(0, 12)}`
-      const handles = [...extractMentionsFromText(body)]
+      const handles = commentMentionHandles(body)
       const { docTitle, createdAt } = await transaction(db, async client => {
         const doc = await loadDoc(documentId)
         const reader = withShareGrant(await loadReader(client, userId), share, doc)

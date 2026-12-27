@@ -150,7 +150,8 @@ before delivering a comment notification. A mention never grants access.
 The visual editor, source editor and comment fields use the same search.
 Only usernames that round-trip as a Markdown `@handle` are suggested.
 New mentions in posted comments, replies and comment edits notify the
-recipient. Body mentions are inline references. Opening or saving a
+recipient. The server parses Markdown and counts mention nodes, skipping
+code blocks, file names and link destinations. Body mentions are inline references. Opening or saving a
 document does not notify everyone already mentioned in the text.
 
 ### Enforcement
@@ -199,6 +200,14 @@ downloads, check `doc.read` on that document before serving a response,
 including a cached response. Upload and deletion require write access.
 The files panel includes files that are absent from the current Markdown.
 A share's export switch covers the Markdown and HTML export endpoints.
+
+Comments and replies use the same Markdown file references as the page.
+Posting requires `doc.comment` and review access. Uploads from a composer
+require `doc.write` and belong to the open document as soon as they
+complete. Discarding a draft or deleting a comment leaves the files in
+the document's files panel. Anyone with `doc.read` can open them, even
+if they lack access to the discussion. Stored Markdown contains canonical
+file URLs. The client supplies the current share reference when displaying them.
 
 If A owns a PDF and B links to it, a reader of B still needs access to A.
 Pasting a URL, changing a cover or copying Markdown cannot grant access to

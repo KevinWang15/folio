@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { DOCS_PATH, type MentionResponse } from '#shared/documents.ts'
+import { COMMENT_MAX_LENGTH, DOCS_PATH, type MentionResponse } from '#shared/documents.ts'
 import type { Authentication } from '../auth/authentication.ts'
 import { routeAccess } from '../auth/routeAuthz.ts'
 import { ApiProblem } from '../errors.ts'
@@ -36,7 +36,7 @@ const syncBodySchema = {
                 id: filled(120),
                 authorName: { type: 'string', maxLength: 120 },
                 authorColor: optionalText(32),
-                body: { type: 'string', maxLength: 10_000 },
+                body: { type: 'string', maxLength: COMMENT_MAX_LENGTH },
                 createdAt: optionalText(64),
               },
             },
@@ -110,7 +110,7 @@ export function commentRoutes(
           properties: {
             quoteText: optionalText(2000),
             color: optionalText(32),
-            body: filled(10_000),
+            body: filled(COMMENT_MAX_LENGTH),
           },
         },
       },
@@ -131,7 +131,7 @@ export function commentRoutes(
       config: routeAccess.reader(),
       schema: {
         params: { type: 'object', required: ['id', 'threadId'], properties: { id: uuid, threadId: filled(120) } },
-        body: { type: 'object', additionalProperties: false, required: ['body'], properties: { body: filled(10_000) } },
+        body: { type: 'object', additionalProperties: false, required: ['body'], properties: { body: filled(COMMENT_MAX_LENGTH) } },
       },
     },
     async (request, reply) => {

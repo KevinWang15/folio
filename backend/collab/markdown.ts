@@ -1,19 +1,5 @@
-import { createMarkdownEditorCodec } from 'markora'
 import { seedYDocFromMarkdown, yFragmentToMarkdown, Y } from 'markora/collab'
-import { createMentionsExtension } from 'markora/mentions'
-import { createSuggestionsExtension } from 'markora/suggestions'
-import { defineMarkdownEditorExtension } from 'markora/extension-api'
-import { attachmentDefinition } from '#shared/attachmentSchema.ts'
-
-// Compile only the schema and Markdown contributors used by FolioEditor.
-// Do not mount a DOM editor or run browser plugins on the server.
-const codec = createMarkdownEditorCodec({
-  extensions: [
-    createSuggestionsExtension({ markdownMode: 'original' }),
-    createMentionsExtension({ items: () => [] }),
-    defineMarkdownEditorExtension(attachmentDefinition()),
-  ],
-})
+import { markdownCodec as codec } from '../markdown.ts'
 
 export function loadRoomDocument(state: Buffer | null, markdown: string): Y.Doc {
   const doc = new Y.Doc()

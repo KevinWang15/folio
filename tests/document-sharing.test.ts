@@ -345,6 +345,29 @@ test('mentions list only independently authorized reviewers and never require th
   assert.deepEqual(await people(), [], 'a temporary share does not make someone a recipient')
 })
 
+test('Markdown replies preserve file ownership, including links to other documents', async t => {
+  const { app, owner, reader, read, send, remove, doc, bind, root, other } = await fixture(t)
+  const upload = (id: string, cookie: string) => app.inject({
+    method: 'POST', url: '/api/attachments?documentId=' + id,
+    headers: { cookie, 'content-type': 'text/plain', 'x-attachment-filename': 'notes.txt' },
+    payload: 'Notes',
+  })
+  const file = (await upload(root, owner.cookie)).json<{ url: string }>().url
+  const privateFile = (await upload(other, owner.cookie)).json<{ url: string }>().url
+  const grant = await bind('self', [], 'DocCommenter')
+  const threads = doc(root) + '/comments'
+  const thread = await send(threads, { body: 'Review these notes' })
+  const body = `| File |\n| --- |\n| [notes](${file}) |\n| [other](${privateFile}) |`
+  const reply = await send(threads + '/' + thread.json().id + '/replies', { body }, reader.cookie)
+  assert.equal(reply.statusCode, 201, reply.body)
+  assert.equal((await read(threads, reader.cookie)).json().threads[0].messages[1].body, body)
+  assert.equal((await upload(root, reader.cookie)).statusCode, 403)
+  assert.equal((await read(file, reader.cookie)).statusCode, 200)
+  assert.equal((await read(privateFile, reader.cookie)).statusCode, 404)
+  await remove(BINDINGS_PATH + '/' + grant)
+  assert.equal((await read(file, reader.cookie)).statusCode, 404)
+})
+
 test('mentions in comments and replies use the editor grammar and recheck access on delivery', async t => {
   const { reader, read, send, remove, doc, bind, root } = await fixture(t)
   const grant = await bind('self')
@@ -374,10 +397,10 @@ test('comment sync notifies newly added mentions once across edits and repeated 
     assert.equal(res.statusCode, 204, res.body)
   }
   const inbox = async () => (await read('/api/notifications', reader.cookie)).json().unreadCount
-  await sync('Initial message')
+  await sync('~~~text\n@robin\n~~~\n\n![@robin](/map.png)\n\n[notes](https://example.org/@robin)')
   assert.equal(await inbox(), 0)
-  await sync('Could @robin check this?')
-  await sync('Could @robin check this?')
+  await sync('| Review |\n| --- |\n| Could @robin check this? |')
+  await sync('| Review |\n| --- |\n| Could @robin check this? |')
   await sync('Thank you, @ROBIN.')
   assert.equal(await inbox(), 1)
 })

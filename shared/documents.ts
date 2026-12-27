@@ -145,6 +145,8 @@ export interface MentionResponse {
   items: MentionCandidate[]
 }
 
+export const COMMENT_MAX_LENGTH = 10_000
+
 export interface CommentMessageView {
   id: string
   threadId: string

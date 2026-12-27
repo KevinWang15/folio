@@ -9,7 +9,7 @@ Read [Authorization and sharing](docs/rbac.md) for the RBAC model, document hier
 - **Visual Markdown Authoring (`markora`):** WYSIWYG block editor with live Markdown round-trip, compact formatting & table toolbar, in-document find (`Ctrl/Cmd+F`), slash commands (`/`), code blocks, GitHub-style callouts, task checklists, `@mentions`, image/file uploads with status/retry, and auto-generated floating outline.
 - **Real-Time Collaborative Editing:** Authenticated, RBAC-enforced Yjs WebSocket hub (`/ws/docs/:docId`) with remote cursors, debounced PostgreSQL persistence, server-side write/Origin/frame-rate enforcement, and epoch-based room eviction on version restore or external REST/MCP writes.
 - **Track Changes (Suggesting Mode):** Switch seamlessly between **Editing**, **Suggesting**, and **Viewing** modes to propose inline insertions and deletions, then accept or reject suggestions individually or in bulk.
-- **Inline Comments & Highlights:** Highlight any text range (including code blocks), start threaded discussions with `@mention` notifications, resolve/reopen threads, and search comments.
+- **Inline Comments & Highlights:** Highlight any text range (including code blocks) and discuss it in Markdown. Type `/` for blocks, use `@` to mention a collaborator, or open source mode. Enter adds a line. Ctrl/Cmd+Enter posts. Writers can attach images and files from the reply box. [File access](docs/rbac.md#files) follows the owning document, including files in unpublished drafts.
 - **[Document mentions](docs/rbac.md#document-mentions)** — Type `@` in the editor, Markdown source or a comment to find collaborators by name or handle. Use ↑/↓ to navigate, Enter or Tab to insert, and Escape to dismiss. Posting a comment or reply with a new mention notifies the person.
 - **Version Control & Visual Diff:** Automatic and named milestone snapshots, arbitrary version-A vs version-B line diffs, Markdown preview of historical snapshots, and non-destructive one-click version restore.
 - **Granular Sharing & Organization:** Share a page or a subtree with explicit branch exclusions. Invite by email, create a revocable viewer/reviewer/commenter/editor link with an optional password and expiry, or publish current content and files for anonymous readers.
@@ -42,7 +42,8 @@ confirm.
   import one page per file. Drop them on a sidebar page to create subpages.
 - In the visual editor, use Edit mode and drop up to ten files where you
   want images or links inserted. Images can be up to 10 MB each and other
-  files up to 50 MB each.
+  files up to 50 MB each. Writers can also drop files into the visual
+  field of a comment or reply. Review the destination before confirming.
 - Use the Attachments panel for a single file up to 500 MB without adding
   it to the text. The 10 MB image limit still applies. To set a cover, drop
   an image in the cover dialog.
