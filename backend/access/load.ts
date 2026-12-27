@@ -78,14 +78,14 @@ function decodeBinding(row: RawBindingRow): EffectiveBinding | null {
   }
 }
 
-export async function loadPrincipal(client: Client, userId: string | null): Promise<Principal> {
+export async function loadPrincipal(client: Client, userId: string | null, scope: 'live' | 'includeTrash' = 'live'): Promise<Principal> {
   const { rows } = await client.query<RawBindingRow>(
     `SELECT b.id, b.subject, b.group_id AS "groupId", g.name AS "groupName",
             r.name AS "roleName", r.permissions,
             b.node_id AS "nodeId", b.reach,
             b.space_id AS "spaceId", sp.org_node_id AS "spaceOrgNodeId",
             b.document_id AS "documentId", b.document_reach AS "documentReach", b.excluded_ids AS "excludedIds",
-            CASE WHEN b.document_reach <> 'self' THEN document_scope_ids(b.document_id,b.document_reach,b.excluded_ids) END AS "coveredIds",
+            CASE WHEN b.document_reach <> 'self' THEN document_scope_ids(b.document_id, b.document_reach, b.excluded_ids, $2) END AS "coveredIds",
             d.space_id AS "docSpaceId", d.owner_id AS "docOwnerId", dsp.org_node_id AS "docOrgNodeId"
        FROM bindings b
        JOIN roles r ON r.id = b.role_id
@@ -100,7 +100,7 @@ export async function loadPrincipal(client: Client, userId: string | null): Prom
                 SELECT gm.group_id FROM group_memberships gm WHERE gm.user_id = $1
               ))
             ))`,
-    [userId],
+    [userId, scope === 'includeTrash'],
   )
 
   const bindings: EffectiveBinding[] = []
@@ -198,8 +198,8 @@ export async function loadPrincipalsBatch(client: Client, userIds: readonly stri
   return result
 }
 
-export async function loadReader(client: Client, userId: string | null): Promise<Reader> {
-  const [tree, principal] = await Promise.all([loadTree(client), loadPrincipal(client, userId)])
+export async function loadReader(client: Client, userId: string | null, scope: 'live' | 'includeTrash' = 'live'): Promise<Reader> {
+  const [tree, principal] = await Promise.all([loadTree(client), loadPrincipal(client, userId, scope)])
   return { tree, principal }
 }
 

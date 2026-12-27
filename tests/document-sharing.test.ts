@@ -5,6 +5,8 @@ import WebSocket from 'ws'
 import { createNotificationRepository } from '../backend/notifications/repository.ts'
 import { hashPassword } from '../backend/auth/password.ts'
 import { systemRoleId } from '../backend/access/roles.ts'
+import type { SystemRole, DocumentReach } from '../shared/capabilities.ts'
+import type { DocumentSummary, DocumentTreeNode } from '../shared/documents.ts'
 import { BINDINGS_PATH } from '../shared/access.ts'
 import { PASSWORD_SESSION_PATH } from '../shared/session.ts'
 import { createTestHarness, extractSessionCookie, openShare } from './helpers.ts'
@@ -27,7 +29,7 @@ async function fixture(t: TestContext) {
   const read = (url: string, cookie = '') => app.inject({ url, headers: { cookie } })
   const send = (url: string, payload: object, cookie = owner.cookie) =>
     app.inject({ method: 'POST', url, payload, headers: { cookie } })
-  const remove = (url: string) => app.inject({ method: 'DELETE', url, headers: { cookie: owner.cookie } })
+  const remove = (url: string, cookie = owner.cookie) => app.inject({ method: 'DELETE', url, headers: { cookie } })
   const spaceId = (await read('/api/spaces', owner.cookie)).json().spaces[0].id
   const page = async (title: string, parentId?: string) => {
     const res = await send('/api/docs', { title, parentId, spaceId, markdown: title })
@@ -39,19 +41,31 @@ async function fixture(t: TestContext) {
   const leaf = await page('Mistletoe', child)
   const other = await page('Spare')
   const doc = (id: string) => '/api/docs/' + id
-  const bind = async (reach: string, excludedIds: string[] = []) => {
+  const bind = async (reach: DocumentReach, excludedIds: string[] = [], role: SystemRole = 'DocReviewer') => {
     const res = await send(BINDINGS_PATH, {
-      subject: { type: 'user', id: reader.id }, roleId: await systemRoleId(db, 'DocReviewer'),
+      subject: { type: 'user', id: reader.id }, roleId: await systemRoleId(db, role),
       scope: { kind: 'document', documentId: root, reach, excludedIds },
     })
     assert.equal(res.statusCode, 201, res.body)
     return res.json<{ id: string }>().id
   }
-  return { owner, reader, db, app, spaceId, collab: h.folio.collab, inbox, read, send, remove, page, doc, bind, root, child, leaf, other }
+  const bindSpace = async (role: SystemRole) => {
+    const res = await send(BINDINGS_PATH, {
+      subject: { type: 'user', id: reader.id }, roleId: await systemRoleId(db, role), scope: { kind: 'space', spaceId },
+    })
+    assert.equal(res.statusCode, 201, res.body)
+  }
+  const home = async (view: string) => {
+    const res = await read('/api/docs?view=' + view, reader.cookie)
+    assert.equal(res.statusCode, 200, res.body)
+    return res.json<{ documents: DocumentSummary[] }>().documents
+  }
+  const tree = async () => (await read('/api/spaces/' + spaceId + '/tree', reader.cookie)).json<{ tree: DocumentTreeNode[] }>().tree
+  return { owner, reader, db, app, spaceId, home, tree, bindSpace, collab: h.folio.collab, inbox, read, send, remove, page, doc, bind, root, child, leaf, other }
 }
 
 test('document reach is consistent for direct reads, Shared with Me, search, exclusions and moves', async t => {
-  const { reader, read, send, remove, page, doc, bind, root, child, leaf, other } = await fixture(t)
+  const { reader, read, send, remove, page, doc, bind, root, child, leaf, other, home } = await fixture(t)
   const status = (id: string) => read(doc(id), reader.cookie).then(r => r.statusCode)
   for (const [reach, expected] of [
     ['self', [200, 404, 404]], ['children', [404, 200, 404]],
@@ -59,8 +73,10 @@ test('document reach is consistent for direct reads, Shared with Me, search, exc
   ] as const) {
     const id = await bind(reach)
     assert.deepEqual(await Promise.all([root, child, leaf].map(status)), expected)
-    const shared = (await read('/api/docs?view=shared', reader.cookie)).json().documents
+    const shared = await home('shared')
     assert.equal(shared.length, expected.filter(n => n === 200).length)
+    if (expected[1] === 200) assert.equal(shared.find(p => p.id === child)?.parentId, expected[0] === 200 ? root : null)
+    if (expected[2] === 200) assert.equal(shared.find(p => p.id === leaf)?.parentId, child)
     const hits = (await read('/api/search?q=Mistletoe', reader.cookie)).json().hits
     assert.equal(hits.length > 0, expected[2] === 200)
     assert.equal((await remove(BINDINGS_PATH + '/' + id)).statusCode, 204)
@@ -77,6 +93,121 @@ test('document reach is consistent for direct reads, Shared with Me, search, exc
   assert.equal(await status(other), 200)
   assert.equal((await move(other, null)).statusCode, 200)
   assert.equal(await status(other), 404)
+})
+
+test('creation needs read access to the new page and rolls back inaccessible pages, versions and duplicates', async t => {
+  const { reader, db, send, read, doc, bind, root, child, spaceId, bindSpace, tree, remove } = await fixture(t)
+  await bindSpace('SpaceEditor')
+  const space = async () => (await read('/api/spaces/' + spaceId, reader.cookie)).json()
+  const create = (parentId?: string) => send('/api/docs', { spaceId, parentId, title: 'New page' }, reader.cookie)
+  assert.equal((await space()).canCreateDoc, false)
+  for (let i = 0; i < 2; i++) assert.equal((await create()).statusCode, 403)
+  const exact = await bind('self')
+  assert.equal((await tree())[0].canCreateChild, false)
+  assert.equal((await create(root)).statusCode, 403)
+  assert.equal((await send(doc(root) + '/duplicate', {}, reader.cookie)).statusCode, 403)
+  assert.equal((await db.query('SELECT id FROM documents WHERE owner_id = $1', [reader.id])).rowCount, 0)
+  assert.equal((await db.query('SELECT id FROM document_versions WHERE created_by = $1', [reader.id])).rowCount, 0)
+
+  await remove(BINDINGS_PATH + '/' + exact)
+  await bind('subtree', [child])
+  assert.equal((await space()).canCreateDoc, false)
+  const [branch] = await tree()
+  assert.equal(branch.canCreateChild, true)
+  assert.equal(branch.canDuplicate, false)
+  assert.equal((await create(child)).statusCode, 404)
+  const created = await create(root)
+  assert.equal(created.statusCode, 201, created.body)
+  assert.equal(created.json().parentId, root)
+  assert.equal(created.json().capabilities.canWrite, false)
+  assert.equal((await read(doc(created.json().id), reader.cookie)).statusCode, 200)
+  assert.equal((await tree())[0].children[0].canDuplicate, true)
+
+  const role = await db.query<{ id: string }>(
+    `INSERT INTO roles (name, permissions) VALUES ('Read own pages', $1) RETURNING id`,
+    [JSON.stringify([{ capability: 'doc.read', conditions: [{ type: 'ownerIsPrincipal' }] }])],
+  )
+  const granted = await send(BINDINGS_PATH, {
+    subject: { type: 'user', id: reader.id }, roleId: role.rows[0].id, scope: { kind: 'space', spaceId },
+  })
+  assert.equal(granted.statusCode, 201, granted.body)
+  assert.equal((await space()).canCreateDoc, true)
+  assert.equal((await create()).statusCode, 201)
+  assert.equal((await read(doc(child), reader.cookie)).statusCode, 404)
+})
+
+test('Trash respects manager reach and exclusions, preserves parent edges, and rechecks revocation', async t => {
+  const { reader, bind, send, read, remove, doc, root, child, leaf, other, home, page } = await fixture(t)
+  const excluded = await page('Excluded', root)
+  const grant = await bind('subtree', [excluded], 'DocManager')
+  const restore = (id: string) => send(doc(id) + '/restore', {}, reader.cookie)
+  const trash = async () => new Set((await home('trash')).map(p => p.id))
+  assert.equal((await remove(doc(excluded))).statusCode, 204)
+  assert.equal((await remove(doc(other))).statusCode, 204)
+  assert.equal((await remove(doc(child), reader.cookie)).statusCode, 204)
+  assert.deepEqual(await trash(), new Set([child, leaf]))
+  assert.equal((await read(doc(child), reader.cookie)).statusCode, 404)
+  assert.equal((await restore(excluded)).statusCode, 403)
+  assert.equal((await restore(leaf)).statusCode, 409)
+  assert.equal((await restore(child)).json().parentId, root)
+  assert.equal((await restore(leaf)).json().parentId, child)
+  assert.equal((await remove(doc(root), reader.cookie)).statusCode, 204)
+  assert.deepEqual(await trash(), new Set([root, child, leaf]))
+  assert.equal((await restore(root)).statusCode, 200)
+  assert.equal((await remove(doc(leaf) + '?purge=1', reader.cookie)).statusCode, 204)
+  assert.equal((await remove(BINDINGS_PATH + '/' + grant)).statusCode, 204)
+  assert.equal((await trash()).size, 0)
+  assert.equal((await restore(child)).statusCode, 403)
+  assert.equal((await remove(doc(child) + '?purge=1', reader.cookie)).statusCode, 403)
+  // An exclusion can only be selected while its root is visible.
+  assert.equal((await send(doc(excluded) + '/restore', {})).statusCode, 200)
+  await bind('children', [excluded], 'DocManager')
+  assert.equal((await remove(doc(excluded))).statusCode, 204)
+  assert.deepEqual(await trash(), new Set([child]))
+  assert.equal((await restore(child)).statusCode, 200)
+})
+
+test('direct managers can restore a page and an unreadable restore stays in Trash', async t => {
+  const { reader, db, read, remove, send, doc, root, bind } = await fixture(t)
+  const grant = await bind('self', [], 'DocManager')
+  const restore = () => send(doc(root) + '/restore', {}, reader.cookie)
+  assert.equal((await remove(doc(root))).statusCode, 204)
+  assert.equal((await restore()).statusCode, 200)
+  const role = await db.query<{ id: string }>(
+    `INSERT INTO roles (name, permissions) VALUES ('Delete only', $1) RETURNING id`,
+    [JSON.stringify([{ capability: 'doc.delete', conditions: [] }])],
+  )
+  const assigned = await send(BINDINGS_PATH, {
+    subject: { type: 'user', id: reader.id }, roleId: role.rows[0].id, scope: { kind: 'document', documentId: root },
+  })
+  assert.equal(assigned.statusCode, 201, assigned.body)
+  assert.equal((await remove(doc(root), reader.cookie)).statusCode, 204)
+  assert.equal((await remove(BINDINGS_PATH + '/' + grant)).statusCode, 204)
+  assert.equal((await restore()).statusCode, 403)
+  assert.equal((await read(doc(root), reader.cookie)).statusCode, 404)
+  assert.equal((await send(doc(root) + '/restore', {})).statusCode, 200)
+})
+
+test('viewer invitations grant the saved page only and lists disclose only readable parents', async t => {
+  const { reader, root, doc, child, read, send, bindSpace, home, tree } = await fixture(t)
+  const invite = await send(doc(child) + '/invitations', { email: reader.email, role: 'viewer' })
+  assert.equal(invite.statusCode, 201)
+  assert.equal((await send('/api/invitations/' + invite.json().id + '/accept', {}, reader.cookie)).statusCode, 200)
+  const detail = await read(doc(child), reader.cookie)
+  assert.equal(detail.statusCode, 200)
+  assert.equal(detail.json().capabilities.canReview, false)
+  assert.equal(detail.json().parentId, null)
+  for (const suffix of ['/versions', '/comments']) {
+    assert.equal((await read(doc(child) + suffix, reader.cookie)).statusCode, 403)
+  }
+  assert.equal((await tree())[0].parentId, null)
+  for (const view of ['shared', 'all', 'recent']) {
+    assert.equal((await home(view)).find(p => p.id === child)?.parentId, null)
+  }
+  await bindSpace('DocViewer')
+  const shared = await home('shared')
+  assert.equal(shared.length, 1)
+  assert.equal(shared[0].parentId, root, 'a readable parent outside Shared with Me still counts')
 })
 
 test('secret and public trees respect exclusions and independent file ownership through revocation', async t => {
@@ -118,6 +249,15 @@ test('secret and public trees respect exclusions and independent file ownership 
   assert.equal((await read(doc(child))).statusCode, 200)
   assert.equal((await read(doc(child) + '/versions')).statusCode, 403)
   assert.equal((await read(doc(child) + '/comments')).statusCode, 403)
+  assert.equal((await remove(doc(child))).statusCode, 204)
+  assert.equal((await read(published)).json().pages.length, 1)
+  assert.equal((await read(doc(child))).statusCode, 404)
+  assert.equal((await read(doc(leaf) + '?shareRef=' + branch.link.id, cookie)).statusCode, 404)
+  assert.equal((await read(media, cookie)).statusCode, 404)
+  assert.equal((await send(doc(child) + '/restore', {})).statusCode, 200)
+  assert.equal((await read(media, cookie)).statusCode, 404)
+  assert.equal((await send(doc(leaf) + '/restore', {})).statusCode, 200)
+  assert.equal((await read(media, cookie)).statusCode, 200)
   assert.equal((await remove(doc(root) + '/shares/' + branch.link.id)).statusCode, 204)
   assert.equal((await read(media, cookie)).statusCode, 404)
   assert.equal((await read(doc(child))).statusCode, 200)

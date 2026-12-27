@@ -54,12 +54,15 @@ export function usePageImport() {
     ui: drop.ui,
     busy: drop.busy,
     pick: (file: File, spaceId: string) => drop.run(() => importPages([file], spaceId)),
-    bind: (space?: SpaceSummary, parent?: DocumentTreeNode) => ({
-      ...drop.dragProps(!!userId && !!space?.canCreateDoc),
-      onDropCapture: (event: DragEvent<HTMLElement>) => drop.receive(event, userId && space?.canCreateDoc ? () => ({
-        label: [...space.orgPath, space.name, parent?.title].filter(Boolean).join(' / '),
-        accept: files => importPages(files, space.id, parent?.id),
-      }) : null),
-    }),
+    bind: (space?: SpaceSummary, parent?: DocumentTreeNode) => {
+      const enabled = !!userId && !!space && (parent ? parent.canCreateChild : space.canCreateDoc)
+      return {
+        ...drop.dragProps(enabled),
+        onDropCapture: (event: DragEvent<HTMLElement>) => drop.receive(event, enabled ? () => ({
+          label: [...space.orgPath, space.name, parent?.title].filter(Boolean).join(' / '),
+          accept: files => importPages(files, space.id, parent?.id),
+        }) : null),
+      }
+    },
   }
 }

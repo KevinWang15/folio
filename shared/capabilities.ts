@@ -199,7 +199,7 @@ export const SYSTEM_ROLES = {
     permissions: [permission('space.read')],
   },
   SpaceEditor: {
-    description: 'View a Wiki space and create pages inside it',
+    description: 'View a space and create pages where a document role grants read access',
     permissions: [permission('space.read'), permission('doc.create')],
   },
   SpaceAdmin: {

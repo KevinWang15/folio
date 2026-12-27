@@ -24,14 +24,14 @@ interface ShareProps {
 
 const roles = { viewer: 'Can view', reviewer: 'Can review', commenter: 'Can comment & suggest', editor: 'Can edit' }
 
-function Permission({ value, onChange }: { value: SharingRole; onChange: (role: SharingRole) => void }) {
-  return <Field label="Permission">
+export function SharingPermission({ value, onChange }: { value: SharingRole; onChange: (role: SharingRole) => void }) {
+  const hint = value === 'viewer'
+    ? 'Read the saved pages and download their files.'
+    : 'Includes files, discussion, version history and live updates.'
+  return <Field label="Permission" hint={hint}>
     <select className="fl-select" value={value} onChange={e => onChange(e.target.value as SharingRole)}>
       {Object.entries(roles).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
     </select>
-    <span className="fl-muted fl-small">{value === 'viewer'
-      ? 'View the current page and download its files.'
-      : 'Includes files, discussion, version history and live updates.'}</span>
   </Field>
 }
 
@@ -184,10 +184,10 @@ function SharingDialog({ onClose, documentId, documentTitle, canShare, canManage
                 <input type="email" className="fl-input" value={email} onChange={e => setEmail(e.target.value)}
                   placeholder="name@example.com" required maxLength={200} />
               </Field>
-              <Permission value={role} onChange={setRole} />
+              <SharingPermission value={role} onChange={setRole} />
               <Button type="submit" variant="primary" busy={busy} disabled={!email.trim()}>Invite</Button>
             </div>
-            <p className="fl-muted fl-small">Invitations expire in 7 days. Accepted invitations include discussion and history until access is removed.</p>
+            <p className="fl-muted fl-small">Invitations expire in 7 days. Recipients get the selected permission when they accept.</p>
           </form>}
           {directory && <Directory roles={docRoles} busy={busy} grant={(person, roleId) => change(async () => {
             await api(BINDINGS_PATH, { method: 'POST', body: {
@@ -233,7 +233,7 @@ function SharingDialog({ onClose, documentId, documentTitle, canShare, canManage
                 <option value="signed_in">Anyone signed in to Folio</option>
               </select>
             </Field>
-            <Permission value={role} onChange={setRole} />
+            <SharingPermission value={role} onChange={setRole} />
             <Field label="Expires">
               <select className="fl-select" value={expires} onChange={e => setExpires(e.target.value)}>
                 {[7, 30, 90].map(days => <option key={days} value={days}>{days} days</option>)}

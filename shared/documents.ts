@@ -22,6 +22,9 @@ export interface DocumentTreeNode {
   docType: DocumentType
   isPinned: boolean
   updatedAt: string
+  canCreateChild: boolean
+  canDuplicate: boolean
+  canDelete: boolean
   children: DocumentTreeNode[]
 }
 

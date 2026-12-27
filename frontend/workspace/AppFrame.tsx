@@ -91,7 +91,6 @@ function DocTreeBranch({
   nodes,
   depth,
   activeDocId,
-  canCreateDoc,
   expanded,
   onToggle,
   onCreateChild,
@@ -102,7 +101,6 @@ function DocTreeBranch({
   nodes: readonly DocumentTreeNode[]
   depth: number
   activeDocId?: string
-  canCreateDoc: boolean
   expanded: Set<string>
   onToggle: (id: string) => void
   bindImport: (node: DocumentTreeNode) => HTMLAttributes<HTMLDivElement>
@@ -116,6 +114,7 @@ function DocTreeBranch({
         const hasChildren = node.children.length > 0
         const isOpen = expanded.has(node.id)
         const active = activeDocId === node.id
+        const hasActions = node.canCreateChild || node.canDuplicate || node.canDelete
         return (
           <div key={node.id} role="treeitem" aria-expanded={hasChildren ? isOpen : undefined} aria-selected={active}>
             <div
@@ -123,7 +122,7 @@ function DocTreeBranch({
               style={{ paddingLeft: 6 + depth * 14 }}
               {...bindImport(node)}
               onContextMenu={e => {
-                if (!canCreateDoc) return
+                if (!hasActions) return
                 e.preventDefault()
                 onContextMenu(e, node)
               }}
@@ -151,16 +150,18 @@ function DocTreeBranch({
               >
                 {node.title}
               </TreeLink>
-              {canCreateDoc && (
+              {hasActions && (
                 <div className="fl-tree__actions" onClick={e => e.stopPropagation()}>
-                  <IconButton
-                    icon="plus"
-                    label="New subpage"
-                    showSharedBusy
-                    actionKey={newPageKey(node.spaceId, node.id)}
-                    size="sm"
-                    onClick={() => onCreateChild(node)}
-                  />
+                  {node.canCreateChild && (
+                    <IconButton
+                      icon="plus"
+                      label="New subpage"
+                      showSharedBusy
+                      actionKey={newPageKey(node.spaceId, node.id)}
+                      size="sm"
+                      onClick={() => onCreateChild(node)}
+                    />
+                  )}
                   <IconButton
                     icon="more"
                     label="Document actions"
@@ -177,7 +178,6 @@ function DocTreeBranch({
                 nodes={node.children}
                 depth={depth + 1}
                 activeDocId={activeDocId}
-                canCreateDoc={canCreateDoc}
                 expanded={expanded}
                 onToggle={onToggle}
                 bindImport={bindImport}
@@ -424,6 +424,7 @@ export function AppFrame({
         {
           kind: 'item',
           id: 'subpage',
+          disabled: !menuState.node.canCreateChild,
           actionKey: newPageKey(menuState.node.spaceId, menuState.node.id),
           label: 'Add subpage',
           icon: 'plus',
@@ -432,6 +433,7 @@ export function AppFrame({
         {
           kind: 'item',
           id: 'duplicate',
+          disabled: !menuState.node.canDuplicate,
           actionKey: documentMenuKey(menuState.node.id),
           label: 'Duplicate',
           icon: 'copy',
@@ -459,6 +461,7 @@ export function AppFrame({
         {
           kind: 'item',
           id: 'trash',
+          disabled: !menuState.node.canDelete,
           actionKey: documentMenuKey(menuState.node.id),
           label: 'Move to Trash',
           icon: 'trash',
@@ -655,7 +658,6 @@ export function AppFrame({
                           nodes={nodes}
                           depth={1}
                           activeDocId={activeDocId}
-                          canCreateDoc={sp.canCreateDoc}
                           expanded={expandedDocs}
                           onToggle={id => setExpandedDocs(prev => {
                             const next = new Set(prev)

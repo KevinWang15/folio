@@ -86,7 +86,7 @@ export async function inheritedAudience(client: Client, spaceId: string, ids: st
      )
      SELECT g.id AS "grantId", covered.page
        FROM grants g JOIN documents d ON d.id = g.document_id
-       CROSS JOIN LATERAL unnest(document_scope_ids(g.document_id, g.document_reach, g.excluded_ids)) covered(page)
+       CROSS JOIN LATERAL unnest(document_scope_ids(g.document_id, g.document_reach, g.excluded_ids, true)) covered(page)
       WHERE d.space_id = $1 AND covered.page = ANY($2::uuid[])`, [spaceId, ids],
   )
   return new Set(rows.map(r => r.grantId + '/' + r.page))

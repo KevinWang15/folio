@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { attachmentHref } from '../lib/attachments.ts'
 import { notify } from '../lib/notify.ts'
 import {
   docVersionsPath,
@@ -9,6 +10,10 @@ import {
 import { api } from '../api.ts'
 import { formatDateTime } from '../lib/utils.ts'
 import { Alert, Badge, Button, Field, MarkdownText, Modal } from '../ui/index.ts'
+
+export function VersionPreview({ markdown, shareRef }: { markdown: string; shareRef?: string }) {
+  return <MarkdownText content={markdown} resolveUrl={url => attachmentHref(url, shareRef)} />
+}
 
 export function VersionHistoryDrawer({
   open,
@@ -258,7 +263,9 @@ export function VersionHistoryDrawer({
             </div>
           ) : (
             <div className="fl-card" style={{ maxHeight: 340, overflowY: 'auto' }}>
-              {previewDoc ? <MarkdownText content={previewDoc.markdown} /> : <span className="fl-muted fl-small">Loading preview…</span>}
+              {previewDoc
+                ? <VersionPreview markdown={previewDoc.markdown} shareRef={shareRef} />
+                : <span className="fl-muted fl-small">Loading preview…</span>}
             </div>
           )}
         </div>

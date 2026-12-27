@@ -20,7 +20,7 @@ import { transaction } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import { authorize } from '../access/authorize.ts'
 import { loadReader, withShareGrant } from '../access/load.ts'
-import { can, onDocument, onSpace } from '../access/policy.ts'
+import { can, canCreateDocument, onDocument, onSpace } from '../access/policy.ts'
 import { docSeenParams, docSeenWhere, docVisibilityOf } from '../access/visibility.ts'
 import type { ResolvedShareGrant } from '../shares/repository.ts'
 
@@ -188,13 +188,14 @@ export function createDocumentRepository(
 
   /** Single recursive CTE query filtered through policy.ts so private ancestor titles never leak. */
   async function buildBreadcrumbs(
+    client: Client,
     reader: Awaited<ReturnType<typeof loadReader>>,
     spaceId: string,
     parentId: string | null,
     share: ResolvedShareGrant | null = null,
   ): Promise<DocumentBreadcrumb[]> {
     if (!parentId) return []
-    const { rows } = await db.query<{
+    const { rows } = await client.query<{
       id: string
       title: string
       icon: string | null
@@ -261,6 +262,44 @@ export function createDocumentRepository(
     return true
   }
 
+  // Creation and restoration must authorize the resulting hierarchy and
+  // assemble the response under the same transaction lock as the write.
+  async function readDetail(
+    client: Client, userId: string | null, docId: string, purpose: 'lookup' | 'mutation',
+    share: ResolvedShareGrant | null = null,
+  ): Promise<DocumentDetail> {
+    const reader = await loadReader(client, userId)
+    const row = await loadDocRow(userId, docId, false, client)
+    if (!row) throw new ApiProblem('documentNotFound')
+    const caps = capabilitiesFor(reader, row, share)
+    if (!caps.canRead) {
+      if (purpose === 'mutation') throw new ApiProblem('missingCapability', { detail: 'You need doc.read on the resulting page.' })
+      throw new ApiProblem('documentNotFound')
+    }
+
+    const [breadcrumbs, countsRes] = await Promise.all([
+      buildBreadcrumbs(client, reader, row.spaceId, row.parentId, share),
+      client.query<{ comments: string; versions: string }>(
+        `SELECT
+           (SELECT count(*)::text FROM document_comments WHERE document_id = $1 AND status = 'open') AS comments,
+           (SELECT count(*)::text FROM document_versions WHERE document_id = $1) AS versions`,
+        [docId],
+      ),
+    ])
+
+    return {
+      ...toSummary(row),
+      parentId: breadcrumbs.some(p => p.id === row.parentId) ? row.parentId : null,
+      coverUrl: row.coverUrl,
+      markdown: row.markdown,
+      yjsEpoch: row.yjsEpoch,
+      breadcrumbs,
+      capabilities: caps,
+      openCommentCount: caps.canReview ? Number(countsRes.rows[0]?.comments ?? 0) : 0,
+      versionCount: caps.canReview ? Number(countsRes.rows[0]?.versions ?? 0) : 0,
+    }
+  }
+
   return {
     async getTree(userId, spaceId) {
       const reader = await loadReader(db, userId)
@@ -268,6 +307,9 @@ export function createDocumentRepository(
       const { rows } = await db.query<{
         id: string
         spaceId: string
+        orgNodeId: string | null
+        spaceOwnerId: string | null
+        ownerId: string
         parentId: string | null
         sortOrder: number
         title: string
@@ -277,6 +319,7 @@ export function createDocumentRepository(
         updatedAt: Date
       }>(
         `SELECT d.id, d.space_id AS "spaceId", d.parent_id AS "parentId",
+                sp.org_node_id AS "orgNodeId", sp.owner_id AS "spaceOwnerId", d.owner_id AS "ownerId",
                 d.sort_order AS "sortOrder", d.title, d.icon, d.doc_type AS "docType",
                 d.is_pinned AS "isPinned", d.updated_at AS "updatedAt"
            FROM documents d
@@ -288,6 +331,9 @@ export function createDocumentRepository(
         [spaceId, ...docSeenParams(vis)],
       )
 
+      if (!rows.length) return []
+      const space = { id: spaceId, orgNodeId: rows[0].orgNodeId, ownerId: rows[0].spaceOwnerId }
+      const canCreateRoot = canCreateDocument(reader.tree, reader.principal, space)
       const byId = new Map<string, DocumentTreeNode>()
       for (const row of rows) {
         byId.set(row.id, {
@@ -300,13 +346,18 @@ export function createDocumentRepository(
           docType: row.docType,
           isPinned: row.isPinned,
           updatedAt: row.updatedAt.toISOString(),
+          canCreateChild: canCreateRoot || canCreateDocument(reader.tree, reader.principal, space, row.id),
+          canDuplicate: canCreateRoot,
+          canDelete: can(reader.tree, reader.principal, 'doc.delete', onDocument(row), { ownerId: row.ownerId }),
           children: [],
         })
       }
       const roots: DocumentTreeNode[] = []
       for (const node of byId.values()) {
-        if (node.parentId && byId.has(node.parentId)) {
-          byId.get(node.parentId)!.children.push(node)
+        const parent = node.parentId && byId.get(node.parentId)
+        if (parent) {
+          node.canDuplicate = parent.canCreateChild
+          parent.children.push(node)
         } else {
           node.parentId = null
           roots.push(node)
@@ -316,7 +367,7 @@ export function createDocumentRepository(
     },
 
     async listHome(userId, view) {
-      const reader = await loadReader(db, userId)
+      const reader = await loadReader(db, userId, view === 'trash' ? 'includeTrash' : 'live')
       if (view === 'favorites') authorize(reader, 'favorite.read')
       // Trash exposes deleted doc metadata only to callers with `doc.delete` (never read-only viewers).
       // Anonymous publications alone should never populate a personal drive.
@@ -325,6 +376,8 @@ export function createDocumentRepository(
       ) } }
       const vis = docVisibilityOf(view === 'recent' || view === 'shared' ? personal : reader, view === 'trash' ? 'doc.delete' : 'doc.read')
       const accessWhere = docSeenWhere(2, 'd', 'sp')
+      // A readable parent may be outside the requested view or its limit.
+      const parentVis = docVisibilityOf(reader)
 
       let extraWhere = 'AND d.trashed_at IS NULL'
       let joinExtra = 'LEFT JOIN document_views dv ON dv.document_id = d.id AND dv.user_id = $1'
@@ -346,7 +399,7 @@ export function createDocumentRepository(
 
       const { rows } = await db.query<RawDocRow>(
         `SELECT d.id, d.space_id AS "spaceId", sp.name AS "spaceName", sp.kind AS "spaceKind",
-                sp.org_node_id AS "orgNodeId", d.parent_id AS "parentId", d.sort_order AS "sortOrder",
+                sp.org_node_id AS "orgNodeId", parent.id AS "parentId", d.sort_order AS "sortOrder",
                 d.title, d.icon, d.cover_url AS "coverUrl", d.doc_type AS "docType",
                 d.markdown, d.yjs_epoch AS "yjsEpoch", d.owner_id AS "ownerId",
                 ou.name AS "ownerName", uu.name AS "updatedByName",
@@ -361,48 +414,24 @@ export function createDocumentRepository(
            JOIN spaces sp ON sp.id = d.space_id
            JOIN users ou ON ou.id = d.owner_id
            LEFT JOIN users uu ON uu.id = d.updated_by
+           LEFT JOIN documents parent ON parent.id = d.parent_id AND parent.space_id = d.space_id
+                AND parent.trashed_at IS NULL AND ${docSeenWhere(9, 'parent', 'sp')}
            ${joinExtra}
           WHERE ${accessWhere}
             ${extraWhere}
           ${orderBy}
           LIMIT 80`,
-        [userId, ...docSeenParams(vis)],
+        [userId, ...docSeenParams(vis), ...docSeenParams(parentVis)],
       )
       return rows.map(toSummary)
     },
 
-    async get(userId, docId, share = null) {
-      const reader = await loadReader(db, userId)
-      const row = await loadDocRow(userId, docId, false)
-      if (!row) throw new ApiProblem('documentNotFound')
-      const caps = capabilitiesFor(reader, row, share)
-      if (!caps.canRead) throw new ApiProblem('documentNotFound')
-
-      const [breadcrumbs, countsRes] = await Promise.all([
-        buildBreadcrumbs(reader, row.spaceId, row.parentId, share),
-        db.query<{ comments: string; versions: string }>(
-          `SELECT
-             (SELECT count(*)::text FROM document_comments WHERE document_id = $1 AND status = 'open') AS comments,
-             (SELECT count(*)::text FROM document_versions WHERE document_id = $1) AS versions`,
-          [docId],
-        ),
-      ])
-
-      return {
-        ...toSummary(row),
-        parentId: breadcrumbs.some(p => p.id === row.parentId) ? row.parentId : null,
-        coverUrl: row.coverUrl,
-        markdown: row.markdown,
-        yjsEpoch: row.yjsEpoch,
-        breadcrumbs,
-        capabilities: caps,
-        openCommentCount: caps.canReview ? Number(countsRes.rows[0]?.comments ?? 0) : 0,
-        versionCount: caps.canReview ? Number(countsRes.rows[0]?.versions ?? 0) : 0,
-      }
+    get(userId, docId, share) {
+      return readDetail(db, userId, docId, 'lookup', share)
     },
 
     async create(userId, req, auditActor) {
-      const docId = await withAccessLock(db, async client => {
+      const created = await withAccessLock(db, async client => {
         const reader = await loadReader(client, userId)
         const { rows: [space] } = await client.query<{ id: string; orgNodeId: string | null; ownerId: string | null }>(
           'SELECT id, org_node_id AS "orgNodeId", owner_id AS "ownerId" FROM spaces WHERE id = $1 AND archived_at IS NULL',
@@ -477,10 +506,10 @@ export function createDocumentRepository(
           targetId: doc.id,
           after: { spaceId: req.spaceId, title, docType: req.docType ?? 'doc' },
         })
-        return doc.id
+        return readDetail(client, userId, doc.id, 'mutation')
       })
-      hooks.onDocsChanged?.({ docIds: [docId] })
-      return this.get(userId, docId)
+      hooks.onDocsChanged?.({ docIds: [created.id] })
+      return created
     },
 
     async updateMeta(userId, docId, req, share = null, auditActor) {
@@ -595,7 +624,7 @@ export function createDocumentRepository(
 
     async move(userId, docId, req, auditActor) {
       const { movedIds, accessChanged } = await withAccessLock(db, async client => {
-        const reader = await loadReader(client, userId)
+        const reader = await loadReader(client, userId, 'includeTrash')
         const row = await loadDocRow(userId, docId, false, client)
         if (!row) throw new ApiProblem('documentNotFound')
         authorize(reader, 'doc.write', onDocument(row), { ownerId: row.ownerId })
@@ -776,23 +805,21 @@ export function createDocumentRepository(
     },
 
     async restoreFromTrash(userId, docId, auditActor) {
-      await withAccessLock(db, async client => {
-        const reader = await loadReader(client, userId)
+      const restored = await withAccessLock(db, async client => {
+        const reader = await loadReader(client, userId, 'includeTrash')
         const row = await loadDocRow(userId, docId, true, client)
         if (!row || !row.trashedAt) throw new ApiProblem('documentNotFound')
         authorize(reader, 'doc.delete', onDocument(row), { ownerId: row.ownerId })
-        // If parent is still trashed or deleted, restore to space root cleanly.
-        let parentId = row.parentId
-        if (parentId) {
-          const { rows: [p] } = await client.query<{ trashedAt: Date | null }>(
-            'SELECT trashed_at AS "trashedAt" FROM documents WHERE id = $1',
-            [parentId],
+        // Restoring to the space root could silently discard inherited access.
+        if (row.parentId) {
+          const { rowCount } = await client.query(
+            'SELECT 1 FROM documents WHERE id = $1 AND trashed_at IS NULL', [row.parentId],
           )
-          if (!p || p.trashedAt !== null) parentId = null
+          if (!rowCount) throw new ApiProblem('conflict', { detail: 'Restore the parent page first.' })
         }
         await client.query(
-          'UPDATE documents SET trashed_at = NULL, trashed_by = NULL, parent_id = $2, updated_at = now() WHERE id = $1',
-          [docId, parentId],
+          'UPDATE documents SET trashed_at = NULL, trashed_by = NULL, updated_at = now() WHERE id = $1',
+          [docId],
         )
         await writeAudit(client, auditActor ?? { type: 'user', userId }, {
           action: 'document.restore',
@@ -800,14 +827,15 @@ export function createDocumentRepository(
           targetId: docId,
           after: { title: row.title },
         })
+        return readDetail(client, userId, docId, 'mutation')
       })
       hooks.onDocsChanged?.({ docIds: [docId], includeComments: true })
-      return this.get(userId, docId)
+      return restored
     },
 
     async purge(userId, docId, auditActor) {
       const storageKeys = await withAccessLock(db, async client => {
-        const reader = await loadReader(client, userId)
+        const reader = await loadReader(client, userId, 'includeTrash')
         const row = await loadDocRow(userId, docId, true, client)
         if (!row) throw new ApiProblem('documentNotFound')
         authorize(reader, 'doc.delete', onDocument(row), { ownerId: row.ownerId })

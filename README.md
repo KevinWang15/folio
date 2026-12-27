@@ -79,7 +79,7 @@ Run one replica behind HTTPS on port 3000. Set `DATABASE_URL` to a PostgreSQL 18
 database and `SITE_URL` to the public HTTPS origin. Set `TRUST_PROXY` only for
 trusted proxy addresses. Mount persistent storage writable by UID 1000 at
 `/data/attachments`. Set `MEILI_URL` and `MEILI_API_KEY` to enable Meilisearch.
-Start with an empty PostgreSQL database. Folio applies the four schema
+Start with an empty PostgreSQL database. Folio applies the schema
 files in `backend/migrations` and synchronizes built-in roles on startup.
 A database with unrecognized migration records is rejected. Use `/health` for liveness and
 `/api/health/ready` for database readiness.

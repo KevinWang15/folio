@@ -41,6 +41,16 @@ organization root with `self` reach. Both profiles receive `SpaceAdmin` and
 `DocManager` on their own private space. Opening My Space checks `space.read`.
 Reading a space never creates one or restores a revoked permission.
 
+Creating a page requires `doc.create` on the space and `doc.read` on the
+resulting page. Pair `SpaceEditor` with a document role. An owner-conditioned
+read grant can cover new pages without exposing other authors' work. A tree
+grant can cover a new subpage even when creation at the space root is
+unavailable. Creation, duplication and imports check the actual result
+inside the transaction. A failed read rolls back the page and its version.
+
+Document lists expose a parent ID only when the caller can read the live
+parent. A readable parent can be outside the current list or page of results.
+
 ## Sharing contract
 
 Each binding has one scope. For a document binding, choose a root, a reach
@@ -143,12 +153,22 @@ Separate links can stay open at the same time without unlocking one another.
 
 The SQL function `document_scope_ids` expands non-exact grants using the
 indexed parent relationship. It stays within one space and skips excluded
-branches and trashed pages. A request uses these IDs for capability checks
-and bulk visibility. There are no per-child grants to clean up. A move
-that expands the audience requires authority over the branch and explicit
+branches. Normal requests skip trashed pages. A request uses these IDs for
+capability checks and bulk visibility. A move that expands the audience
+requires authority over the branch and explicit
 `confirmAccessChange` on the move request. Deleted bindings invalidate
 collaboration sessions that used them. Expired and revoked links cannot
 authorize a new request.
+
+### Trash
+
+Trash uses the same current bindings, reach, exclusions and conditions,
+including trashed nodes in the traversal. Listing, restoring and permanently
+deleting pages require `doc.delete`. Revoking a manager's grant removes
+that authority even after the manager trashed the page. Restore a parent
+before its subpages to keep them under the same grants. Restore checks
+that the caller can read the resulting page before committing. Trashed
+pages and their files remain unavailable through live URLs and share links.
 
 ## Files
 
@@ -165,10 +185,11 @@ the underlying file. Removing the reference leaves the file in A. Deleting
 the file breaks other references. Permanent deletion of A removes its
 files. A downloaded copy cannot be recalled.
 
-For a link visitor, media requests use the same session and `shareRef` as
-the page. Copying the reference alone gives no access. Avatars use separate
-profile and group endpoints. They have no document and are visible according
-to directory, settings and group permissions.
+For a link visitor, media requests, including those in version previews,
+use the same session and `shareRef` as the page. Copying the reference alone
+gives no access. Avatars use separate profile and group endpoints. They have
+no document and are visible according to directory, settings and group
+permissions.
 
 ## Implementation and review checklist
 

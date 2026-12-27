@@ -37,6 +37,7 @@ export type Target =
   | { kind: 'organization'; nodeId: string }
   | { kind: 'space'; spaceId: string; orgNodeId: string | null }
   | { kind: 'document'; documentId: string; spaceId: string; orgNodeId: string | null }
+  | { kind: 'document'; documentId: null; parentId: string | null; spaceId: string; orgNodeId: string | null }
 
 export interface ResourceContext {
   ownerId?: string | null
@@ -100,7 +101,15 @@ function covers(tree: OrgTree, place: Place, target: Target): boolean {
       if (place.kind === 'space') return place.spaceId === target.spaceId
       return place.kind === 'organization' && target.orgNodeId !== null && coversNode(tree, place, target.orgNodeId)
     case 'document':
-      if (place.kind === 'document') return place.spaceId === target.spaceId && (place.coveredIds?.has(target.documentId) ?? place.documentId === target.documentId)
+      if (place.kind === 'document') {
+        if (place.spaceId !== target.spaceId) return false
+        if (target.documentId !== null) return place.coveredIds?.has(target.documentId) ?? place.documentId === target.documentId
+        // A proposed page has no ID yet. Only a grant that extends to a
+        // new child of this visible parent can cover it.
+        if (!target.parentId || !place.reach || place.reach === 'self') return false
+        if (target.parentId === place.documentId) return true
+        return place.reach !== 'children' && !!place.coveredIds?.has(target.parentId)
+      }
       if (place.kind === 'space') return place.spaceId === target.spaceId
       return place.kind === 'organization' && target.orgNodeId !== null && coversNode(tree, place, target.orgNodeId)
   }
@@ -169,6 +178,20 @@ export function can(
   resource?: ResourceContext,
 ): boolean {
   return grantingBindings(tree, principal, capability, target, resource).length > 0
+}
+
+// Predict creation controls for a space root or a readable parent. Mutations
+// re-evaluate the actual inserted document before committing.
+export function canCreateDocument(
+  tree: OrgTree, principal: Principal,
+  space: { id: string; orgNodeId: string | null; ownerId: string | null },
+  parentId: string | null = null,
+): boolean {
+  return principal.userId !== null
+    && can(tree, principal, 'doc.create', onSpace(space), { ownerId: space.ownerId })
+    && can(tree, principal, 'doc.read', {
+      kind: 'document', documentId: null, parentId, spaceId: space.id, orgNodeId: space.orgNodeId,
+    }, { ownerId: principal.userId })
 }
 
 const unique = <T>(values: T[]) => [...new Set(values)].sort()

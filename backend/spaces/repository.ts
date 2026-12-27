@@ -7,7 +7,7 @@ import { transaction } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import { authorize } from '../access/authorize.ts'
 import { loadReader } from '../access/load.ts'
-import { atOrg, can, onSpace } from '../access/policy.ts'
+import { atOrg, can, canCreateDocument, onSpace } from '../access/policy.ts'
 import { bindSystemRole } from '../access/roles.ts'
 import { docSeenWhere, docSeenParams, docVisibilityOf, spaceSeenParams, spaceSeenWhere, spaceVisibilityOf } from '../access/visibility.ts'
 
@@ -83,7 +83,7 @@ export function createSpaceRepository(
         docCount: Number(row.docCount),
         isFavorite: row.isFavorite,
         canWrite: can(reader.tree, reader.principal, 'space.write', target, ctx),
-        canCreateDoc: can(reader.tree, reader.principal, 'doc.create', target, ctx),
+        canCreateDoc: canCreateDocument(reader.tree, reader.principal, row),
         canManageAccess: can(reader.tree, reader.principal, 'space-binding.write', target, ctx),
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
