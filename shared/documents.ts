@@ -2,7 +2,7 @@ export type DocumentType = 'doc' | 'folder'
 
 export interface DocumentCapabilities {
   canRead: boolean
-  canReview?: boolean
+  canReview: boolean
   canComment: boolean
   canSuggest: boolean
   canWrite: boolean
@@ -158,7 +158,8 @@ export interface CommentThreadView {
   messages: CommentMessageView[]
 }
 
-export type ShareLinkRole = 'viewer' | 'commenter' | 'editor'
+export const SHARING_ROLES = ['viewer', 'reviewer', 'commenter', 'editor'] as const
+export type SharingRole = (typeof SHARING_ROLES)[number]
 export type ShareLinkScope = 'anyone' | 'signed_in'
 
 export interface SharingScope {
@@ -174,18 +175,16 @@ export interface SharedPage {
 
 export interface DocumentInvitation extends SharingScope {
   id: string
-  role: ShareLinkRole
+  role: SharingRole
   email: string
   expiresAt: string
 }
 
 export interface ShareLinkView extends SharingScope {
   id: string
-  documentId: string | null
-  spaceId: string | null
+  documentId: string
   tokenPreview: string
-  role: ShareLinkRole
-  includeReview?: boolean
+  role: SharingRole
   accessScope: ShareLinkScope
   hasPassword: boolean
   allowExport: boolean
@@ -196,8 +195,7 @@ export interface ShareLinkView extends SharingScope {
 }
 
 export interface CreateShareLinkRequest extends SharingScope {
-  role: ShareLinkRole
-  includeReview?: boolean
+  role: SharingRole
   accessScope: ShareLinkScope
   password?: string | null
   allowExport?: boolean
@@ -231,7 +229,7 @@ export const docSharesPath = (id: string) => `${docPath(id)}/shares`
 export const docAttachmentsPath = (id: string) => `${docPath(id)}/attachments`
 export const TEMPLATES_PATH = '/api/templates'
 export const FAVORITES_PATH = '/api/favorites'
-export const SHARES_RESOLVE_PATH = '/api/shares'
+export const SHARES_RESOLVE_PATH = '/api/shares/resolve'
 
 export interface PendingInvitation extends DocumentInvitation {
   documentId: string

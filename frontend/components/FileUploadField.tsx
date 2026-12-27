@@ -7,7 +7,7 @@ import {
   type UploadedAttachment,
 } from '#shared/attachments.ts'
 import { ApiError, isAbortError } from '../api.ts'
-import { primeAttachmentMeta, uploadAttachment } from '../lib/attachments.ts'
+import { uploadAttachment } from '../lib/attachments.ts'
 import { cx } from '../lib/utils.ts'
 import { useFileDrop } from './useFileDrop.tsx'
 import { Alert, Button, Icon } from '../ui/index.ts'
@@ -22,12 +22,11 @@ interface ActiveTransfer {
 
 interface FileUploadFieldProps {
   /** Upload target document (optional for standalone uploads). */
-  documentId?: string
+  documentId: string
   destination: string
-  shareToken?: string
-  sharePassword?: string
+  shareRef?: string
   /** Optional kind hint (`image` enforces 10 MB raster cap; omit for arbitrary files up to 500 MB). */
-  kind?: AttachmentKind
+  kind?: Exclude<AttachmentKind, 'avatar'>
   /** File input accept string (e.g. `image/png,image/jpeg,...`). */
   accept?: string
   /** Prompt label shown in the dropzone. */
@@ -48,8 +47,7 @@ interface FileUploadFieldProps {
 export function FileUploadField({
   documentId,
   destination,
-  shareToken,
-  sharePassword,
+  shareRef,
   kind,
   accept,
   prompt = 'Drop a file here or click to upload',
@@ -110,8 +108,7 @@ export function FileUploadField({
     void uploadAttachment(file, {
       kind,
       documentId,
-      shareToken,
-      sharePassword,
+      shareRef,
       signal: controller.signal,
       onProgress: ratio => {
         const clamped = Math.min(1, Math.max(0, ratio))
@@ -125,7 +122,6 @@ export function FileUploadField({
     })
       .then(uploaded => {
         if (abortRef.current !== controller) return
-        primeAttachmentMeta(uploaded, documentId ?? null)
         return onUploadedRef.current(uploaded)
       })
       .catch((err: unknown) => {

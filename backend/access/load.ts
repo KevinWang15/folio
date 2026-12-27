@@ -1,21 +1,12 @@
 import { parsePermissions, type DocumentReach, type OrgReach, type Permission } from '#shared/capabilities.ts'
-import type { ShareLinkRole } from '#shared/documents.ts'
+import type { ResolvedShareGrant } from '../shares/repository.ts'
 import type { Client } from '../db.ts'
-import { principalWithShareBinding, type EffectiveBinding, type Place, type Principal } from './policy.ts'
+import { sharingRole, type EffectiveBinding, type Place, type Principal } from './policy.ts'
 import { OrgTree, type TreeNode } from './tree.ts'
 
 export interface Reader {
   tree: OrgTree
   principal: Principal
-}
-
-export interface ShareGrantForPolicy {
-  id: string
-  documentId: string | null
-  spaceId: string | null
-  role: ShareLinkRole
-  coveredIds?: ReadonlySet<string>
-  includeReview?: boolean
 }
 
 /** Fail-closed decoder for role permissions stored in JSONB. */
@@ -212,36 +203,22 @@ export async function loadReader(client: Client, userId: string | null): Promise
   return { tree, principal }
 }
 
-/**
- * Returns a Reader with a verified share link projected into `principal.bindings` as an explicit
- * `EffectiveBinding` on the document or space it targets, so all checks flow through `policy.ts`.
- */
+// Verified links only contribute the mapped role on a page inside their grant.
+// A direct grant on another page remains independent of the link.
 export function withShareGrant(
   reader: Reader,
-  share: ShareGrantForPolicy | null | undefined,
+  share: ResolvedShareGrant | null | undefined,
   doc: { id: string; spaceId: string; orgNodeId: string | null },
 ): Reader {
-  if (!share) return reader
-  if (share.documentId && (share.coveredIds?.has(doc.id) ?? share.documentId === doc.id)) {
-    return {
-      tree: reader.tree,
-      principal: principalWithShareBinding(reader.principal, share, {
-        kind: 'document',
-        documentId: doc.id,
-        spaceId: doc.spaceId,
-        orgNodeId: doc.orgNodeId,
-      }),
-    }
+  if (!share?.coveredIds.has(doc.id)) return reader
+  const role = sharingRole(share.role)
+  const binding: EffectiveBinding = {
+    id: `share:${share.id}`,
+    via: { type: 'share', id: share.id },
+    roleName: role.name,
+    permissions: role.permissions,
+    place: { kind: 'document', documentId: share.documentId, spaceId: doc.spaceId,
+      orgNodeId: doc.orgNodeId, coveredIds: share.coveredIds },
   }
-  if (share.spaceId && share.spaceId === doc.spaceId) {
-    return {
-      tree: reader.tree,
-      principal: principalWithShareBinding(reader.principal, share, {
-        kind: 'space',
-        spaceId: doc.spaceId,
-        orgNodeId: doc.orgNodeId,
-      }),
-    }
-  }
-  return reader
+  return { ...reader, principal: { ...reader.principal, bindings: [...reader.principal.bindings, binding] } }
 }

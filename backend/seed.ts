@@ -129,8 +129,8 @@ try {
     await bindSystemRole(client, { type: 'group', id: prodGroupId }, 'DocEditor', { kind: 'organization', nodeId: prodId, reach: 'descendants' })
     await bindSystemRole(client, { type: 'group', id: prodGroupId }, 'SpaceViewer', { kind: 'organization', nodeId: engId, reach: 'self' })
     await bindSystemRole(client, { type: 'group', id: prodGroupId }, 'DocCommenter', { kind: 'organization', nodeId: engId, reach: 'self' })
-    // Everyone signed-in can comment on Company Handbook
-    await bindSystemRole(client, { type: 'anyone' }, 'PublicViewer', { kind: 'global' })
+    // The example templates are readable by anyone, including guests.
+    await bindSystemRole(client, { type: 'anyone' }, 'TemplateReader', { kind: 'global' })
 
     // 4. Wiki Spaces
     const ensureSpace = async (slug: string, name: string, description: string, icon: string, orgNodeId: string, createdBy: string) => {
@@ -232,7 +232,7 @@ try {
       ownerId: linus.id,
       sortOrder: 100,
       isPinned: true,
-      markdown: `> [!IMPORTANT]\n> **Visibility:** Engineering-scoped space. Colleagues outside Engineering cannot see or search this space unless granted explicit access.\n\n## Architecture Overview\n\nFolio combines **Meilisearch** typo-tolerant lexical retrieval with **multilingual dense embeddings** (\`bge-m3-int8\` or any OpenAI-compatible \`/v1/embeddings\` endpoint).\n\n\`\`\`ts\nconst hybrid = {\n  embedder: 'default',\n  semanticRatio: 0.5,\n  minSimilarity: 0.58,\n}\n\`\`\`\n\n## Security Invariant\n\nEvery search query compiles the caller's live 4-scope RBAC grants (\`orgNodeId\`, \`spaceId\`, \`docId\`, \`ownerId\`) directly into Meilisearch \`filter\` predicates. Private spaces and trashed documents are never returned.\n\n## Calibration & Graceful Degradation\n\n1. Lexical hits are always preserved unconditionally (zero lexical regression).\n2. Purely semantic hits below \`minSimilarity\` are filtered out.\n3. If the embedding endpoint times out, queries fall back to lexical search seamlessly.\n`,
+      markdown: `> [!IMPORTANT]\n> **Visibility:** Engineering-scoped space. Colleagues outside Engineering cannot see or search this space unless granted explicit access.\n\n## Architecture Overview\n\nFolio combines **Meilisearch** typo-tolerant lexical retrieval with **multilingual dense embeddings** (\`bge-m3-int8\` or any OpenAI-compatible \`/v1/embeddings\` endpoint).\n\n\`\`\`ts\nconst hybrid = {\n  embedder: 'default',\n  semanticRatio: 0.5,\n  minSimilarity: 0.58,\n}\n\`\`\`\n\n## Security Invariant\n\nEvery search query compiles the caller's live 4-scope RBAC grants (\`orgNodeId\`, \`spaceId\`, \`docId\`, \`ownerId\`) directly into Meilisearch \`filter\` predicates. Private results require a matching grant. Trashed documents are excluded.\n\n## Calibration & Graceful Degradation\n\n1. Lexical hits are always preserved unconditionally (zero lexical regression).\n2. Purely semantic hits below \`minSimilarity\` are filtered out.\n3. If the embedding endpoint times out, queries fall back to lexical search seamlessly.\n`,
     })
 
     await ensureDoc({
@@ -242,7 +242,7 @@ try {
       icon: 'server',
       ownerId: linus.id,
       sortOrder: 200,
-      markdown: `## Real-Time Sync Topology\n\nCollaborative editing runs over authenticated WebSocket rooms at \`/ws/docs/:docId\`.\n\n- On upgrade, the server validates the session cookie (or share token) and checks live RBAC (\`doc.read\`, \`doc.comment\`, \`doc.write\`).\n- Read-only viewers receive live CRDT updates and remote cursors, while unauthorized mutations are rejected server-side.\n- Room state is compacted and persisted to PostgreSQL \`documents.yjs_state\` on a 2-second debounce and on graceful shutdown.\n\n## Restoring a Historical Version\n\nRestoring a version creates a new non-destructive revision, clears stale CRDT state, increments \`yjs_epoch\`, and broadcasts close code \`4001\` so active clients resync cleanly.\n`,
+      markdown: `## Real-Time Sync Topology\n\nCollaborative editing runs over authenticated WebSocket rooms at \`/ws/docs/:docId\`.\n\n- On upgrade, the server validates the session cookie or link session and checks live RBAC (\`doc.read\`, \`doc.review\`, \`doc.comment\`, \`doc.write\`).\n- Reviewers receive live CRDT updates and remote cursors, while unauthorized mutations are rejected server-side.\n- Room state is compacted and persisted to PostgreSQL \`documents.yjs_state\` on a 2-second debounce and on graceful shutdown.\n\n## Restoring a Historical Version\n\nRestoring a version creates a new non-destructive revision, clears stale CRDT state, increments \`yjs_epoch\`, and broadcasts close code \`4001\` so active clients resync cleanly.\n`,
     })
 
     await ensureDoc({

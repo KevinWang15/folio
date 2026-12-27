@@ -499,7 +499,7 @@ export function AppFrame({
     ...(canAnyOrg('org.read')
       ? [{ id: 'org', to: '/admin/org', label: 'Organizations', group: 'admin' as const, icon: 'org' as const }]
       : []),
-    ...(canGlobal('group.read') || session?.managesGroups
+    ...(canGlobal('group.read') || session?.canReadManagedGroups
       ? [{ id: 'groups', to: '/admin/groups', label: 'Groups', group: 'admin' as const, icon: 'users' as const }]
       : []),
     ...(canGlobal('audit.read')

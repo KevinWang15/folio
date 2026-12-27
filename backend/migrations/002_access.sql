@@ -1,27 +1,5 @@
--- 0002: Organization hierarchy, Wiki & Personal Spaces, nested Documents,
--- and 4-scope principled RBAC (global, organization, space, document).
-
-CREATE TABLE org_nodes (
-  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  parent_id  uuid REFERENCES org_nodes (id) ON DELETE RESTRICT,
-  name       text NOT NULL CHECK (length(trim(name)) > 0 AND length(name) <= 100),
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE UNIQUE INDEX org_nodes_single_root ON org_nodes ((true)) WHERE parent_id IS NULL;
-CREATE UNIQUE INDEX org_nodes_sibling_name ON org_nodes (parent_id, lower(name)) WHERE parent_id IS NOT NULL;
-
-INSERT INTO org_nodes (parent_id, name) VALUES (NULL, 'Company');
-
-CREATE FUNCTION org_root() RETURNS uuid LANGUAGE sql STABLE AS $$
-  SELECT id FROM org_nodes WHERE parent_id IS NULL LIMIT 1
-$$;
-
-ALTER TABLE users ADD COLUMN org_node_id uuid REFERENCES org_nodes (id) ON DELETE RESTRICT;
-UPDATE users SET org_node_id = org_root() WHERE org_node_id IS NULL;
-ALTER TABLE users ALTER COLUMN org_node_id SET DEFAULT org_root();
-ALTER TABLE users ALTER COLUMN org_node_id SET NOT NULL;
-CREATE INDEX users_org_node_id ON users (org_node_id);
+-- Organization hierarchy, Wiki & Personal Spaces, nested Documents,
+-- and role bindings (global, organization, space, document).
 
 CREATE TABLE roles (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -110,7 +88,7 @@ CREATE TABLE bindings (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   subject     text NOT NULL CHECK (subject IN ('user', 'group', 'anyone')),
   user_id     uuid REFERENCES users (id) ON DELETE CASCADE,
-  group_id    uuid REFERENCES groups (id) ON DELETE CASCADE,
+  group_id    uuid REFERENCES groups (id) ON DELETE RESTRICT,
   role_id     uuid NOT NULL REFERENCES roles (id) ON DELETE RESTRICT,
   node_id     uuid REFERENCES org_nodes (id) ON DELETE RESTRICT,
   reach       text CHECK (reach IN ('self', 'descendants', 'ancestors')),
@@ -118,6 +96,12 @@ CREATE TABLE bindings (
   document_id uuid REFERENCES documents (id) ON DELETE CASCADE,
   created_at  timestamptz NOT NULL DEFAULT now(),
 
+  document_reach text NOT NULL DEFAULT 'self' CHECK (document_reach IN ('self','children','descendants','subtree')),
+  excluded_ids uuid[] NOT NULL DEFAULT '{}',
+  CONSTRAINT document_reach_target CHECK (
+    (document_id IS NOT NULL AND document_reach <> 'self')
+    OR (document_reach = 'self' AND cardinality(excluded_ids) = 0)
+  ),
   CONSTRAINT bindings_subject CHECK (
     (subject = 'user') = (user_id IS NOT NULL)
     AND (subject = 'group') = (group_id IS NOT NULL)
@@ -127,10 +111,28 @@ CREATE TABLE bindings (
 );
 
 CREATE UNIQUE INDEX bindings_unique
-  ON bindings (subject, user_id, group_id, role_id, node_id, reach, space_id, document_id)
+  ON bindings (subject, user_id, group_id, role_id, node_id, reach, space_id, document_id, document_reach, excluded_ids)
   NULLS NOT DISTINCT;
 CREATE INDEX bindings_user ON bindings (user_id);
 CREATE INDEX bindings_group ON bindings (group_id);
 CREATE INDEX bindings_node ON bindings (node_id);
 CREATE INDEX bindings_space ON bindings (space_id);
 CREATE INDEX bindings_document ON bindings (document_id);
+
+-- The same current tree snapshot drives request checks, lists and search.
+-- Keep exact grants cheap, and prune whole excluded branches during traversal.
+CREATE FUNCTION document_scope_ids(root_id uuid, coverage text, excluded uuid[])
+RETURNS uuid[] LANGUAGE sql STABLE STRICT AS $$
+  SELECT CASE WHEN coverage = 'self' THEN ARRAY[root_id] ELSE ARRAY(
+    WITH RECURSIVE pages(id, space_id) AS (
+      SELECT id, space_id FROM documents
+       WHERE id = root_id AND trashed_at IS NULL
+      UNION
+      SELECT d.id, d.space_id FROM documents d
+        JOIN pages p ON d.parent_id = p.id AND d.space_id = p.space_id
+       WHERE d.trashed_at IS NULL AND NOT (d.id = ANY(excluded))
+         AND (coverage <> 'children' OR p.id = root_id)
+    )
+    SELECT id FROM pages WHERE coverage = 'subtree' OR id <> root_id
+  ) END
+$$;

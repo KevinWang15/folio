@@ -3,14 +3,11 @@ import { rawFetch } from '../api.ts'
 import { notify } from './notify.ts'
 
 export async function exportDocument(
-  doc: { id: string; title: string }, format: 'md' | 'html', shareToken?: string, sharePassword?: string,
+  doc: { id: string; title: string }, format: 'md' | 'html', shareRef?: string,
 ) {
   try {
     const qs = new URLSearchParams({ format })
-    const headers: Record<string, string> = {}
-    if (shareToken) headers['X-Share-Token'] = shareToken
-    if (sharePassword) headers['X-Share-Password'] = sharePassword
-    const res = await rawFetch(`${docPath(doc.id)}/export?${qs.toString()}`, { headers })
+    const res = await rawFetch(`${docPath(doc.id)}/export?${qs.toString()}`, { shareRef })
     if (!res.ok) {
       const errBody = await res.json().catch(() => null) as { error?: string } | null
       throw new Error(errBody?.error || `Export failed (HTTP ${res.status})`)

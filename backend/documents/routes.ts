@@ -3,6 +3,7 @@ import {
   DOCS_PATH,
   FAVORITES_PATH,
   SHARES_RESOLVE_PATH,
+  SHARING_ROLES,
   TEMPLATES_PATH,
   type CreateDocumentRequest,
   type CreateShareLinkRequest,
@@ -13,7 +14,7 @@ import {
 import { SPACES_PATH } from '#shared/spaces.ts'
 import { marked } from 'marked'
 import { actorFromRequest } from '../audit.ts'
-import { cookieNames, cookieOptions, type Authentication } from '../auth/authentication.ts'
+import { cookieOptions, type Authentication } from '../auth/authentication.ts'
 import { routeAccess } from '../auth/routeAuthz.ts'
 import { ApiProblem } from '../errors.ts'
 import { escapeHtml, sanitizeExportHtml } from '../lib/sanitizeHtml.ts'
@@ -42,7 +43,6 @@ export function documentRoutes(
     secure: boolean
   },
 ) {
-  const { shareUnlock: SHARE_UNLOCK_COOKIE } = cookieNames(secure)
   const shareCookieOpts = cookieOptions(secure)
 
   async function auditActor(request: Parameters<Authentication['caller']>[0], userId: string | null) {
@@ -99,22 +99,13 @@ export function documentRoutes(
     },
   )
 
-  // Read document (supports optional share token via header or query)
-  app.get<{ Params: { id: string }; Querystring: { shareToken?: string; sharePassword?: string } }>(
+  // Read a document using the request principal and any link session.
+  app.get<{ Params: { id: string }; Querystring: { shareRef?: string } }>(
     `${DOCS_PATH}/:id`,
     { config: routeAccess.reader(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
     async request => {
       const user = await authn.reader(request, 'docs:read')
-      const shareToken = request.query.shareToken ?? (request.headers['x-share-token'] as string | undefined)
-      const sharePassword = request.query.sharePassword ?? (request.headers['x-share-password'] as string | undefined)
-      const share = shareToken
-        ? await shares.resolve(shareToken, {
-            signedIn: user !== null,
-            password: sharePassword,
-            unlockCookie: request.cookies[SHARE_UNLOCK_COOKIE],
-            clientIp: request.ip,
-          })
-        : null
+      const share = await shares.forRequest(request, user !== null)
       const doc = await docs.get(user?.id ?? null, request.params.id, share)
       if (user) void docs.recordView(user.id, doc.id).catch(() => undefined)
       return doc
@@ -122,7 +113,7 @@ export function documentRoutes(
   )
 
   // Update metadata (supports anonymous editor share links for title editing)
-  app.patch<{ Params: { id: string }; Body: UpdateDocumentMetaRequest; Querystring: { shareToken?: string } }>(
+  app.patch<{ Params: { id: string }; Body: UpdateDocumentMetaRequest; Querystring: { shareRef?: string } }>(
     `${DOCS_PATH}/:id`,
     {
       config: routeAccess.reader(),
@@ -143,23 +134,14 @@ export function documentRoutes(
     },
     async request => {
       const user = await authn.reader(request, 'docs:write')
-      const shareToken = request.query.shareToken ?? (request.headers['x-share-token'] as string | undefined)
-      const sharePassword = request.headers['x-share-password'] as string | undefined
-      const share = shareToken
-        ? await shares.resolve(shareToken, {
-            signedIn: user !== null,
-            password: sharePassword,
-            unlockCookie: request.cookies[SHARE_UNLOCK_COOKIE],
-            clientIp: request.ip,
-          })
-        : null
+      const share = await shares.forRequest(request, user !== null)
       if (!user && !share) throw new ApiProblem('signInRequired')
       return docs.updateMeta(user?.id ?? null, request.params.id, request.body, share, await auditActor(request, user?.id ?? null))
     },
   )
 
   // Save canonical Markdown content (also creates auto-snapshots & triggers search indexing)
-  app.put<{ Params: { id: string }; Body: SaveDocumentContentRequest; Querystring: { shareToken?: string } }>(
+  app.put<{ Params: { id: string }; Body: SaveDocumentContentRequest; Querystring: { shareRef?: string } }>(
     `${DOCS_PATH}/:id/content`,
     {
       config: routeAccess.reader(),
@@ -183,16 +165,7 @@ export function documentRoutes(
     },
     async request => {
       const user = await authn.reader(request, 'docs:write')
-      const shareToken = request.query.shareToken ?? (request.headers['x-share-token'] as string | undefined)
-      const sharePassword = request.headers['x-share-password'] as string | undefined
-      const share = shareToken
-        ? await shares.resolve(shareToken, {
-            signedIn: user !== null,
-            password: sharePassword,
-            unlockCookie: request.cookies[SHARE_UNLOCK_COOKIE],
-            clientIp: request.ip,
-          })
-        : null
+      const share = await shares.forRequest(request, user !== null)
       if (!user && !share) throw new ApiProblem('signInRequired')
       return docs.saveContent(user?.id ?? null, request.params.id, request.body, share)
     },
@@ -260,21 +233,12 @@ export function documentRoutes(
   )
 
   // Export Markdown or sanitized HTML
-  app.get<{ Params: { id: string }; Querystring: { format?: string; shareToken?: string; sharePassword?: string } }>(
+  app.get<{ Params: { id: string }; Querystring: { format?: string; shareRef?: string } }>(
     `${DOCS_PATH}/:id/export`,
     { config: routeAccess.reader(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
     async (request, reply) => {
       const user = await authn.reader(request, 'docs:read')
-      const shareToken = request.query.shareToken ?? (request.headers['x-share-token'] as string | undefined)
-      const sharePassword = request.query.sharePassword ?? (request.headers['x-share-password'] as string | undefined)
-      const share = shareToken
-        ? await shares.resolve(shareToken, {
-            signedIn: user !== null,
-            password: sharePassword,
-            unlockCookie: request.cookies[SHARE_UNLOCK_COOKIE],
-            clientIp: request.ip,
-          })
-        : null
+      const share = await shares.forRequest(request, user !== null)
       if (share && !share.allowExport) throw new ApiProblem('forbidden', { detail: 'Export is disabled for this share link.' })
       const doc = await docs.get(user?.id ?? null, request.params.id, share)
       const safeName = doc.title.replace(/[/\\?%*:|"<>]/g, '_').slice(0, 120) || 'document'
@@ -384,8 +348,7 @@ export function documentRoutes(
           required: ['role', 'accessScope'],
           properties: {
             ...sharingFields,
-            includeReview: { type: 'boolean' },
-            role: { type: 'string', enum: ['viewer', 'commenter', 'editor'] },
+            role: { type: 'string', enum: [...SHARING_ROLES] },
             accessScope: { type: 'string', enum: ['anyone', 'signed_in'] },
             password: nullableText(128),
             allowExport: { type: 'boolean' },
@@ -440,45 +403,32 @@ export function documentRoutes(
     },
   )
 
-  // Resolve a share link token
-  app.post<{ Params: { token: string }; Body: { password?: string; pageId?: string } }>(
-    `${SHARES_RESOLVE_PATH}/:token/resolve`,
+  app.post<{ Body: { token: string; password?: string; pageId?: string } }>(
+    SHARES_RESOLVE_PATH,
     {
       config: routeAccess.reader(),
       schema: {
-        params: { type: 'object', required: ['token'], properties: { token: filled(120) } },
-        body: { type: 'object', additionalProperties: false, properties: { password: optionalText(128), pageId: uuid } },
+        body: { type: 'object', required: ['token'], additionalProperties: false,
+          properties: { token: filled(120), password: optionalText(128), pageId: uuid } },
       },
     },
     async (request, reply) => {
       reply.header('Cache-Control', 'no-store')
       const user = await authn.reader(request, 'docs:read')
-      const grant = await shares.resolve(request.params.token, {
-        signedIn: user !== null,
-        password: request.body?.password,
-        unlockCookie: request.cookies[SHARE_UNLOCK_COOKIE],
-        clientIp: request.ip,
+      const { grant, cookie } = await shares.open(request.body.token, {
+        signedIn: user !== null, password: request.body.password, cookies: request.cookies, clientIp: request.ip,
       })
-      if (!grant.documentId) throw new ApiProblem('shareNotFound')
       const id = request.body.pageId ?? grant.documentId
-      if (!(grant.coveredIds?.has(id) ?? grant.documentId === id)) throw new ApiProblem('documentNotFound')
+      if (!grant.coveredIds.has(id)) throw new ApiProblem('documentNotFound')
       const doc = await docs.get(user?.id ?? null, id, grant)
       const guest = await loadReader(db, null)
-      const pages = grant.coveredIds
-        ? (await scopedPages(db, grant.documentId, { reach: 'subtree' }))
-          .filter(p => grant.coveredIds!.has(p.id) && readablePage(withShareGrant(guest, grant, p), p))
+      const pages = grant.coveredIds.size === 1
+        ? [{ id: doc.id, title: doc.title, parentId: null }]
+        : (await scopedPages(db, grant.documentId, { reach: 'subtree' }))
+          .filter(p => grant.coveredIds.has(p.id) && readablePage(withShareGrant(guest, grant, p), p))
           .map(p => ({ id: p.id, title: p.title, parentId: p.id === grant.documentId ? null : p.parentId }))
-        : [{ id: doc.id, title: doc.title, parentId: null }]
-      // A media URL carries only an identifier. The credential stays in a
-      // short-lived HttpOnly cookie, and the server rechecks it on each read.
-      reply.setCookie(`${SHARE_UNLOCK_COOKIE}_media_${grant.id}`, request.params.token, {
-        ...shareCookieOpts, maxAge: 12 * 60 * 60,
-      })
-      if (grant.unlockProof) {
-        reply.setCookie(SHARE_UNLOCK_COOKIE, grant.unlockProof, { ...shareCookieOpts, maxAge: 12 * 60 * 60 })
-      }
-      const { unlockProof: _omit, coveredIds: _ids, ...publicGrant } = grant
-      return { grant: publicGrant, pages, document: doc }
+      if (cookie) reply.setCookie(cookie.name, cookie.value, { ...shareCookieOpts, expires: grant.expiresAt })
+      return { grant: { id: grant.id, role: grant.role, allowExport: grant.allowExport }, pages, document: doc }
     },
   )
 }

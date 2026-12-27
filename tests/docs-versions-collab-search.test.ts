@@ -224,16 +224,16 @@ test('spaces, documents, shares, versions, comments, Yjs collab, Meilisearch RBA
 
   const wrongPass = await app.inject({
     method: 'POST',
-    url: `${SHARES_RESOLVE_PATH}/${shareLink.token}/resolve`,
-    payload: { password: 'wrong' },
+    url: SHARES_RESOLVE_PATH,
+    payload: { token: shareLink.token, password: 'wrong' },
   })
   assert.equal(wrongPass.statusCode, 401)
   assert.equal(wrongPass.json<{ code: string }>().code, 'sharePasswordInvalid')
 
   const rightPass = await app.inject({
     method: 'POST',
-    url: `${SHARES_RESOLVE_PATH}/${shareLink.token}/resolve`,
-    payload: { password: 'secret-pass' },
+    url: SHARES_RESOLVE_PATH,
+    payload: { token: shareLink.token, password: 'secret-pass' },
   })
   assert.equal(rightPass.statusCode, 200)
   assert.equal(rightPass.json<{ document: DocumentDetail }>().document.id, parentDoc.id)
@@ -256,9 +256,9 @@ test('spaces, documents, shares, versions, comments, Yjs collab, Meilisearch RBA
   assert.equal(samSearch.hits.some(h => h.id === parentDoc.id), false, 'Unauthorized outsider must NOT see Engineering RFC in search')
 
   // 8. Real-time Yjs WebSocket collaboration + read-only enforcement + restore eviction (4001)
-  // Grant Sam read-only DocViewer on parentDoc
+  // Grant Sam read-only DocReviewer on parentDoc
   await transaction(db, async client => {
-    await bindSystemRole(client, { type: 'user', id: sam.id }, 'DocViewer', { kind: 'document', documentId: parentDoc.id })
+    await bindSystemRole(client, { type: 'user', id: sam.id }, 'DocReviewer', { kind: 'document', documentId: parentDoc.id })
   })
 
   await app.listen({ port: 0, host: '127.0.0.1' })

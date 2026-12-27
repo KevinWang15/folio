@@ -27,12 +27,10 @@ const SVG_NS = 'http://www.w3.org/2000/svg'
 export interface AttachmentExtensionOptions {
   /** Render browser-playable video attachments (MP4, WebM, Ogg, MOV) with an inline HTML5 player. Defaults to true. */
   allowVideoPlayer?: boolean
-  /** Turns a stored canonical attachment path (`/api/attachments/<uuid>`) into a navigable href (e.g. with basePath & shareToken). */
+  /** Turns a stored canonical attachment path (`/api/attachments/<uuid>`) into a navigable href (e.g. with basePath & shareRef). */
   resolveHref?: (canonicalUrl: string) => string
   /** Turns a stored canonical attachment path into a forced-download href (`?download=1`). */
   resolveDownloadHref?: (canonicalUrl: string) => string
-  /** Optional synchronous metadata lookup for immediate type/size badges. */
-  getCachedMeta?: (id: string) => AttachmentMetadata | undefined
   /** Optional asynchronous metadata loader (`GET /api/attachments/:id/meta`). */
   loadMeta?: (id: string) => Promise<AttachmentMetadata | null>
   /** Optional URL-to-ID extractor supporting app base paths in the browser. */
@@ -215,12 +213,11 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
     allowVideoPlayer = true,
     resolveHref = url => url,
     resolveDownloadHref,
-    getCachedMeta,
     loadMeta,
     extractAttachmentId = defaultExtractAttachmentId,
   } = options
 
-  const RESERVED_TRANSPORT_PARAMS = new Set(['shareToken', 'sharePassword', 'shareRef', 'download'])
+  const RESERVED_TRANSPORT_PARAMS = new Set(['shareRef', 'download'])
 
   const canonicalUrlOf = (href: string | null | undefined): string | null => {
     if (!href) return null
@@ -804,7 +801,7 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
           const name = String(ctx.node.attrs.name ?? 'Attachment')
           const id = extractAttachmentId(url)
           if (id) {
-            cachedMeta = getCachedMeta?.(id) ?? (cachedMeta?.id === id ? cachedMeta : null)
+            if (cachedMeta?.id !== id) cachedMeta = null
             if (!cachedMeta && loadMeta && fetchedId !== id) {
               fetchedId = id
               void loadMeta(id).then(loaded => {

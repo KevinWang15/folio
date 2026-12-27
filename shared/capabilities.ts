@@ -3,7 +3,7 @@
  * - `global`: system administration, users, roles, groups, impersonation, self-service workspace features.
  * - `organization`: company org hierarchy nodes (bound with explicit `reach`: `self` | `descendants` | `ancestors`).
  * - `space`: Wiki knowledge bases & private Personal Spaces (can be bound at an org or directly on a space).
- * - `document`: individual documents/folders (can be bound at an org, on a space, or directly on a document).
+ * - `document`: pages and their files, granted at an organization, space or page with explicit reach.
  *
  * Code always checks capabilities via the single evaluator (`backend/access/policy.ts`), never role names.
  */
@@ -35,7 +35,6 @@ const CAPABILITIES = {
   'ai.use': 'global',
   'template.read': 'global',
   'template.write': 'global',
-  'personal-space.manage': 'global',
 
   // Organization tree & space creation
   'org.read': 'organization',
@@ -150,7 +149,6 @@ export const SYSTEM_ROLES = {
   Personal: {
     description: 'Self-service features for a private account. Content permissions are granted on its own space.',
     permissions: [
-      permission('personal-space.manage'),
       permission('favorite.read'),
       permission('favorite.write'),
       permission('notification.read'),
@@ -163,7 +161,7 @@ export const SYSTEM_ROLES = {
     ],
   },
   Member: {
-    description: 'Standard signed-in member: personal space, AI assistant, favorites, notifications, settings, PATs, templates, directory lookup, and managed groups',
+    description: 'Staff features including the AI assistant, favorites, notifications, settings, PATs, templates, directory lookup, and managed groups',
     permissions: [
       permission('people.read'),
       permission('role.read'),
@@ -178,13 +176,12 @@ export const SYSTEM_ROLES = {
       permission('ai.use'),
       permission('template.read'),
       permission('template.write'),
-      permission('personal-space.manage'),
       permission('group.read', 'managerIsPrincipal'),
       permission('group.write', 'managerIsPrincipal'),
     ],
   },
-  PublicViewer: {
-    description: 'Read public templates and shared content',
+  TemplateReader: {
+    description: 'Read templates visible to the principal',
     permissions: [
       permission('template.read'),
     ],
@@ -198,7 +195,7 @@ export const SYSTEM_ROLES = {
     permissions: [permission('org.read'), permission('space.create')],
   },
   SpaceViewer: {
-    description: 'View a Wiki space and browse its page hierarchy',
+    description: 'View a space and list the pages the principal can read',
     permissions: [permission('space.read')],
   },
   SpaceEditor: {
@@ -209,11 +206,11 @@ export const SYSTEM_ROLES = {
     description: 'Manage a Wiki space, its settings, pages, and space-level permissions',
     permissions: ofScope('space').map(cap => permission(cap)),
   },
-  DocPublicReader: {
-    description: 'Read published pages and their attachments',
+  DocViewer: {
+    description: 'Read current pages and their attachments',
     permissions: [permission('doc.read')],
   },
-  DocViewer: {
+  DocReviewer: {
     description: 'Read documents, discussion and history',
     permissions: [permission('doc.read'), permission('doc.review')],
   },
@@ -307,7 +304,7 @@ export function parsePermissions(input: readonly unknown[]):
     }
     scope = capScope
 
-    const rawConditions = obj.conditions === undefined ? [] : obj.conditions
+    const rawConditions = obj.conditions
     if (!Array.isArray(rawConditions)) {
       return { ok: false, error: `Conditions for ${capability} must be an array` }
     }

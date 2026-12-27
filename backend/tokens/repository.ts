@@ -1,4 +1,4 @@
-import { attachmentUrl } from '#shared/notifications.ts'
+import { attachmentUrl } from '#shared/attachments.ts'
 import type {
   CreateTokenRequest,
   CreatedTokenResponse,

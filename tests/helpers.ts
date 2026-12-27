@@ -1,3 +1,5 @@
+import assert from 'node:assert/strict'
+import { SHARES_RESOLVE_PATH } from '#shared/documents.ts'
 import '../backend/env.ts'
 import { randomBytes } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -86,4 +88,12 @@ export function extractSessionCookie(headers: Record<string, unknown>): string {
   const match = list.find(c => /^(?:__Host-)?folio_session=/.test(c))
   if (!match) throw new Error('Expected folio_session Set-Cookie header')
   return match.split(';')[0]!
+}
+
+export async function openShare(app: FolioApp['app'], token: string, password?: string) {
+  const response = await app.inject({ method: 'POST', url: SHARES_RESOLVE_PATH, payload: { token, password } })
+  assert.equal(response.statusCode, 200, response.body)
+  const cookie = String(response.headers['set-cookie'])
+  assert.match(cookie, /HttpOnly/)
+  return { cookie: cookie.split(';')[0]!, ref: response.json<{ grant: { id: string } }>().grant.id }
 }

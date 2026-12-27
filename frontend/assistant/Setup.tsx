@@ -35,7 +35,7 @@ export function Setup({ active }: { active: boolean }) {
   const [values, setValues] = useState<ProviderValues>(() => {
     if (connection?.values) return { ...connection.values }
     if (keyState.status === 'ready') {
-      return { baseURL: keyState.key.baseUrl, apiKey: keyState.key.apiKey, model: keyState.key.model ?? '' }
+      return { baseURL: keyState.key.baseUrl, apiKey: keyState.key.apiKey, model: keyState.key.model }
     }
     return { ...(providers.length === 1 ? providers[0]?.defaultValues : undefined) }
   })
@@ -168,9 +168,7 @@ export function Setup({ active }: { active: boolean }) {
   const retrySavedKey = async () => {
     const failure = await controller.retry(canPersistKey)
     if (!failure) return
-    if (failure.stage === 'model') {
-      notify.error(formatKeyProblem(failure.problem, endpointOf(failure.key.baseUrl)?.host ?? 'the API'))
-    } else if (!isAbortError(failure.error)) {
+    if (!isAbortError(failure)) {
       notify.error('Could not load your saved AI key. Try again.')
     }
   }
@@ -222,12 +220,7 @@ export function Setup({ active }: { active: boolean }) {
         <div className="fl-ai-error" role="alert">
           <div className="fl-between">
             <span>
-              {keyState.failure.stage === 'load'
-                ? `Could not load your saved AI key: ${keyState.failure.error.message}`
-                : formatKeyProblem(
-                    keyState.failure.problem,
-                    endpointOf(keyState.failure.key.baseUrl)?.host ?? 'the API',
-                  )}
+              Could not load your saved AI key. {keyState.failure.message}
             </span>
             <Button size="sm" disabled={disabled} onClick={retrySavedKey}>Retry</Button>
           </div>

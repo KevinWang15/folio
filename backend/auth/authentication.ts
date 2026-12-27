@@ -15,7 +15,7 @@ export function cookieNames(secure: boolean) {
   return {
     session: `${prefix}folio_session`,
     signIn: `${prefix}folio_sign_in`,
-    shareUnlock: `${prefix}folio_share_unlock`,
+    shareSession: `${prefix}folio_share`,
   }
 }
 

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { DOCS_PATH } from '#shared/documents.ts'
 import { actorFromRequest } from '../audit.ts'
-import { cookieNames, type Authentication } from '../auth/authentication.ts'
+import type { Authentication } from '../auth/authentication.ts'
 import { routeAccess } from '../auth/routeAuthz.ts'
 import { filled, optionalText, uuid } from '../schemas.ts'
 import type { ShareRepository } from '../shares/repository.ts'
@@ -9,35 +9,19 @@ import type { VersionRepository } from './repository.ts'
 
 export function versionRoutes(
   app: FastifyInstance,
-  { versions, shares, authn, secure }: { versions: VersionRepository; shares: ShareRepository; authn: Authentication; secure: boolean },
+  { versions, shares, authn }: { versions: VersionRepository; shares: ShareRepository; authn: Authentication },
 ) {
-  const { shareUnlock: SHARE_UNLOCK_COOKIE } = cookieNames(secure)
-
-  function resolveShareFrom(
-    request: { query?: { shareToken?: string; sharePassword?: string }; headers: Record<string, unknown>; cookies: Record<string, string | undefined>; ip: string },
-    signedIn: boolean,
-  ) {
-    const shareToken = request.query?.shareToken ?? (request.headers['x-share-token'] as string | undefined)
-    const sharePassword = request.query?.sharePassword ?? (request.headers['x-share-password'] as string | undefined)
-    return shares.resolveOptional(shareToken, {
-      signedIn,
-      password: sharePassword,
-      unlockCookie: request.cookies[SHARE_UNLOCK_COOKIE],
-      clientIp: request.ip,
-    })
-  }
-
-  app.get<{ Params: { id: string }; Querystring: { shareToken?: string; sharePassword?: string } }>(
+  app.get<{ Params: { id: string }; Querystring: { shareRef?: string } }>(
     `${DOCS_PATH}/:id/versions`,
     { config: routeAccess.reader(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
     async request => {
       const user = await authn.reader(request, 'versions:read')
-      const share = await resolveShareFrom(request, user !== null)
+      const share = await shares.forRequest(request, user !== null)
       return { versions: await versions.list(user?.id ?? null, request.params.id, share) }
     },
   )
 
-  app.get<{ Params: { id: string }; Querystring: { from?: string; to?: string; shareToken?: string; sharePassword?: string } }>(
+  app.get<{ Params: { id: string }; Querystring: { from?: string; to?: string; shareRef?: string } }>(
     `${DOCS_PATH}/:id/versions/diff`,
     {
       config: routeAccess.reader(),
@@ -49,15 +33,14 @@ export function versionRoutes(
           properties: {
             from: uuid,
             to: uuid,
-            shareToken: { type: 'string', maxLength: 120 },
-            sharePassword: { type: 'string', maxLength: 128 },
+            shareRef: uuid,
           },
         },
       },
     },
     async request => {
       const user = await authn.reader(request, 'versions:read')
-      const share = await resolveShareFrom(request, user !== null)
+      const share = await shares.forRequest(request, user !== null)
       return versions.diff(
         user?.id ?? null,
         request.params.id,
@@ -68,12 +51,12 @@ export function versionRoutes(
     },
   )
 
-  app.get<{ Params: { id: string; versionId: string }; Querystring: { shareToken?: string; sharePassword?: string } }>(
+  app.get<{ Params: { id: string; versionId: string }; Querystring: { shareRef?: string } }>(
     `${DOCS_PATH}/:id/versions/:versionId`,
     { config: routeAccess.reader(), schema: { params: { type: 'object', required: ['id', 'versionId'], properties: { id: uuid, versionId: uuid } } } },
     async request => {
       const user = await authn.reader(request, 'versions:read')
-      const share = await resolveShareFrom(request, user !== null)
+      const share = await shares.forRequest(request, user !== null)
       return versions.get(user?.id ?? null, request.params.id, request.params.versionId, share)
     },
   )
@@ -100,7 +83,7 @@ export function versionRoutes(
     },
     async (request, reply) => {
       const user = await authn.require(request, 'versions:write')
-      return reply.status(201).send(await versions.createNamed(user.id, request.params.id, request.body))
+      return reply.status(201).send(await versions.createNamed(user.id, request.params.id, request.body, await shares.forRequest(request, true)))
     },
   )
 
@@ -111,7 +94,7 @@ export function versionRoutes(
       const user = await authn.require(request, 'versions:write')
       const caller = await authn.caller(request)
       const impId = caller?.via === 'session' ? caller.impersonator?.id : undefined
-      return versions.restore(user.id, request.params.id, request.params.versionId, actorFromRequest(request, user.id, impId))
+      return versions.restore(user.id, request.params.id, request.params.versionId, actorFromRequest(request, user.id, impId), await shares.forRequest(request, true))
     },
   )
 }

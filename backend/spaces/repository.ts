@@ -1,6 +1,4 @@
 import { randomBytes } from 'node:crypto'
-import { unlink } from 'node:fs/promises'
-import { join } from 'node:path'
 import { slugify } from '#shared/ids.ts'
 import type { CreateSpaceRequest, SpaceSummary, UpdateSpaceRequest } from '#shared/spaces.ts'
 import { writeAudit, type AuditActor } from '../audit.ts'
@@ -11,7 +9,7 @@ import { authorize } from '../access/authorize.ts'
 import { loadReader } from '../access/load.ts'
 import { atOrg, can, onSpace } from '../access/policy.ts'
 import { bindSystemRole } from '../access/roles.ts'
-import { spaceSeenParams, spaceSeenWhere, spaceVisibilityOf } from '../access/visibility.ts'
+import { docSeenWhere, docSeenParams, docVisibilityOf, spaceSeenParams, spaceSeenWhere, spaceVisibilityOf } from '../access/visibility.ts'
 
 export interface SpaceRepository {
   list(userId: string | null): Promise<SpaceSummary[]>
@@ -27,7 +25,6 @@ export function createSpaceRepository(
   db: Database,
   onChanged?: (spaceId: string, options?: { deleted?: boolean; cascade?: boolean }) => void,
   hooks: {
-    attachmentsDir?: string
     deleteAttachmentObject?: (storageKey: string) => Promise<void>
     onDocsEvicted?: (docIds: string[], reason: string) => void
   } = {},
@@ -53,7 +50,8 @@ export function createSpaceRepository(
       `SELECT sp.id, sp.slug, sp.name, sp.description, sp.icon, sp.kind,
               sp.org_node_id AS "orgNodeId", sp.owner_id AS "ownerId",
               u.name AS "ownerName",
-              (SELECT count(*)::text FROM documents d WHERE d.space_id = sp.id AND d.trashed_at IS NULL) AS "docCount",
+              (SELECT count(*)::text FROM documents d WHERE d.space_id = sp.id AND d.trashed_at IS NULL
+                AND ${docSeenWhere(7)}) AS "docCount",
               EXISTS (
                 SELECT 1 FROM user_favorites f
                  WHERE f.user_id = $1::uuid AND f.target_kind = 'space' AND f.target_id = sp.id
@@ -62,12 +60,10 @@ export function createSpaceRepository(
          FROM spaces sp
          LEFT JOIN users u ON u.id = sp.owner_id
         WHERE sp.archived_at IS NULL
-          ${singleId ? 'AND sp.id = $7' : ''}
+          ${singleId ? 'AND sp.id = $14' : ''}
           AND ${spaceSeenWhere(2, 'sp')}
         ORDER BY (sp.kind = 'personal') DESC, sp.name ASC`,
-      singleId
-        ? [userId, ...spaceSeenParams(vis), singleId]
-        : [userId, ...spaceSeenParams(vis)],
+      [userId, ...spaceSeenParams(vis), ...docSeenParams(docVisibilityOf(reader)), ...(singleId ? [singleId] : [])],
     )
 
     return rows.map(row => {
@@ -107,29 +103,11 @@ export function createSpaceRepository(
     },
 
     async getPersonal(userId) {
-      const reader = await loadReader(db, userId)
-      authorize(reader, 'personal-space.manage')
-      const { rows: [existing] } = await db.query<{ id: string }>(
-        "SELECT id FROM spaces WHERE kind = 'personal' AND owner_id = $1",
-        [userId],
+      const { rows: [space] } = await db.query<{ id: string }>(
+        "SELECT id FROM spaces WHERE kind = 'personal' AND owner_id = $1", [userId],
       )
-      if (existing) return this.get(userId, existing.id)
-      const createdId = await transaction(db, async client => {
-        const { rows: [user] } = await client.query<{ username: string }>('SELECT username FROM users WHERE id = $1', [userId])
-        const slug = `personal-${userId}`
-        const { rows: [sp] } = await client.query<{ id: string }>(
-          `INSERT INTO spaces (slug, name, description, icon, kind, owner_id, created_by)
-           VALUES ($1, 'My Space', $2, 'folder', 'personal', $3, $3)
-           ON CONFLICT (owner_id) WHERE kind = 'personal' DO UPDATE SET updated_at = now()
-           RETURNING id`,
-          [slug, `Private workspace for ${user?.username ?? 'user'}`, userId],
-        )
-        await bindSystemRole(client, { type: 'user', id: userId }, 'SpaceAdmin', { kind: 'space', spaceId: sp.id })
-        await bindSystemRole(client, { type: 'user', id: userId }, 'DocManager', { kind: 'space', spaceId: sp.id })
-        return sp.id
-      })
-      onChanged?.(createdId, { deleted: false, cascade: false })
-      return this.get(userId, createdId)
+      if (!space) throw new ApiProblem('spaceNotFound')
+      return this.get(userId, space.id)
     },
 
     async create(userId, req, auditActor) {
@@ -242,10 +220,6 @@ export function createSpaceRepository(
       if (hooks.deleteAttachmentObject) {
         for (const key of storageKeys) {
           await hooks.deleteAttachmentObject(key).catch(() => undefined)
-        }
-      } else if (hooks.attachmentsDir) {
-        for (const key of storageKeys) {
-          await unlink(join(hooks.attachmentsDir, key)).catch(() => undefined)
         }
       }
       onChanged?.(spaceId, { deleted: true })

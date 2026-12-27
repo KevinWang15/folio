@@ -15,11 +15,12 @@ import {
   type CreatedShareLinkResponse,
   type DocumentDetail,
 } from '../shared/documents.ts'
-import { ATTACHMENTS_PATH, NOTIFICATIONS_PATH, type UploadedAttachment } from '../shared/notifications.ts'
+import { ATTACHMENTS_PATH, type UploadedAttachment } from '../shared/attachments.ts'
+import { NOTIFICATIONS_PATH } from '../shared/notifications.ts'
 import { SEARCH_PATH, type SearchResults } from '../shared/search.ts'
 import { PASSWORD_SESSION_PATH } from '../shared/session.ts'
 import { SPACES_PATH, type SpaceSummary } from '../shared/spaces.ts'
-import { createTestHarness, extractSessionCookie } from './helpers.ts'
+import { createTestHarness, extractSessionCookie, openShare } from './helpers.ts'
 
 const MEILI_URL = process.env.MEILI_URL ?? 'http://127.0.0.1:7701'
 const MEILI_API_KEY = process.env.MEILI_API_KEY ?? 'folio-development-master-key'
@@ -111,7 +112,7 @@ test('strict RBAC: zero unmodelled access, no owner bypass, private attachments,
     headers: { cookie: bobCookie, 'content-type': 'image/png', 'x-attachment-filename': 'intrude.png' },
     payload: pngBytes,
   })
-  assert.equal(bobUpload.statusCode, 403)
+  assert.equal(bobUpload.statusCode, 404)
 
   // Alice (has doc.write) CAN upload attachment to her doc
   const aliceUpload = await app.inject({
@@ -129,7 +130,7 @@ test('strict RBAC: zero unmodelled access, no owner bypass, private attachments,
   // Authorized Alice CAN download -> 200
   assert.equal((await app.inject({ method: 'GET', url: att.url, headers: { cookie: aliceCookie } })).statusCode, 200)
 
-  // Share link projected into policy.ts grants anonymous viewer access to doc, versions, AND attachments (but NOT write!)
+  // Share link projected into policy.ts grants viewers the page and its files only.
   const viewerShare = (await app.inject({
     method: 'POST',
     url: `${docPath(aliceDoc.id)}/shares`,
@@ -137,12 +138,13 @@ test('strict RBAC: zero unmodelled access, no owner bypass, private attachments,
     payload: { role: 'viewer', accessScope: 'anyone' },
   })).json<CreatedShareLinkResponse>()
 
-  assert.equal((await app.inject({ method: 'GET', url: `${att.url}?shareToken=${viewerShare.token}` })).statusCode, 200)
-  assert.equal((await app.inject({ method: 'GET', url: `${docPath(aliceDoc.id)}/versions?shareToken=${viewerShare.token}` })).statusCode, 200)
+  const session = await openShare(app, viewerShare.token)
+  assert.equal((await app.inject({ method: 'GET', url: `${att.url}?shareRef=${session.ref}`, headers: { cookie: session.cookie } })).statusCode, 200)
+  assert.equal((await app.inject({ method: 'GET', url: `${docPath(aliceDoc.id)}/versions?shareRef=${session.ref}`, headers: { cookie: session.cookie } })).statusCode, 403)
   assert.equal(
     (await app.inject({
       method: 'PUT',
-      url: `${docPath(aliceDoc.id)}/content?shareToken=${viewerShare.token}`,
+      url: `${docPath(aliceDoc.id)}/content?shareRef=${session.ref}`, headers: { cookie: session.cookie },
       payload: { markdown: 'Should fail' },
     })).statusCode,
     403,
@@ -177,7 +179,7 @@ test('strict RBAC: zero unmodelled access, no owner bypass, private attachments,
   // 5. Stripped global capabilities: with Member removed, EVERY self-service endpoint returns 403!
   assert.equal((await app.inject({ method: 'GET', url: NOTIFICATIONS_PATH, headers: { cookie: aliceCookie } })).statusCode, 403)
   assert.equal((await app.inject({ method: 'POST', url: `${NOTIFICATIONS_PATH}/read-all`, headers: { cookie: aliceCookie } })).statusCode, 403)
-  assert.equal((await app.inject({ method: 'GET', url: `${SPACES_PATH}/personal`, headers: { cookie: aliceCookie } })).statusCode, 403)
+  assert.equal((await app.inject({ method: 'GET', url: `${SPACES_PATH}/personal`, headers: { cookie: aliceCookie } })).statusCode, 404)
   assert.equal((await app.inject({ method: 'GET', url: AI_CONVERSATIONS_PATH, headers: { cookie: aliceCookie } })).statusCode, 403)
   assert.equal((await app.inject({ method: 'GET', url: `${DOCS_PATH}?view=favorites`, headers: { cookie: aliceCookie } })).statusCode, 403)
   assert.equal((await app.inject({ method: 'PUT', url: `${FAVORITES_PATH}/doc/${aliceDoc.id}`, headers: { cookie: aliceCookie } })).statusCode, 403)

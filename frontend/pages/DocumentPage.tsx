@@ -14,7 +14,7 @@ import { MarkdownText } from '../ui/MarkdownText.tsx'
 import { syncPreferences } from '../lib/preferences.ts'
 import { useFileDrop } from '../components/useFileDrop.tsx'
 import { FileUploadField } from '../components/FileUploadField.tsx'
-import { appendShareToken, attachmentDownloadHref, deleteAttachment, listDocumentAttachments } from '../lib/attachments.ts'
+import { attachmentHref, attachmentDownloadHref, deleteAttachment, listDocumentAttachments } from '../lib/attachments.ts'
 import { notify } from '../lib/notify.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { pagePartsContext } from '../lib/pageParts.ts'
@@ -56,16 +56,14 @@ function readStoredWideCanvas(): boolean {
 
 export function DocumentPage({
   forcedDocId,
-  shareToken,
-  sharePassword,
+  shareRef,
   sharedNavigation,
   allowExport = true,
 }: {
   sharedNavigation?: React.ReactNode
   allowExport?: boolean
   forcedDocId?: string
-  shareToken?: string
-  sharePassword?: string
+  shareRef?: string
 } = {}) {
   const params = useParams<{ id: string }>()
   const [searchParams] = useSearchParams()
@@ -116,7 +114,7 @@ export function DocumentPage({
     markdown: string
     title: string
     yjsEpoch: number
-    headers: Record<string, string>
+    shareRef?: string
   } | null>(null)
   const saveSeqRef = useRef(0)
   const activeDocIdRef = useRef(docId)
@@ -209,12 +207,7 @@ export function DocumentPage({
     setHistoryOpen(false)
     setMoreAnchor(null)
     try {
-      const qs = new URLSearchParams()
-      if (shareToken) qs.set('shareToken', shareToken)
-      const headers: Record<string, string> = {}
-      if (sharePassword) headers['X-Share-Password'] = sharePassword
-      const query = qs.toString() ? `?${qs.toString()}` : ''
-      const data = await api<DocumentDetail>(`${docPath(docId)}${query}`, { headers, signal: abort.signal })
+      const data = await api<DocumentDetail>(docPath(docId), { shareRef, signal: abort.signal })
       if (abort.signal.aborted) return
       setDoc(data)
       setTitle(data.title)
@@ -228,7 +221,7 @@ export function DocumentPage({
     } finally {
       if (!abort.signal.aborted) setLoading(false)
     }
-  }, [docId, shareToken, sharePassword])
+  }, [docId, shareRef])
 
   const flushPendingSave = useCallback((opts?: { keepalive?: boolean }) => {
     if (saveTimerRef.current) {
@@ -244,7 +237,8 @@ export function DocumentPage({
       void rawFetch(docContentPath(pending.docId), {
         method: 'PUT',
         keepalive: true,
-        headers: { 'Content-Type': 'application/json', ...pending.headers },
+        headers: { 'Content-Type': 'application/json' },
+        shareRef: pending.shareRef,
         body: JSON.stringify({
           markdown: pending.markdown,
           title: pending.title,
@@ -257,7 +251,7 @@ export function DocumentPage({
 
     void api<{ updatedAt: string; wordCount: number }>(docContentPath(pending.docId), {
       method: 'PUT',
-      headers: pending.headers,
+      shareRef: pending.shareRef,
       body: {
         markdown: pending.markdown,
         title: pending.title,
@@ -345,10 +339,7 @@ export function DocumentPage({
         const targetDocId = doc.id
         const targetSpaceId = doc.spaceId
         setTitle(trimmed)
-        const headers: Record<string, string> = {}
-        if (shareToken) headers['X-Share-Token'] = shareToken
-        if (sharePassword) headers['X-Share-Password'] = sharePassword
-        void api<DocumentDetail>(docPath(targetDocId), { method: 'PATCH', headers, body: { title: trimmed } })
+        void api<DocumentDetail>(docPath(targetDocId), { method: 'PATCH', shareRef, body: { title: trimmed } })
           .then(updated => {
             setDoc(prev => (prev && prev.id === targetDocId ? updated : prev))
             void refreshTree(targetSpaceId).catch(() => undefined)
@@ -365,7 +356,7 @@ export function DocumentPage({
       },
     })
     return () => setActiveDoc(null)
-  }, [doc, title, shareToken, sharePassword, refreshTree, setActiveDoc])
+  }, [doc, title, shareRef, refreshTree, setActiveDoc])
 
   const docContextKey = pageKey('doc', docId)
   const outlineContextKey = pageKey('doc-outline', docId)
@@ -408,20 +399,17 @@ export function DocumentPage({
     setLiveMarkdown(markdown)
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
     setSyncState('saving')
-    const headers: Record<string, string> = {}
-    if (shareToken) headers['X-Share-Token'] = shareToken
-    if (sharePassword) headers['X-Share-Password'] = sharePassword
     pendingSaveRef.current = {
       docId: doc.id,
       markdown,
       title: titleRef.current,
       yjsEpoch: doc.yjsEpoch,
-      headers,
+      shareRef,
     }
     saveTimerRef.current = setTimeout(() => {
       flushPendingSave()
     }, 650)
-  }, [doc, shareToken, sharePassword, flushPendingSave])
+  }, [doc, shareRef, flushPendingSave])
 
   const commitTitle = async () => {
     if (!doc || !doc.capabilities.canWrite) return
@@ -431,10 +419,7 @@ export function DocumentPage({
     const targetSpaceId = doc.spaceId
     setSyncState('saving')
     try {
-      const headers: Record<string, string> = {}
-      if (shareToken) headers['X-Share-Token'] = shareToken
-      if (sharePassword) headers['X-Share-Password'] = sharePassword
-      const updated = await api<DocumentDetail>(docPath(targetDocId), { method: 'PATCH', headers, body: { title: next } })
+      const updated = await api<DocumentDetail>(docPath(targetDocId), { method: 'PATCH', shareRef, body: { title: next } })
       if (activeDocIdRef.current === targetDocId) {
         setDoc(prev => (prev && prev.id === targetDocId ? updated : prev))
         setSyncState('saved')
@@ -465,12 +450,12 @@ export function DocumentPage({
   const reloadAttachments = useCallback(async (signal?: AbortSignal) => {
     if (!docId) return
     try {
-      const list = await listDocumentAttachments(docId, { shareToken, sharePassword, signal })
+      const list = await listDocumentAttachments(docId, { shareRef, signal })
       if (!signal?.aborted) setDocAttachments(list)
     } catch {
       // Attachment list is supplementary; keep current list on transient errors
     }
-  }, [docId, shareToken, sharePassword])
+  }, [docId, shareRef])
 
   useEffect(() => {
     const abort = new AbortController()
@@ -482,15 +467,10 @@ export function DocumentPage({
   const coverAction = usePendingAction(coverKey)
   const updateCover = useCallback(async (coverUrl: string | null) => {
     if (!doc || !doc.capabilities.canWrite) return
-    const qs = new URLSearchParams()
-    if (shareToken) qs.set('shareToken', shareToken)
-    const headers: Record<string, string> = {}
-    if (sharePassword) headers['X-Share-Password'] = sharePassword
     try {
-      await api(`${docPath(doc.id)}${qs.toString() ? `?${qs.toString()}` : ''}`, {
-        method: 'PATCH',
+      await api(docPath(doc.id), {
+        method: 'PATCH', shareRef,
         body: { coverUrl },
-        headers,
       })
       setDoc(prev => (prev?.id === doc.id ? { ...prev, coverUrl } : prev))
       setCoverOpen(false)
@@ -499,7 +479,7 @@ export function DocumentPage({
     } catch (err) {
       notify.error(err instanceof ApiError ? err.message : 'Failed to update cover image.')
     }
-  }, [doc, shareToken, sharePassword, reloadAttachments])
+  }, [doc, shareRef, reloadAttachments])
 
   const pluginSidebarPanels = useHookValue('doc.sidebarPanels', [] as RenderItem[], items => items)
 
@@ -512,13 +492,15 @@ export function DocumentPage({
         ...(doc.capabilities.canWrite
           ? [{ kind: 'item' as const, id: 'cover', label: doc.coverUrl ? 'Change cover image' : 'Add cover image', icon: 'image' as const, onSelect: () => setCoverOpen(true) }]
           : []),
-        { kind: 'item', id: 'history', label: 'Version history', icon: 'history', onSelect: () => setHistoryOpen(true) },
+        ...(doc.capabilities.canReview
+          ? [{ kind: 'item' as const, id: 'history', label: 'Version history', icon: 'history' as const, onSelect: () => setHistoryOpen(true) }]
+          : []),
         { kind: 'item', id: 'wide', actionKey: 'editor-width', label: wideCanvas ? 'Standard page width' : 'Wide page width', icon: 'sidebar', onSelect: toggleWideCanvas },
         { kind: 'item', id: 'source', label: sourceMode ? 'Switch to Visual editor' : 'Switch to Markdown source', icon: 'code', onSelect: () => setSourceMode(s => !s) },
         { kind: 'sep', id: 's1' },
         ...allowExport ? [
-          { kind: 'item' as const, id: 'export-md', actionKey: documentMenuKey(doc.id), label: 'Export Markdown (.md)', icon: 'download' as const, onSelect: () => exportDocument(doc, 'md', shareToken, sharePassword) },
-          { kind: 'item' as const, id: 'export-html', actionKey: documentMenuKey(doc.id), label: 'Export HTML (.html)', icon: 'download' as const, onSelect: () => exportDocument(doc, 'html', shareToken, sharePassword) },
+          { kind: 'item' as const, id: 'export-md', actionKey: documentMenuKey(doc.id), label: 'Export Markdown (.md)', icon: 'download' as const, onSelect: () => exportDocument(doc, 'md', shareRef) },
+          { kind: 'item' as const, id: 'export-html', actionKey: documentMenuKey(doc.id), label: 'Export HTML (.html)', icon: 'download' as const, onSelect: () => exportDocument(doc, 'html', shareRef) },
         ] : [],
         ...(doc.capabilities.canDelete
           ? [
@@ -618,26 +600,28 @@ export function DocumentPage({
         aria-pressed={rail === 'outline'}
         onClick={() => setRail(r => (r === 'outline' ? null : 'outline'))}
       />
-      <span className="fl-icon-badge">
-        <IconButton
-          icon="comment"
-          label={`Comments (${counts.openComments})`}
-          size="sm"
-          aria-pressed={rail === 'comments'}
-          onClick={() => setRail(r => (r === 'comments' ? null : 'comments'))}
-        />
-        {counts.openComments > 0 && <span className="fl-icon-badge__count">{counts.openComments}</span>}
-      </span>
-      <span className="fl-icon-badge fl-hide-mobile">
-        <IconButton
-          icon="suggest"
-          label={`Tracked changes (${counts.suggestions})`}
-          size="sm"
-          aria-pressed={rail === 'suggestions'}
-          onClick={() => setRail(r => (r === 'suggestions' ? null : 'suggestions'))}
-        />
-        {counts.suggestions > 0 && <span className="fl-icon-badge__count">{counts.suggestions}</span>}
-      </span>
+      {doc.capabilities.canReview && <>
+        <span className="fl-icon-badge">
+          <IconButton
+            icon="comment"
+            label={`Comments (${counts.openComments})`}
+            size="sm"
+            aria-pressed={rail === 'comments'}
+            onClick={() => setRail(r => (r === 'comments' ? null : 'comments'))}
+          />
+          {counts.openComments > 0 && <span className="fl-icon-badge__count">{counts.openComments}</span>}
+        </span>
+        <span className="fl-icon-badge fl-hide-mobile">
+          <IconButton
+            icon="suggest"
+            label={`Tracked changes (${counts.suggestions})`}
+            size="sm"
+            aria-pressed={rail === 'suggestions'}
+            onClick={() => setRail(r => (r === 'suggestions' ? null : 'suggestions'))}
+          />
+          {counts.suggestions > 0 && <span className="fl-icon-badge__count">{counts.suggestions}</span>}
+        </span>
+      </>}
       <span className="fl-icon-badge">
         <IconButton
           icon="paperclip"
@@ -648,7 +632,7 @@ export function DocumentPage({
         />
         {docAttachments.length > 0 && <span className="fl-icon-badge__count">{docAttachments.length}</span>}
       </span>
-      <IconButton icon="history" label="Version history" size="sm" className="fl-hide-mobile" onClick={() => setHistoryOpen(true)} />
+      {doc.capabilities.canReview && <IconButton icon="history" label="Version history" size="sm" className="fl-hide-mobile" onClick={() => setHistoryOpen(true)} />}
       <IconButton
         icon="more"
         showSharedBusy
@@ -666,12 +650,13 @@ export function DocumentPage({
     </>
   ) : null
 
-  if (doc && doc.id === docId && !loading && doc.capabilities.canReview === false && !doc.capabilities.canWrite) {
+  if (doc && doc.id === docId && !loading && !doc.capabilities.canReview
+    && !doc.capabilities.canWrite && !doc.capabilities.canShare && !doc.capabilities.canManageAccess && !doc.capabilities.canDelete) {
     return <AppFrame activeDocId={docId} topbarLeft={topbarLeft}>
       <div className="fl-page"><article className="fl-reader__article">
         <h1>{doc.title}</h1>
-        <MarkdownText content={doc.markdown} resolveUrl={url => appendShareToken(url, shareToken)} />
-        {docAttachments.map(file => <p key={file.id}><a href={appendShareToken(file.url, shareToken)}>{file.filename}</a></p>)}
+        <MarkdownText content={doc.markdown} resolveUrl={url => attachmentHref(url, shareRef)} />
+        {docAttachments.map(file => <p key={file.id}><a href={attachmentHref(file.url, shareRef)}>{file.filename}</a></p>)}
       </article></div>
     </AppFrame>
   }
@@ -711,7 +696,7 @@ export function DocumentPage({
               {doc.coverUrl && (
                 <div className="fl-doc-cover">
                   <img
-                    src={appendShareToken(doc.coverUrl, shareToken)}
+                    src={attachmentHref(doc.coverUrl, shareRef)}
                     alt={`${title || doc.title} cover`}
                     draggable={false}
                   />
@@ -751,8 +736,8 @@ export function DocumentPage({
                     {mode === 'suggesting' ? 'Suggesting · changes are tracked' : 'Read-only'}
                   </Badge>
                 )}
-                {wsStatus === 'disconnected' && <Badge tone="warning">Offline · reconnecting…</Badge>}
-                {wsStatus === 'connected' && peers.length > 0 && <Badge tone="success">{peers.length + 1} live</Badge>}
+                {doc.capabilities.canReview && wsStatus === 'disconnected' && <Badge tone="warning">Offline · reconnecting…</Badge>}
+                {doc.capabilities.canReview && wsStatus === 'connected' && peers.length > 0 && <Badge tone="success">{peers.length + 1} live</Badge>}
                 <button
                   type="button"
                   className="fl-btn fl-btn--sm fl-btn--ghost"
@@ -770,8 +755,7 @@ export function DocumentPage({
                   documentTitle={title || doc.title}
                   yjsEpoch={doc.yjsEpoch}
                   initialMarkdown={doc.markdown}
-                  shareToken={shareToken}
-                  sharePassword={sharePassword}
+                  shareRef={shareRef}
                   currentUser={{
                     id: session?.user?.id,
                     name: session?.user?.name ?? 'Guest Reviewer',
@@ -783,6 +767,7 @@ export function DocumentPage({
                   commentsContainer={commentsEl}
                   suggestionsContainer={suggestionsEl}
                   canWrite={doc.capabilities.canWrite}
+                  canReview={doc.capabilities.canReview}
                   canComment={doc.capabilities.canComment}
                   canSuggest={doc.capabilities.canSuggest}
                   onSaveMarkdown={persistMarkdown}
@@ -835,8 +820,7 @@ export function DocumentPage({
                     compact
                     destination={uploadDestination}
                     documentId={doc.id}
-                    shareToken={shareToken}
-                    sharePassword={sharePassword}
+                    shareRef={shareRef}
                     prompt="Upload file, HTML, PDF, or media"
                     onUploaded={() => {
                       notify.success('Attachment uploaded')
@@ -853,8 +837,8 @@ export function DocumentPage({
                   <ul className="fl-attachments-list">
                     {docAttachments.map(item => {
                       const { badge } = classifyAttachmentFile(item.mimeType, item.filename)
-                      const openHref = appendShareToken(item.url, shareToken)
-                      const dlHref = attachmentDownloadHref(item.url, shareToken)
+                      const openHref = attachmentHref(item.url, shareRef)
+                      const dlHref = attachmentDownloadHref(item.url, shareRef)
                       return (
                         <li key={item.id} className="fl-attachments-item">
                           <div className="fl-attachments-item__info">
@@ -917,7 +901,7 @@ export function DocumentPage({
                                   })
                                   if (!ok) return
                                   try {
-                                    await deleteAttachment(item.id, { shareToken, sharePassword })
+                                    await deleteAttachment(item.id, { shareRef })
                                     if (doc.coverUrl === item.url) {
                                       setDoc(prev => (prev ? { ...prev, coverUrl: null } : prev))
                                     }
@@ -1011,10 +995,9 @@ export function DocumentPage({
             documentId={doc.id}
             currentMarkdown={liveMarkdown}
             currentTitle={title || doc.title}
-            shareToken={shareToken}
-            sharePassword={sharePassword}
-            canWrite={doc.capabilities.canWrite}
-            canRestore={doc.capabilities.canRestoreVersion}
+            shareRef={shareRef}
+            canWrite={Boolean(session?.user) && doc.capabilities.canWrite}
+            canRestore={Boolean(session?.user) && doc.capabilities.canRestoreVersion}
             onRestored={() => void loadDocument()}
           />
           <Modal
@@ -1040,8 +1023,7 @@ export function DocumentPage({
             <FileUploadField
               destination={uploadDestination}
               documentId={doc.id}
-              shareToken={shareToken}
-              sharePassword={sharePassword}
+              shareRef={shareRef}
               kind="image"
               accept={ATTACHMENT_IMAGE_ACCEPT}
               prompt="Drop a cover image or click to browse"

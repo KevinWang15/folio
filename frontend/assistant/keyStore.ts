@@ -8,29 +8,23 @@ import {
 } from '#shared/ai.ts'
 import { api } from '../api.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import type { KeyProblem } from './probe.ts'
 
 export type KeyState =
   | { status: 'idle' }
   | { status: 'loading' }
   | { status: 'ready'; key: StoredAiKey }
   | { status: 'empty' }
-  | { status: 'failed'; failure: KeyFailure }
-
-export type KeyFailure =
-  | { stage: 'load'; error: Error }
-  | { stage: 'model'; problem: KeyProblem; key: StoredAiKey }
+  | { status: 'failed'; failure: Error }
 
 export interface KeyController {
   state: () => KeyState
   subscribe: (listener: () => void) => () => void
   start: (allowed: boolean) => void
-  retry: (allowed: boolean) => Promise<KeyFailure | undefined>
+  retry: (allowed: boolean) => Promise<Error | undefined>
   save: (input: SaveAiKeyInput) => Promise<StoredAiKey>
   remove: () => Promise<void>
 }
 
-const FIND_MODEL_MS = 30_000
 const IDLE_STATE: KeyState = { status: 'idle' }
 
 export const askScopeKey = (username: string | null) =>
@@ -60,7 +54,7 @@ function createKeyController(username: string): KeyController {
   }
 
   const syncToByok = (key: StoredAiKey | null) => {
-    if (!key || !key.model) {
+    if (!key) {
       saveConnection(connectionKey, undefined)
       return
     }
@@ -78,49 +72,15 @@ function createKeyController(username: string): KeyController {
     } catch (error) {
       if (runId !== generation) return state
       syncToByok(null)
-      return { status: 'failed', failure: { stage: 'load', error: error instanceof Error ? error : new Error(String(error)) } }
+      return { status: 'failed', failure: error instanceof Error ? error : new Error(String(error)) }
     }
     if (runId !== generation) return state
     if (!key) {
       syncToByok(null)
       return { status: 'empty' }
     }
-    if (key.model) {
-      syncToByok(key)
-      return { status: 'ready', key }
-    }
-    // Keep the model SDK out of the main app bundle. Only legacy keys without
-    // a model need discovery during account loading.
-    let found: { model: string } | KeyProblem
-    try {
-      const { findModel } = await import('./probe.ts')
-      if (runId !== generation) return state
-      found = await findModel({
-        baseUrl: key.baseUrl,
-        apiKey: key.apiKey,
-        signal: AbortSignal.timeout(FIND_MODEL_MS),
-      })
-    } catch (error) {
-      if (runId !== generation) return state
-      return { status: 'failed', failure: { stage: 'load', error: error instanceof Error ? error : new Error(String(error)) } }
-    }
-    if (runId !== generation) return state
-    if ('problem' in found) {
-      syncToByok(null)
-      return { status: 'failed', failure: { stage: 'model', problem: found, key } }
-    }
-    try {
-      const updated = await api<StoredAiKey>(AI_KEYS_PATH, {
-        method: 'PATCH',
-        body: { model: found.model },
-      })
-      if (runId !== generation) return state
-      syncToByok(updated)
-      return { status: 'ready', key: updated }
-    } catch (error) {
-      if (runId !== generation) return state
-      return { status: 'failed', failure: { stage: 'load', error: error instanceof Error ? error : new Error(String(error)) } }
-    }
+    syncToByok(key)
+    return { status: 'ready', key }
   }
 
   const launch = async () => {

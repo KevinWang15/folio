@@ -27,7 +27,7 @@ export interface StoredAiKey {
   providerId: string
   baseUrl: string
   apiKey: string
-  model: string | null
+  model: string
   createdAt: string
   updatedAt: string
 }
@@ -44,7 +44,7 @@ export interface SaveAiKeyInput {
 }
 
 export interface UpdateAiKeyModelInput {
-  model: string | null
+  model: string
 }
 
 /** Branching conversation format persisted on the server for @kevinwang15/byok-ai ConversationStore. */

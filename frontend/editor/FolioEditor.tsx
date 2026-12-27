@@ -57,12 +57,10 @@ import { applyPatch } from '#shared/textPatch.ts'
 import { api } from '../api.ts'
 import { ImageLightbox, type LightboxImage } from '../components/ImageLightbox.tsx'
 import {
-  appendShareToken,
+  attachmentHref,
   attachmentDownloadHref,
   extractAttachmentIdFromHref,
-  getCachedAttachmentMeta,
   loadAttachmentMeta,
-  primeAttachmentMeta,
   uploadAttachment,
 } from '../lib/attachments.ts'
 import { withBase } from '../lib/base.ts'
@@ -236,14 +234,14 @@ export function FolioEditor({
   documentTitle,
   yjsEpoch,
   initialMarkdown,
-  shareToken,
-  sharePassword,
+  shareRef,
   currentUser,
   mode,
   sourceMode,
   commentsContainer,
   suggestionsContainer,
   canWrite,
+  canReview,
   canComment,
   canSuggest,
   onSaveMarkdown,
@@ -260,14 +258,14 @@ export function FolioEditor({
   documentTitle: string
   yjsEpoch: number
   initialMarkdown: string
-  shareToken?: string
-  sharePassword?: string
+  shareRef?: string
   currentUser: { id?: string; name: string; username: string; avatar?: string }
   mode: EditorMode
   sourceMode: boolean
   commentsContainer: HTMLDivElement | null
   suggestionsContainer: HTMLDivElement | null
   canWrite: boolean
+  canReview: boolean
   canComment: boolean
   canSuggest: boolean
   onSaveMarkdown: (markdown: string) => void
@@ -286,7 +284,7 @@ export function FolioEditor({
   const imageInputRef = useRef<HTMLInputElement>(null)
   const videoInputRef = useRef<HTMLInputElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const uploadKindByFileRef = useRef(new WeakMap<File, AttachmentKind>())
+  const uploadKindByFileRef = useRef(new WeakMap<File, Exclude<AttachmentKind, 'avatar'>>())
   const editorRef = useRef<MarkdownEditor | null>(null)
   const openLinkFnRef = useRef<((view: MarkdownEditor['view']) => void) | null>(null)
   const commentsExtRef = useRef<ReturnType<typeof createCommentsExtension> | null>(null)
@@ -449,13 +447,8 @@ export function FolioEditor({
       const payload = pendingCommentPayload
       if (!payload) return
       pendingCommentPayload = null
-      const qs = new URLSearchParams()
-      if (shareToken) qs.set('shareToken', shareToken)
-      const headers: Record<string, string> = {}
-      if (sharePassword) headers['X-Share-Password'] = sharePassword
-      void api(`${docCommentsPath(documentId)}/sync${qs.toString() ? `?${qs.toString()}` : ''}`, {
-        method: 'PUT',
-        headers,
+      void api(`${docCommentsPath(documentId)}/sync`, {
+        method: 'PUT', shareRef,
         body: { threads: payload },
       }).catch(err => {
         notify.error(err instanceof Error ? err.message : 'Failed to sync comments.')
@@ -517,11 +510,10 @@ export function FolioEditor({
 
     const attachments = createFolioAttachmentExtension({
       allowVideoPlayer: true,
-      resolveHref: url => appendShareToken(url, shareToken),
-      resolveDownloadHref: url => attachmentDownloadHref(url, shareToken),
+      resolveHref: url => attachmentHref(url, shareRef),
+      resolveDownloadHref: url => attachmentDownloadHref(url, shareRef),
       extractAttachmentId: extractAttachmentIdFromHref,
-      getCachedMeta: getCachedAttachmentMeta,
-      loadMeta: id => loadAttachmentMeta(id, { shareToken, sharePassword }),
+      loadMeta: id => loadAttachmentMeta(id, { shareRef }),
     })
 
     const findHighlight = createFindHighlightExtension()
@@ -602,7 +594,7 @@ export function FolioEditor({
       extensions: [snapshot, collab, comments, suggestions, mentions, attachments, findHighlight],
       resources: {
         links: { target: '_blank' },
-        resolveUrl: ({ url }) => appendShareToken(url, shareToken),
+        resolveUrl: ({ url }) => attachmentHref(url, shareRef),
         onClick(request) {
           if (request.kind !== 'image' || request.loadState !== 'loaded') return false
           const isViewing = modeRef.current === 'viewing' || !canWrite
@@ -622,12 +614,10 @@ export function FolioEditor({
             const uploaded = await uploadAttachment(file, {
               kind: forcedKind,
               documentId,
-              shareToken,
-              sharePassword,
+              shareRef,
               signal,
               onProgress: reportProgress,
             })
-            primeAttachmentMeta(uploaded, documentId)
             onAttachmentUploadedRef.current?.()
             return uploaded.kind === 'image'
               ? { kind: 'image', url: uploaded.url, alt: uploaded.filename }
@@ -658,14 +648,7 @@ export function FolioEditor({
     async function hydratePersistedComments() {
       if (commentsHydrated || editor.isDestroyed) return
       try {
-        const qs = new URLSearchParams()
-        if (shareToken) qs.set('shareToken', shareToken)
-        const headers: Record<string, string> = {}
-        if (sharePassword) headers['X-Share-Password'] = sharePassword
-        const res = await api<{ threads: CommentThreadView[] }>(
-          `${docCommentsPath(documentId)}${qs.toString() ? `?${qs.toString()}` : ''}`,
-          { headers },
-        )
+        const res = await api<{ threads: CommentThreadView[] }>(docCommentsPath(documentId), { shareRef })
         if (editor.isDestroyed) return
         const existingIds = new Set(editor.extensions.get(comments).state.getThreads({ status: 'all' }).map(t => t.id))
         const missing: SerializedCommentThread[] = res.threads
@@ -707,12 +690,12 @@ export function FolioEditor({
     }
 
     // Connect authenticated Yjs WebSocket with epoch verification and terminal handling for 4001/4003.
-    // Password-protected share links authenticate via the HttpOnly share-unlock cookie set on resolve (never in URL).
+    // Select the matching HttpOnly session without putting a credential in the socket URL.
     const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const wsUrl = new URL(`${wsProto}//${window.location.host}${withBase(`/ws/docs/${encodeURIComponent(documentId)}`)}`)
     wsUrl.searchParams.set('epoch', String(yjsEpoch))
-    if (shareToken) wsUrl.searchParams.set('shareToken', shareToken)
-    onWsStatusRef.current?.('connecting')
+    if (shareRef) wsUrl.searchParams.set('shareRef', shareRef)
+    if (canReview) onWsStatusRef.current?.('connecting')
 
     let wsHandle: ReturnType<typeof createWebSocketSync> | null = null
     const hydrateSnapshot = () => {
@@ -750,7 +733,7 @@ export function FolioEditor({
       }
     }
 
-    const ws = createWebSocketSync(doc, awareness, wsUrl.href, {
+    wsHandle = canReview ? createWebSocketSync(doc, awareness, wsUrl.href, {
       WebSocket: EpochAwareWebSocket as unknown as typeof WebSocket,
       onSynced(synced) {
         if (synced && !seeded && !editor.isDestroyed) {
@@ -772,8 +755,12 @@ export function FolioEditor({
           void hydratePersistedComments()
         }
       },
-    })
-    wsHandle = ws
+    }) : null
+    if (!canReview) {
+      hydrateSnapshot()
+      extractOutline(editor)
+      setToolbar(readToolbarState(editor))
+    }
 
     // Flush Markora's quiet-debounce edits immediately when focus leaves the editor.
     const onFocusOut = () => {
@@ -852,15 +839,15 @@ export function FolioEditor({
       unsubAsset()
       unsubError()
       commentsSync.destroy()
-      ws.destroy()
+      wsHandle?.destroy()
       editor.destroy()
       awareness.destroy()
       doc.destroy()
       editorRef.current = null
     }
-    // Remount cleanly only when switching documents or after a server-side epoch bump.
+    // Rebuild the editor when the document, snapshot or effective permissions change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [documentId, yjsEpoch])
+  }, [documentId, yjsEpoch, shareRef, canReview, canWrite, canComment, canSuggest])
 
   // Switch Editing / Suggesting / Viewing mode in-place
   useEffect(() => {
@@ -1371,7 +1358,7 @@ export function FolioEditor({
     }
   }
 
-  const uploadSelectedFiles = (event: ChangeEvent<HTMLInputElement>, forcedKind: AttachmentKind) => {
+  const uploadSelectedFiles = (event: ChangeEvent<HTMLInputElement>, forcedKind: Exclude<AttachmentKind, 'avatar'>) => {
     const files = Array.from(event.target.files ?? [])
     event.target.value = ''
     if (files.length === 0 || !editorRef.current || editorRef.current.isDestroyed) return

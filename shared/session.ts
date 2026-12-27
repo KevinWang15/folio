@@ -41,7 +41,6 @@ export interface User {
 
 export interface Abilities {
   global: GlobalCapability[]
-  ownGlobal: GlobalCapability[]
   organization: OrganizationCapability[]
 }
 
@@ -50,7 +49,7 @@ export interface Session {
   abilities: Abilities
   oidcEnabled: boolean
   signupEnabled: boolean
-  managesGroups?: boolean
+  canReadManagedGroups?: boolean
   permissions?: TokenPermissions
   impersonator?: { id: string; name: string; username: string }
 }

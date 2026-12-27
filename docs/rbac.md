@@ -22,6 +22,8 @@ A role is a set of permissions. Each permission identifies a capability and
 zero or more typed conditions. For example, `ownerIsPrincipal` requires a
 signed-in principal whose ID matches the resource owner. `managerIsPrincipal`
 checks group management. Missing condition context fails closed. The
+policy explainer shows conditional grants separately from its decision.
+Managing one group gives no global group administration permission. The
 [vocabulary](../shared/capabilities.ts) defines valid combinations.
 
 | Capability scope | Examples | Where a binding can apply |
@@ -32,15 +34,18 @@ checks group management. Missing condition context fails closed. The
 | Document | Read, comment, suggest, write, share, manage grants | Document, space or organization |
 
 A document grant alone does not grant browsing rights to its space. An
-organization's reach is independent of the page hierarchy. A private account
-gets a Personal role and SpaceAdmin and DocManager on its own space. Its
-global role does not expose the staff directory.
+organization's reach is independent of the page hierarchy. Account creation
+grants the global role `Personal` to self-service users or `Member` to staff.
+Staff also get `OrgSpaceCreator`, `SpaceViewer` and `DocViewer` at the
+organization root with `self` reach. Both profiles receive `SpaceAdmin` and
+`DocManager` on their own private space. Opening My Space checks `space.read`.
+Reading a space never creates one or restores a revoked permission.
 
 ## Sharing contract
 
-Migration `0013_document_sharing.sql` keeps every existing document binding
-and share link on its original page. New reach choices are explicit. Examples use A with children B
-and C and a grandchild D under B.
+Each binding has one scope. For a document binding, choose a root, a reach
+and optional branch exclusions. Suppose A has children B and C, and B has
+a child D.
 
 | Reach rooted at A | Pages covered |
 | --- | --- |
@@ -82,11 +87,9 @@ acceptance. Personal accounts can invite by address without searching users.
   the emailed proof. Opening the email only displays a review screen.
   Cancel a pending invitation or remove the resulting grant under People.
 - **Share links** returns a secret URL under `/s/` once. A password and
-  sign-in requirement are optional. A new viewer link in the dialog
-  defaults to current content. Enable discussion and history explicitly
-  if needed. Commenters and editors receive review access. Existing and
-  legacy API links retain their review behavior.
-- **Publish** adds an `anyone` binding for `DocPublicReader`. The URL
+  sign-in requirement are optional. Choose a role and whether to allow
+  Markdown and HTML export. Revoking a link ends its sessions.
+- **Publish** adds an `anyone` binding for `DocViewer`. The URL
   `/p/<root>` is a public identifier. Published documents can also appear
   in search and document APIs. Unpublishing removes this binding. If a
   parent is already published, change that grant at the parent.
@@ -101,10 +104,23 @@ acceptance. Personal accounts can invite by address without searching users.
 `doc.read` covers the current page and its files. `doc.review` additionally
 allows access to discussion, version history and the collaborative state
 when the page is readable. Reading those resources requires both checks.
-A public reader role has only `doc.read`. Existing custom roles with
-`doc.read` keep their former review rights under the same conditions.
-The separate public reader renders saved Markdown without joining a live
-editor room. Other explicit grants can still grant review or editing.
+
+Invitations and links use the same role definitions as user and group grants.
+
+| Role | Access |
+| --- | --- |
+| Viewer (`DocViewer`) | Read the saved page and its files |
+| Reviewer (`DocReviewer`) | Viewer access plus discussion, version history and live updates |
+| Commenter (`DocCommenter`) | Reviewer access plus comments and suggested edits |
+| Editor (`DocEditor`) | Commenter access plus edits, file uploads and deletion, and version restoration |
+
+Naming and restoring versions require a signed-in actor. Managing access,
+deleting a page and creating links need their own capabilities. A custom
+role grants only the listed permissions. Review actions check both
+`doc.read` and `doc.review`, plus any required write capability.
+
+The public reader renders saved Markdown without joining a live editor room.
+Other explicit grants can still grant review or editing.
 
 ### Enforcement
 
@@ -113,7 +129,17 @@ permissions into a request-local binding. The evaluator in
 [policy.ts](../backend/access/policy.ts) evaluates this binding together
 with any independent grants. A successful email acceptance writes a
 persistent role binding under the same transaction lock used by grant
-changes. Only token hashes are stored in the database.
+changes. The database stores a digest of each secret and a shortened
+preview for identifying a link.
+
+A browser sends the link token and optional password in the body of
+`POST /api/shares/resolve`. After validation, Folio issues a random HttpOnly
+session cookie scoped to that link. The cookie expires after 12 hours or
+when the link expires, whichever comes first. The browser selects the
+cookie using the non-secret `shareRef` ID in HTTP and WebSocket requests.
+The server checks the credential digest, expiry, revocation, login
+requirement and current document coverage. A session stores no permissions.
+Separate links can stay open at the same time without unlocking one another.
 
 The SQL function `document_scope_ids` expands non-exact grants using the
 indexed parent relationship. It stays within one space and skips excluded
@@ -139,12 +165,10 @@ the underlying file. Removing the reference leaves the file in A. Deleting
 the file breaks other references. Permanent deletion of A removes its
 files. A downloaded copy cannot be recalled.
 
-For a secret link, the browser resolves the link first. The server sets
-an HttpOnly cookie for media requests. File URLs carry a `shareRef`
-identifier. A copied reference alone gives no access. The server rechecks
-the link, its current coverage and the owning document on every request.
-Opening a password-protected link can require unlocking it again when
-the browser's unlock cookie expires or another protected link replaces it.
+For a link visitor, media requests use the same session and `shareRef` as
+the page. Copying the reference alone gives no access. Avatars use separate
+profile and group endpoints. They have no document and are visible according
+to directory, settings and group permissions.
 
 ## Implementation and review checklist
 

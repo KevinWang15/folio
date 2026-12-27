@@ -1,10 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
-import type { DocumentInvitation, ShareLinkRole, SharingScope } from '#shared/documents.ts'
+import { SHARING_ROLES, type DocumentInvitation, type SharingRole, type SharingScope } from '#shared/documents.ts'
 import { checkDocumentGrant, readablePage, scopedPages } from '../access/documentScope.ts'
 import { loadReader } from '../access/load.ts'
 import { withAccessLock } from '../access/lock.ts'
-import { can, onDocument, SHARE_ROLE_MAP } from '../access/policy.ts'
+import { can, onDocument, sharingRole } from '../access/policy.ts'
 import { bindSystemRole, systemRoleId } from '../access/roles.ts'
 import type { AccessService } from '../access/service.ts'
 import { actorFromRequest, writeAudit } from '../audit.ts'
@@ -75,16 +75,16 @@ export function sharingRoutes(app: FastifyInstance, options: {
   }, async request => {
     const { user, impersonator } = await authn.requireSession(request)
     return service.createBinding(user.id, {
-      subject: { type: 'anyone' }, roleId: await systemRoleId(db, 'DocPublicReader'),
+      subject: { type: 'anyone' }, roleId: await systemRoleId(db, sharingRole('viewer').name),
       scope: { kind: 'document', documentId: request.params.id, ...request.body },
     }, actorFromRequest(request, user.id, impersonator?.id))
   })
 
-  app.post<{ Params: { id: string }; Body: SharingScope & { role: ShareLinkRole; email: string } }>(
+  app.post<{ Params: { id: string }; Body: SharingScope & { role: SharingRole; email: string } }>(
     '/api/docs/:id/invitations', {
       config: fullSession,
       schema: { params, body: { type: 'object', additionalProperties: false, required: ['email', 'role'],
-        properties: { ...sharingFields, email: filled(200), role: { type: 'string', enum: ['viewer', 'commenter', 'editor'] } } } },
+        properties: { ...sharingFields, email: filled(200), role: { type: 'string', enum: [...SHARING_ROLES] } } } },
     }, async (request, reply) => {
       if (!send) throw new ApiProblem('conflict', { detail: 'Email delivery is unavailable.' })
       const { user, impersonator } = await authn.requireSession(request)
@@ -97,7 +97,7 @@ export function sharingRoutes(app: FastifyInstance, options: {
       const token = randomBytes(32).toString('base64url')
       const invitation = await withAccessLock(db, async client => {
         const reader = await loadReader(client, user.id)
-        await checkDocumentGrant(client, reader, root, request.body, 'doc-binding.write', SHARE_ROLE_MAP[role].permissions)
+        await checkDocumentGrant(client, reader, root, request.body, 'doc-binding.write', sharingRole(role).permissions)
         const budget = await client.query(
           `SELECT 1 WHERE (SELECT count(*) FROM document_invitations WHERE invited_by = $1 AND created_at > now() - interval '1 hour') >= 30
             OR (SELECT count(*) FROM document_invitations WHERE email = $2 AND created_at > now() - interval '1 hour') >= 5`,
@@ -166,7 +166,7 @@ export function sharingRoutes(app: FastifyInstance, options: {
     return withAccessLock(db, async client => {
       const [row] = await pending(client, user.id, request.body.token, request.params.id)
       if (!row) throw new ApiProblem('notFound', { detail: 'Invitation expired, canceled or intended for another account.' })
-      const role = SHARE_ROLE_MAP[row.role]
+      const role = sharingRole(row.role)
       await checkDocumentGrant(client, await loadReader(client, row.invitedBy), row.documentId, row, 'doc-binding.write', role.permissions)
       await bindSystemRole(client, { type: 'user', id: user.id }, role.name, {
         kind: 'document', documentId: row.documentId, reach: row.reach, excludedIds: row.excludedIds,

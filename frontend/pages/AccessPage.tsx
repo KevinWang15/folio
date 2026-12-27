@@ -864,7 +864,7 @@ export function AccessPage() {
                     <Badge tone={expResult.allowed ? 'success' : 'danger'}>
                       {expResult.allowed ? 'ALLOWED' : 'DENIED'}
                     </Badge>
-                    {expResult.conditional && <Badge tone="warning">Conditional (depends on resource owner/manager)</Badge>}
+                    {expResult.conditional && <Badge tone="warning">Requires a matching owner or manager</Badge>}
                     <code>{expResult.capability}</code>
                   </div>
                   {expResult.grants.length === 0 ? (
@@ -1143,7 +1143,7 @@ export function AccessPage() {
         {roleModalError && <Alert tone="danger">{roleModalError}</Alert>}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <Field label="Role Name">
-            <input className="fl-input" value={roleName} onChange={e => setRoleName(e.target.value)} placeholder="DocReviewer" />
+            <input className="fl-input" value={roleName} onChange={e => setRoleName(e.target.value)} placeholder="Editorial team" />
           </Field>
           <Field label="Capability Scope">
             <select

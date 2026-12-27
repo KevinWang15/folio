@@ -201,7 +201,21 @@ test('auth, impersonation, PAT scopes, and 4-scope RBAC end-to-end', async t => 
   })
   assert.equal(bindRes.statusCode, 201)
 
-  // Explain endpoint confirms Bob is denied global user.write and allowed via group on custom role
+  // A manager condition cannot grant global authority without a group to check.
+  const manager = await app.inject({
+    url: `${EXPLAIN_PATH}?userId=${member.id}&capability=group.write&kind=global`,
+    headers: { cookie: adminCookie },
+  })
+  assert.equal(manager.statusCode, 200)
+  assert.equal(manager.json<ExplainResponse>().conditional, true)
+  assert.equal(manager.json<ExplainResponse>().allowed, false)
+  const incomplete = await app.inject({
+    method: 'POST', url: ROLES_PATH, headers: { cookie: adminCookie },
+    payload: { name: 'Incomplete', permissions: [{ capability: 'doc.read' }] },
+  })
+  assert.equal(incomplete.statusCode, 400)
+
+  // Bob has no global user administration grant.
   const explainDenied = await app.inject({
     method: 'GET',
     url: `${EXPLAIN_PATH}?userId=${member.id}&capability=user.write&kind=global`,

@@ -40,6 +40,7 @@ export interface GroupView {
   description: string
   avatar?: string
   memberCount: number
+  canManage: boolean
   managerIds: string[]
   members?: GroupMemberView[]
 }
@@ -64,6 +65,7 @@ export interface BindingView {
   role: { id: string; name: string; scope: CapabilityScope }
   scope: BindingScope
   scopeLabel: string
+  publication: boolean
   inherited?: boolean
   removable?: boolean
   createdAt: string

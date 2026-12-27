@@ -8,7 +8,7 @@ import { ActionButton, Alert, Avatar, Badge, Button, confirm, EmptyState, Field,
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
 export function GroupsPage() {
-  const { session, canGlobal } = useSession()
+  const { canGlobal } = useSession()
   const [groups, setGroups] = useState<GroupView[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -108,7 +108,7 @@ export function GroupsPage() {
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {groups.map(group => {
-                const canManage = canWrite || Boolean(session?.user?.id && group.managerIds.includes(session.user.id))
+                const { canManage } = group
                 return (
                 <section key={group.id} className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>

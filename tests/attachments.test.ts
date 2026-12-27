@@ -18,7 +18,7 @@ import { ADMINISTRATOR, bindSystemRole } from '../backend/access/roles.ts'
 import { attachmentContentSecurityPolicy, attachmentContentTypeHeader, resolveAttachmentMimeType } from '../backend/attachments/mime.ts'
 import { createAccounts } from '../backend/auth/accounts.ts'
 import { transaction } from '../backend/db.ts'
-import { createTestHarness, extractSessionCookie } from './helpers.ts'
+import { createTestHarness, extractSessionCookie, openShare } from './helpers.ts'
 
 test('attachment MIME resolution and per-MIME sandbox CSP', () => {
   assert.equal(resolveAttachmentMimeType('application/octet-stream', 'report.html'), 'text/html')
@@ -186,8 +186,9 @@ test('attachments end-to-end: interactive HTML sandbox, inline PDF, raster valid
     headers: { cookie: adminCookie },
     payload: { role: 'viewer', accessScope: 'anyone' },
   })).json<CreatedShareLinkResponse>()
-  assert.equal((await app.inject({ method: 'GET', url: `${attachmentMetaPath(htmlAtt.id)}?shareToken=${share.token}` })).statusCode, 200)
-  assert.equal((await app.inject({ method: 'GET', url: `${htmlAtt.url}?shareToken=${share.token}&tab=summary` })).statusCode, 200)
+  const session = await openShare(app, share.token)
+  assert.equal((await app.inject({ method: 'GET', url: `${attachmentMetaPath(htmlAtt.id)}?shareRef=${session.ref}`, headers: { cookie: session.cookie } })).statusCode, 200)
+  assert.equal((await app.inject({ method: 'GET', url: `${htmlAtt.url}?shareRef=${session.ref}&tab=summary`, headers: { cookie: session.cookie } })).statusCode, 200)
 
   // 2. SVG is stored as kind='file' (never raster image) and served in opaque-origin sandbox
   const svgUpload = await app.inject({
@@ -257,7 +258,7 @@ test('attachments end-to-end: interactive HTML sandbox, inline PDF, raster valid
   assert.equal(listRes.json<{ attachments: AttachmentMetadata[] }>().attachments.length, 4)
   assert.equal((await app.inject({ method: 'GET', url: docAttachmentsPath(doc.id), headers: { cookie: bobCookie } })).statusCode, 404)
   assert.equal((await app.inject({ method: 'DELETE', url: svgAtt.url, headers: { cookie: bobCookie } })).statusCode, 404)
-  assert.equal((await app.inject({ method: 'DELETE', url: `${svgAtt.url}?shareToken=${share.token}` })).statusCode, 403)
+  assert.equal((await app.inject({ method: 'DELETE', url: `${svgAtt.url}?shareRef=${session.ref}`, headers: { cookie: session.cookie } })).statusCode, 403)
   assert.equal((await app.inject({ method: 'DELETE', url: svgAtt.url, headers: { cookie: adminCookie } })).statusCode, 204)
   assert.equal((await app.inject({ method: 'GET', url: svgAtt.url, headers: { cookie: adminCookie } })).statusCode, 404)
 

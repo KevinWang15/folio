@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { BINDINGS_PATH, PEOPLE_PATH, ROLES_PATH, type BindingView, type PersonLookupItem, type RoleView } from '#shared/access.ts'
-import { docSharesPath, type CreatedShareLinkResponse, type ShareLinkRole, type ShareLinkScope, type ShareLinkView,
+import { docSharesPath, type CreatedShareLinkResponse, type SharingRole, type ShareLinkScope, type ShareLinkView,
   type SharingDetails, type SharingScope } from '#shared/documents.ts'
 import { api } from '../api.ts'
 import { withBase } from '../lib/base.ts'
@@ -22,13 +22,16 @@ interface ShareProps {
   canManageAccess: boolean
 }
 
-const roles = { viewer: 'Can view', commenter: 'Can comment & suggest', editor: 'Can edit' }
+const roles = { viewer: 'Can view', reviewer: 'Can review', commenter: 'Can comment & suggest', editor: 'Can edit' }
 
-function Permission({ value, onChange }: { value: ShareLinkRole; onChange: (role: ShareLinkRole) => void }) {
+function Permission({ value, onChange }: { value: SharingRole; onChange: (role: SharingRole) => void }) {
   return <Field label="Permission">
-    <select className="fl-select" value={value} onChange={e => onChange(e.target.value as ShareLinkRole)}>
+    <select className="fl-select" value={value} onChange={e => onChange(e.target.value as SharingRole)}>
       {Object.entries(roles).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
     </select>
+    <span className="fl-muted fl-small">{value === 'viewer'
+      ? 'View the current page and download its files.'
+      : 'Includes files, discussion, version history and live updates.'}</span>
   </Field>
 }
 
@@ -90,12 +93,11 @@ function SharingDialog({ onClose, documentId, documentTitle, canShare, canManage
   const [loadError, setLoadError] = useState('')
   const [scope, setScope] = useState<SharingScope>({})
   const [email, setEmail] = useState('')
-  const [role, setRole] = useState<ShareLinkRole>('viewer')
+  const [role, setRole] = useState<SharingRole>('viewer')
   const [audience, setAudience] = useState<ShareLinkScope>('anyone')
   const [password, setPassword] = useState('')
   const [expires, setExpires] = useState('30')
   const [allowExport, setAllowExport] = useState(true)
-  const [includeReview, setIncludeReview] = useState(false)
   const [created, setCreated] = useState<CreatedShareLinkResponse>()
   const { busy, run } = usePendingAction('sharing:' + documentId)
   const base = '/api/docs/' + documentId
@@ -142,7 +144,7 @@ function SharingDialog({ onClose, documentId, documentTitle, canShare, canManage
   const removeGrant = (b: BindingView, label: string) => remove(BINDINGS_PATH + '/' + b.id, label,
     'This removes the grant for all pages it covers. Other grants and share links will keep working.')
   const publicGrants = bindings.filter(b => b.subject.type === 'anyone')
-  const published = publicGrants.filter(b => !b.inherited && b.role.name === 'DocPublicReader')
+  const published = publicGrants.filter(b => !b.inherited && b.publication)
   const picker = details && <SharingScopePicker pages={details.pages} value={scope} onChange={setScope} />
   const tabs: { value: Tab; label: string }[] = []
   if (canManageAccess) tabs.push({ value: 'people', label: 'People' })
@@ -155,7 +157,6 @@ function SharingDialog({ onClose, documentId, documentTitle, canShare, canManage
       setTab(next)
       setScope({})
       setRole('viewer')
-      setIncludeReview(false)
     }} />
     {loadError && <Alert tone="danger">{loadError} <Button size="sm" busy={busy} onClick={() => run(() => load())}>Retry</Button></Alert>}
     {created && tab === 'links' && <div className="fl-share__row fl-card">
@@ -218,7 +219,7 @@ function SharingDialog({ onClose, documentId, documentTitle, canShare, canManage
           change(async () => {
             const res = await api<CreatedShareLinkResponse>(docSharesPath(documentId), {
               method: 'POST', body: { ...scope, role, accessScope: audience, password: password.trim() || null,
-                allowExport, includeReview: role !== 'viewer' || includeReview, expiresInDays: expires ? Number(expires) : null },
+                allowExport, expiresInDays: expires ? Number(expires) : null },
             })
             setCreated(res)
             setPassword('')
@@ -245,15 +246,13 @@ function SharingDialog({ onClose, documentId, documentTitle, canShare, canManage
               minLength={8} maxLength={128} value={password} onChange={e => setPassword(e.target.value)} />
           </Field>
           <label><input type="checkbox" checked={allowExport} onChange={e => setAllowExport(e.target.checked)} /> Allow Markdown and HTML export</label>
-          <label><input type="checkbox" disabled={role !== 'viewer'} checked={role !== 'viewer' || includeReview}
-            onChange={e => setIncludeReview(e.target.checked)} /> Include discussion and version history</label>
           <Button type="submit" variant="primary" icon="link" busy={busy}>Create link</Button>
         </form>
         {links.length > 0 && <strong>Active links</strong>}
         {links.map(link => <div key={link.id} className="fl-share__row">
           <div><code>{link.tokenPreview}</code> · {roles[link.role]} {link.hasPassword && <Badge>Password</Badge>}
             <p>{coverageLabel(link)} · {link.accessScope === 'anyone' ? 'Anyone with link' : 'Sign-in required'}
-              {link.includeReview && ' · History'}{link.allowExport && ' · Export'}</p>
+              {link.allowExport && ' · Export'}</p>
             <p>{link.expiresAt ? 'Expires ' + formatDateTime(link.expiresAt) : 'Never expires'}</p>
           </div>
           <Button size="sm" onClick={() => remove(docSharesPath(documentId) + '/' + link.id, 'Revoke link',

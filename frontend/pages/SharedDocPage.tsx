@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { formatAttachmentSize, isPlayableVideoAttachment, type AttachmentMetadata } from '#shared/attachments.ts'
-import { SHARES_RESOLVE_PATH, type DocumentDetail, type SharedPage } from '#shared/documents.ts'
+import { SHARES_RESOLVE_PATH, type DocumentDetail, type SharingRole, type SharedPage } from '#shared/documents.ts'
 import { api, ApiError } from '../api.ts'
-import { appendShareToken, attachmentDownloadHref, listDocumentAttachments, registerShareMedia } from '../lib/attachments.ts'
+import { attachmentHref, attachmentDownloadHref, listDocumentAttachments } from '../lib/attachments.ts'
 import { withBase } from '../lib/base.ts'
 import { exportDocument } from '../lib/exportDocument.ts'
 import { pageRows } from '../lib/sharedPages.ts'
@@ -16,7 +16,7 @@ import { DocumentPage } from './DocumentPage.tsx'
 interface SharedView {
   document: Pick<DocumentDetail, 'id' | 'title' | 'markdown' | 'coverUrl' | 'updatedAt'>
   pages: SharedPage[]
-  grant?: { id: string; includeReview: boolean; allowExport: boolean }
+  grant?: { id: string; role: SharingRole; allowExport: boolean }
 }
 
 export function SharedDocPage() {
@@ -37,7 +37,6 @@ function SharedDocView({ token, root, path, pageId }: {
   const [error, setError] = useState<string>()
   const [loading, setLoading] = useState(true)
   const abortRef = useRef<AbortController | null>(null)
-  const cleanup = useRef<(() => void) | undefined>(undefined)
 
   const resolve = useCallback(async (pw?: string) => {
     abortRef.current?.abort()
@@ -47,13 +46,12 @@ function SharedDocView({ token, root, path, pageId }: {
     setError(undefined)
     try {
       const result = token
-        ? await api<SharedView>(SHARES_RESOLVE_PATH + '/' + encodeURIComponent(token) + '/resolve', {
-            method: 'POST', body: { password: pw, pageId }, signal: abort.signal,
+        ? await api<SharedView>(SHARES_RESOLVE_PATH, {
+            method: 'POST', body: { token, password: pw, pageId }, signal: abort.signal,
           })
         : await api<SharedView>('/api/publications/' + encodeURIComponent(root!) + (pageId ? '?pageId=' + encodeURIComponent(pageId) : ''),
             { signal: abort.signal })
       if (abort.signal.aborted) return
-      if (token && result.grant) cleanup.current = registerShareMedia(token, result.grant.id)
       setView(result)
     } catch (err) {
       if (abort.signal.aborted) return
@@ -76,22 +74,21 @@ function SharedDocView({ token, root, path, pageId }: {
     return () => {
       active = false
       abortRef.current?.abort()
-      cleanup.current?.()
     }
   }, [resolve])
 
   const { onSubmit, busy } = usePendingForm(() => resolve(password))
   if (view) {
-    if (view.grant?.includeReview) {
+    if (view.grant && view.grant.role !== 'viewer') {
       const navigation = view.pages.length === 1 ? <span>Shared / </span> :
         <select aria-label="Shared pages" className="fl-select fl-reader__select" value={view.document.id}
           onChange={e => navigate(path + '/' + e.target.value)}>
           {pageRows(view.pages).map(p => <option key={p.id} value={p.id}>{'— '.repeat(p.depth)}{p.title}</option>)}
         </select>
-      return <DocumentPage forcedDocId={view.document.id} shareToken={token} sharePassword={password || undefined}
+      return <DocumentPage forcedDocId={view.document.id} shareRef={view.grant.id}
         sharedNavigation={navigation} allowExport={view.grant.allowExport} />
     }
-    return <Reader view={view} path={path} token={token} />
+    return <Reader view={view} path={path} />
   }
   return <div className="fl-auth-page">
     <div className="fl-auth-page__card">
@@ -112,33 +109,34 @@ function SharedDocView({ token, root, path, pageId }: {
   </div>
 }
 
-function Reader({ view, path, token }: { view: SharedView; path: string; token?: string }) {
+function Reader({ view, path }: { view: SharedView; path: string }) {
+  const shareRef = view.grant?.id
   const { document: doc, grant, pages } = view
   const [files, setFiles] = useState<AttachmentMetadata[]>([])
   const [fileError, setFileError] = useState('')
   const [query, setQuery] = useState('')
   useEffect(() => {
     const abort = new AbortController()
-    void listDocumentAttachments(doc.id, { shareToken: token, signal: abort.signal })
+    void listDocumentAttachments(doc.id, { shareRef, signal: abort.signal })
       .then(data => { if (!abort.signal.aborted) setFiles(data) })
       .catch(err => { if (!abort.signal.aborted) setFileError(err.message) })
     return () => abort.abort()
-  }, [doc.id, token])
+  }, [doc.id, shareRef])
 
   const ids = new Set(pages.map(page => page.id))
   const pagePath = (id: string) => path + (pages.some(p => p.id === id && !p.parentId) ? '' : '/' + id)
   const resolveUrl = (url: string) => {
     const match = /^\/docs\/([\da-f-]+)(#.*)?$/i.exec(url)
     if (match && ids.has(match[1]!)) return withBase(pagePath(match[1]!) + (match[2] ?? ''))
-    return appendShareToken(url, token)
+    return attachmentHref(url, shareRef)
   }
   return <div className="fl-reader">
     <header>
       <FolioMark size={24} /><strong>Folio</strong>
-      <span className="fl-muted fl-small">{token ? 'Shared page' : 'Published page'}</span>
+      <span className="fl-muted fl-small">{shareRef ? 'Shared page' : 'Published page'}</span>
       {grant?.allowExport && <div>
-        <Button size="sm" icon="download" onClick={() => exportDocument(doc, 'md', token)}>Markdown</Button>
-        <Button size="sm" icon="download" onClick={() => exportDocument(doc, 'html', token)}>HTML</Button>
+        <Button size="sm" icon="download" onClick={() => exportDocument(doc, 'md', shareRef)}>Markdown</Button>
+        <Button size="sm" icon="download" onClick={() => exportDocument(doc, 'html', shareRef)}>HTML</Button>
       </div>}
     </header>
     <main>
@@ -161,7 +159,7 @@ function Reader({ view, path, token }: { view: SharedView; path: string; token?:
           {files.map(file => <div key={file.id}>
             {isPlayableVideoAttachment(file.mimeType, file.filename) &&
               <video aria-label={file.filename} controls preload="metadata" src={resolveUrl(file.url)} />}
-            <a href={attachmentDownloadHref(file.url, token)}>
+            <a href={attachmentDownloadHref(file.url, shareRef)}>
               <Icon name="download" size={15} /> {file.filename} <span className="fl-muted">{formatAttachmentSize(file.sizeBytes)}</span>
             </a>
           </div>)}

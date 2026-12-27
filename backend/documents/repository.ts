@@ -1,5 +1,3 @@
-import { unlink } from 'node:fs/promises'
-import { join } from 'node:path'
 import {
   type CreateDocumentRequest,
   type DocumentBreadcrumb,
@@ -117,15 +115,16 @@ function capabilitiesFor(
   const target = onDocument(doc)
   const ctx = { ownerId: doc.ownerId }
 
+  const canReview = can(effective.tree, effective.principal, 'doc.review', target, ctx)
   return {
-    canReview: can(effective.tree, effective.principal, 'doc.review', target, ctx),
+    canReview,
     canRead: can(effective.tree, effective.principal, 'doc.read', target, ctx),
-    canComment: can(effective.tree, effective.principal, 'doc.comment', target, ctx),
-    canSuggest: can(effective.tree, effective.principal, 'doc.suggest', target, ctx),
+    canComment: canReview && can(effective.tree, effective.principal, 'doc.comment', target, ctx),
+    canSuggest: canReview && can(effective.tree, effective.principal, 'doc.suggest', target, ctx),
     canWrite: can(effective.tree, effective.principal, 'doc.write', target, ctx),
     canDelete: can(effective.tree, effective.principal, 'doc.delete', target, ctx),
     canShare: can(effective.tree, effective.principal, 'doc.share', target, ctx),
-    canRestoreVersion: can(effective.tree, effective.principal, 'doc.version.restore', target, ctx),
+    canRestoreVersion: canReview && can(effective.tree, effective.principal, 'doc.version.restore', target, ctx),
     canManageAccess: can(effective.tree, effective.principal, 'doc-binding.write', target, ctx),
   }
 }
@@ -158,7 +157,6 @@ function toSummary(row: RawDocRow): DocumentSummary {
 export function createDocumentRepository(
   db: Database,
   hooks: {
-    attachmentsDir?: string
     deleteAttachmentObject?: (storageKey: string) => Promise<void>
     onDocsChanged?: (event: DocumentChangeEvent) => void
     onDocEpochBumped?: (docId: string, epoch: number) => void
@@ -492,6 +490,7 @@ export function createDocumentRepository(
         const row = await loadDocRow(userId, docId, false, client)
         if (!row) throw new ApiProblem('documentNotFound')
         const effective = withShareGrant(reader, share, row)
+        authorize(effective, 'doc.read', onDocument(row), { ownerId: row.ownerId })
         authorize(effective, 'doc.write', onDocument(row), { ownerId: row.ownerId })
 
         await client.query(
@@ -539,6 +538,7 @@ export function createDocumentRepository(
         const row = await loadDocRow(userId, docId, false, client)
         if (!row) throw new ApiProblem('documentNotFound')
         const effective = withShareGrant(reader, share, row)
+        authorize(effective, 'doc.read', onDocument(row), { ownerId: row.ownerId })
         authorize(effective, 'doc.write', onDocument(row), { ownerId: row.ownerId })
         if (!isExternalApiWrite && req.yjsEpoch !== undefined && req.yjsEpoch !== row.yjsEpoch) {
           throw new ApiProblem('conflict', { detail: 'Document was updated elsewhere; reload before saving.' })
@@ -829,10 +829,6 @@ export function createDocumentRepository(
       if (hooks.deleteAttachmentObject) {
         for (const key of storageKeys) {
           await hooks.deleteAttachmentObject(key).catch(() => undefined)
-        }
-      } else if (hooks.attachmentsDir) {
-        for (const key of storageKeys) {
-          await unlink(join(hooks.attachmentsDir, key)).catch(() => undefined)
         }
       }
       hooks.onDocsChanged?.({ docIds: [docId], deleted: true })

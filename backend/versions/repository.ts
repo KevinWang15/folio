@@ -5,7 +5,7 @@ import { writeAudit, type AuditActor } from '../audit.ts'
 import type { Database } from '../db.ts'
 import { transaction } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
-import { authorize } from '../access/authorize.ts'
+import { authorize, authorizeReview } from '../access/authorize.ts'
 import { loadReader, withShareGrant } from '../access/load.ts'
 import { onDocument } from '../access/policy.ts'
 import type { ResolvedShareGrant } from '../shares/repository.ts'
@@ -13,9 +13,9 @@ import type { ResolvedShareGrant } from '../shares/repository.ts'
 export interface VersionRepository {
   list(userId: string | null, documentId: string, share?: ResolvedShareGrant | null): Promise<DocumentVersionSummary[]>
   get(userId: string | null, documentId: string, versionId: string, share?: ResolvedShareGrant | null): Promise<DocumentVersionDetail>
-  createNamed(userId: string, documentId: string, input: { label: string; description?: string; markdown?: string; title?: string }): Promise<DocumentVersionSummary>
+  createNamed(userId: string, documentId: string, input: { label: string; description?: string; markdown?: string; title?: string }, share?: ResolvedShareGrant | null): Promise<DocumentVersionSummary>
   diff(userId: string | null, documentId: string, fromId: string | null, toId: string | null, share?: ResolvedShareGrant | null): Promise<VersionDiffResponse>
-  restore(userId: string, documentId: string, versionId: string, auditActor?: AuditActor): Promise<{ restoredVersion: DocumentVersionSummary; yjsEpoch: number }>
+  restore(userId: string, documentId: string, versionId: string, auditActor?: AuditActor, share?: ResolvedShareGrant | null): Promise<{ restoredVersion: DocumentVersionSummary; yjsEpoch: number }>
 }
 
 export function createVersionRepository(
@@ -80,8 +80,7 @@ export function createVersionRepository(
     async list(userId, documentId, share = null) {
       const doc = await loadDoc(documentId)
       const reader = withShareGrant(await loadReader(db, userId), share, doc)
-      authorize(reader, 'doc.read', onDocument(doc), { ownerId: doc.ownerId })
-      authorize(reader, 'doc.review', onDocument(doc), { ownerId: doc.ownerId })
+      authorizeReview(reader, doc)
       const { rows } = await db.query<{
         id: string
         documentId: string
@@ -117,14 +116,12 @@ export function createVersionRepository(
     async get(userId, documentId, versionId, share = null) {
       const doc = await loadDoc(documentId)
       const reader = withShareGrant(await loadReader(db, userId), share, doc)
-      authorize(reader, 'doc.read', onDocument(doc), { ownerId: doc.ownerId })
-      authorize(reader, 'doc.review', onDocument(doc), { ownerId: doc.ownerId })
+      authorizeReview(reader, doc)
       return loadVersionRow(documentId, versionId)
     },
 
-    async createNamed(userId, documentId, input) {
+    async createNamed(userId, documentId, input, share = null) {
       return transaction(db, async client => {
-        const reader = await loadReader(client, userId)
         const { rows: [doc] } = await client.query<{
           id: string
           spaceId: string
@@ -143,6 +140,8 @@ export function createVersionRepository(
           [documentId],
         )
         if (!doc) throw new ApiProblem('documentNotFound')
+        const reader = withShareGrant(await loadReader(client, userId), share, doc)
+        authorizeReview(reader, doc)
         authorize(reader, 'doc.write', onDocument(doc), { ownerId: doc.ownerId })
 
         const title = input.title?.trim() || doc.title
@@ -192,8 +191,7 @@ export function createVersionRepository(
     async diff(userId, documentId, fromId, toId, share = null) {
       const doc = await loadDoc(documentId)
       const reader = withShareGrant(await loadReader(db, userId), share, doc)
-      authorize(reader, 'doc.read', onDocument(doc), { ownerId: doc.ownerId })
-      authorize(reader, 'doc.review', onDocument(doc), { ownerId: doc.ownerId })
+      authorizeReview(reader, doc)
 
       const [fromVer, toVer] = await Promise.all([
         fromId ? loadVersionRow(documentId, fromId) : Promise.resolve(null),
@@ -249,12 +247,11 @@ export function createVersionRepository(
       }
     },
 
-    async restore(userId, documentId, versionId, auditActor) {
-      const target = await this.get(userId, documentId, versionId)
+    async restore(userId, documentId, versionId, auditActor, share = null) {
+      const target = await this.get(userId, documentId, versionId, share)
       const words = countWords(target.markdown)
 
       const { restoredVersion, yjsEpoch } = await transaction(db, async client => {
-        const reader = await loadReader(client, userId)
         const { rows: [doc] } = await client.query<{
           id: string
           spaceId: string
@@ -269,6 +266,8 @@ export function createVersionRepository(
           [documentId],
         )
         if (!doc) throw new ApiProblem('documentNotFound')
+        const reader = withShareGrant(await loadReader(client, userId), share, doc)
+        authorizeReview(reader, doc)
         authorize(reader, 'doc.version.restore', onDocument(doc), { ownerId: doc.ownerId })
 
         const { rows: [latest] } = await client.query<{ maxNum: number }>(

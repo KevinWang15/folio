@@ -5,6 +5,7 @@ import { join, relative, sep } from 'node:path'
 import fastifyCookie from '@fastify/cookie'
 import fastifyStatic from '@fastify/static'
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
+import { DOCS_PATH, SHARES_RESOLVE_PATH } from '#shared/documents.ts'
 import type { ErrorAnswer } from '#shared/errors.ts'
 import type { Config } from './config.ts'
 import type { Database } from './db.ts'
@@ -60,22 +61,8 @@ const STATE_CHANGING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
 function scrubSensitiveUrl(url: string | undefined): string {
   if (!url) return ''
-  url = url.replace(/(\/(?:s|api\/shares)\/)[^/?]+/, '$1[redacted]')
-  const qIdx = url.indexOf('?')
-  if (qIdx < 0) return url
-  try {
-    const parsed = new URL(url, 'http://folio.invalid')
-    let changed = false
-    for (const key of ['sharePassword', 'shareToken']) {
-      if (parsed.searchParams.has(key)) {
-        parsed.searchParams.set(key, '[redacted]')
-        changed = true
-      }
-    }
-    return changed ? `${parsed.pathname}${parsed.search}` : url
-  } catch {
-    return url.slice(0, qIdx) + '?[redacted]'
-  }
+  // Query strings can contain private search terms, filenames and credentials.
+  return url.split('?')[0].replace(/(\/s\/)[^/]+/, '$1[redacted]')
 }
 
 export function renderIndexHtml(html: string, prefix: string): string {
@@ -103,9 +90,11 @@ Folio is a private collaborative Markdown workspace with RBAC, real-time editing
 ## Core REST Endpoints
 - Session: \`GET /api/session\`, \`POST /api/session/password\`, \`DELETE /api/session\`
 - Spaces: \`GET /api/spaces\`, \`GET /api/spaces/:id/tree\`, \`POST /api/spaces\`
-- Documents: \`GET /api/documents\`, \`GET /api/documents/:id\`, \`POST /api/documents\`, \`PUT /api/documents/:id/content\`, \`PATCH /api/documents/:id\`, \`POST /api/documents/:id/move\`, \`DELETE /api/documents/:id\`
-- Versions: \`GET /api/documents/:id/versions\`, \`GET /api/documents/:id/versions/:versionId\`, \`GET /api/documents/:id/versions/diff\`, \`POST /api/documents/:id/versions/:versionId/restore\`
-- Comments: \`GET /api/documents/:id/comments\`, \`POST /api/documents/:id/comments\`, \`POST /api/documents/:id/comments/:threadId/replies\`, \`PATCH /api/documents/:id/comments/:threadId\`
+- Documents: \`GET ${DOCS_PATH}\`, \`GET ${DOCS_PATH}/:id\`, \`POST ${DOCS_PATH}\`, \`PUT ${DOCS_PATH}/:id/content\`, \`PATCH ${DOCS_PATH}/:id\`, \`POST ${DOCS_PATH}/:id/move\`, \`DELETE ${DOCS_PATH}/:id\`
+- Versions: \`GET ${DOCS_PATH}/:id/versions\`, \`GET ${DOCS_PATH}/:id/versions/:versionId\`, \`GET ${DOCS_PATH}/:id/versions/diff\`, \`POST ${DOCS_PATH}/:id/versions/:versionId/restore\`
+- Comments: \`GET ${DOCS_PATH}/:id/comments\`, \`POST ${DOCS_PATH}/:id/comments\`, \`POST ${DOCS_PATH}/:id/comments/:threadId/replies\`, \`PATCH ${DOCS_PATH}/:id/comments/:threadId\`
+- Sharing uses \`POST ${DOCS_PATH}/:id/shares\` for links and \`POST ${SHARES_RESOLVE_PATH}\` for a link session. Only open trusted links. Never echo link credentials.
+- Current pages and files require \`doc.read\`. History, comments and live collaboration also require \`doc.review\`. Files always use their owning document for authorization.
 - Search: \`GET /api/search?q=...&type=document|space|comment|org&limit=24\`
 - Access & Audit: \`GET /api/org\`, \`GET /api/access/users\`, \`GET /api/access/roles\`, \`GET /api/access/groups\`, \`GET /api/access/bindings\`, \`GET /api/access/explain\`, \`GET /api/audit\`
 
@@ -168,8 +157,6 @@ export async function createApp(options: {
           redact: [
             'req.headers.cookie',
             'req.headers.authorization',
-            'req.headers["x-share-password"]',
-            'req.headers["x-share-token"]',
           ],
           serializers: {
             req(request) {
@@ -224,7 +211,7 @@ export async function createApp(options: {
   let syncRef: ReturnType<typeof createIndexSync> | null = null
   let collabRef: CollabHub | null = null
 
-  const shares = createShareRepository(db, {
+  const shares = createShareRepository(db, secureCookies, {
     onShareRevoked: shareId => {
       collabRef?.evictShare(shareId)
     },
@@ -248,7 +235,6 @@ export async function createApp(options: {
     : createDiskAttachmentStorage(config.attachmentsDir)
 
   const docs = createDocumentRepository(db, {
-    attachmentsDir: config.attachmentsDir,
     deleteAttachmentObject: key => attachmentStorage.delete(key),
     onDocsChanged: event => {
       void syncRef?.syncDocs(event)
@@ -267,7 +253,6 @@ export async function createApp(options: {
       void syncRef?.syncSpace(spaceId, opts)
     },
     {
-      attachmentsDir: config.attachmentsDir,
       deleteAttachmentObject: key => attachmentStorage.delete(key),
       onDocsEvicted: (docIds, reason) => {
         for (const id of docIds) collab.evictRoom(id, reason)
@@ -475,9 +460,9 @@ export async function createApp(options: {
     spaceRoutes(scope, { spaces, authn })
     sharingRoutes(scope, { db, service: accessService, authn, send: config.signupMailer, site: config.site })
     documentRoutes(scope, { db, docs, shares, authn, site: config.site, secure: secureCookies })
-    versionRoutes(scope, { versions, shares, authn, secure: secureCookies })
-    commentRoutes(scope, { comments, shares, authn, secure: secureCookies })
-    attachmentRoutes(scope, { db, authn, shares, storage: attachmentStorage, secure: secureCookies })
+    versionRoutes(scope, { versions, shares, authn })
+    commentRoutes(scope, { comments, shares, authn })
+    attachmentRoutes(scope, { db, authn, shares, storage: attachmentStorage })
     notificationRoutes(scope, { notifications, authn })
     searchRoutes(scope, { db, search, authn, access, reindexAll, syncStatus: () => sync.status() })
     settingsRoutes(scope, { db, authn, access })

@@ -16,8 +16,7 @@ export function VersionHistoryDrawer({
   documentId,
   currentMarkdown,
   currentTitle,
-  shareToken,
-  sharePassword,
+  shareRef,
   canWrite,
   canRestore,
   onRestored,
@@ -27,8 +26,7 @@ export function VersionHistoryDrawer({
   documentId: string
   currentMarkdown: string
   currentTitle: string
-  shareToken?: string
-  sharePassword?: string
+  shareRef?: string
   canWrite: boolean
   canRestore: boolean
   onRestored: () => void
@@ -45,19 +43,12 @@ export function VersionHistoryDrawer({
   const [restoring, setRestoring] = useState(false)
   const [drawerError, setDrawerError] = useState<string | null>(null)
 
-  const shareHeaders = useCallback((): Record<string, string> => {
-    const h: Record<string, string> = {}
-    if (shareToken) h['X-Share-Token'] = shareToken
-    if (sharePassword) h['X-Share-Password'] = sharePassword
-    return h
-  }, [shareToken, sharePassword])
-
   const loadVersions = useCallback(async (signal?: AbortSignal) => {
     if (!open) return
     setDrawerError(null)
     try {
       const res = await api<{ versions: DocumentVersionSummary[] }>(docVersionsPath(documentId), {
-        headers: shareHeaders(),
+        shareRef,
         signal,
       })
       if (signal?.aborted) return
@@ -68,7 +59,7 @@ export function VersionHistoryDrawer({
         setDrawerError(err instanceof Error ? err.message : 'Could not load version history.')
       }
     }
-  }, [open, documentId, shareHeaders])
+  }, [open, documentId, shareRef])
 
   useEffect(() => {
     if (!open) return
@@ -84,21 +75,21 @@ export function VersionHistoryDrawer({
       const qs = new URLSearchParams({ from: selectedId })
       if (compareToId && compareToId !== selectedId) qs.set('to', compareToId)
       void api<VersionDiffResponse>(`${docVersionsPath(documentId)}/diff?${qs.toString()}`, {
-        headers: shareHeaders(),
+        shareRef,
         signal: abort.signal,
       })
         .then(res => { if (!abort.signal.aborted) setDiff(res) })
         .catch(() => { if (!abort.signal.aborted) setDiff(null) })
     } else {
       void api<DocumentVersionDetail>(`${docVersionsPath(documentId)}/${encodeURIComponent(selectedId)}`, {
-        headers: shareHeaders(),
+        shareRef,
         signal: abort.signal,
       })
         .then(res => { if (!abort.signal.aborted) setPreviewDoc(res) })
         .catch(() => { if (!abort.signal.aborted) setPreviewDoc(null) })
     }
     return () => abort.abort()
-  }, [open, documentId, selectedId, compareToId, showChanges, shareHeaders])
+  }, [open, documentId, selectedId, compareToId, showChanges, shareRef])
 
   const saveNamed = async () => {
     if (!label.trim()) return
@@ -106,7 +97,7 @@ export function VersionHistoryDrawer({
     setDrawerError(null)
     try {
       const created = await api<DocumentVersionSummary>(docVersionsPath(documentId), {
-        method: 'POST',
+        method: 'POST', shareRef,
         body: { label: label.trim(), description: description.trim() || undefined, title: currentTitle, markdown: currentMarkdown },
       })
       setLabel('')
@@ -125,7 +116,7 @@ export function VersionHistoryDrawer({
     setRestoring(true)
     setDrawerError(null)
     try {
-      await api(`${docVersionsPath(documentId)}/${selectedId}/restore`, { method: 'POST' })
+      await api(`${docVersionsPath(documentId)}/${selectedId}/restore`, { method: 'POST', shareRef })
       onClose()
       notify.success('Restored document version')
       onRestored()

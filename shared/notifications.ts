@@ -17,13 +17,3 @@ export interface NotificationsResponse {
 }
 
 export const NOTIFICATIONS_PATH = '/api/notifications'
-
-export {
-  ATTACHMENT_IMAGE_MAX_BYTES,
-  ATTACHMENT_MAX_BYTES,
-  ATTACHMENTS_PATH,
-  attachmentUrl,
-  type AttachmentKind,
-  type AttachmentMetadata,
-  type UploadedAttachment,
-} from './attachments.ts'

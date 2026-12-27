@@ -40,7 +40,9 @@ export function onAppUpdate(listener: () => void): () => void {
   return () => { updateListeners.delete(listener) }
 }
 
-export async function rawFetch(path: string, init: RequestInit = {}): Promise<Response> {
+export async function rawFetch(path: string, options: RequestInit & { shareRef?: string } = {}): Promise<Response> {
+  const { shareRef, ...init } = options
+  if (shareRef) path += (path.includes('?') ? '&' : '?') + 'shareRef=' + encodeURIComponent(shareRef)
   const exec = (req: { path: string; init: RequestInit }) =>
     fetch(withBase(req.path), { credentials: 'same-origin', ...req.init })
   const response = hasHooks('request.intercept')
@@ -63,6 +65,7 @@ export async function api<T>(
     method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
     body?: unknown
     headers?: Record<string, string>
+    shareRef?: string
     signal?: AbortSignal
     cache?: RequestCache
   } = {},
@@ -79,6 +82,7 @@ export async function api<T>(
     }
   }
   const response = await rawFetch(path, {
+    shareRef: options.shareRef,
     method: options.method ?? 'GET',
     headers,
     body,

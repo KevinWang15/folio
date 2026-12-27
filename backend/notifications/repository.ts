@@ -86,11 +86,11 @@ export function createNotificationRepository(db: Database): NotificationReposito
       const reader = await loadReader(db, userId)
       authorize(reader, 'notification.read')
       const params = [userId, ...docSeenParams(docVisibilityOf(reader))]
-      // Old mention snippets must disappear if a reviewer only retains public access.
+      // Discussion and history previews require the same permissions as their source.
       const review = docSeenWhere(params.length + 1)
       params.push(...docSeenParams(docVisibilityOf(reader, 'doc.review')))
       const visibilityPredicate = `(n.document_id IS NULL OR (d.id IS NOT NULL AND sp.archived_at IS NULL
-        AND ${docSeenWhere(2)} AND (n.kind <> 'mention' OR ${review})))`
+        AND ${docSeenWhere(2)} AND (n.kind = 'share' OR ${review})))`
 
       const [rowsRes, unreadRes] = await Promise.all([
         db.query<{

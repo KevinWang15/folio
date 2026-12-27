@@ -10,7 +10,7 @@ import { isUuid } from '#shared/ids.ts'
 import type { Database } from '../db.ts'
 import { loadReader, withShareGrant } from '../access/load.ts'
 import { grantingBindings, onDocument } from '../access/policy.ts'
-import { cookieNames, type Authentication } from '../auth/authentication.ts'
+import { type Authentication } from '../auth/authentication.ts'
 import type { ShareRepository } from '../shares/repository.ts'
 
 const MSG_SYNC = 0
@@ -277,7 +277,6 @@ export function createCollabHub({
   onError?: (err: unknown, message: string) => void
 }): CollabHub {
   const siteOrigin = site ? new URL(site).origin : undefined
-  const { shareUnlock: SHARE_UNLOCK_COOKIE } = cookieNames(secure)
 
   interface Room {
     docId: string
@@ -538,18 +537,10 @@ export function createCollabHub({
     }
   }
 
-  async function authorizeUpgrade(docId: string, req: IncomingMessage, query: URLSearchParams, clientIp: string): Promise<ClientAuth | null> {
+  async function authorizeUpgrade(docId: string, req: IncomingMessage, query: URLSearchParams): Promise<ClientAuth | null> {
     const caller = await authn.callerFromCookieHeader(req.headers.cookie)
     const userId = caller?.user.id ?? null
-    const shareToken = query.get('shareToken') ?? undefined
-    const sharePassword = query.get('sharePassword') ?? undefined
-    const unlockCookie = readCookieValue(req.headers.cookie, SHARE_UNLOCK_COOKIE)
-    const share = await shares.resolveOptional(shareToken, {
-      signedIn: userId !== null,
-      password: sharePassword,
-      unlockCookie,
-      clientIp,
-    })
+    const share = await shares.resume(query.get('shareRef'), name => readCookieValue(req.headers.cookie, name), userId !== null)
 
     const { rows: [doc] } = await db.query<{ id: string; spaceId: string; orgNodeId: string | null; ownerId: string }>(
       `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
@@ -579,7 +570,7 @@ export function createCollabHub({
     const canComment = has('doc.comment')
     const canWrite = has('doc.write')
 
-    const used = share && (share.coveredIds?.has(doc.id) ?? (share.documentId === doc.id || share.spaceId === doc.spaceId))
+    const used = share && share.coveredIds.has(doc.id)
     return { userId, bindingIds, shareId: used ? share.id : null, expiresAt: used ? share.expiresAt : null, canWrite, canSuggest, canComment }
   }
 
@@ -773,7 +764,7 @@ export function createCollabHub({
         const clientEpoch = rawEpoch !== null && /^\d+$/.test(rawEpoch) ? Number(rawEpoch) : null
 
         const generation = accessGeneration
-        void authorizeUpgrade(parsed.docId, req, parsed.query, ip)
+        void authorizeUpgrade(parsed.docId, req, parsed.query)
           .then(async auth => {
             if (socket.destroyed || closing) return
             if (!auth) {

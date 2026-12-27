@@ -6,7 +6,7 @@ export async function provisionAccount(
   client: Client,
   userId: string,
   username: string,
-  profile: 'staff' | 'personal' = 'staff',
+  profile: 'staff' | 'personal',
 ): Promise<void> {
   const subject = { type: 'user', id: userId } as const
   if (profile === 'personal') {
@@ -22,7 +22,6 @@ export async function provisionAccount(
   const { rows: [space] } = await client.query<{ id: string }>(
     `INSERT INTO spaces (slug, name, description, icon, kind, owner_id, created_by)
      VALUES ($1, 'My Space', $2, 'folder', 'personal', $3, $3)
-     ON CONFLICT (owner_id) WHERE kind = 'personal' DO UPDATE SET updated_at = now()
      RETURNING id`,
     [slug, `Private workspace for ${username}`, userId],
   )

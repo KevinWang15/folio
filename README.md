@@ -11,7 +11,7 @@ Read [Authorization and sharing](docs/rbac.md) for the RBAC model, document hier
 - **Track Changes (Suggesting Mode):** Switch seamlessly between **Editing**, **Suggesting**, and **Viewing** modes to propose inline insertions and deletions, then accept or reject suggestions individually or in bulk.
 - **Inline Comments & Highlights:** Highlight any text range (including code blocks), start threaded discussions with `@mention` notifications, resolve/reopen threads, and search comments.
 - **Version Control & Visual Diff:** Automatic and named milestone snapshots, arbitrary version-A vs version-B line diffs, Markdown preview of historical snapshots, and non-destructive one-click version restore.
-- **Granular Sharing & Organization:** Share a page or a subtree with explicit branch exclusions. Invite by email, create a revocable viewer/commenter/editor link with an optional password and expiry, or publish current content and files for anonymous readers.
+- **Granular Sharing & Organization:** Share a page or a subtree with explicit branch exclusions. Invite by email, create a revocable viewer/reviewer/commenter/editor link with an optional password and expiry, or publish current content and files for anonymous readers.
 - **Authentication, Impersonation & Audit Log:** Local scrypt-hashed password login (with split per-user & per-IP rate limits), OIDC/SSO PKCE authentication (plus a local mock OIDC IdP for dev), 7-day idle / 30-day absolute HttpOnly sessions with CSRF protection, checksummed Personal Access Tokens (`flpat_`), auditable Admin Impersonation, and a cursor-paginated security Audit Log (`/admin/audit`).
 - **Principled 4-Scope RBAC:** Composable capability evaluator across `global`, `organization` (`self` / `descendants` / `ancestors` reach), `space`, and `document` (`self` / `children` / `descendants` / `subtree`) scopes, with `ownerIsPrincipal` and `managerIsPrincipal` conditions plus an interactive Policy Explainer.
 - **Hybrid Lexical + Cross-Language Semantic Search:** Meilisearch full-text search with RBAC-compiled filter predicates, heading-aware multi-chunk multilingual dense embeddings (`bge-m3-int8` ONNX embedder or any OpenAI-compatible `/v1/embeddings` endpoint), PostgreSQL live-hydration defense-in-depth, and automatic PostgreSQL lexical fallback when Meilisearch is absent.
@@ -79,7 +79,9 @@ Run one replica behind HTTPS on port 3000. Set `DATABASE_URL` to a PostgreSQL 18
 database and `SITE_URL` to the public HTTPS origin. Set `TRUST_PROXY` only for
 trusted proxy addresses. Mount persistent storage writable by UID 1000 at
 `/data/attachments`. Set `MEILI_URL` and `MEILI_API_KEY` to enable Meilisearch.
-The server applies migrations on startup. Use `/health` for liveness and
+Start with an empty PostgreSQL database. Folio applies the four schema
+files in `backend/migrations` and synchronizes built-in roles on startup.
+A database with unrecognized migration records is rejected. Use `/health` for liveness and
 `/api/health/ready` for database readiness.
 
 For local authentication, leave OIDC unset. Inside the running container, use
@@ -112,7 +114,7 @@ Requests for registered addresses receive the same acknowledgement.
 Public accounts receive the `Personal` role and private **My Space**. They
 can create and share their own documents. They receive no directory,
 company Wiki, or organization permissions. Staff provisioning through the
-administrator and OIDC paths retains its existing grants. A public username
+administrator and OIDC paths grants root-level access as described in [RBAC](docs/rbac.md). A public username
 cannot be claimed by OIDC. Users can sign in with their username or verified
 email. Editing the email clears its verification and disables email login.
 

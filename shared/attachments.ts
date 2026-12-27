@@ -2,10 +2,10 @@
  * Shared contract for uploaded images, videos, file attachments, interactive HTML documents,
  * and user/group avatars.
  *
- *   POST   /api/attachments              streams raw bytes (`X-Attachment-Filename`, optional `?kind=image|file|avatar`, `?documentId=...`) → 201 UploadedAttachment
+ *   POST   /api/attachments              streams raw bytes (`X-Attachment-Filename`, required `?documentId=...`, optional `&kind=image|video|file`) → 201 UploadedAttachment
  *   GET    /api/attachments/:id          streams inline with accurate MIME type and per-MIME CSP (`?download=1` forces download; extra query params pass through for HTML documents)
  *   GET    /api/attachments/:id/meta     returns attachment metadata (filename, kind, mimeType, sizeBytes, createdAt, url, downloadUrl)
- *   DELETE /api/attachments/:id          removes a document/user attachment
+ *   DELETE /api/attachments/:id          removes a document attachment
  *   POST   /api/attachments/avatar       uploads & normalizes the signed-in user's 512×512 WebP avatar → 201 UploadAvatarResponse
  *   DELETE /api/attachments/avatar       removes the signed-in user's avatar → 204
  *   POST   /api/access/groups/:id/avatar uploads & normalizes a group's 512×512 WebP avatar → 201 UploadAvatarResponse

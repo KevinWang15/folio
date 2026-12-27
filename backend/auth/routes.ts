@@ -95,7 +95,8 @@ export function authRoutes(
   const limiter = passwordRateLimiter ?? createPasswordRateLimiter()
 
   async function sessionOf(caller: Awaited<ReturnType<Authentication['caller']>>): Promise<Session> {
-    const abilities = abilitiesOf((await access.reader(caller?.user.id ?? null)).principal)
+    const reader = await access.reader(caller?.user.id ?? null)
+    const abilities = abilitiesOf(reader.principal)
     if (!caller) {
       return { user: null, abilities, oidcEnabled: signIn !== null, signupEnabled }
     }
@@ -105,7 +106,7 @@ export function authRoutes(
       abilities,
       oidcEnabled: signIn !== null,
       signupEnabled,
-      managesGroups: await access.managesGroups(id),
+      canReadManagedGroups: await access.canReadManagedGroups(reader),
     }
     if (caller.via === 'token') return { ...base, permissions: caller.permissions }
     return caller.impersonator

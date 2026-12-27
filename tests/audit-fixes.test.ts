@@ -16,7 +16,7 @@ import {
   type DocumentDetail,
   type DocumentSummary,
 } from '#shared/documents.ts'
-import { ATTACHMENTS_PATH, type UploadedAttachment } from '#shared/notifications.ts'
+import { ATTACHMENTS_PATH, type UploadedAttachment } from '#shared/attachments.ts'
 import { extractHeadings, markdownParagraphText, markdownText } from '#shared/markdown.ts'
 import { IMPERSONATION_PATH, PASSWORD_SESSION_PATH } from '#shared/session.ts'
 import { SPACES_PATH, type SpaceSummary } from '#shared/spaces.ts'
@@ -73,7 +73,7 @@ test('markdownText preserves snake_case, extractHeadings handles nested fences, 
   assert.equal(dupAnchor.ok, false)
 })
 
-test('audit hardening: delegated privilege guards, credential isolation, share unlock cookie, comment authorship, attachments Range & epoch conflicts', async t => {
+test('audit hardening: delegated privilege guards, credential isolation, share session cookie, comment authorship, attachments Range & epoch conflicts', async t => {
   const harness = await createTestHarness()
   t.after(() => harness.close())
 
@@ -305,7 +305,7 @@ test('audit hardening: delegated privilege guards, credential isolation, share u
   assert.equal(t0.messages.find(m => m.id === adminThread.messages[0]!.id)?.body, 'Admin review note')
   assert.equal(t0.messages.find(m => m.id === 'bob-msg-1')?.authorName, 'Bob')
 
-  // 6. Share link whitespace password rejected + HttpOnly share-unlock cookie works for export & Range attachments
+  // 6. Share link whitespace password rejected + HttpOnly share-session cookie works for export & Range attachments
   assert.equal(
     (await app.inject({
       method: 'POST',
@@ -348,31 +348,31 @@ test('audit hardening: delegated privilege guards, credential isolation, share u
 
   const resolved = await app.inject({
     method: 'POST',
-    url: `${SHARES_RESOLVE_PATH}/${shareCreated.token}/resolve`,
-    payload: { password: 'SecretLink99!' },
+    url: SHARES_RESOLVE_PATH,
+    payload: { token: shareCreated.token, password: 'SecretLink99!' },
   })
   assert.equal(resolved.statusCode, 200)
   const rawSetCookie = resolved.headers['set-cookie']
-  const unlockCookie = (Array.isArray(rawSetCookie) ? rawSetCookie : [String(rawSetCookie ?? '')])
+  const shareCookie = (Array.isArray(rawSetCookie) ? rawSetCookie : [String(rawSetCookie ?? '')])
     .map(c => c.split(';')[0])
-    .find(c => c.includes('folio_share_unlock='))
-  assert.ok(unlockCookie, 'expected HttpOnly share unlock cookie')
+    .find(c => c.includes('folio_share_' + shareCreated.link.id + '='))
+  assert.ok(shareCookie, 'expected HttpOnly share session cookie')
 
-  // Attachment supports Range (206) using unlock cookie WITHOUT ?sharePassword=
+  // Attachment supports Range (206) using a share session
   const rangeRes = await app.inject({
     method: 'GET',
-    url: `${uploaded.url}?shareToken=${shareCreated.token}`,
-    headers: { cookie: unlockCookie, range: 'bytes=0-7' },
+    url: `${uploaded.url}?shareRef=${shareCreated.link.id}`,
+    headers: { cookie: shareCookie, range: 'bytes=0-7' },
   })
   assert.equal(rangeRes.statusCode, 206)
   assert.equal(rangeRes.headers['content-range'], `bytes 0-7/${pngBytes.byteLength}`)
   assert.equal(rangeRes.rawPayload.byteLength, 8)
 
-  // HTML export includes <meta http-equiv="Content-Security-Policy"> using unlock cookie
+  // HTML export includes <meta http-equiv="Content-Security-Policy"> using session cookie
   const htmlExport = await app.inject({
     method: 'GET',
-    url: `${docPath(childDoc.id)}/export?format=html&shareToken=${shareCreated.token}`,
-    headers: { cookie: unlockCookie },
+    url: `${docPath(childDoc.id)}/export?format=html&shareRef=${shareCreated.link.id}`,
+    headers: { cookie: shareCookie },
   })
   assert.equal(htmlExport.statusCode, 200)
   assert.match(htmlExport.body, /http-equiv="Content-Security-Policy"/)

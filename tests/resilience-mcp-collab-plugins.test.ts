@@ -74,6 +74,8 @@ test('BASE_PATH index rewriting, /llms.txt, bare prefix redirect, and transparen
   assert.equal(llms.statusCode, 200)
   assert.ok(llms.body.includes('/folio/mcp'))
   assert.ok(llms.body.includes('patch_document'))
+  assert.ok(llms.body.includes('GET /api/docs/:id'))
+  assert.ok(llms.body.includes('doc.review'))
 
   const loginRes = await app.inject({
     method: 'POST',

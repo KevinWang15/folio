@@ -3,7 +3,7 @@ import type { CommentMessageView, CommentThreadView } from '#shared/documents.ts
 import type { Database } from '../db.ts'
 import { transaction } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
-import { authorize } from '../access/authorize.ts'
+import { authorize, authorizeReview } from '../access/authorize.ts'
 import { loadReader, withShareGrant } from '../access/load.ts'
 import { can, onDocument } from '../access/policy.ts'
 import type { NotificationRepository } from '../notifications/repository.ts'
@@ -210,8 +210,7 @@ export function createCommentRepository(
     async list(userId, documentId, share = null) {
       const doc = await loadDoc(documentId)
       const reader = withShareGrant(await loadReader(db, userId), share, doc)
-      authorize(reader, 'doc.read', onDocument(doc), { ownerId: doc.ownerId })
-      authorize(reader, 'doc.review', onDocument(doc), { ownerId: doc.ownerId })
+      authorizeReview(reader, doc)
       return queryThreads(documentId)
     },
 
@@ -224,6 +223,7 @@ export function createCommentRepository(
       const reader = withShareGrant(await loadReader(db, userId), share, doc)
       const target = onDocument(doc)
       const ctx = { ownerId: doc.ownerId }
+      authorizeReview(reader, doc)
       authorize(reader, 'doc.comment', target, ctx)
       const canWrite = can(reader.tree, reader.principal, 'doc.write', target, ctx)
 
@@ -355,6 +355,7 @@ export function createCommentRepository(
     async createThread(userId, actorName, documentId, input, share = null) {
       const doc = await loadDoc(documentId)
       const reader = withShareGrant(await loadReader(db, userId), share, doc)
+      authorizeReview(reader, doc)
       authorize(reader, 'doc.comment', onDocument(doc), { ownerId: doc.ownerId })
       const threadId = `t_${randomUUID().slice(0, 12)}`
       const msgId = `m_${randomUUID().slice(0, 12)}`
@@ -392,6 +393,7 @@ export function createCommentRepository(
       const { docTitle, createdAt } = await transaction(db, async client => {
         const doc = await loadDoc(documentId)
         const reader = withShareGrant(await loadReader(client, userId), share, doc)
+        authorizeReview(reader, doc)
         authorize(reader, 'doc.comment', onDocument(doc), { ownerId: doc.ownerId })
 
         // Verify the thread strictly belongs to this document (prevents cross-doc reply injection).
@@ -436,6 +438,7 @@ export function createCommentRepository(
     async setStatus(userId, documentId, threadId, status, share = null) {
       const doc = await loadDoc(documentId)
       const reader = withShareGrant(await loadReader(db, userId), share, doc)
+      authorizeReview(reader, doc)
       authorize(reader, 'doc.comment', onDocument(doc), { ownerId: doc.ownerId })
       const { rowCount } = await db.query(
         'UPDATE document_comments SET status = $3, resolved_by = CASE WHEN $3 = \'resolved\' THEN $4::uuid ELSE NULL END, updated_at = now() WHERE id = $1 AND document_id = $2',
@@ -450,6 +453,7 @@ export function createCommentRepository(
       const reader = withShareGrant(await loadReader(db, userId), share, doc)
       const target = onDocument(doc)
       const ctx = { ownerId: doc.ownerId }
+      authorizeReview(reader, doc)
       authorize(reader, 'doc.comment', target, ctx)
 
       const { rows: [thread] } = await db.query<{ createdBy: string | null }>(

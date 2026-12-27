@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import pg from 'pg'
 
@@ -40,23 +39,19 @@ export async function transaction<T>(db: Database, work: (client: pg.PoolClient)
   }
 }
 
-function migrationsDir(): URL {
-  // Works both in dev (`backend/db.ts` -> `backend/migrations/`) and prod (`dist/server/server.js` -> `dist/server/migrations/`).
-  const sibling = new URL('./migrations/', import.meta.url)
-  if (existsSync(sibling)) return sibling
-  return new URL('../backend/migrations/', import.meta.url)
-}
-
 const MIGRATION_LOCK = 819_452_001
 
 export async function migrate(db: Database): Promise<string[]> {
-  const dir = migrationsDir()
+  const dir = new URL('./migrations/', import.meta.url)
   const files = (await readdir(dir)).filter(file => file.endsWith('.sql')).sort()
   return transaction(db, async client => {
     await client.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK])
     await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())')
     const { rows } = await client.query<{ name: string }>('SELECT name FROM schema_migrations')
     const applied = new Set(rows.map(row => row.name))
+    if (rows.some(row => !files.includes(row.name))) {
+      throw new Error('Database schema does not match this release. Refusing to apply migrations.')
+    }
     const pending = files.filter(file => !applied.has(file))
     for (const file of pending) {
       await client.query(await readFile(new URL(file, dir), 'utf8'))

@@ -83,7 +83,7 @@ const updateAiKeyModelBody = {
   additionalProperties: false,
   required: ['model'],
   properties: {
-    model: { anyOf: [{ type: 'null' }, filled(AI_KEY_MODEL_MAX)] },
+    model: filled(AI_KEY_MODEL_MAX),
   },
 } as const
 
@@ -157,7 +157,7 @@ export function aiRoutes(
       providerId: string
       baseUrl: string
       apiKey: string
-      model: string | null
+      model: string
       createdAt: Date
       updatedAt: Date
     }>(
@@ -240,13 +240,13 @@ export function aiRoutes(
       }
       const user = caller.user
       authorize(await access.reader(user.id), 'ai.use')
-      const nextModel = request.body.model === null ? null : request.body.model.trim()
+      const nextModel = request.body.model.trim()
       const row = await transaction(db, async client => {
         const { rows: [updated] } = await client.query<{
           providerId: string
           baseUrl: string
           apiKey: string
-          model: string | null
+          model: string
           createdAt: Date
           updatedAt: Date
         }>(

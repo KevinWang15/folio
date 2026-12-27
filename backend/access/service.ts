@@ -20,7 +20,7 @@ import {
   type DocumentReach,
   type OrgReach,
 } from '#shared/capabilities.ts'
-import { attachmentUrl } from '#shared/notifications.ts'
+import { attachmentUrl } from '#shared/attachments.ts'
 import { SYSTEM_ACTOR, writeAudit, type AuditActor } from '../audit.ts'
 import type { Client, Database } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
@@ -55,6 +55,12 @@ export interface AccessHooks {
   onAccessChanged?: (userId?: string) => void
   onDocsChanged?: (docIds: string[]) => void
   deleteAttachmentObject?: (storageKey: string) => Promise<void>
+}
+
+function storedRoleScope(permissions: ReturnType<typeof storedPermissions>): CapabilityScope {
+  const scope = roleScope(permissions)
+  if (!scope) throw new ApiProblem('internal', { detail: 'Invalid stored role permissions.' })
+  return scope
 }
 
 export interface AccessService {
@@ -250,8 +256,8 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     const views: BindingView[] = []
     for (const row of rows) {
       const permissions = storedPermissions(row.permissions)
-      if (permissions.length === 0) continue
-      const scopeOfRole = roleScope(permissions) ?? 'global'
+      const scopeOfRole = roleScope(permissions)
+      if (!scopeOfRole) continue
       if (options.filterRoleScope && scopeOfRole !== options.filterRoleScope) continue
 
       let target: Target
@@ -302,9 +308,12 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
       views.push({
         id: row.id,
         subject,
-        role: { id: row.roleId, name: row.roleName, scope: roleScope(permissions) ?? 'global' },
+        role: { id: row.roleId, name: row.roleName, scope: scopeOfRole },
         scope,
         scopeLabel,
+        publication: row.subject === 'anyone' && scope.kind === 'document'
+          && (scope.reach === 'self' || scope.reach === 'subtree')
+          && permissions.some(p => p.capability === 'doc.read' && p.conditions.length === 0),
         inherited,
         removable,
         createdAt: row.createdAt.toISOString(),
@@ -313,7 +322,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     return views
   }
 
-  async function fetchGroupsBatch(client: Client, singleId?: string): Promise<GroupView[]> {
+  async function fetchGroupsBatch(client: Client, reader: Reader, singleId?: string): Promise<GroupView[]> {
     const { rows } = await client.query<{
       id: string
       name: string
@@ -356,6 +365,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         name: row.name,
         description: row.description,
         ...(row.avatarId && { avatar: attachmentUrl(row.avatarId) }),
+        canManage: can(reader.tree, reader.principal, 'group.write', GLOBAL, { managerIds: row.managerIds }),
         memberCount: members.length,
         managerIds: [...managerSet],
         members,
@@ -363,8 +373,8 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     })
   }
 
-  async function fetchGroup(client: Client, groupId: string): Promise<GroupView> {
-    const [g] = await fetchGroupsBatch(client, groupId)
+  async function fetchGroup(client: Client, reader: Reader, groupId: string): Promise<GroupView> {
+    const [g] = await fetchGroupsBatch(client, reader, groupId)
     if (!g) throw new ApiProblem('notFound', { detail: 'Group not found.' })
     return g
   }
@@ -569,7 +579,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           name: r.name,
           description: r.description,
           system: r.system,
-          scope: roleScope(perms) ?? 'global',
+          scope: storedRoleScope(perms),
           permissions: perms,
           bindingCount: Number(r.bindingCount),
         }
@@ -631,7 +641,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
 
         const currentPerms = storedPermissions(existing.permissions)
         let nextPermissions = currentPerms
-        let nextScope = roleScope(currentPerms) ?? 'global'
+        let nextScope = storedRoleScope(currentPerms)
         if (input.permissions !== undefined) {
           // Mutating permissions on an already-bound custom role could grant new capabilities everywhere it is bound.
           if (Number(existing.bindingCount) > 0) {
@@ -711,7 +721,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     async listGroups(actorId) {
       const reader = await loadReader(db, actorId)
       const allAllowed = can(reader.tree, reader.principal, 'group.read', GLOBAL)
-      const allGroups = await fetchGroupsBatch(db)
+      const allGroups = await fetchGroupsBatch(db, reader)
       if (allAllowed) return allGroups
       const visible = allGroups.filter(g => can(reader.tree, reader.principal, 'group.read', GLOBAL, { managerIds: g.managerIds }))
       if (visible.length === 0) {
@@ -736,7 +746,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
             targetId: row.id,
             after: { name: input.name.trim(), description: (input.description ?? '').trim() },
           })
-          return fetchGroup(client, row.id)
+          return fetchGroup(client, reader, row.id)
         } catch (err: unknown) {
           if ((err as { code?: string })?.code === '23505') {
             throw new ApiProblem('duplicateName', { detail: 'A group with this name already exists.' })
@@ -749,7 +759,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     async updateGroup(actorId, id, input, auditActor) {
       return withAccessLock(db, async client => {
         const reader = await loadReader(client, actorId)
-        const existing = await fetchGroup(client, id)
+        const existing = await fetchGroup(client, reader, id)
         if (input.name !== undefined && input.name.trim() !== existing.name) {
           authorize(reader, 'group.write')
         } else {
@@ -773,7 +783,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           before: { name: existing.name, description: existing.description },
           after: { name: input.name?.trim() ?? existing.name, description: input.description?.trim() ?? existing.description },
         })
-        return fetchGroup(client, id)
+        return fetchGroup(client, reader, id)
       }, auditActor)
     },
 
@@ -825,7 +835,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     async setGroupMember(actorId, groupId, userId, present, auditActor) {
       const updated = await withAccessLock(db, async client => {
         const reader = await loadReader(client, actorId)
-        const existing = await fetchGroup(client, groupId)
+        const existing = await fetchGroup(client, reader, groupId)
         authorize(reader, 'group.write', GLOBAL, { managerIds: existing.managerIds })
         const { rows: [targetUser] } = await client.query<{ id: string }>('SELECT id FROM users WHERE id = $1', [userId])
         if (!targetUser) throw new ApiProblem('personNotFound')
@@ -840,7 +850,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           targetId: groupId,
           after: { userId },
         })
-        return fetchGroup(client, groupId)
+        return fetchGroup(client, reader, groupId)
       }, auditActor)
       if (!present) hooks.onAccessChanged?.(userId)
       return updated
@@ -850,7 +860,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
       return withAccessLock(db, async client => {
         const reader = await loadReader(client, actorId)
         authorize(reader, 'group.write')
-        await fetchGroup(client, groupId)
+        await fetchGroup(client, reader, groupId)
         const { rows: [targetUser] } = await client.query<{ id: string }>('SELECT id FROM users WHERE id = $1', [userId])
         if (!targetUser) throw new ApiProblem('personNotFound')
         if (present) {
@@ -864,7 +874,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           targetId: groupId,
           after: { userId },
         })
-        return fetchGroup(client, groupId)
+        return fetchGroup(client, reader, groupId)
       }, auditActor)
     },
 
@@ -1321,7 +1331,14 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         const targetPrincipal = await loadPrincipal(client, userId)
         if (isPrivilegedAccount(reader.tree, targetPrincipal)) assertAdminAuthority(reader)
         const filesRes = await client.query<{ storageKey: string }>(
-          'SELECT storage_key AS "storageKey" FROM attachments WHERE owner_id = $1',
+          `WITH avatar AS (
+             DELETE FROM attachments WHERE id = (SELECT avatar_id FROM users WHERE id = $1) RETURNING storage_key
+           )
+           SELECT storage_key AS "storageKey" FROM avatar
+           UNION ALL
+           SELECT a.storage_key FROM attachments a
+             JOIN documents d ON d.id = a.document_id
+             JOIN spaces s ON s.id = d.space_id WHERE s.owner_id = $1`,
           [userId],
         )
         try {
@@ -1523,9 +1540,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
       const subjectPrincipal = await loadPrincipal(db, userId)
       const explained = explainBindings(actorReader.tree, subjectPrincipal, capability, target)
       const hasUnconditional = explained.some(item => item.conditions.length === 0)
-      const allowed = resource !== undefined || subjectPrincipal.userId === null
-        ? can(actorReader.tree, subjectPrincipal, capability, target, resource)
-        : explained.length > 0
+      const allowed = can(actorReader.tree, subjectPrincipal, capability, target, resource)
       const visible = explained.filter(({ binding }) => {
         const placeTarget: Target =
           binding.place.kind === 'global'
@@ -1546,7 +1561,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
       })
       return {
         allowed,
-        ...(allowed && !hasUnconditional && { conditional: true }),
+        ...(explained.length > 0 && !hasUnconditional && { conditional: true }),
         capability,
         grants: visible.map(({ binding, conditions }) => ({
           bindingId: binding.id,

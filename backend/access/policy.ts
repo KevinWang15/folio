@@ -16,7 +16,7 @@ import {
   type PermissionCondition,
   type SpaceCapability,
 } from '#shared/capabilities.ts'
-import type { ShareLinkRole } from '#shared/documents.ts'
+import type { SharingRole } from '#shared/documents.ts'
 import type { Abilities } from '#shared/session.ts'
 import type { OrgTree } from './tree.ts'
 
@@ -70,33 +70,16 @@ export interface Principal {
   bindings: readonly EffectiveBinding[]
 }
 
-export const SHARE_ROLE_MAP = {
-  viewer: { name: 'DocViewer', permissions: SYSTEM_ROLES.DocViewer.permissions },
-  commenter: { name: 'DocCommenter', permissions: SYSTEM_ROLES.DocCommenter.permissions },
-  editor: { name: 'DocEditor', permissions: SYSTEM_ROLES.DocEditor.permissions },
-} as const satisfies Record<ShareLinkRole, { name: string; permissions: readonly Permission[] }>
+const SHARING_ROLE = {
+  viewer: 'DocViewer',
+  reviewer: 'DocReviewer',
+  commenter: 'DocCommenter',
+  editor: 'DocEditor',
+} as const satisfies Record<SharingRole, keyof typeof SYSTEM_ROLES>
 
-/**
- * Projects a verified share link as an explicit `EffectiveBinding` on `place`, so share-link
- * access is evaluated strictly through the same central `policy.ts` evaluator with zero bypasses.
- */
-export function principalWithShareBinding(
-  principal: Principal,
-  share: { id: string; role: ShareLinkRole; includeReview?: boolean },
-  place: Extract<Place, { kind: 'space' | 'document' }>,
-): Principal {
-  const mapped = SHARE_ROLE_MAP[share.role]
-  const synthetic: EffectiveBinding = {
-    id: `share:${share.id}`,
-    via: { type: 'share', id: share.id },
-    roleName: mapped.name,
-    permissions: share.includeReview === false ? SYSTEM_ROLES.DocPublicReader.permissions : mapped.permissions,
-    place,
-  }
-  return {
-    userId: principal.userId,
-    bindings: [...principal.bindings, synthetic],
-  }
+export function sharingRole(role: SharingRole) {
+  const name = SHARING_ROLE[role]
+  return { name, permissions: SYSTEM_ROLES[name].permissions }
 }
 
 function coversNode(tree: OrgTree, place: Extract<Place, { kind: 'organization' }>, nodeId: string): boolean {
@@ -200,18 +183,6 @@ export function abilitiesOf(principal: Principal): Abilities {
         : [],
     ),
   )
-  const globalSet = new Set<string>(global)
-  const ownGlobal = principal.userId === null
-    ? []
-    : unique(
-        principal.bindings.flatMap(binding =>
-          binding.place.kind === 'global'
-            ? binding.permissions
-              .filter(p => p.conditions.length > 0 && isGlobalCapability(p.capability) && !globalSet.has(p.capability))
-              .map(p => p.capability as Abilities['ownGlobal'][number])
-            : [],
-        ),
-      )
   const organization = unique(
     principal.bindings.flatMap(binding =>
       binding.place.kind === 'organization'
@@ -221,7 +192,7 @@ export function abilitiesOf(principal: Principal): Abilities {
         : [],
     ),
   )
-  return { global, ownGlobal, organization }
+  return { global, organization }
 }
 
 function reachedNodes(tree: OrgTree, place: Extract<Place, { kind: 'organization' }>): string[] {
@@ -328,12 +299,6 @@ export function grantedOwnDocuments(
         : [],
     ),
   )
-}
-
-/** Whether `principal` holds at least one capability that allows authoring/uploading into documents or templates. */
-const DOCUMENT_WRITER_CAPS = new Set<Capability>(['doc.write', 'doc.create', 'template.write'])
-export function canWriteAnyDocument(principal: Principal): boolean {
-  return principal.bindings.some(b => b.permissions.some(p => DOCUMENT_WRITER_CAPS.has(p.capability)))
 }
 
 /**

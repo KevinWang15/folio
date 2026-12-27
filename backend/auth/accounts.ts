@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { attachmentUrl } from '#shared/notifications.ts'
+import { attachmentUrl } from '#shared/attachments.ts'
 import { transaction, type Client, type Database } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import type { SignedInUser } from './authentication.ts'
@@ -124,7 +124,7 @@ export function createAccounts(db: Database): Accounts {
       )
       targetId = inserted.id
       created = true
-      await provisionAccount(client, targetId, normalizedUsername)
+      await provisionAccount(client, targetId, normalizedUsername, 'staff')
     } else if (name !== undefined || email !== undefined || givenName !== undefined) {
       await client.query(
         `UPDATE users
@@ -245,7 +245,7 @@ export function createAccounts(db: Database): Accounts {
            VALUES ($1, 'oidc', $2, $3)`,
           [created.id, tenantId, objectId],
         )
-        await provisionAccount(client, created.id, username)
+        await provisionAccount(client, created.id, username, 'staff')
         return { id: created.id, created: true }
       })
     },

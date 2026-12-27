@@ -29,13 +29,14 @@ import {
 } from '#shared/attachments.ts'
 import { DOCS_PATH } from '#shared/documents.ts'
 import { isUuid } from '#shared/ids.ts'
-import type { Database } from '../db.ts'
+import { withAccessLock } from '../access/lock.ts'
+import type { Client, Database } from '../db.ts'
 import { transaction } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import { authorize } from '../access/authorize.ts'
 import { loadReader, withShareGrant } from '../access/load.ts'
-import { can, canWriteAnyDocument, GLOBAL, onDocument } from '../access/policy.ts'
-import { cookieNames, type Authentication, type SignedInUser } from '../auth/authentication.ts'
+import { can, GLOBAL, onDocument } from '../access/policy.ts'
+import { type Authentication, type SignedInUser } from '../auth/authentication.ts'
 import { routeAccess } from '../auth/routeAuthz.ts'
 import { uuid } from '../schemas.ts'
 import type { ShareRepository } from '../shares/repository.ts'
@@ -185,15 +186,15 @@ async function spoolUploadToTempFile(
 }
 
 interface AuthorizedUpload {
-  user: SignedInUser | null
-  requestedKind?: AttachmentKind
-  documentId: string | null
-  ownerIdForRecord: string | null
+  requestedKind?: Exclude<AttachmentKind, 'avatar'>
+  documentId: string
 }
 
 interface AttachmentRowWithDoc {
   id: string
-  ownerId: string
+  avatarUserId: string | null
+  avatarGroupId: string | null
+  managerIds: string[]
   documentId: string | null
   kind: AttachmentKind
   filename: string
@@ -214,31 +215,33 @@ export function attachmentRoutes(
     authn,
     shares,
     storage,
-    secure,
   }: {
     db: Database
     authn: Authentication
     shares: ShareRepository
     storage: AttachmentStorage
-    secure: boolean
   },
 ) {
-  const { shareUnlock: SHARE_UNLOCK_COOKIE } = cookieNames(secure)
   const authorizedUploads = new WeakMap<FastifyRequest, AuthorizedUpload>()
 
-  async function loadAndAuthorizeAttachmentRead(
+  async function loadAttachment(
     request: FastifyRequest,
     attachmentId: string,
+    write = false,
+    client: Client = db,
   ): Promise<AttachmentRowWithDoc> {
-    const user = await authn.reader(request, 'attachments:read')
-    const reader = await loadReader(db, user?.id ?? null)
+    const user = await authn.reader(request, write ? 'attachments:write' : 'attachments:read')
+    const reader = await loadReader(client, user?.id ?? null)
 
-    const { rows: [row] } = await db.query<AttachmentRowWithDoc>(
-      `SELECT a.id, a.owner_id AS "ownerId", a.document_id AS "documentId", a.kind,
+    const { rows: [row] } = await client.query<AttachmentRowWithDoc>(
+      `SELECT a.id, u.id AS "avatarUserId", g.id AS "avatarGroupId", a.document_id AS "documentId", a.kind,
+              ARRAY(SELECT user_id FROM group_managers WHERE group_id = g.id) AS "managerIds",
               a.filename, a.mime_type AS "mimeType", a.size_bytes AS "sizeBytes",
               a.storage_key AS "storageKey", a.sha256, a.created_at AS "createdAt",
               d.space_id AS "docSpaceId", sp.org_node_id AS "docOrgNodeId", d.owner_id AS "docOwnerId"
          FROM attachments a
+         LEFT JOIN users u ON u.avatar_id = a.id
+         LEFT JOIN groups g ON g.avatar_id = a.id
          LEFT JOIN documents d ON d.id = a.document_id AND d.trashed_at IS NULL
          LEFT JOIN spaces sp ON sp.id = d.space_id
         WHERE a.id = $1`,
@@ -249,34 +252,21 @@ export function attachmentRoutes(
     // Every attachment read goes strictly through policy.ts — never serves private files unauthenticated.
     if (row.documentId !== null) {
       if (!row.docSpaceId || !row.docOwnerId) throw new ApiProblem('attachmentNotFound')
-      const query = (request.query ?? {}) as { shareToken?: string; sharePassword?: string; shareRef?: string }
-      const ref = query.shareRef
-      const mediaToken = typeof ref === 'string' && isUuid(ref)
-        ? request.cookies[`${SHARE_UNLOCK_COOKIE}_media_${ref}`] : undefined
-      const shareToken = mediaToken ?? query.shareToken ?? (request.headers['x-share-token'] as string | undefined)
-      const sharePassword = query.sharePassword ?? (request.headers['x-share-password'] as string | undefined)
-      const share = await shares.resolveOptional(shareToken, {
-        signedIn: user !== null,
-        password: sharePassword,
-        unlockCookie: request.cookies[SHARE_UNLOCK_COOKIE],
-        clientIp: request.ip,
-      })
+      const share = await shares.forRequest(request, user !== null)
       const docTarget = { id: row.documentId, spaceId: row.docSpaceId, orgNodeId: row.docOrgNodeId }
       const effective = withShareGrant(reader, share, docTarget)
       if (!can(effective.tree, effective.principal, 'doc.read', onDocument(docTarget), { ownerId: row.docOwnerId })) {
         throw new ApiProblem('attachmentNotFound')
       }
-    } else if (row.kind === 'avatar') {
-      const maySeeAvatar =
-        can(reader.tree, reader.principal, 'people.read', GLOBAL)
-        || can(reader.tree, reader.principal, 'user.read', GLOBAL)
-        || can(reader.tree, reader.principal, 'group.read', GLOBAL)
-        || (reader.principal.userId === row.ownerId && can(reader.tree, reader.principal, 'setting.read', GLOBAL))
-      if (!maySeeAvatar) throw new ApiProblem('attachmentNotFound')
+      if (write) authorize(effective, 'doc.write', onDocument(docTarget), { ownerId: row.docOwnerId })
     } else {
-      if (reader.principal.userId !== row.ownerId || !canWriteAnyDocument(reader.principal)) {
-        throw new ApiProblem('attachmentNotFound')
-      }
+      if (write) throw new ApiProblem('attachmentNotFound')
+      const maySeeAvatar = row.avatarUserId
+        ? can(reader.tree, reader.principal, 'people.read', GLOBAL)
+          || can(reader.tree, reader.principal, 'user.read', GLOBAL)
+          || (reader.principal.userId === row.avatarUserId && can(reader.tree, reader.principal, 'setting.read', GLOBAL))
+        : row.avatarGroupId && can(reader.tree, reader.principal, 'group.read', GLOBAL, { managerIds: row.managerIds })
+      if (!maySeeAvatar) throw new ApiProblem('attachmentNotFound')
     }
     return row
   }
@@ -284,7 +274,6 @@ export function attachmentRoutes(
   async function persistNormalizedAvatar(
     rawBody: Buffer,
     rawFilename: string | string[] | undefined,
-    uploader: SignedInUser,
     target: { kind: 'user'; userId: string } | { kind: 'group'; groupId: string },
   ): Promise<{ id: string; filename: string; sizeBytes: number; url: string }> {
     if (rawBody.byteLength === 0) {
@@ -325,9 +314,9 @@ export function attachmentRoutes(
             )
 
         await client.query(
-          `INSERT INTO attachments (id, owner_id, document_id, kind, filename, mime_type, size_bytes, storage_key, sha256)
-           VALUES ($1, $2, NULL, 'avatar', $3, 'image/webp', $4, $5, $6)`,
-          [id, uploader.id, filename, webp.byteLength, storageKey, sha256],
+          `INSERT INTO attachments (id, document_id, kind, filename, mime_type, size_bytes, storage_key, sha256)
+           VALUES ($1, NULL, 'avatar', $2, 'image/webp', $3, $4, $5)`,
+          [id, filename, webp.byteLength, storageKey, sha256],
         )
 
         if (target.kind === 'user') {
@@ -354,6 +343,26 @@ export function attachmentRoutes(
     return { id, filename, sizeBytes: webp.byteLength, url: attachmentUrl(id) }
   }
 
+  async function authorizeDocumentFiles(request: FastifyRequest, documentId: string, write: boolean, client: Client = db) {
+    const user = await authn.reader(request, write ? 'attachments:write' : 'attachments:read')
+    const share = await shares.forRequest(request, user !== null)
+    if (write && !user && !share) throw new ApiProblem('signInRequired')
+    const reader = await loadReader(client, user?.id ?? null)
+    const { rows: [doc] } = await client.query<{ id: string; spaceId: string; orgNodeId: string | null; ownerId: string }>(
+      `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
+         FROM documents d
+         JOIN spaces sp ON sp.id = d.space_id
+        WHERE d.id = $1 AND d.trashed_at IS NULL`,
+      [documentId],
+    )
+    if (!doc) throw new ApiProblem('documentNotFound')
+    const effective = withShareGrant(reader, share, doc)
+    if (!can(effective.tree, effective.principal, 'doc.read', onDocument(doc), { ownerId: doc.ownerId })) {
+      throw new ApiProblem('documentNotFound')
+    }
+    if (write) authorize(effective, 'doc.write', onDocument(doc), { ownerId: doc.ownerId })
+  }
+
   // Streaming upload scope for arbitrary attachment types (images, videos, HTML, PDFs, code, archives up to 500 MB).
   app.register(async streamScope => {
     streamScope.removeAllContentTypeParsers()
@@ -363,73 +372,34 @@ export function attachmentRoutes(
 
     // Authorize and enforce declared Content-Length BEFORE spooling bytes to temp storage.
     streamScope.addHook('preParsing', async request => {
-      const q = (request.query ?? {}) as { kind?: string; documentId?: string; shareToken?: string; sharePassword?: string }
-      const requestedKind = q.kind as AttachmentKind | undefined
-      if (requestedKind !== undefined && !['image', 'video', 'file', 'avatar'].includes(requestedKind)) {
+      const { kind: requestedKind, documentId } = request.query as {
+        kind?: AuthorizedUpload['requestedKind']
+        documentId?: string
+      }
+      if (requestedKind !== undefined && !['image', 'video', 'file'].includes(requestedKind)) {
         throw new ApiProblem('invalidInput', { detail: 'Invalid attachment kind.' })
       }
-      const documentId = q.documentId ?? null
-      if (documentId !== null && !isUuid(documentId)) {
-        throw new ApiProblem('invalidInput', { detail: 'Invalid documentId.' })
+      if (typeof documentId !== 'string' || !isUuid(documentId)) {
+        throw new ApiProblem('invalidInput', { detail: 'A documentId is required.' })
       }
-      if (requestedKind === 'avatar' && documentId !== null) {
-        throw new ApiProblem('invalidInput', { detail: 'Avatar uploads cannot be bound to a document.' })
-      }
-
-      const user = await authn.reader(request, 'attachments:write')
-      const shareToken = q.shareToken ?? (request.headers['x-share-token'] as string | undefined)
-      const sharePassword = q.sharePassword ?? (request.headers['x-share-password'] as string | undefined)
-      const share = await shares.resolveOptional(shareToken, {
-        signedIn: user !== null,
-        password: sharePassword,
-        unlockCookie: request.cookies[SHARE_UNLOCK_COOKIE],
-        clientIp: request.ip,
-      })
-
-      if (!user && !share) throw new ApiProblem('signInRequired')
-      const reader = await loadReader(db, user?.id ?? null)
-
-      let ownerIdForRecord: string | null = user?.id ?? null
-      if (requestedKind === 'avatar') {
-        if (!user) throw new ApiProblem('signInRequired')
-        authorize(reader, 'setting.write')
-      } else if (documentId) {
-        const { rows: [doc] } = await db.query<{ id: string; spaceId: string; orgNodeId: string | null; ownerId: string }>(
-          `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
-             FROM documents d
-             JOIN spaces sp ON sp.id = d.space_id
-            WHERE d.id = $1 AND d.trashed_at IS NULL`,
-          [documentId],
-        )
-        if (!doc) throw new ApiProblem('documentNotFound')
-        const effective = withShareGrant(reader, share, doc)
-        authorize(effective, 'doc.write', onDocument(doc), { ownerId: doc.ownerId })
-        ownerIdForRecord = user?.id ?? doc.ownerId
-      } else {
-        if (!user) throw new ApiProblem('signInRequired')
-        if (!canWriteAnyDocument(reader.principal)) {
-          throw new ApiProblem('missingCapability', { detail: 'You need doc.write or doc.create to upload attachments.' })
-        }
-      }
+      await authorizeDocumentFiles(request, documentId, true)
 
       const claimedMime = normalizeMimeType(request.headers['content-type'])
       const maxBytes =
-        requestedKind === 'avatar'
-          ? AVATAR_UPLOAD_MAX_BYTES
-          : requestedKind === 'image' || (requestedKind !== 'file' && requestedKind !== 'video' && SAFE_INLINE_IMAGES.has(claimedMime))
-            ? ATTACHMENT_IMAGE_MAX_BYTES
-            : ATTACHMENT_MAX_BYTES
+        requestedKind === 'image' || (requestedKind !== 'file' && requestedKind !== 'video' && SAFE_INLINE_IMAGES.has(claimedMime))
+          ? ATTACHMENT_IMAGE_MAX_BYTES
+          : ATTACHMENT_MAX_BYTES
       const declaredBytes = parseContentLength(request.headers['content-length'])
       if (declaredBytes !== undefined && declaredBytes > maxBytes) {
         throw new ApiProblem('payloadTooLarge')
       }
 
-      authorizedUploads.set(request, { user, requestedKind, documentId, ownerIdForRecord })
+      authorizedUploads.set(request, { requestedKind, documentId })
     })
 
     streamScope.post<{
       Body: Readable
-      Querystring: { kind?: AttachmentKind; documentId?: string; shareToken?: string; sharePassword?: string }
+      Querystring: { kind?: AuthorizedUpload['requestedKind']; documentId: string; shareRef?: string }
     }>(
       ATTACHMENTS_PATH,
       {
@@ -438,11 +408,11 @@ export function attachmentRoutes(
           querystring: {
             type: 'object',
             additionalProperties: false,
+            required: ['documentId'],
             properties: {
-              kind: { type: 'string', enum: ['image', 'video', 'file', 'avatar'] },
+              kind: { type: 'string', enum: ['image', 'video', 'file'] },
               documentId: uuid,
-              shareToken: { type: 'string', maxLength: 120 },
-              sharePassword: { type: 'string', maxLength: 128 },
+              shareRef: uuid,
             },
           },
         },
@@ -450,22 +420,16 @@ export function attachmentRoutes(
       async (request, reply): Promise<UploadedAttachment> => {
         const authCtx = authorizedUploads.get(request)
         if (!authCtx) throw new ApiProblem('signInRequired')
-        const { user, requestedKind, documentId, ownerIdForRecord } = authCtx
+        const { requestedKind, documentId } = authCtx
         const payload = request.body
         if (!(payload instanceof Readable)) {
           throw new ApiProblem('invalidInput', { detail: 'Empty attachment body.' })
         }
 
         const claimedMime = normalizeMimeType(request.headers['content-type'])
-        const treatAsAvatar = requestedKind === 'avatar'
-        const treatAsImage =
-          !treatAsAvatar
-          && (requestedKind === 'image' || (requestedKind !== 'file' && requestedKind !== 'video' && SAFE_INLINE_IMAGES.has(claimedMime)))
-        const maxBytes = treatAsAvatar
-          ? AVATAR_UPLOAD_MAX_BYTES
-          : treatAsImage
-            ? ATTACHMENT_IMAGE_MAX_BYTES
-            : ATTACHMENT_MAX_BYTES
+        const treatAsImage = requestedKind === 'image'
+          || (requestedKind !== 'file' && requestedKind !== 'video' && SAFE_INLINE_IMAGES.has(claimedMime))
+        const maxBytes = treatAsImage ? ATTACHMENT_IMAGE_MAX_BYTES : ATTACHMENT_MAX_BYTES
 
         const id = randomUUID()
         const tmpPath = join(tmpdir(), `folio-upload-${id}.tmp`)
@@ -474,26 +438,6 @@ export function attachmentRoutes(
           const { sizeBytes, sha256 } = await spoolUploadToTempFile(payload, maxBytes, tmpPath)
           if (sizeBytes === 0) {
             throw new ApiProblem('invalidInput', { detail: 'Empty attachment body.' })
-          }
-
-          if (treatAsAvatar) {
-            if (!user) throw new ApiProblem('signInRequired')
-            const rawBuf = await readFile(tmpPath)
-            const saved = await persistNormalizedAvatar(
-              rawBuf,
-              request.headers[ATTACHMENT_FILENAME_HEADER],
-              user,
-              { kind: 'user', userId: user.id },
-            )
-            reply.header('Cache-Control', 'no-store')
-            return reply.status(201).send({
-              id: saved.id,
-              kind: 'avatar',
-              filename: saved.filename,
-              mimeType: 'image/webp',
-              sizeBytes: saved.sizeBytes,
-              url: saved.url,
-            })
           }
 
           let kind: AttachmentKind
@@ -547,11 +491,14 @@ export function attachmentRoutes(
           }
 
           try {
-            await db.query(
-              `INSERT INTO attachments (id, owner_id, document_id, kind, filename, mime_type, size_bytes, storage_key, sha256)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-              [id, ownerIdForRecord, documentId, kind, filename, mimeType, sizeBytes, storageKey, sha256],
-            )
+            await withAccessLock(db, async client => {
+              await authorizeDocumentFiles(request, documentId, true, client)
+              await client.query(
+                `INSERT INTO attachments (id, document_id, kind, filename, mime_type, size_bytes, storage_key, sha256)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+                [id, documentId, kind, filename, mimeType, sizeBytes, storageKey, sha256],
+              )
+            })
           } catch (err) {
             await storage.delete(storageKey).catch(() => undefined)
             throw err
@@ -603,7 +550,6 @@ export function attachmentRoutes(
         const saved = await persistNormalizedAvatar(
           body,
           request.headers[ATTACHMENT_FILENAME_HEADER],
-          user,
           { kind: 'user', userId: user.id },
         )
         reply.header('Cache-Control', 'no-store')
@@ -634,7 +580,6 @@ export function attachmentRoutes(
         const saved = await persistNormalizedAvatar(
           body,
           request.headers[ATTACHMENT_FILENAME_HEADER],
-          user,
           { kind: 'group', groupId: request.params.id },
         )
         reply.header('Cache-Control', 'no-store')
@@ -709,36 +654,14 @@ export function attachmentRoutes(
   )
 
   // List attachments belonging to a document
-  app.get<{ Params: { id: string }; Querystring: { shareToken?: string; sharePassword?: string } }>(
+  app.get<{ Params: { id: string }; Querystring: { shareRef?: string } }>(
     `${DOCS_PATH}/:id/attachments`,
     {
       config: routeAccess.reader(),
       schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } },
     },
     async (request, reply): Promise<{ attachments: AttachmentMetadata[] }> => {
-      const user = await authn.reader(request, 'attachments:read')
-      const reader = await loadReader(db, user?.id ?? null)
-      const { rows: [doc] } = await db.query<{ id: string; spaceId: string; orgNodeId: string | null; ownerId: string }>(
-        `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
-           FROM documents d
-           JOIN spaces sp ON sp.id = d.space_id
-          WHERE d.id = $1 AND d.trashed_at IS NULL`,
-        [request.params.id],
-      )
-      if (!doc) throw new ApiProblem('documentNotFound')
-      const shareToken = request.query.shareToken ?? (request.headers['x-share-token'] as string | undefined)
-      const sharePassword = request.query.sharePassword ?? (request.headers['x-share-password'] as string | undefined)
-      const share = await shares.resolveOptional(shareToken, {
-        signedIn: user !== null,
-        password: sharePassword,
-        unlockCookie: request.cookies[SHARE_UNLOCK_COOKIE],
-        clientIp: request.ip,
-      })
-      const effective = withShareGrant(reader, share, doc)
-      if (!can(effective.tree, effective.principal, 'doc.read', onDocument(doc), { ownerId: doc.ownerId })) {
-        throw new ApiProblem('documentNotFound')
-      }
-
+      await authorizeDocumentFiles(request, request.params.id, false)
       const { rows } = await db.query<{
         id: string
         kind: AttachmentKind
@@ -753,7 +676,7 @@ export function attachmentRoutes(
            FROM attachments
           WHERE document_id = $1
           ORDER BY created_at DESC`,
-        [doc.id],
+        [request.params.id],
       )
       reply.header('Cache-Control', 'no-store')
       return {
@@ -772,76 +695,38 @@ export function attachmentRoutes(
     },
   )
 
-  // Delete an attachment (requires doc.write for doc-bound attachments, or ownership + authoring cap for unattached)
-  app.delete<{ Params: { id: string }; Querystring: { shareToken?: string; sharePassword?: string } }>(
+  // Only the owning document controls a file's lifecycle.
+  app.delete<{ Params: { id: string }; Querystring: { shareRef?: string } }>(
     `${ATTACHMENTS_PATH}/:id`,
     {
       config: routeAccess.reader(),
       schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } },
     },
     async (request, reply) => {
-      const user = await authn.reader(request, 'attachments:write')
-      const reader = await loadReader(db, user?.id ?? null)
-
-      const { rows: [row] } = await db.query<AttachmentRowWithDoc>(
-        `SELECT a.id, a.owner_id AS "ownerId", a.document_id AS "documentId", a.kind,
-                a.filename, a.mime_type AS "mimeType", a.size_bytes AS "sizeBytes",
-                a.storage_key AS "storageKey", a.sha256, a.created_at AS "createdAt",
-                d.space_id AS "docSpaceId", sp.org_node_id AS "docOrgNodeId", d.owner_id AS "docOwnerId"
-           FROM attachments a
-           LEFT JOIN documents d ON d.id = a.document_id AND d.trashed_at IS NULL
-           LEFT JOIN spaces sp ON sp.id = d.space_id
-          WHERE a.id = $1`,
-        [request.params.id],
-      )
-      if (!row || row.kind === 'avatar') throw new ApiProblem('attachmentNotFound')
-
-      if (row.documentId !== null) {
-        if (!row.docSpaceId || !row.docOwnerId) throw new ApiProblem('attachmentNotFound')
-        const shareToken = request.query.shareToken ?? (request.headers['x-share-token'] as string | undefined)
-        const sharePassword = request.query.sharePassword ?? (request.headers['x-share-password'] as string | undefined)
-        const share = await shares.resolveOptional(shareToken, {
-          signedIn: user !== null,
-          password: sharePassword,
-          unlockCookie: request.cookies[SHARE_UNLOCK_COOKIE],
-          clientIp: request.ip,
-        })
-        const docTarget = { id: row.documentId, spaceId: row.docSpaceId, orgNodeId: row.docOrgNodeId }
-        const effective = withShareGrant(reader, share, docTarget)
-        if (!can(effective.tree, effective.principal, 'doc.read', onDocument(docTarget), { ownerId: row.docOwnerId })) {
-          throw new ApiProblem('attachmentNotFound')
-        }
-        authorize(effective, 'doc.write', onDocument(docTarget), { ownerId: row.docOwnerId })
-      } else {
-        if (!user || reader.principal.userId !== row.ownerId || !canWriteAnyDocument(reader.principal)) {
-          throw new ApiProblem('attachmentNotFound')
-        }
-      }
-
-      await transaction(db, async client => {
-        if (row.documentId !== null) {
-          await client.query(
-            'UPDATE documents SET cover_url = NULL WHERE id = $1 AND cover_url = $2',
-            [row.documentId, attachmentUrl(row.id)],
-          )
-        }
+      const key = await withAccessLock(db, async client => {
+        const row = await loadAttachment(request, request.params.id, true, client)
+        await client.query(
+          'UPDATE documents SET cover_url = NULL WHERE id = $1 AND cover_url = $2',
+          [row.documentId, attachmentUrl(row.id)],
+        )
         await client.query('DELETE FROM attachments WHERE id = $1', [row.id])
+        return row.storageKey
       })
-      await storage.delete(row.storageKey).catch(() => undefined)
+      await storage.delete(key).catch(() => undefined)
       reply.header('Cache-Control', 'no-store')
       return reply.status(204).send()
     },
   )
 
-  // Safe attachment metadata endpoint (same strict RBAC + share token check as content download)
-  app.get<{ Params: { id: string }; Querystring: { shareToken?: string; sharePassword?: string } }>(
+  // Safe attachment metadata endpoint (same strict RBAC + share session check as content download)
+  app.get<{ Params: { id: string }; Querystring: { shareRef?: string } }>(
     `${ATTACHMENTS_PATH}/:id/meta`,
     {
       config: routeAccess.reader(),
       schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } },
     },
     async (request, reply): Promise<AttachmentMetadata> => {
-      const row = await loadAndAuthorizeAttachmentRead(request, request.params.id)
+      const row = await loadAttachment(request, request.params.id)
       const cacheControl = row.kind === 'avatar' ? 'private, max-age=86400, immutable' : 'private, no-cache'
       reply.header('Cache-Control', cacheControl)
       return {
@@ -859,11 +744,11 @@ export function attachmentRoutes(
   )
 
   // Serve attachment bytes directly inline (or ?download=1) with per-MIME CSP, ETag/304, and byte ranges.
-  // Extra query parameters beyond `download`/`shareToken`/`sharePassword` are allowed so interactive
+  // Extra query parameters beyond `download`/`shareRef` are allowed so interactive
   // HTML documents served as attachments can keep state in their URL (e.g. `?tab=charts`).
   app.get<{
     Params: { id: string }
-    Querystring: { download?: string; shareToken?: string; sharePassword?: string; [key: string]: unknown }
+    Querystring: { download?: string; shareRef?: string; [key: string]: unknown }
   }>(
     `${ATTACHMENTS_PATH}/:id`,
     {
@@ -873,7 +758,7 @@ export function attachmentRoutes(
       },
     },
     async (request, reply) => {
-      const row = await loadAndAuthorizeAttachmentRead(request, request.params.id)
+      const row = await loadAttachment(request, request.params.id)
       const resolvedMime = resolveAttachmentMimeType(row.mimeType, row.filename)
       const csp = attachmentContentSecurityPolicy(resolvedMime)
       const etag = `"${row.sha256}"`
