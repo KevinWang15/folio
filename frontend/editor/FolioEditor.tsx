@@ -244,6 +244,8 @@ export function FolioEditor({
   canReview,
   canComment,
   canSuggest,
+  ready,
+  onReadyChange,
   onSaveMarkdown,
   onPeersChange,
   onWsStatusChange,
@@ -268,6 +270,8 @@ export function FolioEditor({
   canReview: boolean
   canComment: boolean
   canSuggest: boolean
+  ready: boolean
+  onReadyChange: (ready: boolean) => void
   onSaveMarkdown: (markdown: string) => void
   onPeersChange: (peers: readonly CollabPeer[]) => void
   onWsStatusChange?: (status: CollabWsStatus) => void
@@ -399,6 +403,8 @@ export function FolioEditor({
     const el = hostRef.current
     if (!el) return
 
+    let initialized = false
+    let disposed = false
     const doc = new Y.Doc()
     const awareness = new Awareness(doc)
     const userColor = pickCollabColor(userRef.current.username || userRef.current.name)
@@ -631,7 +637,7 @@ export function FolioEditor({
           setRawSource(md)
         }
         // Only persist local edits — never trigger N-way write amplification on remote Yjs syncs.
-        if (canWrite && !isRemoteCollab) onSaveRef.current(md)
+        if (initialized && canWrite && !isRemoteCollab) onSaveRef.current(md)
       },
     }
 
@@ -710,14 +716,25 @@ export function FolioEditor({
         initial.destroy()
       }
     }
-    let seeded = false
     let resyncing = false
+
+    // An open socket can still have an empty, unsynced editor. Only expose it
+    // after receiving the room state or applying the offline snapshot.
+    const finishInitialLoad = () => {
+      if (initialized || disposed || resyncing || editor.isDestroyed) return
+      hydrateSnapshot()
+      extractOutline(editor)
+      setToolbar(readToolbarState(editor))
+      initialized = true
+      onReadyChange(true)
+      if (canReview) void hydratePersistedComments()
+    }
 
     const EpochAwareWebSocket = class extends globalThis.WebSocket {
       constructor(url: string | URL, protocols?: string | string[]) {
         super(url, protocols)
         this.addEventListener('close', event => {
-          if ((event.code === 4001 || event.code === 4003) && !resyncing) {
+          if (!disposed && !resyncing && (event.code === 4001 || event.code === 4003)) {
             resyncing = true
             // Destroy sync transport immediately so stale Y.Doc NEVER reconnects over a restored version!
             wsHandle?.destroy()
@@ -736,31 +753,16 @@ export function FolioEditor({
     wsHandle = canReview ? createWebSocketSync(doc, awareness, wsUrl.href, {
       WebSocket: EpochAwareWebSocket as unknown as typeof WebSocket,
       onSynced(synced) {
-        if (synced && !seeded && !editor.isDestroyed) {
-          seeded = true
-          hydrateSnapshot()
-          extractOutline(editor)
-          setToolbar(readToolbarState(editor))
-          void hydratePersistedComments()
-        }
+        if (synced) finishInitialLoad()
       },
       onStatusChange(status) {
+        if (disposed || resyncing) return
         onWsStatusRef.current?.(status)
-        // Only seed offline fallback if WS explicitly fails/disconnects before first sync (no 900ms race timer!)
-        if (status === 'disconnected' && !seeded && !resyncing && !editor.isDestroyed) {
-          seeded = true
-          hydrateSnapshot()
-          extractOutline(editor)
-          setToolbar(readToolbarState(editor))
-          void hydratePersistedComments()
-        }
+        // A timeout alone cannot establish that the room is empty.
+        if (status === 'disconnected') finishInitialLoad()
       },
     }) : null
-    if (!canReview) {
-      hydrateSnapshot()
-      extractOutline(editor)
-      setToolbar(readToolbarState(editor))
-    }
+    if (!canReview) finishInitialLoad()
 
     // Flush Markora's quiet-debounce edits immediately when focus leaves the editor.
     const onFocusOut = () => {
@@ -827,6 +829,8 @@ export function FolioEditor({
     window.addEventListener('resize', onScrollOrResize)
 
     return () => {
+      disposed = true
+      onReadyChange(false)
       flushCommentSync()
       if (blurTimer) clearTimeout(blurTimer)
       el.removeEventListener('focusout', onFocusOut)
@@ -847,7 +851,7 @@ export function FolioEditor({
     }
     // Rebuild the editor when the document, snapshot or effective permissions change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [documentId, yjsEpoch, shareRef, canReview, canWrite, canComment, canSuggest])
+  }, [documentId, yjsEpoch, shareRef, canReview, canWrite, canComment, canSuggest, onReadyChange])
 
   // Switch Editing / Suggesting / Viewing mode in-place
   useEffect(() => {
@@ -1370,7 +1374,7 @@ export function FolioEditor({
   }
 
   return (
-    <div ref={frameRef} className="fl-studio__editor-frame" data-editor-mode={mode}>
+    <div ref={frameRef} className="fl-studio__editor-frame" data-editor-mode={mode} inert={!ready} aria-busy={!ready}>
       {canWrite && (
         <>
           <input

@@ -54,6 +54,35 @@ function readStoredWideCanvas(): boolean {
   }
 }
 
+function LoadingLines() {
+  return (
+    <div className="fl-doc-loading__lines" aria-hidden="true">
+      <span /><span /><span />
+    </div>
+  )
+}
+
+function DocumentLoading({ withTitle, retry }: { withTitle?: boolean; retry: () => void }) {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 8000)
+    return () => clearTimeout(timer)
+  }, [])
+
+  return (
+    <div className="fl-doc-loading">
+      {withTitle && <div className="fl-doc-loading__header" aria-hidden="true"><span /><span /></div>}
+      <div className="fl-doc-loading__status">
+        <span className="fl-spinner" aria-hidden="true" />
+        <span role="status">{slow ? 'Still loading document…' : 'Loading document…'}</span>
+        {slow && <Button size="sm" onClick={retry}>Retry</Button>}
+      </div>
+      <LoadingLines />
+      <LoadingLines />
+    </div>
+  )
+}
+
 export function DocumentPage({
   forcedDocId,
   shareRef,
@@ -74,8 +103,9 @@ export function DocumentPage({
   const { refreshTree, setActiveDoc } = useWorkspace()
 
   const editorRef = useRef<FolioEditorHandle>(null)
-  const [doc, setDoc] = useState<DocumentDetail | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loadedDoc, setDoc] = useState<DocumentDetail | null>(null)
+  const doc = loadedDoc?.id === docId ? loadedDoc : null
+  const [editorReady, setEditorReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const [title, setTitle] = useState('')
@@ -84,7 +114,7 @@ export function DocumentPage({
   const [mode, setMode] = useState<EditorMode>('editing')
   const [sourceMode, setSourceMode] = useState(false)
   const uploadDestination = [doc?.spaceName, title || doc?.title || 'Untitled'].filter(Boolean).join(' / ')
-  const acceptsFiles = doc?.id === docId && doc.capabilities.canWrite && mode === 'editing' && !sourceMode
+  const acceptsFiles = editorReady && !!doc?.capabilities.canWrite && mode === 'editing' && !sourceMode
   const drop = useFileDrop('insert', `${docId}:${acceptsFiles}:${doc?.yjsEpoch}`)
   const [wideCanvas, setWideCanvas] = useState(readStoredWideCanvas)
   const [wsStatus, setWsStatus] = useState<CollabWsStatus>('connecting')
@@ -106,7 +136,10 @@ export function DocumentPage({
   const [shareOpen, setShareOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [coverOpen, setCoverOpen] = useState(false)
-  const [docAttachments, setDocAttachments] = useState<AttachmentMetadata[]>([])
+  const [attachments, setAttachments] = useState<{ docId: string; files: AttachmentMetadata[] | null }>()
+  const [attachmentRevision, setAttachmentRevision] = useState(0)
+  const docAttachments = attachments?.docId === docId ? attachments.files : undefined
+  const attachmentsLabel = docAttachments ? `Attachments (${docAttachments.length})` : 'Attachments'
   const [moreAnchor, setMoreAnchor] = useState<{ x: number; y: number; element?: Element | null } | null>(null)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingSaveRef = useRef<{
@@ -165,7 +198,7 @@ export function DocumentPage({
     })
     observer.observe(studio)
     return () => observer.disconnect()
-  }, [loading, doc?.id])
+  }, [doc?.id])
 
   // Outline scroll-spy: track which heading is currently nearest the top of the reading canvas.
   useEffect(() => {
@@ -196,7 +229,9 @@ export function DocumentPage({
     loadAbortRef.current?.abort()
     const abort = new AbortController()
     loadAbortRef.current = abort
-    setLoading(true)
+    setDoc(null)
+    setEditorReady(false)
+    setWsStatus('connecting')
     setError(null)
     setPeers([])
     setHeadings([])
@@ -205,6 +240,7 @@ export function DocumentPage({
     setSourceMode(false)
     setShareOpen(false)
     setHistoryOpen(false)
+    setCoverOpen(false)
     setMoreAnchor(null)
     try {
       const data = await api<DocumentDetail>(docPath(docId), { shareRef, signal: abort.signal })
@@ -218,8 +254,6 @@ export function DocumentPage({
       if (!abort.signal.aborted) {
         setError(err instanceof Error ? err.message : 'Document not found')
       }
-    } finally {
-      if (!abort.signal.aborted) setLoading(false)
     }
   }, [docId, shareRef])
 
@@ -300,26 +334,26 @@ export function DocumentPage({
   }, [flushEditor, flushPendingSave])
 
   useEffect(() => {
-    document.title = `${title || doc?.title || 'Document'} · Folio`
-  }, [title, doc?.title])
+    document.title = `${doc ? title || doc.title : 'Document'} · Folio`
+  }, [title, doc])
 
   // Honor `?comment=<id>` search deep link once per navigation (never re-trigger on autosave).
   const loadedDocId = doc?.id ?? null
   useEffect(() => {
-    if (!targetCommentId || loading || !loadedDocId) return
+    if (!targetCommentId || !editorReady || !loadedDocId) return
     const key = `${loadedDocId}:${targetCommentId}`
     if (handledCommentDeepLinkRef.current === key) return
-    handledCommentDeepLinkRef.current = key
     const timer = setTimeout(() => {
+      handledCommentDeepLinkRef.current = key
       setRail('comments')
       editorRef.current?.focusComment(targetCommentId)
     }, 350)
     return () => clearTimeout(timer)
-  }, [targetCommentId, loading, loadedDocId])
+  }, [targetCommentId, editorReady, loadedDocId])
 
   // Register live Markora document bridge for Ask AI / Build with AI client tools
   useEffect(() => {
-    if (!doc) {
+    if (!doc || !editorReady) {
       setActiveDoc(null)
       return
     }
@@ -356,7 +390,7 @@ export function DocumentPage({
       },
     })
     return () => setActiveDoc(null)
-  }, [doc, title, shareRef, refreshTree, setActiveDoc])
+  }, [doc, editorReady, title, shareRef, refreshTree, setActiveDoc])
 
   const docContextKey = pageKey('doc', docId)
   const outlineContextKey = pageKey('doc-outline', docId)
@@ -372,10 +406,10 @@ export function DocumentPage({
               spaceName: doc.spaceName,
               ownerName: doc.ownerName,
               wordCount: doc.wordCount,
-              markdown: editorRef.current?.getMarkdown() ?? doc.markdown,
+              markdown: editorReady ? editorRef.current?.getMarkdown() ?? doc.markdown : doc.markdown,
             }
           : null,
-      [doc, title],
+      [doc, title, editorReady],
     ),
   )
 
@@ -383,14 +417,14 @@ export function DocumentPage({
     outlineContextKey,
     useCallback(
       () =>
-        doc
+        doc && editorReady
           ? {
               documentId: doc.id,
               title: title || doc.title,
               headings: headings.map(h => ({ level: h.level, text: h.text })),
             }
           : null,
-      [doc, title, headings],
+      [doc, title, headings, editorReady],
     ),
   )
 
@@ -447,21 +481,26 @@ export function DocumentPage({
     }
   }
 
-  const reloadAttachments = useCallback(async (signal?: AbortSignal) => {
-    if (!docId) return
-    try {
-      const list = await listDocumentAttachments(docId, { shareRef, signal })
-      if (!signal?.aborted) setDocAttachments(list)
-    } catch {
-      // Attachment list is supplementary; keep current list on transient errors
-    }
-  }, [docId, shareRef])
-
+  const reloadAttachments = useCallback(() => {
+    setAttachments(undefined)
+    setAttachmentRevision(n => n + 1)
+  }, [])
   useEffect(() => {
+    if (!docId) return
     const abort = new AbortController()
-    void Promise.resolve().then(() => { if (!abort.signal.aborted) void reloadAttachments(abort.signal) })
+    const { signal } = abort
+    void listDocumentAttachments(docId, { shareRef, signal }).then(
+      files => { if (!signal.aborted) setAttachments({ docId, files }) },
+      () => { if (!signal.aborted) setAttachments({ docId, files: null }) },
+    )
     return () => abort.abort()
-  }, [reloadAttachments])
+  }, [docId, shareRef, attachmentRevision])
+
+  const attachmentsStatus = docAttachments === undefined
+    ? <LoadingStatus>Loading attachments…</LoadingStatus>
+    : docAttachments === null
+      ? <div className="fl-row">Couldn’t load attachments. <Button size="sm" onClick={reloadAttachments}>Retry</Button></div>
+      : null
 
   const coverKey = `cover:${docId}`
   const coverAction = usePendingAction(coverKey)
@@ -475,7 +514,7 @@ export function DocumentPage({
       setDoc(prev => (prev?.id === doc.id ? { ...prev, coverUrl } : prev))
       setCoverOpen(false)
       notify.success(coverUrl ? 'Cover image updated' : 'Cover image removed')
-      void reloadAttachments()
+      reloadAttachments()
     } catch (err) {
       notify.error(err instanceof ApiError ? err.message : 'Failed to update cover image.')
     }
@@ -488,7 +527,7 @@ export function DocumentPage({
         { kind: 'item', id: 'ai-inline', label: 'Inline AI Copilot (/ai)', icon: 'sparkles', onSelect: () => editorRef.current?.openInlineAi() },
         { kind: 'item', id: 'find', label: 'Find in document (Ctrl/Cmd+F)', icon: 'search', onSelect: () => editorRef.current?.openFindBar() },
         { kind: 'item', id: 'outline', label: rail === 'outline' ? 'Hide outline' : 'Show outline', icon: 'outline', onSelect: () => setRail(r => (r === 'outline' ? null : 'outline')) },
-        { kind: 'item', id: 'files', label: rail === 'files' ? 'Hide attachments' : `Attachments (${docAttachments.length})`, icon: 'paperclip', onSelect: () => setRail(r => (r === 'files' ? null : 'files')) },
+        { kind: 'item', id: 'files', label: rail === 'files' ? 'Hide attachments' : attachmentsLabel, icon: 'paperclip', onSelect: () => setRail(r => (r === 'files' ? null : 'files')) },
         ...(doc.capabilities.canWrite
           ? [{ kind: 'item' as const, id: 'cover', label: doc.coverUrl ? 'Change cover image' : 'Add cover image', icon: 'image' as const, onSelect: () => setCoverOpen(true) }]
           : []),
@@ -558,10 +597,10 @@ export function DocumentPage({
       <span className="fl-hide-mobile"><SyncBadge state={syncState} /></span>
     </div>
   ) : (
-    <span className="fl-muted fl-small">Loading document…</span>
+    <span className="fl-muted fl-small">Document</span>
   )
 
-  const topbarRight = doc ? (
+  const topbarRight = doc && editorReady ? (
     <>
       {peers.length > 0 && (
         <span className="fl-hide-tablet">
@@ -622,16 +661,13 @@ export function DocumentPage({
           {counts.suggestions > 0 && <span className="fl-icon-badge__count">{counts.suggestions}</span>}
         </span>
       </>}
-      <span className="fl-icon-badge">
-        <IconButton
-          icon="paperclip"
-          label={`Attachments (${docAttachments.length})`}
-          size="sm"
-          aria-pressed={rail === 'files'}
-          onClick={() => setRail(r => (r === 'files' ? null : 'files'))}
-        />
-        {docAttachments.length > 0 && <span className="fl-icon-badge__count">{docAttachments.length}</span>}
-      </span>
+      <IconButton
+        icon="paperclip"
+        label={attachmentsLabel}
+        size="sm"
+        aria-pressed={rail === 'files'}
+        onClick={() => setRail(r => (r === 'files' ? null : 'files'))}
+      />
       {doc.capabilities.canReview && <IconButton icon="history" label="Version history" size="sm" className="fl-hide-mobile" onClick={() => setHistoryOpen(true)} />}
       <IconButton
         icon="more"
@@ -650,22 +686,27 @@ export function DocumentPage({
     </>
   ) : null
 
-  if (doc && doc.id === docId && !loading && !doc.capabilities.canReview
+  if (doc && !doc.capabilities.canReview
     && !doc.capabilities.canWrite && !doc.capabilities.canShare && !doc.capabilities.canManageAccess && !doc.capabilities.canDelete) {
     return <AppFrame activeDocId={docId} topbarLeft={topbarLeft}>
       <div className="fl-page"><article className="fl-reader__article">
         <h1>{doc.title}</h1>
         <MarkdownText content={doc.markdown} resolveUrl={url => attachmentHref(url, shareRef)} />
-        {docAttachments.map(file => <p key={file.id}><a href={attachmentHref(file.url, shareRef)}>{file.filename}</a></p>)}
+        {attachmentsStatus ?? docAttachments?.map(file => <p key={file.id}><a href={attachmentHref(file.url, shareRef)}>{file.filename}</a></p>)}
       </article></div>
     </AppFrame>
   }
 
   return (
     <AppFrame activeDocId={docId} topbarLeft={topbarLeft} topbarRight={topbarRight}>
-      {loading ? (
-        <div style={{ display: 'grid', placeItems: 'center', flex: 1 }}>
-          <LoadingStatus>Loading document…</LoadingStatus>
+      {!doc && !error ? (
+        <div className="fl-studio" data-compact={compactStudio || undefined}>
+          <div className="fl-studio__canvas-scroll" ref={canvasScrollRef}>
+            <div className={`fl-studio__doc ${wideCanvas ? 'fl-studio__doc--wide' : ''}`}>
+              <DocumentLoading key={docId} withTitle retry={loadDocument} />
+            </div>
+          </div>
+          {rail && !compactStudio && <div className="fl-studio__rail" aria-hidden="true" />}
         </div>
       ) : error || !doc ? (
         <div className="fl-page">
@@ -715,7 +756,7 @@ export function DocumentPage({
                 className="fl-studio__title-input"
                 aria-label="Document title"
                 value={title}
-                readOnly={!doc.capabilities.canWrite}
+                readOnly={!editorReady || !doc.capabilities.canWrite}
                 placeholder="Untitled document"
                 onChange={e => setTitle(e.target.value.replace(/\r?\n/g, ' '))}
                 onBlur={() => void commitTitle()}
@@ -742,6 +783,7 @@ export function DocumentPage({
                   type="button"
                   className="fl-btn fl-btn--sm fl-btn--ghost"
                   style={{ marginLeft: 'auto' }}
+                  disabled={!editorReady}
                   onClick={() => setSourceMode(s => !s)}
                 >
                   <Icon name="code" size={14} /> {sourceMode ? 'Visual' : 'Source'}
@@ -749,8 +791,11 @@ export function DocumentPage({
               </div>
 
               <ErrorBoundary label="editor">
+                {!editorReady && <DocumentLoading retry={loadDocument} />}
                 <FolioEditor
                   ref={editorRef}
+                  ready={editorReady}
+                  onReadyChange={setEditorReady}
                   documentId={doc.id}
                   documentTitle={title || doc.title}
                   yjsEpoch={doc.yjsEpoch}
@@ -777,7 +822,7 @@ export function DocumentPage({
                   onCountsChange={setCounts}
                   onEpochResync={() => void loadDocument()}
                   onRequestOpenComments={() => setRail('comments')}
-                  onAttachmentUploaded={() => void reloadAttachments()}
+                  onAttachmentUploaded={reloadAttachments}
                 />
               </ErrorBoundary>
             </div>
@@ -786,7 +831,7 @@ export function DocumentPage({
           {/* Keep Comments & Suggestions panel mount nodes alive via hidden so active draft composers never discard! */}
           <aside
             className="fl-studio__rail"
-            hidden={!rail}
+            hidden={!rail || (!editorReady && compactStudio)}
             {...(rail === 'outline' ? pageDataContext(`Outline of ${title || doc.title}`, outlineContextKey) : {})}
           >
             <div className="fl-studio__rail-head">
@@ -796,13 +841,14 @@ export function DocumentPage({
                   : rail === 'comments'
                     ? `Comments (${counts.openComments})`
                     : rail === 'files'
-                      ? `Attachments (${docAttachments.length})`
+                      ? attachmentsLabel
                       : `Tracked Changes (${counts.suggestions})`}
               </span>
               <IconButton icon="close" label="Close panel" size="sm" onClick={() => setRail(null)} />
             </div>
 
-            <div className="fl-studio__rail-body">
+            {!editorReady && <div className="fl-studio__rail-body"><LoadingLines /></div>}
+            <div className="fl-studio__rail-body" hidden={!editorReady}>
               <div hidden={rail !== 'outline'}>
                 <OutlineList
                   headings={headings}
@@ -824,12 +870,12 @@ export function DocumentPage({
                     prompt="Upload file, HTML, PDF, or media"
                     onUploaded={() => {
                       notify.success('Attachment uploaded')
-                      void reloadAttachments()
+                      reloadAttachments()
                     }}
                   />
                 )}
 
-                {docAttachments.length === 0 ? (
+                {!docAttachments ? attachmentsStatus : docAttachments.length === 0 ? (
                   <p className="fl-muted fl-small" style={{ textAlign: 'center', padding: '16px 8px' }}>
                     No attachments on this document yet.
                   </p>
@@ -906,7 +952,7 @@ export function DocumentPage({
                                       setDoc(prev => (prev ? { ...prev, coverUrl: null } : prev))
                                     }
                                     notify.success(`Deleted ${item.filename}`)
-                                    await reloadAttachments()
+                                    reloadAttachments()
                                   } catch (err) {
                                     notify.error(err instanceof ApiError ? err.message : 'Could not delete attachment.')
                                   }

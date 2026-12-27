@@ -314,6 +314,52 @@
   &__inner { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 32px; }
 }
 
+// Keep the loading indicator aligned with the toolbar and first paragraphs.
+.fl-doc-loading {
+  &__status {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    min-height: 44px;
+    margin-bottom: 24px;
+    color: var(--fl-text-muted);
+    font-size: 0.9rem;
+    font-weight: 500;
+
+    .fl-spinner { color: var(--fl-accent); }
+  }
+
+  &__header, &__lines {
+    display: grid;
+    gap: 14px;
+    margin-bottom: 32px;
+
+    span {
+      height: 11px;
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--fl-text) 8%, transparent);
+    }
+  }
+
+  &__header {
+    gap: 28px;
+    margin: 6px 0 34px;
+    span:first-child { height: 30px; width: 52%; }
+    span:last-child { width: 63%; }
+  }
+
+  &__lines {
+    span:nth-child(2) { width: 91%; }
+    span:last-child { width: 66%; }
+    & + & {
+      span:first-child { width: 85%; }
+      span:nth-child(2) { width: 96%; }
+      span:last-child { width: 41%; }
+    }
+  }
+}
+
 // Document Studio (Feishu Docs Canvas + Right Rail)
 .fl-studio {
   position: relative;
@@ -380,6 +426,13 @@
   }
 
   &__editor-frame {
+    // Keep the host measurable for toolbar layout while the room initializes.
+    &[inert] {
+      visibility: hidden;
+      height: 0;
+      overflow: clip;
+    }
+
     display: flex;
     flex-direction: column;
     gap: 20px;
