@@ -104,19 +104,9 @@ test('security hardening: CSRF, headers, delegated admin guard, groupInUse, shar
   })
   assert.equal(sameOrigin.statusCode, 200)
 
-  const settings = async () => (await app.inject({
-    method: 'GET', url: '/api/settings', headers: { cookie: aliceCookie },
-  })).json<{ blockHandles: boolean; theme: string }>()
-  assert.equal((await settings()).blockHandles, false)
-  for (const blockHandles of [true, false]) {
-    const saved = await app.inject({
-      method: 'PATCH', url: '/api/settings', headers: { cookie: aliceCookie }, payload: { blockHandles },
-    })
-    assert.equal(saved.statusCode, 200)
-    const prefs = await settings()
-    assert.equal(prefs.blockHandles, blockHandles)
-    assert.equal(prefs.theme, 'dark')
-  }
+  const settings = await app.inject({ method: 'GET', url: '/api/settings', headers: { cookie: aliceCookie } })
+  assert.equal(settings.statusCode, 200)
+  assert.deepEqual(settings.json(), { theme: 'dark', sidebarCollapsed: false, editorWidth: 'normal' })
 
   // 3. Password change endpoint
   const badPwChange = await app.inject({

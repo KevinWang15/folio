@@ -243,7 +243,6 @@ export function FolioEditor({
   canComment,
   canSuggest,
   ready,
-  blockHandlesEnabled,
   onReadyChange,
   onMarkdownChange,
   onSaveState,
@@ -272,7 +271,6 @@ export function FolioEditor({
   canComment: boolean
   canSuggest: boolean
   ready: boolean
-  blockHandlesEnabled: boolean
   onReadyChange: (ready: boolean) => void
   onMarkdownChange: (markdown: string) => void
   onSaveState: (state: SaveState) => void
@@ -285,7 +283,7 @@ export function FolioEditor({
   onRequestOpenComments?: () => void
   onAttachmentUploaded?: () => void
 }) {
-  const blockHandles = useMemo(() => createBlockHandlesExtension({ enabled: false }), [])
+  const blockHandles = useMemo(() => createBlockHandlesExtension(), [])
   const frameRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   const sourceAreaRef = useRef<HTMLTextAreaElement>(null)
@@ -732,14 +730,14 @@ export function FolioEditor({
     editor.extensions.get(sug).commands.setMode(mode === 'suggesting' ? 'suggesting' : 'editing')
   }, [mode, canWrite, canSuggest, documentTitle])
 
-  // Toggle the gutter in place without rebuilding the collaborative editor.
+  // Reordering is a direct edit. Only the main visual editor can offer it.
   useEffect(() => {
     const editor = editorRef.current
     if (!editor || editor.isDestroyed || !editor.extensions.has(blockHandles)) return
     editor.extensions.get(blockHandles).commands.setEnabled(
-      blockHandlesEnabled && ready && canWrite && mode === 'editing' && !sourceMode,
+      ready && canWrite && mode === 'editing' && !sourceMode,
     )
-  }, [blockHandles, blockHandlesEnabled, ready, canWrite, mode, sourceMode, documentId, yjsEpoch])
+  }, [blockHandles, ready, canWrite, mode, sourceMode, documentId, yjsEpoch])
 
   // Update active collab user identity cleanly
   useEffect(() => {

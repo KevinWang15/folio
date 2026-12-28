@@ -21,12 +21,9 @@ Read [Authorization and sharing](docs/rbac.md) for the RBAC model, document hier
 
 ## Inserting and moving blocks
 
-Block handles start off. Choose **Settings → Appearance → Block handles** or
-**More options → Show block handles** in an editable document. Folio saves
-the preference to your account.
-
-In visual Edit mode, hover over a block. Select **+** for the same commands
-as `/`. The command inserts below the block or uses the current empty line.
+In the main document, hover over a block in Edit mode to reveal its handles.
+Select **+** for the same commands as `/`. The command inserts below the
+block or uses the current empty line.
 Drag the six-dot grip to the blue line to move a whole paragraph, list, table
 or other top-level block. Hold near the viewport edge to scroll. Escape
 cancels a drag or dismisses the menu. For keyboard access, press Alt+F10,

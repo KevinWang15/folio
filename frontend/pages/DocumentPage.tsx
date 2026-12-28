@@ -96,7 +96,7 @@ export function DocumentPage({
   const docId = forcedDocId ?? params.id ?? ''
   const targetCommentId = searchParams.get('comment')
   const navigate = useNavigate()
-  const { session, blockHandlesEnabled, setBlockHandlesEnabled } = useSession()
+  const { session } = useSession()
   const { setActiveDoc } = useWorkspace()
 
   const editorRef = useRef<FolioEditorHandle>(null)
@@ -451,11 +451,6 @@ export function DocumentPage({
         ...(doc.capabilities.canReview
           ? [{ kind: 'item' as const, id: 'history', label: 'Version history', icon: 'history' as const, onSelect: () => setHistoryOpen(true) }]
           : []),
-        ...(canEditBody && session?.user
-          ? [{ kind: 'item' as const, id: 'block-handles', actionKey: 'block-handles', icon: 'move' as const,
-              label: blockHandlesEnabled ? 'Hide block handles' : 'Show block handles',
-              onSelect: () => setBlockHandlesEnabled(!blockHandlesEnabled) }]
-          : []),
         { kind: 'item', id: 'wide', actionKey: 'editor-width', label: wideCanvas ? 'Standard page width' : 'Wide page width', icon: 'sidebar', onSelect: toggleWideCanvas },
         { kind: 'item', id: 'source', label: sourceMode ? 'Switch to Visual editor' : 'Switch to Markdown source', icon: 'code', onSelect: () => setSourceMode(s => !s) },
       ]
@@ -669,7 +664,6 @@ export function DocumentPage({
                 <FolioEditor
                   ref={editorRef}
                   ready={editorReady}
-                  blockHandlesEnabled={blockHandlesEnabled}
                   onReadyChange={setEditorReady}
                   documentId={doc.id}
                   documentTitle={title || doc.title}

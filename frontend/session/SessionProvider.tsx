@@ -10,13 +10,10 @@ import { api, endSession, onUnauthorized } from '../api.ts'
 import { clearCachedConnection } from '../assistant/keyStore.ts'
 import { withBase } from '../lib/base.ts'
 import type { UserSettings } from '#shared/settings.ts'
-import { syncPreferences } from '../lib/preferences.ts'
 import { switchTheme } from '../lib/theme.ts'
 import { unsubscribeCurrentBrowserPush } from '../notifications/desktopPush.ts'
 
 interface SessionContextValue {
-  blockHandlesEnabled: boolean
-  setBlockHandlesEnabled: (enabled: boolean) => Promise<void>
   loading: boolean
   loadError: string | null
   session: Session | null
@@ -37,7 +34,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const refreshSeqRef = useRef(0)
   const lastUsernameRef = useRef<string | null>(null)
-  const [handles, setHandles] = useState<{ userId: string; enabled: boolean } | null>(null)
 
   const syncUsernameChange = useCallback((nextUsername: string | null) => {
     const prev = lastUsernameRef.current
@@ -87,8 +83,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     )
       .then(s => {
         if (abort.signal.aborted) return
-        // Keep a choice already made while the initial request was in flight.
-        setHandles(prev => prev?.userId === signedInUserId ? prev : { userId: signedInUserId, enabled: s.blockHandles })
         try {
           if (!localStorage.getItem('folio.theme') && (s.theme === 'light' || s.theme === 'dark')) {
             switchTheme(s.theme)
@@ -105,13 +99,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       })
       .catch(() => undefined)
     return () => abort.abort()
-  }, [signedInUserId])
-
-  const blockHandlesEnabled = handles?.userId === signedInUserId && handles.enabled
-  const setBlockHandlesEnabled = useCallback(async (enabled: boolean) => {
-    if (!signedInUserId) return
-    setHandles({ userId: signedInUserId, enabled })
-    await syncPreferences({ blockHandles: enabled })
   }, [signedInUserId])
 
   const signInPassword = useCallback(async (username: string, password: string) => {
@@ -165,8 +152,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   )
 
   const value = useMemo(
-    () => ({ loading, loadError, session, refresh, signInPassword, signOut, impersonate, stopImpersonating, canGlobal, canAnyOrg, blockHandlesEnabled, setBlockHandlesEnabled }),
-    [loading, loadError, session, refresh, signInPassword, signOut, impersonate, stopImpersonating, canGlobal, canAnyOrg, blockHandlesEnabled, setBlockHandlesEnabled],
+    () => ({ loading, loadError, session, refresh, signInPassword, signOut, impersonate, stopImpersonating, canGlobal, canAnyOrg }),
+    [loading, loadError, session, refresh, signInPassword, signOut, impersonate, stopImpersonating, canGlobal, canAnyOrg],
   )
 
   return <SessionContext value={value}>{children}</SessionContext>
