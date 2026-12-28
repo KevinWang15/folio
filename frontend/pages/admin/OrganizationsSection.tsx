@@ -6,7 +6,7 @@ import { ORG_PATH, type OrgNodeView, type OrgTreeView } from '#shared/access.ts'
 import { api, ApiError } from '../../api.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
 import { Alert, Badge, Button, confirm, Field, Icon, IconButton, LoadingStatus, MenuButton, Modal } from '../../ui/index.ts'
-import { AdminSection } from './AdminSection.tsx'
+import { PageSection } from '../../workspace/Sections.tsx'
 
 interface OrgBranch {
   node: OrgNodeView
@@ -177,7 +177,7 @@ export function OrganizationsSection() {
   }
 
   return (
-    <AdminSection title={msg('Organizations')}
+    <PageSection title={msg('Organizations')}
       description={msg('Users and spaces belong to departments. Role bindings can apply to a department, its descendants or its ancestors.')}>
       {error && <Alert tone="danger">{error}</Alert>}
       {!tree && !error ? <LoadingStatus>{msg('Loading departments…')}</LoadingStatus> : <div>{branches.map(b => renderBranch(b))}</div>}
@@ -300,6 +300,6 @@ export function OrganizationsSection() {
           </Field>
         )}
       </Modal>
-    </AdminSection>
+    </PageSection>
   )
 }

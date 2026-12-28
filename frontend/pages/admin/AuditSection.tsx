@@ -5,7 +5,7 @@ import { api, ApiError } from '../../api.ts'
 import { formatDateTime, formatRelativeTime } from '../../lib/utils.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
 import { Alert, LoadingStatus, Badge, Button, EmptyState } from '../../ui/index.ts'
-import { AdminSection } from './AdminSection.tsx'
+import { PageSection } from '../../workspace/Sections.tsx'
 
 function categoryLabels(): Record<AuditCategory, string> {
   return {
@@ -87,12 +87,12 @@ export function AuditSection() {
   }, [loadEntries])
 
   return (
-    <AdminSection
+    <PageSection
       title={msg('Audit log')}
       description={msg('Append-only record of authentication, impersonation, RBAC mutations, token lifecycle, share links, and destructive document actions.')}
       actions={<Button size="sm" icon="refresh" busy={loading} disabled={loadingMore || !canReadAudit} onClick={() => loadEntries(null)}>{msg('Refresh')}</Button>}
     >
-          <div className="fl-admin__toolbar">
+          <div className="fl-sections__toolbar">
             <div className="fl-row" style={{ flexWrap: 'wrap' }}>
               <select
                 aria-label={msg('Filter by event category')}
@@ -247,6 +247,6 @@ export function AuditSection() {
               )}
             </>
           )}
-    </AdminSection>
+    </PageSection>
   )
 }

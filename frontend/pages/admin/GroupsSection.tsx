@@ -9,7 +9,7 @@ import {
   Alert, Avatar, Badge, Button, confirm, EmptyState, Icon,
   LoadingStatus, MenuButton, SearchField, type MenuEntry,
 } from '../../ui/index.ts'
-import { AdminSection } from './AdminSection.tsx'
+import { PageSection } from '../../workspace/Sections.tsx'
 import { AddMemberDialog, GroupDetailsDialog } from './GroupDialogs.tsx'
 import { groupDirectory } from './groupDirectory.ts'
 
@@ -52,13 +52,13 @@ export function GroupsSection() {
   }
   const results = groupDirectory(groups ?? [], search)
   return (
-    <AdminSection
+    <PageSection
       title={msg('Groups')}
       description={msg('Share spaces and documents with everyone in a group.')}
       actions={canWrite && <Button size="sm" variant="primary" icon="plus" onClick={() => setDialog({ kind: 'details' })}>{msg('New group')}</Button>}
     >
         <div className="fl-groups">
-          {!!groups?.length && <div className="fl-admin__toolbar">
+          {!!groups?.length && <div className="fl-sections__toolbar">
             <SearchField value={search} onChange={setSearch} placeholder={msg('Search groups or members')} />
           </div>}
 
@@ -84,7 +84,7 @@ export function GroupsSection() {
       {dialog?.kind === 'avatar' && (
         <AvatarUploadDialog open onClose={close} currentAvatar={dialog.group.avatar} group={dialog.group} onSaved={load} />
       )}
-    </AdminSection>
+    </PageSection>
   )
 }
 

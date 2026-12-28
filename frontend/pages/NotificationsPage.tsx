@@ -102,7 +102,7 @@ export function NotificationsPage() {
       topbarLeft={<h1 className="fl-topbar__title">{msg('Notifications')}</h1>}
       topbarRight={
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <Button size="sm" icon="settings" onClick={() => void navigate('/settings')}>{msg('Settings')}</Button>
+          <Button size="sm" icon="settings" onClick={() => void navigate('/settings/notifications')}>{msg('Settings')}</Button>
           {canWrite && unreadCount > 0 && (
             <Button size="sm" variant="primary" icon="check" onClick={() => void markAllRead()}>
               {msg('Mark all read')}</Button>

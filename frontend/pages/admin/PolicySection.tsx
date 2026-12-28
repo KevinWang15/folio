@@ -6,7 +6,7 @@ import { api, ApiError } from '../../api.ts'
 import { useResource } from '../../lib/useResource.ts'
 import { Alert, Badge, Button, Field } from '../../ui/index.ts'
 import { useWorkspace } from '../../workspace/WorkspaceProvider.tsx'
-import { AdminSection } from './AdminSection.tsx'
+import { PageSection } from '../../workspace/Sections.tsx'
 import { SCOPE_LABELS } from './labels.ts'
 import { DocumentPicker, SubjectPicker } from './shared.tsx'
 
@@ -55,7 +55,7 @@ export function PolicySection() {
   }
 
   return (
-    <AdminSection title={msg('Policy explainer')}
+    <PageSection title={msg('Policy explainer')}
       description={msg('Test whether a principal holds a specific capability on a target and inspect the exact binding chain.')}>
       <div className="fl-card fl-policy">
         {error && <Alert tone="danger">{error}</Alert>}
@@ -110,6 +110,6 @@ export function PolicySection() {
           </div>
         )}
       </div>
-    </AdminSection>
+    </PageSection>
   )
 }

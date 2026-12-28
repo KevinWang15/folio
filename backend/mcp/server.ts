@@ -51,7 +51,7 @@ export function createMcpServer({ api, site, version }: { api: ApiCaller; site: 
             isError: true,
             content: [{
               type: 'text',
-              text: `[missingPermission] Missing token scope "${error.detail}". Create or update your Personal Access Token at ${site}/settings`,
+              text: `[missingPermission] Missing token scope "${error.detail}". Create or update your Personal Access Token at ${site}/settings/tokens`,
             }],
           }
         }

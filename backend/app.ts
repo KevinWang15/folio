@@ -83,7 +83,7 @@ Folio is a private collaborative Markdown workspace with RBAC, real-time editing
 
 ## Authentication
 - Browser sessions use HttpOnly SameSite=Lax cookies (OIDC SSO or local password at \`POST /api/session/password\`).
-- API & MCP clients use Personal Access Tokens (\`Authorization: Bearer flpat_...\`) created in \`${site}/settings\`.
+- API & MCP clients use Personal Access Tokens (\`Authorization: Bearer flpat_...\`) created in \`${site}/settings/tokens\`.
 - Effective permissions are the intersection of the user's live RBAC grants and the PAT's resource scopes (\`docs\`, \`spaces\`, \`versions\`, \`comments\`, \`shares\`, \`attachments\`, \`favorites\`, \`notifications\`, \`access\`, \`settings\`, \`ai\`).
 
 ## MCP Endpoint (Streamable HTTP)

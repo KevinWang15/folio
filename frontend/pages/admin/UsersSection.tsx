@@ -7,7 +7,7 @@ import { useResource } from '../../lib/useResource.ts'
 import { formatRelativeTime } from '../../lib/utils.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
 import { Alert, Avatar, Badge, Button, confirm, EmptyState, Field, MenuButton, Modal, SearchField } from '../../ui/index.ts'
-import { AdminSection, Loaded } from './AdminSection.tsx'
+import { Loaded, PageSection } from '../../workspace/Sections.tsx'
 
 export function UsersSection() {
   const { session, impersonate, canGlobal } = useSession()
@@ -60,13 +60,13 @@ export function UsersSection() {
   }
 
   return (
-    <AdminSection
+    <PageSection
       title={msg('Users')}
       description={msg('Accounts, sign-in methods and sessions. Impersonation is audited under your own name.')}
       actions={canWrite && <Button size="sm" variant="primary" icon="plus" onClick={() => setCreating(true)}>{msg('New User')}</Button>}
     >
       <Loaded error={users.error} loading={!users.data} retry={users.reload}>{() => <>
-        <div className="fl-admin__toolbar">
+        <div className="fl-sections__toolbar">
           <SearchField value={search} onChange={setSearch} placeholder={msg('Filter users by name, @username, email, or org…')} />
           <span className="fl-faint fl-small">{msg('{shown} of {total} users', { shown: filtered.length, total: all.length })}</span>
         </div>
@@ -87,7 +87,7 @@ export function UsersSection() {
                 {filtered.map(user => (
                   <tr key={user.id} className={user.disabledAt ? 'is-disabled' : undefined}>
                     <td>
-                      <div className="fl-admin__person">
+                      <div className="fl-sections__person">
                         <Avatar name={user.name} src={user.avatar} size={28} />
                         <div>
                           <strong>{user.name}</strong>
@@ -114,7 +114,7 @@ export function UsersSection() {
                     </td>
                     <td className="fl-small fl-muted">{user.lastActiveAt ? formatRelativeTime(user.lastActiveAt) : msg('Never')}</td>
                     <td className="fl-table__actions">
-                      <div className="fl-admin__row-actions">
+                      <div className="fl-sections__row-actions">
                         {canWrite && <Button size="sm" variant="ghost" onClick={() => setEditing(user)}>{msg('Edit')}</Button>}
                         {user.id !== session?.user?.id && (canWrite || (canImpersonate && !user.disabledAt)) && (
                           <MenuButton size="sm" label={msg('Actions for {name}', { name: user.name })} actionKey={`user:${user.id}`} entries={[
@@ -142,7 +142,7 @@ export function UsersSection() {
       {creating && <CreateUserDialog orgTree={orgTree} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); users.reload() }} />}
       {editing && <EditUserDialog user={editing} users={all} orgTree={orgTree}
         onClose={() => setEditing(null)} onSaved={() => { setEditing(null); users.reload() }} onChanged={users.reload} />}
-    </AdminSection>
+    </PageSection>
   )
 }
 
@@ -286,7 +286,7 @@ function EditUserDialog({ user, users, orgTree, onClose, onSaved, onChanged }: {
         <input className="fl-input" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
       </Field>
 
-      <div className="fl-admin__danger">
+      <div className="fl-sections__danger">
         {!self && !!user.ownedDocCount && (
           <Field label={msg('Transfer owned documents ({count})', { count: user.ownedDocCount })}>
             <div className="fl-row">

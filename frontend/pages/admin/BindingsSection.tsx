@@ -8,7 +8,7 @@ import { useResource } from '../../lib/useResource.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
 import { Alert, Avatar, Badge, Button, confirm, EmptyState, Field, Icon, IconButton, Modal, SearchField } from '../../ui/index.ts'
 import { useWorkspace } from '../../workspace/WorkspaceProvider.tsx'
-import { AdminSection, Loaded } from './AdminSection.tsx'
+import { Loaded, PageSection } from '../../workspace/Sections.tsx'
 import { ORG_REACH_LABELS, SCOPE_LABELS } from './labels.ts'
 import { DocumentPicker, SubjectPicker } from './shared.tsx'
 
@@ -58,7 +58,7 @@ export function BindingsSection() {
   }
 
   return (
-    <AdminSection
+    <PageSection
       title={msg('Role bindings')}
       description={msg('Each binding gives a person, group or everyone one role at a place: the whole workspace, an organization, a space or a page.')}
       actions={canWrite && <Button size="sm" variant="primary" icon="plus" onClick={() => setAdding(true)}>{msg('Add Binding')}</Button>}
@@ -66,7 +66,7 @@ export function BindingsSection() {
       <Loaded error={bindings.error} loading={!bindings.data} retry={bindings.reload}>{() => !total
         ? <EmptyState icon="key" title={msg('No bindings visible')} description={msg('Add role bindings to grant access across global, org, space, or document scopes.')} />
         : <>
-          <div className="fl-admin__toolbar">
+          <div className="fl-sections__toolbar">
             <SearchField value={search} onChange={setSearch} placeholder={msg('Filter bindings by user, group, role, or scope…')} />
             <span className="fl-faint fl-small">{msg('{shown} of {total} bindings', { shown, total })}</span>
           </div>
@@ -95,19 +95,19 @@ export function BindingsSection() {
           )}
         </>}</Loaded>
       {adding && <AddBindingDialog onClose={() => setAdding(false)} onSaved={() => { setAdding(false); bindings.reload() }} />}
-    </AdminSection>
+    </PageSection>
   )
 }
 
 function Subject({ binding: b }: { binding: BindingView }) {
   if (b.subject.type === 'anyone') return (
-    <div className="fl-admin__person">
+    <div className="fl-sections__person">
       <span className="fl-share__anyone"><Icon name="globe" size={15} /></span>
       <div><strong>{msg('Anyone')}</strong><span>{msg('Including people who are not signed in')}</span></div>
     </div>
   )
   return (
-    <div className="fl-admin__person">
+    <div className="fl-sections__person">
       <Avatar name={b.subject.name} size={28} shape={b.subject.type === 'group' ? 'square' : 'circle'} />
       <div>
         <strong>{b.subject.name}</strong>

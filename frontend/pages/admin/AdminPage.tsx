@@ -1,9 +1,9 @@
 import { msg } from '../../i18n/messages.ts'
-import { Navigate, NavLink, useLocation, useParams } from 'react-router'
-import { cx } from '../../lib/utils.ts'
+import { Navigate, useLocation, useParams } from 'react-router'
 import { usePageTitle } from '../../lib/usePageTitle.ts'
-import { EmptyState, Icon } from '../../ui/index.ts'
+import { EmptyState } from '../../ui/index.ts'
 import { AppFrame } from '../../workspace/AppFrame.tsx'
+import { SectionLayout } from '../../workspace/Sections.tsx'
 import { AuditSection } from './AuditSection.tsx'
 import { BindingsSection } from './BindingsSection.tsx'
 import { GroupsSection } from './GroupsSection.tsx'
@@ -55,22 +55,9 @@ export default function AdminPage() {
   const View = SECTION_VIEWS[current.id]
   return (
     <AppFrame topbarLeft={title}>
-      <div className="fl-page fl-admin">
-        <div className={cx('fl-admin__layout', sections.length === 1 && 'is-single')}>
-          {sections.length > 1 && <nav className="fl-admin__nav" aria-label={msg('Admin sections')}>
-            {sections.map(item => (
-              <NavLink key={item.id} to={'/admin/' + item.id}
-                className={({ isActive }) => cx('fl-admin__link', isActive && 'is-active')}>
-                <Icon name={item.icon} size={16} />
-                <span>{item.label}</span>
-              </NavLink>
-            ))}
-          </nav>}
-          <div className="fl-admin__content">
-            <View key={current.id} />
-          </div>
-        </div>
-      </div>
+      <SectionLayout basePath="/admin" sections={sections} label={msg('Admin sections')}>
+        <View key={current.id} />
+      </SectionLayout>
     </AppFrame>
   )
 }

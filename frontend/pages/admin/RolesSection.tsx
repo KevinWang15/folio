@@ -7,7 +7,7 @@ import { notify } from '../../lib/notify.ts'
 import { useResource } from '../../lib/useResource.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
 import { Alert, Badge, Button, confirm, Field, MenuButton, Modal } from '../../ui/index.ts'
-import { AdminSection, Loaded } from './AdminSection.tsx'
+import { Loaded, PageSection } from '../../workspace/Sections.tsx'
 import { SCOPE_LABELS } from './labels.ts'
 
 const SCOPES = ['global', 'organization', 'space', 'document'] as const
@@ -34,7 +34,7 @@ export function RolesSection() {
   }
 
   return (
-    <AdminSection
+    <PageSection
       title={msg('Roles')}
       description={msg('A role is a named set of capabilities at one scope. Bind it to people or groups to grant access.')}
       actions={canWrite && <Button size="sm" variant="primary" icon="plus" onClick={() => setEditing('new')}>{msg('New Role')}</Button>}
@@ -43,7 +43,7 @@ export function RolesSection() {
         const list = roles.data!.roles.filter(role => role.scope === scope)
         if (!list.length) return null
         return (
-          <div key={scope} className="fl-admin__group">
+          <div key={scope} className="fl-sections__group">
             <h3>{msg('{scope} roles', { scope: SCOPE_LABELS[scope] })}</h3>
             <div className="fl-role-grid">
               {list.map(role => (
@@ -74,7 +74,7 @@ export function RolesSection() {
       })}</Loaded>
       {editing && <RoleDialog role={editing === 'new' ? null : editing} onClose={() => setEditing(null)}
         onSaved={() => { setEditing(null); roles.reload() }} />}
-    </AdminSection>
+    </PageSection>
   )
 }
 

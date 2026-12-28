@@ -5,7 +5,7 @@ import { api } from '../../api.ts'
 import { notify } from '../../lib/notify.ts'
 import { useResource } from '../../lib/useResource.ts'
 import { Badge, Button } from '../../ui/index.ts'
-import { AdminSection, Loaded } from './AdminSection.tsx'
+import { Loaded, PageSection } from '../../workspace/Sections.tsx'
 
 export function SearchSection() {
   const status = useResource<{ configured: boolean; semanticEnabled: boolean }>(`${SEARCH_PATH}/status`)
@@ -23,7 +23,7 @@ export function SearchSection() {
     }
   }
   return (
-    <AdminSection title={msg('Search index')} description={msg('Search reads documents, spaces and comments from this index.')}
+    <PageSection title={msg('Search index')} description={msg('Search reads documents, spaces and comments from this index.')}
       actions={<Button size="sm" icon="refresh" busy={busy} onClick={reindex}>{msg('Rebuild index')}</Button>}>
       <Loaded error={status.error} loading={!status.data} retry={status.reload}>{() => (
         <dl className="fl-card fl-facts">
@@ -41,6 +41,6 @@ export function SearchSection() {
           </div>
         </dl>
       )}</Loaded>
-    </AdminSection>
+    </PageSection>
   )
 }

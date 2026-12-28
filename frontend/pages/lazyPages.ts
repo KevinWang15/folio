@@ -5,4 +5,4 @@ import { lazy } from 'react'
 export const AdminPage = lazy(() => import('./admin/AdminPage.tsx'))
 export const DocumentPage = lazy(() => import('./DocumentPage.tsx'))
 export const PluginsPage = lazy(() => import('./PluginsPage.tsx'))
-export const SettingsPage = lazy(() => import('./SettingsPage.tsx'))
+export const SettingsPage = lazy(() => import('./settings/SettingsPage.tsx'))

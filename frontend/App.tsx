@@ -98,7 +98,7 @@ function AppRoutes() {
     { path: '/docs/:id', element: <RequireAuth><DocumentPage /></RequireAuth> },
     { path: '/ask', element: <RequireAuth><AskPage /></RequireAuth> },
     { path: '/notifications', element: <RequireAuth><NotificationsPage /></RequireAuth> },
-    { path: '/settings', element: <RequireAuth><SettingsPage /></RequireAuth> },
+    { path: '/settings/:section?', element: <RequireAuth><SettingsPage /></RequireAuth> },
     { path: '/admin/:section?', element: <RequireAuth><AdminPage /></RequireAuth> },
   ]
 
