@@ -14,8 +14,8 @@ export const TOKEN_RESOURCES = [
   'access',
 ] as const
 
-export type TokenResource = (typeof TOKEN_RESOURCES)[number]
-export type TokenAccess = 'read' | 'write'
+type TokenResource = (typeof TOKEN_RESOURCES)[number]
+type TokenAccess = 'read' | 'write'
 export type Permission = `${TokenResource}:${TokenAccess}`
 
 export type TokenPermissions = Partial<Record<TokenResource, TokenAccess>>

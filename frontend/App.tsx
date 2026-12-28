@@ -1,25 +1,19 @@
-import { msg } from './i18n/messages.ts'
-import { useLanguage } from './i18n/messages.ts'
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { msg, useLanguage } from './i18n/messages.ts'
+import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { Toaster } from 'sonner'
 import { onAppUpdate } from './api.ts'
 import { AskHostProvider } from './assistant/AskHost.tsx'
 import { basePath } from './lib/base.ts'
-import { AccessPage } from './pages/AccessPage.tsx'
 import { AskPage } from './pages/AskPage.tsx'
-import { AuditPage } from './pages/AuditPage.tsx'
-import { DocumentPage } from './pages/DocumentPage.tsx'
 import { DrivePage } from './pages/DrivePage.tsx'
 import { drivePaths } from './workspace/driveViews.ts'
-import { GroupsPage } from './pages/GroupsPage.tsx'
 import { HomePage } from './pages/HomePage.tsx'
+import { AccessPage, AuditPage, DocumentPage, GroupsPage, OrgPage, PluginsPage, SettingsPage } from './pages/lazyPages.ts'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { NotificationsPage } from './pages/NotificationsPage.tsx'
 import { SignupPage } from './pages/SignupPage.tsx'
-import { OrgPage } from './pages/OrgPage.tsx'
-import { SettingsPage } from './pages/SettingsPage.tsx'
 import { InvitationsPage } from './pages/InvitationsPage.tsx'
 import { SharedDocPage } from './pages/SharedDocPage.tsx'
 import { SpacePage } from './pages/SpacePage.tsx'
@@ -31,10 +25,6 @@ import { SessionProvider, useSession } from './session/SessionProvider.tsx'
 import { Alert, Button, ConfirmHost, LoadingStatus } from './ui/index.ts'
 import { ErrorBoundary } from './ui/ErrorBoundary.tsx'
 import { WorkspaceProvider } from './workspace/WorkspaceProvider.tsx'
-
-const PluginsPage = lazy(() =>
-  import('./pages/PluginsPage.tsx').then(mod => ({ default: mod.PluginsPage })),
-)
 
 function RouteFallback({ children }: { children: ReactNode }) {
   return (
@@ -95,7 +85,7 @@ function AppRoutes() {
     { path: '/p/:root/:pageId?', element: <SharedDocPage /> },
     { path: '/invitations', element: <InvitationsPage /> },
     // Intentionally outside RequireAuth so a broken client plugin can always be rescued at /plugins
-    { path: '/plugins', element: <Suspense fallback={<RouteFallback>{msg('Loading page…')}</RouteFallback>}><PluginsPage /></Suspense> },
+    { path: '/plugins', element: <PluginsPage /> },
     { path: '/', element: <RequireAuth><HomePage /></RequireAuth> },
     ...drivePaths.map(view => ({
       path: '/' + view, element: <RequireAuth><DrivePage key={view} view={view} /></RequireAuth>,
@@ -114,12 +104,14 @@ function AppRoutes() {
   const routes = useHookValue('router.routes', baseRoutes, items => items)
 
   return (
-    <Routes>
-      {routes.map(r => (
-        <Route key={r.path} path={r.path} element={r.element} />
-      ))}
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <Suspense fallback={<RouteFallback>{msg('Loading page…')}</RouteFallback>}>
+      <Routes>
+        {routes.map(r => (
+          <Route key={r.path} path={r.path} element={r.element} />
+        ))}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   )
 }
 

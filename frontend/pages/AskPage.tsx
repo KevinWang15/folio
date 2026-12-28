@@ -1,3 +1,4 @@
+import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
 import { useEffect, useRef } from 'react'
 import { useAskHost } from '../assistant/askHost.ts'
@@ -11,8 +12,7 @@ export function AskPage() {
   const slotRef = useRef<HTMLDivElement>(null)
   const canUseAi = Boolean(session?.abilities.global.includes('ai.use'))
 
-  const pageTitle = msg('Ask AI · Folio')
-  useEffect(() => { document.title = pageTitle }, [pageTitle])
+  usePageTitle(msg('Ask AI'))
 
   useEffect(() => {
     if (!canUseAi || !slotRef.current) return

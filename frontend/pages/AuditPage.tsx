@@ -1,23 +1,26 @@
+import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { AUDIT_PATH, type AuditEntryView, type AuditLogResponse } from '#shared/audit.ts'
+import { AUDIT_PATH, type AuditCategory, type AuditEntryView, type AuditLogResponse } from '#shared/audit.ts'
 import { api, ApiError } from '../api.ts'
 import { formatDateTime, formatRelativeTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { Alert, LoadingStatus, Badge, Button, EmptyState } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
-const ACTION_FILTERS = [
-  { value: '', get label() { return msg('All events') } },
-  { value: 'auth.', get label() { return msg('Authentication & Impersonation') } },
-  { value: 'user.', get label() { return msg('User Accounts & Admin') } },
-  { value: 'rbac.', get label() { return msg('Roles, Groups & Bindings') } },
-  { value: 'org.', get label() { return msg('Organization Hierarchy') } },
-  { value: 'document.', get label() { return msg('Documents, Versions & Shares') } },
-  { value: 'space.', get label() { return msg('Spaces') } },
-  { value: 'token.', get label() { return msg('Personal Access Tokens') } },
-  { value: 'settings.', get label() { return msg('Settings') } },
-] as const
+function categoryLabels(): Record<AuditCategory, string> {
+  return {
+    auth: msg('Authentication & Impersonation'),
+    user: msg('User Accounts & Admin'),
+    rbac: msg('Roles, Groups & Bindings'),
+    org: msg('Organization Hierarchy'),
+    document: msg('Documents, Versions & Shares'),
+    space: msg('Spaces'),
+    token: msg('Personal Access Tokens'),
+    settings: msg('Settings'),
+    ai: msg('AI credentials'),
+  }
+}
 
 function actionTone(action: string): 'neutral' | 'accent' | 'success' | 'warning' | 'danger' {
   if (action.includes('fail') || action.includes('delete') || action.includes('revoke') || action.includes('purge')) return 'danger'
@@ -26,7 +29,7 @@ function actionTone(action: string): 'neutral' | 'accent' | 'success' | 'warning
   return 'accent'
 }
 
-export function AuditPage() {
+export default function AuditPage() {
   const { canGlobal } = useSession()
   const [entries, setEntries] = useState<AuditEntryView[]>([])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
@@ -41,8 +44,7 @@ export function AuditPage() {
   const canReadAudit = canGlobal('audit.read')
   const loadAbortRef = useRef<AbortController | null>(null)
 
-  const pageTitle = msg('Audit Log — Folio')
-  useEffect(() => { document.title = pageTitle }, [pageTitle])
+  usePageTitle(msg('Audit Log'))
 
   const loadEntries = useCallback(async (cursor?: string | null) => {
     loadAbortRef.current?.abort()
@@ -110,8 +112,9 @@ export function AuditPage() {
                 value={actionFilter}
                 onChange={e => setActionFilter(e.target.value)}
               >
-                {ACTION_FILTERS.map(f => (
-                  <option key={f.value} value={f.value}>{f.label}</option>
+                <option value="">{msg('All events')}</option>
+                {Object.entries(categoryLabels()).map(([key, label]) => (
+                  <option key={key} value={key + '.'}>{label}</option>
                 ))}
               </select>
               <select

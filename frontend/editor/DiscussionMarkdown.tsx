@@ -1,5 +1,5 @@
 import { msg } from '../i18n/messages.ts'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { MarkdownEditor } from 'markora'
 import type { CommentMarkdownOptions } from 'markora/comments'
 import { attachMentionAutocomplete, createMentionsExtension, type MentionProvider } from 'markora/mentions'
@@ -58,8 +58,8 @@ export function DiscussionComposer({ editors, initial = '', locked = false, labe
   const source = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   const editorRef = useRef<MarkdownEditor | null>(null)
-  const [startingText] = useState(initial)
-  const [body, setBody] = useState(startingText)
+  const [body, setBody] = useState(initial)
+  const draft = useEffectEvent(() => body)
   const [raw, setRaw] = useState(false)
   const { watchUploads, hasUploads, uploadStatus } = useEditorUploads(editorRef)
   const { busy, run } = usePendingAction(actionKey)
@@ -69,7 +69,7 @@ export function DiscussionComposer({ editors, initial = '', locked = false, labe
   useEffect(() => {
     const element = host.current!
     const editor = editors.markdown.createEditor({
-      ...settings(editors, true), element, markdown: startingText, ariaLabel: label, placeholder: label,
+      ...settings(editors, true), element, markdown: draft(),
       initialSelection: 'end',
     })
     editorRef.current = editor
@@ -85,7 +85,12 @@ export function DiscussionComposer({ editors, initial = '', locked = false, labe
       editorRef.current = null
       editor.destroy()
     }
-  }, [editors, startingText, label, watchUploads])
+  }, [editors, watchUploads])
+
+  // Updating a translated hint must preserve the draft, selection and undo stack.
+  useEffect(() => {
+    editorRef.current?.updateOptions({ ariaLabel: label, placeholder: label })
+  }, [editors, label])
 
   useEffect(() => {
     if (!raw || !source.current) return
@@ -120,7 +125,7 @@ export function DiscussionComposer({ editors, initial = '', locked = false, labe
       <div className="mdw-comment-markdown" inert={busy}>
         <div className="mdw-comment-markdown__canvas" ref={host} hidden={raw} />
         {raw && <textarea className="mdw-comment-markdown__source" ref={source} rows={4}
-          aria-label={label + msg(' Markdown source')} value={body} onChange={event => setBody(event.target.value)} />}
+          aria-label={msg('{label} Markdown source', { label })} value={body} onChange={event => setBody(event.target.value)} />}
         <div className="fl-discussion__tools" role="group" aria-label={msg('Comment formatting')}
           onMouseDown={event => { if (event.target instanceof Element && event.target.closest('button')) event.preventDefault() }}>
           {!raw && <>

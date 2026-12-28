@@ -52,7 +52,7 @@ export function DocumentComments({ ref, threads, ...props }: DiscussionProps & {
         <h2>{msg('Document comments')} <Badge>{open}</Badge></h2>
         {resolved > 0 && <Button size="sm" variant="ghost" icon="check" aria-pressed={showResolved}
           onClick={() => setShowResolved(value => !value)}>
-          {showResolved ? msg('Hide') : msg('Show')} {msg('resolved (')}{resolved})
+          {showResolved ? msg('Hide resolved ({count})', { count: resolved }) : msg('Show resolved ({count})', { count: resolved })}
         </Button>}
       </header>
       {threads.map(thread =>

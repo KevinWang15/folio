@@ -202,7 +202,7 @@ export function ShareModal({ onClose, documentId, documentTitle, canShare, canMa
         <strong>{msg('Who has access')}</strong>
         {bindings.map(b => <div key={b.id} className="fl-share__row">
           <div>{b.subject.type === 'anyone' ? msg('Anyone') : b.subject.name} <Badge>{b.role.name}</Badge>
-            <p>{b.inherited ? msg('Inherited from ') + b.scopeLabel : msg('Direct access')}
+            <p>{b.inherited ? msg('Inherited from {source}', { source: b.scopeLabel }) : msg('Direct access')}
               {b.scope.kind === 'document' && ' · ' + coverageLabel(b.scope)}</p>
           </div>
           {!b.inherited && b.removable !== false && <Button size="sm" onClick={() => removeGrant(b, msg('Remove access'))}>{msg('Remove')}</Button>}
@@ -248,8 +248,8 @@ export function ShareModal({ onClose, documentId, documentTitle, canShare, canMa
         {links.map(link => <div key={link.id} className="fl-share__row">
           <div><code>{link.tokenPreview}</code> · {roles[link.role]} {link.hasPassword && <Badge>{msg('Password')}</Badge>}
             <p>{coverageLabel(link)} · {link.accessScope === 'anyone' ? msg('Anyone with link') : msg('Sign-in required')}
-              {link.allowExport && msg(' · Export')}</p>
-            <p>{link.expiresAt ? msg('Expires ') + formatDateTime(link.expiresAt) : msg('Never expires')}</p>
+              {link.allowExport && ' · ' + msg('Export allowed')}</p>
+            <p>{link.expiresAt ? msg('Expires {date}', { date: formatDateTime(link.expiresAt) }) : msg('Never expires')}</p>
           </div>
           <Button size="sm" onClick={() => remove(docSharesPath(documentId) + '/' + link.id, msg('Revoke link'),
             msg('Anyone relying on this link will lose access to the shared pages and files.'))}>{msg('Revoke')}</Button>

@@ -1,6 +1,7 @@
+import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
 import { LanguageSelect } from '../i18n/LanguageSelect.tsx'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { usePendingForm } from '../ui/usePendingAction.ts'
 import { useNavigate, useSearchParams } from 'react-router'
 import { SIGN_IN_PATH, SIGN_IN_PROBLEM_PARAM } from '#shared/session.ts'
@@ -22,8 +23,7 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
 
-  const pageTitle = msg('Sign in — Folio')
-  useEffect(() => { document.title = pageTitle }, [pageTitle])
+  usePageTitle(msg('Sign in'))
 
   const { busy, onSubmit: submit } = usePendingForm(async () => {
     setError(null)

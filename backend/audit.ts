@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import { AUDIT_PATH, type AuditEntryView, type AuditLogResponse } from '#shared/audit.ts'
+import { AUDIT_PATH, type AuditAction, type AuditEntryView, type AuditLogResponse } from '#shared/audit.ts'
 import { isUuid } from '#shared/ids.ts'
 import type { Client, Database } from './db.ts'
 import type { Access } from './access/access.ts'
@@ -32,21 +32,6 @@ export function actorFromRequest(
     userAgent: typeof ua === 'string' ? ua.slice(0, 512) : null,
   }
 }
-
-export const AUDIT_ACTIONS = {
-  auth: ['signup', 'login', 'login_fail', 'logout', 'password_change', 'impersonate_start', 'impersonate_stop'],
-  token: ['create', 'update', 'regenerate', 'revoke'],
-  user: ['create', 'update', 'delete', 'disable', 'enable', 'ownership_transfer', 'password_reset', 'password_remove', 'sessions_revoke', 'admin_grant', 'admin_revoke'],
-  org: ['create', 'update', 'delete'],
-  rbac: ['role_create', 'role_update', 'role_delete', 'group_create', 'group_update', 'group_delete', 'member_add', 'member_remove', 'manager_add', 'manager_remove', 'bind', 'unbind'],
-  space: ['create', 'update', 'delete'],
-  document: ['create', 'update', 'move', 'trash', 'restore', 'purge', 'version_restore', 'share_create', 'share_revoke', 'invite', 'cancel_invite', 'accept_invite'],
-  settings: ['update'],
-  ai: ['key_save', 'key_delete'],
-} as const
-
-type Areas = typeof AUDIT_ACTIONS
-export type AuditAction = { [A in keyof Areas]: `${A}.${Areas[A][number]}` }[keyof Areas]
 
 export interface AuditWrite {
   action: AuditAction
@@ -150,7 +135,7 @@ export function auditRoutes(
         impId: string | null
         impName: string | null
         impUsername: string | null
-        action: string
+        action: AuditAction
         targetType: string
         targetId: string | null
         beforeState: unknown

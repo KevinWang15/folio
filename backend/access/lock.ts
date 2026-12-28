@@ -4,7 +4,7 @@ import { ApiProblem } from '../errors.ts'
 import { loadReader } from './load.ts'
 import { can, GLOBAL } from './policy.ts'
 
-export const ACCESS_LOCK = 901_234_567
+const ACCESS_LOCK = 901_234_567
 
 export interface AccessLockOptions {
   /**

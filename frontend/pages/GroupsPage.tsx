@@ -1,3 +1,4 @@
+import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { GROUPS_PATH, type GroupMemberView, type GroupView } from '#shared/access.ts'
@@ -15,7 +16,7 @@ import { groupDirectory } from './groupDirectory.ts'
 
 type Dialog = { kind: 'details'; group?: GroupView } | { kind: 'avatar' | 'add'; group: GroupView }
 
-export function GroupsPage() {
+export default function GroupsPage() {
   const { canGlobal } = useSession()
   const canWrite = canGlobal('group.write')
   const [groups, setGroups] = useState<GroupView[] | null>(null)
@@ -39,8 +40,8 @@ export function GroupsPage() {
     }
   }, [])
 
+  usePageTitle(msg('Groups'))
   useEffect(() => {
-    document.title = msg('Groups — Folio')
     const timer = setTimeout(load, 0)
     return () => { clearTimeout(timer); request.current?.abort() }
   }, [load])
@@ -151,7 +152,7 @@ function GroupCard({ group, members, canWrite, open, reload }: {
         const message = msg('Remove {name} from “{name2}”? They’ll lose access granted through this group.', { name: member.name, name2: group.name })
         if (!await confirm({
           title: msg('Remove member?'),
-          message: member.isManager ? message + msg(' They’ll still be able to manage the group.') : message,
+          message: member.isManager ? message + ' ' + msg('They’ll still be able to manage the group.') : message,
           confirmLabel: msg('Remove member'),
           tone: 'danger',
         })) return

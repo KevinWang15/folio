@@ -13,7 +13,7 @@ import { newSecret, secretHash } from './secret.ts'
 
 const MAX_TOKENS_PER_USER = 50
 
-export interface TokenHolder {
+interface TokenHolder {
   user: SignedInUser
   permissions: TokenPermissions
   expired: boolean

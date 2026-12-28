@@ -16,7 +16,7 @@ export interface S3StorageConfig {
   forcePathStyle: boolean
 }
 
-export interface StoredObject {
+interface StoredObject {
   stream: Readable
   contentLength: number
   status: 200 | 206
@@ -63,7 +63,7 @@ export function normalizeRootPrefix(raw: string): string {
   return segments.join('/')
 }
 
-export function assertRelativeStoragePath(relativePath: string): string {
+function assertRelativeStoragePath(relativePath: string): string {
   if (
     !relativePath
     || relativePath !== relativePath.trim()

@@ -1,3 +1,4 @@
+import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
 import { LanguageSelect } from '../i18n/LanguageSelect.tsx'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -13,7 +14,7 @@ import { formatDateTime } from '../lib/utils.ts'
 import { Alert, LoadingStatus, Button, Field, FolioMark, Icon } from '../ui/index.ts'
 import { MarkdownText } from '../ui/MarkdownText.tsx'
 import { usePendingForm } from '../ui/usePendingAction.ts'
-import { DocumentPage } from './DocumentPage.tsx'
+import { DocumentPage } from './lazyPages.ts'
 
 interface SharedView {
   document: Pick<DocumentDetail, 'id' | 'title' | 'markdown' | 'coverUrl' | 'updatedAt'>
@@ -79,16 +80,18 @@ function SharedDocView({ token, root, path, pageId }: {
     }
   }, [resolve])
 
+  const editGrant = view?.grant?.role === 'viewer' ? undefined : view?.grant
+  usePageTitle(editGrant ? null : view?.document.title ?? msg('Shared page'))
   const { onSubmit, busy } = usePendingForm(() => resolve(password))
   if (view) {
-    if (view.grant && view.grant.role !== 'viewer') {
+    if (editGrant) {
       const navigation = view.pages.length === 1 ? <span>{msg('Shared /')}</span> :
         <select aria-label={msg('Shared pages')} className="fl-select fl-reader__select" value={view.document.id}
           onChange={e => navigate(path + '/' + e.target.value)}>
           {pageRows(view.pages).map(p => <option key={p.id} value={p.id}>{'— '.repeat(p.depth)}{p.title}</option>)}
         </select>
-      return <DocumentPage forcedDocId={view.document.id} shareRef={view.grant.id}
-        sharedNavigation={navigation} allowExport={view.grant.allowExport} />
+      return <DocumentPage forcedDocId={view.document.id} shareRef={editGrant.id}
+        sharedNavigation={navigation} allowExport={editGrant.allowExport} />
     }
     return <Reader view={view} path={path} />
   }

@@ -127,7 +127,7 @@ export function Permissions() {
               const names = doc.collaborators.map(c => c.name).join(', ')
               return (
                 <tr key={doc.id} className={selected.has(doc.id) ? 'is-selected' : undefined}>
-                  <td><input type="checkbox" disabled={busy} aria-label={msg('Select ') + doc.title} checked={selected.has(doc.id)}
+                  <td><input type="checkbox" disabled={busy} aria-label={msg('Select {title}', { title: doc.title })} checked={selected.has(doc.id)}
                     onChange={e => {
                       const next = new Set(selected)
                       if (e.target.checked) next.add(doc.id)
@@ -145,7 +145,7 @@ export function Permissions() {
                     {doc.inherited && !doc.managedSources.length && msg('Parent page')}
                     {doc.managedSources.map(id => {
                       const source = byId.get(id)!
-                      return <button key={id} type="button" className="fl-permissions-source" title={msg('Manage access on ') + source.title}
+                      return <button key={id} type="button" className="fl-permissions-source" title={msg('Manage access on {title}', { title: source.title })}
                         disabled={busy} onClick={() => manageAccess(source)}>{source.title}</button>
                     })}
                   </td>

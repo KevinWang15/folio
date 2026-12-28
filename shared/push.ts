@@ -11,7 +11,7 @@
  * `Content-Length: 0` wake-up ping signed with Folio's self-generated VAPID keypair; zero
  * internal document titles or comment text leave Folio through third-party push servers.
  */
-export const PUSH_BASE_PATH = '/api/notifications/push'
+const PUSH_BASE_PATH = '/api/notifications/push'
 export const PUSH_CONFIG_PATH = `${PUSH_BASE_PATH}/config`
 export const PUSH_SUBSCRIPTION_PATH = `${PUSH_BASE_PATH}/subscription`
 export const PUSH_TEST_PATH = `${PUSH_BASE_PATH}/test`

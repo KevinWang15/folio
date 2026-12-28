@@ -62,7 +62,7 @@ async function rebuild<T extends RecordAny>(client: Meilisearch, live: string, s
   }
 }
 
-export interface IndexedSpaceRecord {
+interface IndexedSpaceRecord {
   id: string
   name: string
   description: string
@@ -79,7 +79,7 @@ export interface IndexedOrgRecord {
   path: string[]
 }
 
-export interface FolioIndexContents {
+interface FolioIndexContents {
   documents: readonly IndexedDocumentRecord[]
   spaces: readonly IndexedSpaceRecord[]
   comments: readonly IndexedCommentRecord[]

@@ -2,7 +2,7 @@ import { msg } from '../i18n/messages.ts'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { DocumentTreeNode } from '#shared/documents.ts'
 import { SPACES_PATH, type SpaceSummary } from '#shared/spaces.ts'
-import { api } from '../api.ts'
+import { api, isAbortError } from '../api.ts'
 import type { ActiveDocumentBridge } from '../assistant/folioTools.ts'
 import { updateTreeItem, useDocumentChange } from './documentActions.ts'
 import { notify } from '../lib/notify.ts'
@@ -59,14 +59,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     try { localStorage.setItem('folio.sidebarWidth', String(clamped)) } catch { /* ignore */ }
   }, [])
 
+  const spacesRequest = useRef<AbortController | null>(null)
   const refreshSpaces = useCallback(async () => {
+    spacesRequest.current?.abort()
+    const controller = new AbortController()
+    spacesRequest.current = controller
     try {
-      const res = await api<{ spaces: SpaceSummary[] }>(SPACES_PATH, { signal: AbortSignal.timeout(15_000) })
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)])
+      const res = await api<{ spaces: SpaceSummary[] }>(SPACES_PATH, { signal })
+      if (controller.signal.aborted) return []
       setSpaces(res.spaces)
       setWorkspaceError(null)
       return res.spaces
     } catch (err) {
-      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+      if (!controller.signal.aborted && !isAbortError(err)) {
         setWorkspaceError(err instanceof Error ? err.message : msg('Failed to load workspace spaces.'))
       }
       return []
@@ -100,7 +106,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     try {
       await loadTree(spaceId, true)
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') throw err
+      if (isAbortError(err)) throw err
       notify.warning(msg('The change was saved, but the sidebar could not refresh. Reopen the space to refresh it.'))
     }
   }, [loadTree])
@@ -134,6 +140,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setTreeErrors({})
       setWorkspaceError(null)
       setSearchOpen(false)
+      setActiveDoc(null)
       setSpaceOpenOverrides({})
       setExpandedDocs(new Set())
       if (!userId) return
@@ -142,7 +149,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         for (const sp of list.slice(0, 6)) void loadTree(sp.id).catch(() => undefined)
       })
     })
-    return () => { active = false; requests.clear() }
+    return () => {
+      active = false
+      spacesRequest.current?.abort()
+      requests.clear()
+    }
   }, [userId, refreshSpaces, loadTree])
 
   // Global Cmd+K / Ctrl+K shortcut for hybrid search (only while signed in)

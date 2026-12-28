@@ -1,5 +1,5 @@
+import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
-import { useEffect } from 'react'
 import { Alert, Icon } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 import { driveViews } from '../workspace/driveViews.ts'
@@ -8,7 +8,7 @@ import { Permissions } from './Permissions.tsx'
 
 export function DrivePage({ view }: { view: keyof typeof driveViews }) {
   const { label, icon } = driveViews[view]
-  useEffect(() => { document.title = label + ' — Folio' }, [label])
+  usePageTitle(label)
   return (
     <AppFrame topbarLeft={<h1 className="fl-topbar__title fl-drive-title"><Icon name={icon} size={18} />{label}</h1>}>
       <div className="fl-page fl-drive">

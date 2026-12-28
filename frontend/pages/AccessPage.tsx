@@ -1,3 +1,4 @@
+import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
@@ -118,7 +119,7 @@ function DocumentPicker({
   )
 }
 
-export function AccessPage() {
+export default function AccessPage() {
   const { session, impersonate, canGlobal } = useSession()
   const { spaces } = useWorkspace()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -230,8 +231,7 @@ export function AccessPage() {
   const canWriteRoles = canGlobal('role.write')
   const canReindex = canGlobal('search.reindex')
 
-  const pageTitle = msg('Access & RBAC — Folio')
-  useEffect(() => { document.title = pageTitle }, [pageTitle])
+  usePageTitle(msg('Access & RBAC'))
 
   const loadAbortRef = useRef<AbortController | null>(null)
 
@@ -603,7 +603,7 @@ export function AccessPage() {
                               <div style={{ fontWeight: 560 }}>{user.name}</div>
                               <div className="fl-faint" style={{ fontSize: '0.76rem' }}>
                                 @{user.username}{user.email ? ` · ${user.email}` : ''}
-                                {typeof user.ownedDocCount === 'number' && user.ownedDocCount > 0 ? msg(' · {ownedDocCount} docs', { ownedDocCount: user.ownedDocCount }) : ''}
+                                {typeof user.ownedDocCount === 'number' && user.ownedDocCount > 0 ? ' · ' + msg('{count, plural, one {# document} other {# documents}}', { count: user.ownedDocCount }) : ''}
                               </div>
                             </div>
                           </div>
@@ -699,7 +699,7 @@ export function AccessPage() {
                     ))}
                   </div>
                   <div className="fl-faint" style={{ fontSize: '0.76rem', marginTop: 'auto', paddingTop: 8, borderTop: '1px solid var(--fl-border)' }}>
-                    {role.bindingCount} {msg('active binding(s)')}</div>
+                    {msg('{count, plural, one {# active binding} other {# active bindings}}', { count: role.bindingCount })}</div>
                 </div>
               ))}
             </div>
@@ -951,10 +951,10 @@ export function AccessPage() {
 
         {editingUser && (
           <div className="fl-stack" style={{ paddingTop: 10, borderTop: '1px solid var(--fl-border)' }}>
-            {editingUser.id !== session?.user?.id && (editingUser.ownedDocCount ?? 0) > 0 && (
+            {editingUser.id !== session?.user?.id && editingUser.ownedDocCount !== undefined && editingUser.ownedDocCount > 0 && (
               <div className="fl-card" style={{ padding: 10, background: 'var(--fl-bg-subtle)' }}>
                 <div className="fl-field__label" style={{ marginBottom: 6 }}>
-                  {msg('Transfer Owned Documents (')}{editingUser.ownedDocCount})
+                  {msg('Transfer owned documents ({count})', { count: editingUser.ownedDocCount })}
                 </div>
                 <div className="fl-row">
                   <select
@@ -976,10 +976,11 @@ export function AccessPage() {
                     actionKey={`user:${editingUser?.id}`}
                     onClick={async () => {
                       const target = users.find(u => u.id === transferTargetId)
+                      if (!target || !editingUser.ownedDocCount) return
                       const ok = await confirm({
                         title: msg('Transfer document ownership'),
-                        message: msg('Transfer all {ownedDocCount} document(s) owned by @{username} to @{value}?', {
-                          ownedDocCount: editingUser.ownedDocCount!, username: editingUser.username, value: target?.username ?? msg('selected user'),
+                        message: msg('Transfer {count, plural, one {# document} other {all # documents}} from @{owner} to @{recipient}?', {
+                          count: editingUser.ownedDocCount, owner: editingUser.username, recipient: target.username,
                         }),
                         confirmLabel: msg('Transfer Ownership'),
                       })
@@ -989,7 +990,7 @@ export function AccessPage() {
                           `${USERS_PATH}/${editingUser.id}/transfer-ownership`,
                           { method: 'POST', body: { toUserId: transferTargetId } },
                         )
-                        notify.success(msg('Transferred {transferredDocuments} document(s)', { transferredDocuments: res.transferredDocuments }))
+                        notify.success(msg('Transferred {count, plural, one {# document} other {# documents}}', { count: res.transferredDocuments }))
                         setTransferTargetId('')
                         setEditingUser(null)
                         await loadAll()
@@ -1049,7 +1050,7 @@ export function AccessPage() {
                   }
                 }}
               >
-                {msg('Revoke Sessions (')}{editingUser.activeSessions ?? 0})
+                {msg('Revoke sessions ({count})', { count: editingUser.activeSessions ?? 0 })}
               </Button>
               {editingUser.id !== session?.user?.id && (
                 <Button
@@ -1153,7 +1154,7 @@ export function AccessPage() {
           <input className="fl-input" value={roleDesc} onChange={e => setRoleDesc(e.target.value)} placeholder={msg('What this role grants')} />
         </Field>
         <div>
-          <div className="fl-field__label" style={{ marginBottom: 8 }}>{msg('Capabilities (')}{SCOPE_LABELS[roleScopeChoice]} {msg('scope)')}</div>
+          <div className="fl-field__label" style={{ marginBottom: 8 }}>{msg('Capabilities ({scope} scope)', { scope: SCOPE_LABELS[roleScopeChoice] })}</div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
             {ofScope(roleScopeChoice).map(cap => {
               const checked = Object.hasOwn(selectedCaps, cap)

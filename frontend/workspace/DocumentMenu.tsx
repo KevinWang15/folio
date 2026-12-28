@@ -44,7 +44,7 @@ export function ShareDocumentButton({ doc }: { doc: Target }) {
 export function DocumentMenuButton({ label, placement = 'bottom-end', ...options }: MenuOptions & { label?: string; placement?: MenuPlacement }) {
   const { trigger, open } = useDocumentActions()
   const id = useId()
-  return <IconButton icon="more" label={label ?? msg('Actions for ') + options.doc.title} size="sm"
+  return <IconButton icon="more" label={label ?? msg('Actions for {name}', { name: options.doc.title })} size="sm"
     aria-haspopup="menu" aria-expanded={id === trigger} actionKey={documentMenuKey(options.doc.id)} showSharedBusy
     onClick={event => open({ kind: 'menu', ...options, trigger: id,
       anchor: { element: event.currentTarget, placement } })} />

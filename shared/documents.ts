@@ -1,4 +1,4 @@
-export type DocumentType = 'doc' | 'folder'
+type DocumentType = 'doc' | 'folder'
 
 /** Server-evaluated controls shared by tree, drive and editor. Rechecked on mutation. */
 export interface DocumentActionCapabilities {

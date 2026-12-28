@@ -13,7 +13,7 @@ import { mentionRecipients } from '../access/mentions.ts'
 import { can, GLOBAL, onDocument } from '../access/policy.ts'
 import { docSeenParams, docSeenWhere, docVisibilityOf } from '../access/visibility.ts'
 
-export interface NotificationListOptions {
+interface NotificationListOptions {
   unreadOnly?: boolean
   limit?: number
 }

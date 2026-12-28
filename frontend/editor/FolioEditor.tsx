@@ -446,6 +446,9 @@ export function FolioEditor({
     }
   }, [])
 
+  const editorLabel = documentTitle || msg('Document editor')
+  const placeholder = msg('Start writing Markdown, type "/" for commands or "/ai" for AI copilot…')
+
   // Mount Markora + Yjs Collab + Comments + Suggestions + Mentions once per document/epoch
   useEffect(() => {
     const el = hostRef.current
@@ -512,9 +515,9 @@ export function FolioEditor({
 
     const baseOptions: CreateEditorOptions = {
       element: el,
-      ariaLabel: documentTitle || msg('Document editor'),
+      ariaLabel: editorLabel,
       editable: mode !== 'viewing' && (canWrite || canSuggest),
-      placeholder: msg('Start writing Markdown, type "/" for commands or "/ai" for AI copilot…'),
+      placeholder,
       ui: markoraUi.ui,
       callouts: true,
       virtualization: true,
@@ -707,11 +710,12 @@ export function FolioEditor({
     const editable = mode !== 'viewing' && (canWrite || (mode === 'suggesting' && canSuggest))
     editor.updateOptions({
       editable,
-      ariaLabel: documentTitle || msg('Document editor'),
+      ariaLabel: editorLabel,
+      placeholder,
       attributes: editable ? {} : { role: 'document', tabindex: '-1' },
     })
     editor.extensions.get(sug).commands.setMode(mode === 'suggesting' ? 'suggesting' : 'editing')
-  }, [mode, canWrite, canSuggest, documentTitle])
+  }, [mode, canWrite, canSuggest, editorLabel, placeholder])
 
   // Reordering is a direct edit. Only the main visual editor can offer it.
   useEffect(() => {

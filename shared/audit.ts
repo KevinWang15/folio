@@ -1,4 +1,19 @@
-export interface AuditActorView {
+type AuditEvents = {
+  auth: 'signup' | 'login' | 'login_fail' | 'logout' | 'password_change' | 'impersonate_start' | 'impersonate_stop'
+  token: 'create' | 'update' | 'regenerate' | 'revoke'
+  user: 'create' | 'update' | 'delete' | 'disable' | 'enable' | 'ownership_transfer' | 'password_reset' | 'password_remove' | 'sessions_revoke' | 'admin_grant' | 'admin_revoke'
+  org: 'create' | 'update' | 'delete'
+  rbac: 'role_create' | 'role_update' | 'role_delete' | 'group_create' | 'group_update' | 'group_delete' | 'member_add' | 'member_remove' | 'manager_add' | 'manager_remove' | 'bind' | 'unbind'
+  space: 'create' | 'update' | 'delete'
+  document: 'create' | 'update' | 'move' | 'trash' | 'restore' | 'purge' | 'version_restore' | 'share_create' | 'share_revoke' | 'invite' | 'cancel_invite' | 'accept_invite'
+  settings: 'update'
+  ai: 'key_save' | 'key_delete'
+}
+
+export type AuditCategory = keyof AuditEvents
+export type AuditAction = { [K in AuditCategory]: `${K}.${AuditEvents[K]}` }[AuditCategory]
+
+interface AuditActorView {
   id: string
   name: string
   username: string
@@ -9,7 +24,7 @@ export interface AuditEntryView {
   actorType: 'user' | 'system' | 'anonymous'
   actor: AuditActorView | null
   impersonator: AuditActorView | null
-  action: string
+  action: AuditAction
   targetType: string
   targetId: string | null
   before: unknown

@@ -47,7 +47,7 @@ export interface DocumentChangeEvent {
   includeComments?: boolean
 }
 
-export interface RoomSnapshot {
+interface RoomSnapshot {
   epoch: number
   state: Buffer
   // Only authenticated or link-authorized writers can advance canonical text.

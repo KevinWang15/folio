@@ -35,7 +35,7 @@ export function SharingScopePicker({ pages, value, onChange }: {
         </details>
       )}
       <span className="fl-small fl-muted">
-        {msg('Includes all attached files, even files outside the text.')} {reach === 'subtree' && msg(' New subpages are included automatically. Unchecking a page excludes its whole branch.')}
+        {msg('Includes all attached files, even files outside the text.')} {reach === 'subtree' && msg('New subpages are included automatically. Unchecking a page excludes its whole branch.')}
       </span>
     </div>
   )

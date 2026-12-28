@@ -37,13 +37,14 @@ export function usePageImport() {
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : msg('Import failed')
-      const progress = created.length ? msg(' Imported {length} of {length2} pages.', { length: created.length, length2: pages.length }) : ''
-      throw new Error(msg('Could not import “{name}”. {message}{progress}', { name: files[created.length].name, message, progress }), { cause: error })
+      const failure = msg('Could not import “{name}”. {message}', { name: files[created.length].name, message })
+      const progress = created.length ? msg('Imported {completed} of {total} pages.', { completed: created.length, total: pages.length }) : ''
+      throw new Error([failure, progress].filter(Boolean).join(' '), { cause: error })
     } finally {
       if (created.length) await documentChanged({ type: 'created', id: created[0], spaceId })
     }
     if (created.length !== pages.length) {
-      notify.warning(msg('Import stopped after {length} of {length2} pages.', { length: created.length, length2: pages.length }))
+      notify.warning(msg('Import stopped after {completed} of {total} pages.', { completed: created.length, total: pages.length }))
       return
     }
     notify.success(pages.length === 1 ? msg('Imported “{title}”', { title: pages[0].title }) : msg('Imported {length} pages', { length: pages.length }))

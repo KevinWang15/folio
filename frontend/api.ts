@@ -90,19 +90,22 @@ export async function api<T>(
     signal: options.signal,
     ...(options.cache && { cache: options.cache }),
   })
-  if (startGen !== sessionGeneration) {
-    throw new DOMException('Session changed while request was in flight', 'AbortError')
-  }
-  if (!response.ok) {
-    const parsed = (await response.json().catch(() => ({}))) as Partial<ErrorAnswer>
+  function checkSession() {
     if (startGen !== sessionGeneration) {
       throw new DOMException('Session changed while request was in flight', 'AbortError')
     }
+  }
+  checkSession()
+  if (!response.ok) {
+    const parsed = (await response.json().catch(() => ({}))) as Partial<ErrorAnswer>
+    checkSession()
     if (response.status === 401 && parsed.code === 'signInRequired' && !path.startsWith('/api/session')) {
       for (const listener of unauthorizedListeners) listener()
     }
     throw new ApiError(response.status, parsed)
   }
   if (response.status === 204) return undefined as T
-  return (await response.json()) as T
+  const result = await response.json()
+  checkSession()
+  return result as T
 }

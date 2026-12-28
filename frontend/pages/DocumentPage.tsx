@@ -1,3 +1,4 @@
+import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
 import type { CollabWsStatus, SaveState } from '../editor/roomSync.ts'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -13,7 +14,6 @@ import { countWords } from '#shared/markdown.ts'
 import { docPath, type CommentThreadView, type DocumentDetail } from '#shared/documents.ts'
 import { api, ApiError, isAbortError } from '../api.ts'
 import { MarkdownText } from '../ui/MarkdownText.tsx'
-import { syncPreferences } from '../lib/preferences.ts'
 import { useFileDrop } from '../components/useFileDrop.tsx'
 import { FileUploadField } from '../components/FileUploadField.tsx'
 import { attachmentHref, attachmentDownloadHref, deleteAttachment, listDocumentAttachments } from '../lib/attachments.ts'
@@ -38,14 +38,6 @@ import { FolioEditor, OutlineList, type EditorMode, type FolioEditorHandle, type
 import { VersionHistoryDrawer } from '../editor/VersionHistoryDrawer.tsx'
 
 type RightRail = null | 'outline' | 'comments' | 'suggestions' | 'files'
-
-function readStoredWideCanvas(): boolean {
-  try {
-    return localStorage.getItem('folio.editorWidth') === 'wide'
-  } catch {
-    return false
-  }
-}
 
 function LoadingLines() {
   return (
@@ -82,7 +74,7 @@ function commentDropTarget(target: EventTarget) {
   return field?.querySelector<HTMLElement>('.mdw-comment-markdown__canvas:not([hidden])') ?? null
 }
 
-export function DocumentPage({
+export default function DocumentPage({
   forcedDocId,
   shareRef,
   sharedNavigation,
@@ -98,7 +90,7 @@ export function DocumentPage({
   const docId = forcedDocId ?? params.id ?? ''
   const targetCommentId = searchParams.get('comment')
   const navigate = useNavigate()
-  const { session } = useSession()
+  const { session, settings, updateSettings } = useSession()
   const { setActiveDoc } = useWorkspace()
 
   const editorRef = useRef<FolioEditorHandle>(null)
@@ -119,7 +111,7 @@ export function DocumentPage({
   const acceptsFiles = editorReady && canEditBody && mode === 'editing' && !sourceMode
   const acceptsCommentFiles = editorReady && canEditBody && !!doc?.capabilities.canComment
   const drop = useFileDrop('insert', `${docId}:${acceptsFiles}:${acceptsCommentFiles}:${doc?.yjsEpoch}`)
-  const [wideCanvas, setWideCanvas] = useState(readStoredWideCanvas)
+  const wideCanvas = settings.editorWidth === 'wide'
   const [wsStatus, setWsStatus] = useState<CollabWsStatus>('connecting')
   const [activeHeadingPos, setActiveHeadingPos] = useState<number | null>(null)
   const [compactStudio, setCompactStudio] = useState(false)
@@ -153,22 +145,8 @@ export function DocumentPage({
 
   useEffect(() => { activeDocIdRef.current = docId }, [docId])
 
-  // Sync hydrated server editorWidth preference
-  useEffect(() => {
-    const onHydrated = () => setWideCanvas(readStoredWideCanvas())
-    window.addEventListener('folio:settings-hydrated', onHydrated)
-    return () => window.removeEventListener('folio:settings-hydrated', onHydrated)
-  }, [])
-
-  const toggleWideCanvas = useCallback(() => {
-    const next = !wideCanvas
-    setWideCanvas(next)
-    const width = next ? 'wide' : 'normal'
-    try { localStorage.setItem('folio.editorWidth', width) } catch { /* ignore */ }
-    if (session?.user) {
-      return syncPreferences({ editorWidth: width })
-    }
-  }, [session?.user, wideCanvas])
+  const toggleWideCanvas = useCallback(() =>
+    updateSettings({ editorWidth: wideCanvas ? 'normal' : 'wide' }), [updateSettings, wideCanvas])
 
   // Auto-grow document title textarea in browsers without CSS `field-sizing: content` (Firefox).
   useEffect(() => {
@@ -262,9 +240,7 @@ export function DocumentPage({
     }
   }, [loadDocument])
 
-  useEffect(() => {
-    document.title = `${doc ? title || doc.title : msg('Document')} · Folio`
-  }, [title, doc])
+  usePageTitle(doc ? title || doc.title : msg('Document'))
 
   const jumpToThread = useCallback((thread: CommentThreadView) => {
     setRail(thread.target === 'passage' ? 'comments' : null)

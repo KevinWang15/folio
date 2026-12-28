@@ -52,6 +52,7 @@ function usedMessages() {
       if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'msg') {
         const [id, values] = node.arguments
         assert.ok(ts.isStringLiteral(id), path + ' needs a literal message id')
+        assert.equal(id.text.trim(), id.text, path + ' should keep layout spacing outside the message')
         messages.add(id.text)
         const supplied = values && ts.isObjectLiteralExpression(values)
           ? values.properties.map(p => p.name?.getText(file)).sort() : []

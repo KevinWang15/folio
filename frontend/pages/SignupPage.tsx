@@ -1,3 +1,4 @@
+import { usePageTitle } from '../lib/usePageTitle.ts'
 import { getLocale, msg } from '../i18n/messages.ts'
 import { LanguageSelect } from '../i18n/LanguageSelect.tsx'
 import { useEffect, useState } from 'react'
@@ -140,8 +141,7 @@ function CompleteSignup({ token }: { token: string }) {
 export function SignupPage() {
   const { session, loading, loadError } = useSession()
   const [token, setToken] = useState(() => window.location.hash.slice(1))
-  const pageTitle = msg('Create an account — Folio')
-  useEffect(() => { document.title = pageTitle }, [pageTitle])
+  usePageTitle(msg('Create an account'))
   useEffect(() => {
     // Pasting the link into the tab that requested it only changes the fragment.
     const readLink = () => setToken(window.location.hash.slice(1))

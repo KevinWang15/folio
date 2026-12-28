@@ -27,7 +27,7 @@ export interface AiConnection {
 
 export type JsonSchema = Record<string, unknown>
 
-export interface AiTool {
+interface AiTool {
   description: string
   inputSchema: JsonSchema
   execute: (input: never, options: { signal: AbortSignal }) => unknown
@@ -46,7 +46,7 @@ export interface AiRunOptions {
   signal?: AbortSignal
 }
 
-export type AiEvent =
+type AiEvent =
   | { type: 'text-delta'; text: string }
   | { type: 'tool-start'; id: string; name: string; input: unknown }
   | { type: 'tool-end'; id: string; name: string; output?: unknown; error?: string }

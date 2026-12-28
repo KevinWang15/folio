@@ -31,9 +31,9 @@ export function dropError(files: readonly File[], kind: FileDropKind): string | 
       : kind === 'insert' ? ATTACHMENT_FILE_MAX_BYTES
       : ATTACHMENT_MAX_BYTES
     if (file.size > limit) {
-      const tip = kind === 'insert' && !isRaster(file) && file.size <= ATTACHMENT_MAX_BYTES
-        ? msg(' Use the Attachments panel for larger files.') : ''
-      return msg('“{name}” exceeds the {value} limit.{tip}', { name: file.name, value: formatAttachmentSize(limit), tip })
+      const message = msg('“{name}” exceeds the {limit} limit.', { name: file.name, limit: formatAttachmentSize(limit) })
+      return kind === 'insert' && !isRaster(file) && file.size <= ATTACHMENT_MAX_BYTES
+        ? message + ' ' + msg('Use the Attachments panel for larger files.') : message
     }
   }
 }

@@ -1,3 +1,4 @@
+import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
@@ -85,9 +86,9 @@ export function SpacePage() {
     }
   }, [load])
 
-  useEffect(() => {
-    document.title = space ? `${space.name} — Folio` : msg('Space — Folio')
-  }, [space])
+  const spaceTitle = space?.id === id ? space.name : msg('Space')
+  const docCount = spaces.find(s => s.id === id)?.docCount ?? space?.docCount ?? 0
+  usePageTitle(spaceTitle)
 
   const spaceContextKey = pageKey('space', id)
   usePageData(
@@ -119,11 +120,11 @@ export function SpacePage() {
 
   return (
     <AppFrame
-      topbarLeft={<span className="fl-topbar__title">{space?.name ?? 'Space'}</span>}
+      topbarLeft={<span className="fl-topbar__title">{spaceTitle}</span>}
       topbarRight={
         space?.canCreateDoc ? (
           <Button size="sm" variant="primary" icon="plus" actionKey={newPageKey(space.id)} onClick={() => create({ spaceId: space.id })}>
-            {msg('New Page')}</Button>
+            {msg('New page')}</Button>
         ) : null
       }
     >
@@ -144,7 +145,10 @@ export function SpacePage() {
                     <Badge tone="accent">{space.orgPath.join(' / ')}</Badge>
                   </div>
                   {space.description && <p className="fl-muted" style={{ marginTop: 6 }}>{space.description}</p>}
-                  <div className="fl-faint fl-small" style={{ marginTop: 8 }}>{spaces.find(s => s.id === space.id)?.docCount ?? space.docCount} {msg('documents')}{space.canCreateDoc && msg(' · Drop Markdown or text files here to import')}</div>
+                  <div className="fl-faint fl-small" style={{ marginTop: 8 }}>
+                    {msg('{count, plural, one {# document} other {# documents}}', { count: docCount })}
+                    {space.canCreateDoc && ' · ' + msg('Drop Markdown or text files here to import')}
+                  </div>
                 </div>
                 {space.canWrite && space.kind === 'wiki' && (
                   <div style={{ display: 'flex', gap: 6 }}>
@@ -166,7 +170,7 @@ export function SpacePage() {
                       onClick={async () => {
                         const ok = await confirm({
                           title: msg('Delete space'),
-                          message: msg('Delete space "{name}" and all {docCount} document(s) inside it? This action cannot be undone.', { name: space.name, docCount: space.docCount }),
+                          message: msg('Delete “{name}” and {count, plural, one {its # document} other {all # documents}}? This action cannot be undone.', { name: space.name, count: docCount }),
                           confirmLabel: msg('Delete Space'),
                           tone: 'danger',
                         })

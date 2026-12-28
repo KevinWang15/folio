@@ -6,20 +6,13 @@ import type { Access } from '../access/access.ts'
 import { authorize } from '../access/authorize.ts'
 import type { Authentication } from '../auth/authentication.ts'
 import { routeAccess } from '../auth/routeAuthz.ts'
-import type { UserSettings } from '#shared/settings.ts'
-
-const DEFAULT_SETTINGS: UserSettings = {
-  language: null,
-  theme: 'system',
-  sidebarCollapsed: false,
-  editorWidth: 'normal',
-}
+import { DEFAULT_SETTINGS, SETTINGS_PATH, type SettingsPatch, type UserSettings } from '#shared/settings.ts'
 
 export function settingsRoutes(
   app: FastifyInstance,
   { db, authn, access }: { db: Database; authn: Authentication; access: Access },
 ) {
-  app.get('/api/settings', { config: routeAccess.authenticated() }, async (request, reply): Promise<UserSettings> => {
+  app.get(SETTINGS_PATH, { config: routeAccess.authenticated() }, async (request, reply): Promise<UserSettings> => {
     reply.header('Cache-Control', 'no-store')
     const user = await authn.require(request, 'settings:read')
     authorize(await access.reader(user.id), 'setting.read')
@@ -32,8 +25,8 @@ export function settingsRoutes(
     return row ?? DEFAULT_SETTINGS
   })
 
-  app.patch<{ Body: Partial<UserSettings> }>(
-    '/api/settings',
+  app.patch<{ Body: SettingsPatch }>(
+    SETTINGS_PATH,
     {
       config: routeAccess.authenticated(),
       schema: {

@@ -1,7 +1,7 @@
 import { msg } from '../i18n/messages.ts'
 import { needsResponses } from './openai.ts'
 
-export type KeyProblem =
+type KeyProblem =
   | { problem: 'unreachable' | 'timeout' | 'emptyList' | 'rejected' | 'noModel' | 'budget' | 'rateLimited' | 'unreadable'; detail?: string }
   | { problem: 'invalidEndpoint'; message: string; detail?: never }
   | { problem: 'status'; status: number; detail?: string }

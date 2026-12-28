@@ -100,7 +100,7 @@ export interface PersonLookupItem {
   avatar?: string
 }
 
-export interface ExplainGrant {
+interface ExplainGrant {
   bindingId: string
   roleName: string
   via: { type: 'user' } | { type: 'group'; id: string; name: string } | { type: 'anyone' } | { type: 'share'; id: string }

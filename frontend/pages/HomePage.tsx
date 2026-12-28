@@ -1,3 +1,4 @@
+import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
@@ -31,8 +32,7 @@ export function HomePage() {
   const [spaceOrgId, setSpaceOrgId] = useState('')
   const importInputRef = useRef<HTMLInputElement>(null)
 
-  const pageTitle = msg('Home — Folio')
-  useEffect(() => { document.title = pageTitle }, [pageTitle])
+  usePageTitle(msg('Home'))
 
   const signedInUserId = session?.user?.id ?? null
   const canReadTemplates = canGlobal('template.read')

@@ -1,3 +1,4 @@
+import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
 import { LanguageSelect } from '../i18n/LanguageSelect.tsx'
 import { useCallback, useEffect, useState } from 'react'
@@ -14,7 +15,6 @@ import {
   type TokenSummary,
 } from '#shared/tokens.ts'
 import { api, ApiError } from '../api.ts'
-import { syncPreferences } from '../lib/preferences.ts'
 import { useAskHost } from '../assistant/askHost.ts'
 import { useAiKeyStore } from '../assistant/keyStore.ts'
 import { AvatarUploadDialog } from '../components/AvatarUploadDialog.tsx'
@@ -26,8 +26,8 @@ import { useSession } from '../session/SessionProvider.tsx'
 import { ActionButton, Alert, Avatar, Badge, Button, confirm, CopyButton, Field, LoadingStatus, Modal } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
-export function SettingsPage() {
-  const { session, refresh, canGlobal } = useSession()
+export default function SettingsPage() {
+  const { session, refresh, canGlobal, settings: { editorWidth }, updateSettings } = useSession()
   const askHost = useAskHost()
   const { controller: aiKeyController, state: aiKeyState } = useAiKeyStore()
 
@@ -59,12 +59,7 @@ export function SettingsPage() {
   const [editTokenDesc, setEditTokenDesc] = useState('')
   const [editTokenPerms, setEditTokenPerms] = useState<TokenPermissions>({})
   const [editTokenError, setEditTokenError] = useState<string | null>(null)
-  const [editorWidth, setEditorWidth] = useState<'normal' | 'wide'>(() => {
-    try { return localStorage.getItem('folio.editorWidth') === 'wide' ? 'wide' : 'normal' } catch { return 'normal' }
-  })
-
-  const pageTitle = msg('Settings — Folio')
-  useEffect(() => { document.title = pageTitle }, [pageTitle])
+  usePageTitle(msg('Settings'))
 
   useEffect(() => {
     if (canUseAi) aiKeyController.start(true)
@@ -231,9 +226,7 @@ export function SettingsPage() {
                     className="fl-theme-seg__btn"
                     onClick={() => {
                       if (editorWidth === w) return
-                      setEditorWidth(w)
-                      try { localStorage.setItem('folio.editorWidth', w) } catch { /* ignore */ }
-                      return syncPreferences({ editorWidth: w })
+                      return updateSettings({ editorWidth: w })
                     }}
                   >
                     {w === 'normal' ? msg('Standard') : msg('Wide')}

@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync } from 'node:fs'
-import { copyFile, cp, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises'
+import { copyFile, cp, mkdir, mkdtemp, readdir, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -107,11 +107,18 @@ test('relocated production dist/ bundle runs without source files, serves static
   const html = await home.text()
   const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"\s]+)"/g)].map(m => m[1]!)
   assert.ok(assets.some(a => a.endsWith('.js')))
-  assert.ok(assets.some(a => a.endsWith('.css')))
-  for (const asset of assets) {
+  // Plugins select stock CSS at boot and routes can import their own styles.
+  // Exercise every emitted script and stylesheet, including lazy chunks.
+  const chunks = (await readdir(join(releaseRoot, 'dist/client/assets')))
+    .filter(file => /\.(css|js)$/.test(file)).map(file => '/assets/' + file)
+  assert.ok(chunks.some(file => file.endsWith('.css')))
+  for (const asset of new Set([...assets, ...chunks])) {
     const res = await req(asset)
     assert.equal(res.status, 200, `Asset ${asset} should be served`)
     assert.match(res.headers.get('cache-control') ?? '', /immutable/)
+    if (asset.endsWith('.css')) assert.match(res.headers.get('content-type') ?? '', /^text\/css/)
+    if (asset.endsWith('.js')) assert.match(res.headers.get('content-type') ?? '', /javascript/)
+    assert.ok((await res.arrayBuffer()).byteLength > 0, `Empty asset ${asset}`)
   }
 
   const loginPage = await req('/login')

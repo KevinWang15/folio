@@ -1,3 +1,4 @@
+import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
@@ -31,7 +32,7 @@ function collectDescendantIds(branch: OrgBranch, out = new Set<string>()): Set<s
   return out
 }
 
-export function OrgPage() {
+export default function OrgPage() {
   const { canAnyOrg } = useSession()
   const [searchParams] = useSearchParams()
   const highlightNodeId = searchParams.get('node')
@@ -53,8 +54,7 @@ export function OrgPage() {
 
   const canWriteAny = canAnyOrg('org.write')
 
-  const pageTitle = msg('Organizations — Folio')
-  useEffect(() => { document.title = pageTitle }, [pageTitle])
+  usePageTitle(msg('Organizations'))
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -117,8 +117,8 @@ export function OrgPage() {
                 {branch.node.path.join(' / ')}
               </div>
             </div>
-            <Badge>{branch.node.memberCount} {msg('member(s)')}</Badge>
-            <Badge tone="accent">{branch.node.spaceCount} {msg('space(s)')}</Badge>
+            <Badge>{msg('{count, plural, one {# member} other {# members}}', { count: branch.node.memberCount })}</Badge>
+            <Badge tone="accent">{msg('{count, plural, one {# space} other {# spaces}}', { count: branch.node.spaceCount })}</Badge>
           </div>
           {canEditNode && (
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

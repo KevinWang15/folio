@@ -1,3 +1,4 @@
+import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
@@ -11,6 +12,7 @@ import { Alert, Button, FolioMark, LoadingStatus } from '../ui/index.ts'
 const proofKey = 'folio:invitation'
 
 export function InvitationsPage() {
+  usePageTitle(msg('Document invitations'))
   const { session, loading } = useSession()
   useEffect(() => {
     const token = window.location.hash.slice(1)

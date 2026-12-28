@@ -5,7 +5,7 @@ export const SEARCH_LIMIT_DEFAULT = 24
 export const SEARCH_LIMIT_MAX = 50
 export const SEARCH_QUERY_MAX = 200
 
-export interface HighlightRun {
+interface HighlightRun {
   text: string
   match: boolean
 }

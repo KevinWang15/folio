@@ -7,7 +7,8 @@ import { useSession } from '../session/SessionProvider.tsx'
 import { Button, Icon, IconButton } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
 import { useAssistant } from './config.ts'
-import { endpointOf, findModel, formatKeyProblem, listedModels, type AssistantProvider } from './gateway.ts'
+import type { AssistantProvider } from './gateway.ts'
+import { endpointOf, findModel, formatKeyProblem, listedModels } from './probe.ts'
 import { useAiKeyStore } from './keyStore.ts'
 import { ModelPicker } from './ModelPicker.tsx'
 import { ProviderMark } from './ProviderMark.tsx'
@@ -298,8 +299,8 @@ export function Setup({ active }: { active: boolean }) {
           <div className="fl-ai-note">
             <Icon name="lock" size={14} />
             <p>
-              {msg('Your browser sends requests directly to')} <strong>{destination ?? msg('the configured endpoint')}</strong>.
-              {canPersistKey ? msg(' Folio saves your API key to your account.') : msg(' Your key stays in this browser.')}
+              {msg('Your browser sends requests directly to {destination}.', { destination: destination ?? msg('the configured endpoint') })}{' '}
+              {canPersistKey ? msg('Folio saves your API key to your account.') : msg('Your key stays in this browser.')}
             </p>
           </div>
 

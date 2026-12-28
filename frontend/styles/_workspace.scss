@@ -847,12 +847,6 @@
   gap: 16px;
 }
 
-.fl-grid-3 {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
-}
-
 .fl-grid-pat {
   display: grid;
   grid-template-columns: 1fr 1fr 130px auto;
@@ -1077,8 +1071,7 @@
     display: none;
   }
 
-  .fl-grid-2,
-  .fl-grid-3 {
+  .fl-grid-2 {
     grid-template-columns: 1fr;
   }
 

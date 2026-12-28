@@ -17,12 +17,11 @@ export const ATTACHMENTS_PATH = '/api/attachments'
 export const AVATAR_ATTACHMENT_PATH = `${ATTACHMENTS_PATH}/avatar`
 
 /** Canonical relative path of a Folio attachment (`/api/attachments/<uuid>`). */
-export const ATTACHMENT_URL_PATH = new RegExp(`^/api/attachments/(${UUID_RE.source.slice(1, -1)})$`, 'i')
+const ATTACHMENT_URL_PATH = new RegExp(`^/api/attachments/(${UUID_RE.source.slice(1, -1)})$`, 'i')
 
 export const attachmentUrl = (id: string) => `${ATTACHMENTS_PATH}/${encodeURIComponent(id)}`
 export const attachmentMetaPath = (id: string) => `${ATTACHMENTS_PATH}/${encodeURIComponent(id)}/meta`
 export const attachmentDownloadPath = (id: string) => `${ATTACHMENTS_PATH}/${encodeURIComponent(id)}?download=1`
-export const isAttachmentPath = (path: string) => ATTACHMENT_URL_PATH.test(path)
 export const attachmentIdFromPath = (path: string): string | null => ATTACHMENT_URL_PATH.exec(path)?.[1] ?? null
 
 /** Verified raster image MIME types safe to render inline (`<img>`). SVG is intentionally excluded. */
@@ -39,16 +38,14 @@ export type AttachmentImageMimeType = (typeof ATTACHMENT_IMAGE_MIME_TYPES)[numbe
 export const ATTACHMENT_IMAGE_ACCEPT = ATTACHMENT_IMAGE_MIME_TYPES.join(',')
 
 /** Browser-playable video MIME types rendered with an inline HTML5 player in documents. */
-export const ATTACHMENT_VIDEO_MIME_TYPES = [
+const ATTACHMENT_VIDEO_MIME_TYPES = [
   'video/mp4',
   'video/webm',
   'video/ogg',
   'video/quicktime',
 ] as const
 
-export type AttachmentVideoMimeType = (typeof ATTACHMENT_VIDEO_MIME_TYPES)[number]
-
-export const ATTACHMENT_VIDEO_EXTENSIONS = ['mp4', 'm4v', 'webm', 'ogv', 'mov'] as const
+const ATTACHMENT_VIDEO_EXTENSIONS = ['mp4', 'm4v', 'webm', 'ogv', 'mov'] as const
 
 export const ATTACHMENT_VIDEO_ACCEPT = [
   ...ATTACHMENT_VIDEO_MIME_TYPES,

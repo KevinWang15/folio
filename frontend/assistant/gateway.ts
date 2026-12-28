@@ -4,8 +4,6 @@ import type { AiGatewayPublicConfig } from '#shared/ai.ts'
 import { compatibleModel } from './openai.ts'
 import { endpointOf, validateEndpointUrl } from './probe.ts'
 
-export { endpointOf, findModel, formatKeyProblem, listedModels, type KeyProblem } from './probe.ts'
-
 export interface AssistantProvider extends ProviderPreset {
   destination: (values: ProviderValues) => string | null
   model: (values: ProviderValues) => string

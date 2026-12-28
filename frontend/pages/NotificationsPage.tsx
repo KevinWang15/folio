@@ -1,5 +1,6 @@
+import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import {
   COMMENT_NOTIFICATION_KINDS,
@@ -31,8 +32,7 @@ export function NotificationsPage() {
   const [deletingBatch, setDeletingBatch] = useState(false)
   const lastClickedIdRef = useRef<string | null>(null)
 
-  const pageTitle = msg('Notifications · Folio')
-  useEffect(() => { document.title = pageTitle }, [pageTitle])
+  usePageTitle(msg('Notifications'))
 
   const filtered = useMemo(() => {
     return notifications.filter(item => {

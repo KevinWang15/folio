@@ -6,3 +6,16 @@ export interface UserSettings {
   sidebarCollapsed: boolean
   editorWidth: 'normal' | 'wide'
 }
+
+export const SETTINGS_PATH = '/api/settings'
+
+export const DEFAULT_SETTINGS: Readonly<UserSettings> = {
+  language: null,
+  theme: 'system',
+  sidebarCollapsed: false,
+  editorWidth: 'normal',
+}
+
+export type SettingsPatch = {
+  [Key in keyof UserSettings]?: NonNullable<UserSettings[Key]>
+}

@@ -6,7 +6,6 @@ import { toast } from 'sonner'
 import * as api from '../api.ts'
 import { useAskHost } from '../assistant/askHost.ts'
 import { withBase } from '../lib/base.ts'
-import { useTheme } from '../lib/theme.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import * as ui from '../ui/index.ts'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
@@ -18,7 +17,7 @@ export function setPluginNavigate(fn: ((to: string) => void) | null): void {
   routerNavigate = fn
 }
 
-export const hostModules = {
+const hostModules = {
   toast,
   notify: notifyToast,
   confirm: ui.confirm,
@@ -32,7 +31,7 @@ export const hostModules = {
   useSession,
   useWorkspace,
   useAskHost,
-  useTheme,
+  useTheme: () => useSession().settings.theme,
   renderHook,
   useHookValue,
   usePluginRegistryVersion,

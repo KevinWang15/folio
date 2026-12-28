@@ -2,17 +2,12 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { createServer } from 'vite'
+import { frontendServer } from './frontend.ts'
 import { sharingRole } from '../backend/access/policy.ts'
 
 // Use Folio's JSX loader to test rendered controls without a browser or network.
 test('sharing controls and version previews reflect the selected grant', async t => {
-  const vite = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false, watch: null },
-    optimizeDeps: { noDiscovery: true },
-  })
-  t.after(() => vite.close())
+  const vite = await frontendServer(t)
 
   const { SharingPermission } = await vite.ssrLoadModule('/frontend/editor/ShareModal.tsx')
   for (const value of ['viewer', 'reviewer', 'commenter', 'editor'] as const) {

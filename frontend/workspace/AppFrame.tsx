@@ -2,7 +2,6 @@ import { msg } from '../i18n/messages.ts'
 import { useCallback, useEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { Link, useLinkClickHandler, useLocation, type LinkProps } from 'react-router'
 import type { DocumentTreeNode } from '#shared/documents.ts'
-import { syncPreferences } from '../lib/preferences.ts'
 import { preventFileNavigation } from '../components/useFileDrop.tsx'
 import { useAskHost } from '../assistant/askHost.ts'
 import { cx } from '../lib/utils.ts'
@@ -29,15 +28,6 @@ const IS_APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.tes
 const SEARCH_KBD = IS_APPLE ? '⌘K' : 'Ctrl K'
 const ASK_KBD = IS_APPLE ? '⌘⇧A' : 'Ctrl+Shift+A'
 const FIND_KBD = IS_APPLE ? '⌘F' : 'Ctrl+F'
-
-function readStoredCollapsed(): boolean {
-  try {
-    const val = localStorage.getItem('folio.sidebar')
-    return val === '1' || val === 'collapsed'
-  } catch {
-    return false
-  }
-}
 
 const DOUBLE_CLICK_MS = 300
 
@@ -184,7 +174,7 @@ export function AppFrame({
   activeDocId?: string
   children: ReactNode
 }) {
-  const { session, signOut, canGlobal, canAnyOrg } = useSession()
+  const { session, signOut, canGlobal, canAnyOrg, settings, updateSettings } = useSession()
   const {
     pins, setPinned,
     spaces,
@@ -207,7 +197,7 @@ export function AppFrame({
   const importing = usePageImport()
   const location = useLocation()
 
-  const [desktopCollapsed, setCollapsed] = useState(readStoredCollapsed)
+  const desktopCollapsed = settings.sidebarCollapsed
   const [mobileNavOpenPath, setMobileNavOpenPath] = useState<string | null>(null)
   const mobileNavOpen = mobileNavOpenPath === location.pathname
   const collapsed = desktopCollapsed && !mobileNavOpen
@@ -222,12 +212,6 @@ export function AppFrame({
   const { create } = useCreatePage()
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const treeRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const onHydrated = () => setCollapsed(readStoredCollapsed())
-    window.addEventListener('folio:settings-hydrated', onHydrated)
-    return () => window.removeEventListener('folio:settings-hydrated', onHydrated)
-  }, [])
 
   // Global `?` shortcut for Keyboard Shortcuts cheatsheet (when not editing text).
   useEffect(() => {
@@ -272,14 +256,7 @@ export function AppFrame({
   }, [activeDocId, treesBySpace, setSpaceOpenOverrides, setExpandedDocs])
 
   const sidebarToggle = usePendingAction('toggle-sidebar')
-  const toggleCollapsed = () => sidebarToggle.run(() => {
-    const next = !collapsed
-    setCollapsed(next)
-    try { localStorage.setItem('folio.sidebar', next ? 'collapsed' : 'open') } catch { /* ignore */ }
-    if (session?.user) {
-      return syncPreferences({ sidebarCollapsed: next })
-    }
-  })
+  const toggleCollapsed = () => sidebarToggle.run(() => updateSettings({ sidebarCollapsed: !collapsed }))
 
   const onResizePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.preventDefault()
@@ -473,7 +450,7 @@ export function AppFrame({
                     {pin.title}
                   </Link>
                   {canGlobal('favorite.write') && <div className="fl-tree__actions">
-                    <IconButton size="sm" icon="close" actionKey={sidebarPinKey(pin.id)} label={msg('Unpin ') + pin.title}
+                    <IconButton size="sm" icon="close" actionKey={sidebarPinKey(pin.id)} label={msg('Unpin {title}', { title: pin.title })}
                       onClick={() => setPinned(pin.id, false)} />
                   </div>}
                 </div>
@@ -652,7 +629,7 @@ export function AppFrame({
             <span className="fl-hide-mobile">{msg('Ask AI')}</span>
           </Button>
         )}
-        <ThemeToggle persist={Boolean(session?.user)} />
+        <ThemeToggle />
         <NotificationBell />
       </div>
     </>

@@ -167,7 +167,7 @@ export function normalizeMimeType(rawHeader: string | undefined): string {
 }
 
 /** Infers a canonical MIME type from a filename's extension, or `undefined` if unknown. */
-export function mimeTypeFromFilename(filename: string): string | undefined {
+function mimeTypeFromFilename(filename: string): string | undefined {
   const match = EXTENSION_RE.exec(filename.trim())
   return match ? EXTENSION_MIME_TYPES[match[1].toLowerCase()] : undefined
 }

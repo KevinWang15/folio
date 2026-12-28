@@ -16,7 +16,7 @@ export interface Identity {
   nameDerived?: boolean
 }
 
-export interface SetPasswordOptions {
+interface SetPasswordOptions {
   userId?: string
   loginUsername?: string
   username: string
@@ -26,7 +26,7 @@ export interface SetPasswordOptions {
   givenName?: string | null
 }
 
-export interface CreateAccountOptions {
+interface CreateAccountOptions {
   username: string
   name: string
   email?: string | null
@@ -38,11 +38,11 @@ export interface CreateAccountOptions {
 }
 
 /** 7-day sliding idle expiration capped at a 30-day hard absolute lifetime. */
-export const SESSION_IDLE_DAYS = 7
-export const SESSION_DAYS = 30
-export const SESSION_RENEW_WITHIN_DAYS = 5
+const SESSION_IDLE_DAYS = 7
+const SESSION_DAYS = 30
+const SESSION_RENEW_WITHIN_DAYS = 5
 
-export interface FoundSession {
+interface FoundSession {
   user: SignedInUser
   actingAs?: SignedInUser
   expires: Date

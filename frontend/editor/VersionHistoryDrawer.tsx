@@ -125,7 +125,7 @@ export function VersionHistoryDrawer({
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <strong style={{ fontSize: '0.84rem' }}>{msg('Revisions (')}{versions.length})</strong>
+          <strong style={{ fontSize: '0.84rem' }}>{msg('Revisions ({count})', { count: versions.length })}</strong>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             {showChanges && versions.length > 1 && (
               <select

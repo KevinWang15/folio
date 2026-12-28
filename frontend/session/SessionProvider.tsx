@@ -1,5 +1,5 @@
 import { msg } from '../i18n/messages.ts'
-import { applyLanguage } from '../i18n/language.ts'
+import { useSessionPreferences } from '../lib/preferences.ts'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   IMPERSONATION_PATH,
@@ -8,14 +8,12 @@ import {
   type Session,
 } from '#shared/session.ts'
 import type { GlobalCapability, OrganizationCapability } from '#shared/capabilities.ts'
-import { api, endSession, onUnauthorized } from '../api.ts'
+import { api, endSession, isAbortError, onUnauthorized } from '../api.ts'
 import { clearCachedConnection } from '../assistant/keyStore.ts'
 import { withBase } from '../lib/base.ts'
-import type { UserSettings } from '#shared/settings.ts'
-import { switchTheme } from '../lib/theme.ts'
 import { unsubscribeCurrentBrowserPush } from '../notifications/desktopPush.ts'
 
-interface SessionContextValue {
+interface SessionContextValue extends Omit<ReturnType<typeof useSessionPreferences>, 'waiting'> {
   loading: boolean
   loadError: string | null
   session: Session | null
@@ -34,14 +32,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [session, setSession] = useState<Session | null>(null)
-  const [readyUser, setReadyUser] = useState<string | null>(null)
+  const { waiting, settings, updateSettings, resolvedTheme } = useSessionPreferences(session)
   const refreshSeqRef = useRef(0)
-  const lastUsernameRef = useRef<string | null>(null)
+  const previousUser = useRef<Session['user'] | undefined>(undefined)
 
-  const syncUsernameChange = useCallback((nextUsername: string | null) => {
-    const prev = lastUsernameRef.current
-    if (prev && prev !== nextUsername) clearCachedConnection(prev)
-    lastUsernameRef.current = nextUsername
+  const acceptSession = useCallback((next: Session | null) => {
+    const prev = previousUser.current
+    const user = next?.user ?? null
+    // The initial session lookup runs alongside public route requests.
+    // Only a change of identity invalidates outstanding work.
+    if (prev !== undefined && prev?.id !== user?.id) endSession()
+    if (prev && prev.username !== user?.username) clearCachedConnection(prev.username)
+    previousUser.current = user
+    setSession(next)
+    setLoadError(null)
+    setLoading(!next)
   }, [])
 
   const refresh = useCallback(async () => {
@@ -50,17 +55,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     try {
       const data = await api<Session>(SESSION_PATH)
       if (refreshSeqRef.current !== seq) return
-      syncUsernameChange(data.user?.username ?? null)
-      if (!data.user) setReadyUser(null)
-      setSession(data)
-      setLoading(false)
+      acceptSession(data)
     } catch (err) {
       if (refreshSeqRef.current !== seq) return
-      if (err instanceof DOMException && err.name === 'AbortError') return
+      if (isAbortError(err)) return
       setLoadError(err instanceof Error ? err.message : msg('Unable to reach Folio server.'))
       setLoading(false)
     }
-  }, [syncUsernameChange])
+  }, [acceptSession])
 
   useEffect(() => {
     let active = true
@@ -70,63 +72,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     return onUnauthorized(() => {
-      syncUsernameChange(null)
-      endSession()
+      acceptSession(null)
       void refresh()
     })
-  }, [refresh, syncUsernameChange])
-
-  // Resolve the account language before mounting editors with imperative menus.
-  const signedInUserId = session?.user?.id ?? null
-  const waiting = !!signedInUserId && readyUser !== signedInUserId
-  useEffect(() => {
-    if (!signedInUserId) {
-      void applyLanguage(null)
-      return
-    }
-    const abort = new AbortController()
-    void api<UserSettings>(
-      '/api/settings',
-      { signal: abort.signal },
-    )
-      .then(async s => {
-        if (abort.signal.aborted) return
-        await applyLanguage(s.language)
-        if (abort.signal.aborted) return
-        try {
-          if (!localStorage.getItem('folio.theme') && (s.theme === 'light' || s.theme === 'dark')) {
-            switchTheme(s.theme)
-          }
-          if (localStorage.getItem('folio.sidebar') === null && typeof s.sidebarCollapsed === 'boolean') {
-            localStorage.setItem('folio.sidebar', s.sidebarCollapsed ? 'collapsed' : 'open')
-            window.dispatchEvent(new Event('folio:settings-hydrated'))
-          }
-          if (localStorage.getItem('folio.editorWidth') === null && (s.editorWidth === 'normal' || s.editorWidth === 'wide')) {
-            localStorage.setItem('folio.editorWidth', s.editorWidth)
-            window.dispatchEvent(new Event('folio:settings-hydrated'))
-          }
-        } catch { /* ignore */ }
-      })
-      .catch(() => { if (!abort.signal.aborted) return applyLanguage(null) })
-      .finally(() => { if (!abort.signal.aborted) setReadyUser(signedInUserId) })
-    return () => abort.abort()
-  }, [signedInUserId])
+  }, [refresh, acceptSession])
 
   const signInPassword = useCallback(async (username: string, password: string) => {
-    const prev = lastUsernameRef.current
     const next = await api<Session>(PASSWORD_SESSION_PATH, { method: 'POST', body: { username, password } })
-    const nextUsername = next.user?.username ?? null
-    if (prev && prev !== nextUsername) {
-      endSession()
-      clearCachedConnection(prev)
-    }
-    lastUsernameRef.current = nextUsername
-    setSession(next)
+    ++refreshSeqRef.current
+    acceptSession(next)
     return next
-  }, [])
+  }, [acceptSession])
 
-  // Full reload on sign-out & impersonation switches guarantees zero cross-user data contamination
-  // (clears WorkspaceProvider trees, active Markora docs, Yjs WebSockets, and Ask AI memory).
+  // Reload after an explicit sign-out or impersonation change to close editor
+  // connections and discard the previous account's workspace and assistant state.
   const signOut = useCallback(async () => {
     const prevUser = session?.user?.username ?? null
     await unsubscribeCurrentBrowserPush()
@@ -163,8 +122,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   )
 
   const value = useMemo(
-    () => ({ loading: loading || waiting, loadError, session, refresh, signInPassword, signOut, impersonate, stopImpersonating, canGlobal, canAnyOrg }),
-    [loading, waiting, loadError, session, refresh, signInPassword, signOut, impersonate, stopImpersonating, canGlobal, canAnyOrg],
+    () => ({ loading: loading || waiting, loadError, session, settings, updateSettings, resolvedTheme, refresh, signInPassword, signOut, impersonate, stopImpersonating, canGlobal, canAnyOrg }),
+    [loading, waiting, loadError, session, settings, updateSettings, resolvedTheme, refresh, signInPassword, signOut, impersonate, stopImpersonating, canGlobal, canAnyOrg],
   )
 
   return <SessionContext value={value}>{children}</SessionContext>

@@ -7,7 +7,7 @@ export function coverageLabel({ reach = 'self', excludedIds = [] }: DocumentScop
     self: msg('This page only'), children: msg('Direct subpages only'), descendants: msg('All subpages only'),
     subtree: msg('This page and all subpages'),
   }[reach]
-  return excludedIds.length ? label + ' · ' + excludedIds.length + msg(' excluded') : label
+  return excludedIds.length ? msg('{scope} · {count} excluded', { scope: label, count: excludedIds.length }) : label
 }
 
 // The server has already filtered inaccessible pages. Preserve sibling order.

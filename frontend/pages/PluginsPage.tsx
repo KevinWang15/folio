@@ -1,3 +1,4 @@
+import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
 import { useEffect, useRef, useState } from 'react'
 import { PLUGIN_API_VERSION, PLUGIN_HOOK_NAMES } from '#shared/plugins.ts'
@@ -24,15 +25,15 @@ function statusTone(status: PluginStatus): 'neutral' | 'accent' | 'success' | 'w
   return 'neutral'
 }
 
-export function PluginsPage() {
+export default function PluginsPage() {
   const snapshot = usePluginHostSnapshot()
   const fileRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
   const { busy: installing, run: install } = usePendingAction('install-plugin')
   const [settingsPlugin, setSettingsPlugin] = useState<PluginRuntimeEntry | null>(null)
 
+  usePageTitle(msg('Plugins'))
   useEffect(() => {
-    document.title = msg('Plugins — Folio')
     void syncPluginList()
   }, [])
 

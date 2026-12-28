@@ -132,7 +132,7 @@ export function MoveDocument({ doc, onClose }: DialogProps) {
                 <input type="radio" name="parent" checked={selected?.id === option.id} disabled={here}
                   onChange={() => setSelected(option)} />
                 <Icon name={option.folder ? 'folder' : 'file'} size={16} />
-                <span><strong>{option.title}</strong><small>{option.path}{here && msg(' · Current location')}</small></span>
+                <span><strong>{option.title}</strong><small>{option.path}{here && ' · ' + msg('Current location')}</small></span>
               </label>
             })}
           </div>}

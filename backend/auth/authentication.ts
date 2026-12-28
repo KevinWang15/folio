@@ -30,7 +30,7 @@ function hasSetCookie(header: string | number | string[] | undefined, name: stri
   return entries.some(entry => entry.startsWith(prefix))
 }
 
-export type Caller =
+type Caller =
   | { via: 'session'; user: SignedInUser; impersonator?: SignedInUser }
   | { via: 'token'; user: SignedInUser; permissions: TokenPermissions }
 

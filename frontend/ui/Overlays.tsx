@@ -250,7 +250,7 @@ function FloatingMenuBody({
     >
       {heading && <>
         <button type="button" data-back role="menuitem" className="fl-menu__item fl-menu__back"
-          aria-label={msg('Back from ') + heading} onClick={goBack}>
+          aria-label={msg('Back from {heading}', { heading })} onClick={goBack}>
           <Icon name="arrowLeft" size={15} />{heading}
         </button>
         <div role="separator" className="fl-menu__sep" />

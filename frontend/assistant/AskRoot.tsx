@@ -261,7 +261,7 @@ export default function AskRoot({
   onCloseFloating,
 }: AskRootProps) {
   const navigate = useNavigate()
-  const { session } = useSession()
+  const { session, updateSettings } = useSession()
   const { activeDoc, refreshSpaces, loadTree } = useWorkspace()
   const pluginVersion = usePluginRegistryVersion()
   const narrow = useNarrowViewport()
@@ -317,8 +317,8 @@ export default function AskRoot({
   )
 
   const pageTools = useMemo(
-    () => createFolioTools({ getActiveDoc, navigate, refreshSpaces, loadTree }),
-    [getActiveDoc, navigate, refreshSpaces, loadTree],
+    () => createFolioTools({ getActiveDoc, navigate, refreshSpaces, loadTree, updateSettings }),
+    [getActiveDoc, navigate, refreshSpaces, loadTree, updateSettings],
   )
   const clientTools = useMemo(
     () => Object.fromEntries(Object.entries(pageTools).map(([name, entry]) => [name, entry.tool])),
