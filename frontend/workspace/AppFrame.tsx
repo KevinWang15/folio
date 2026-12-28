@@ -1,20 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
-import { Link, useLinkClickHandler, useLocation, useNavigate, type LinkProps } from 'react-router'
+import { Link, useLinkClickHandler, useLocation, type LinkProps } from 'react-router'
 import type { DocumentTreeNode } from '#shared/documents.ts'
-import { NOTIFICATIONS_PATH } from '#shared/notifications.ts'
-import { api, isAbortError } from '../api.ts'
 import { syncPreferences } from '../lib/preferences.ts'
 import { preventFileNavigation } from '../components/useFileDrop.tsx'
 import { useAskHost } from '../assistant/askHost.ts'
-import { notify } from '../lib/notify.ts'
-import { cx, formatRelativeTime } from '../lib/utils.ts'
+import { cx } from '../lib/utils.ts'
+import { NotificationBell } from '../notifications/NotificationBell.tsx'
 import { renderHook, useHookValue } from '../plugins/registry.ts'
 import type { RenderItem, SidebarNavItem } from '../plugins/types.ts'
 import { GlobalSearchDialog } from '../search/GlobalSearchDialog.tsx'
 import { ImpersonationBanner } from '../session/ImpersonationBanner.tsx'
 import { useSession } from '../session/SessionProvider.tsx'
 import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
-import { ActionButton, Avatar, Badge, Button, EmptyState, FolioMark, Icon, IconButton, Modal } from '../ui/index.ts'
+import { ActionButton, Avatar, Button, FolioMark, Icon, IconButton, Modal } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
 import { drivePaths, driveViews } from './driveViews.ts'
 import { documentPath, newPageKey } from './documentActions.ts'
@@ -192,7 +190,6 @@ export function AppFrame({
     refreshSpaces,
     treesBySpace,
     treeErrors,
-    notifications,
     searchOpen,
     setSearchOpen,
     sidebarWidth,
@@ -202,12 +199,10 @@ export function AppFrame({
     expandedDocs,
     setExpandedDocs,
     loadTree,
-    refreshNotifications,
   } = useWorkspace()
   const askHost = useAskHost()
   const importing = usePageImport()
   const location = useLocation()
-  const navigate = useNavigate()
 
   const [desktopCollapsed, setCollapsed] = useState(readStoredCollapsed)
   const [mobileNavOpenPath, setMobileNavOpenPath] = useState<string | null>(null)
@@ -222,7 +217,6 @@ export function AppFrame({
   }
   const [dragging, setDragging] = useState(false)
   const { create } = useCreatePage()
-  const [notifOpen, setNotifOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const treeRef = useRef<HTMLDivElement>(null)
 
@@ -645,33 +639,7 @@ export function AppFrame({
           </Button>
         )}
         <ThemeToggle persist={Boolean(session?.user)} />
-        {session?.user && (
-          <div style={{ position: 'relative' }}>
-            <IconButton
-              icon="bell"
-              label={notifications.unreadCount > 0 ? `Notifications (${notifications.unreadCount} unread)` : 'Notifications'}
-              size="sm"
-              onClick={() => {
-                setNotifOpen(true)
-                void refreshNotifications()
-              }}
-            />
-            {notifications.unreadCount > 0 && (
-              <span
-                aria-hidden="true"
-                style={{
-                  position: 'absolute',
-                  top: 2,
-                  right: 2,
-                  width: 7,
-                  height: 7,
-                  borderRadius: '50%',
-                  background: 'var(--fl-danger)',
-                }}
-              />
-            )}
-          </div>
-        )}
+        <NotificationBell />
       </div>
     </>
   )
@@ -723,79 +691,6 @@ export function AppFrame({
       {renderHook('search.dialog', { open: searchOpen, onClose: () => setSearchOpen(false) }, props => (
         <GlobalSearchDialog {...props} />
       ))}
-
-      <Modal open={notifOpen} onClose={() => setNotifOpen(false)} title="Notifications" variant="drawer" narrowDrawer>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Badge tone={notifications.unreadCount > 0 ? 'accent' : 'neutral'}>
-            {notifications.unreadCount} unread
-          </Badge>
-          {notifications.unreadCount > 0 && (
-            <Button
-              size="sm"
-              variant="ghost"
-              actionKey="read-all"
-              onClick={async () => {
-                try {
-                  await api(`${NOTIFICATIONS_PATH}/read-all`, { method: 'POST' })
-                  await refreshNotifications()
-                } catch (err) {
-                  notify.error(err instanceof Error ? err.message : 'Failed to mark notifications read.')
-                }
-              }}
-            >
-              Mark all read
-            </Button>
-          )}
-        </div>
-        {notifications.notifications.length === 0 ? (
-          <EmptyState
-            icon="bell"
-            title="You're all caught up"
-            description="Mentions, comments, and document shares will appear here."
-          />
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {notifications.notifications.map(n => (
-              <ActionButton
-                actionKey={`read:${n.id}`}
-                key={n.id}
-                type="button"
-                className="fl-card"
-                style={{
-                  padding: 12,
-                  width: '100%',
-                  textAlign: 'left',
-                  font: 'inherit',
-                  color: 'inherit',
-                  cursor: n.documentId ? 'pointer' : 'default',
-                  borderColor: n.readAt ? 'var(--fl-border)' : 'var(--fl-accent)',
-                }}
-                onClick={async () => {
-                  if (!n.readAt) {
-                    try {
-                      await api(`${NOTIFICATIONS_PATH}/${n.id}/read`, { method: 'POST' })
-                      await refreshNotifications()
-                    } catch (error) {
-                      if (isAbortError(error)) return
-                      notify.error('Could not mark this notification as read.')
-                    }
-                  }
-                  if (n.documentId) {
-                    setNotifOpen(false)
-                    navigate(`/docs/${n.documentId}`)
-                  }
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem' }}>
-                  <Badge tone="accent">{n.kind}</Badge>
-                  <span className="fl-faint">{formatRelativeTime(n.createdAt)}</span>
-                </div>
-                <p style={{ marginTop: 6, fontSize: '0.86rem' }}>{n.message}</p>
-              </ActionButton>
-            ))}
-          </div>
-        )}
-      </Modal>
 
       <Modal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} title="Keyboard Shortcuts">
         <div className="fl-stack" style={{ gap: 8 }}>

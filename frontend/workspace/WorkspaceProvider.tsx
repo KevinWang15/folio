@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { DocumentTreeNode } from '#shared/documents.ts'
-import { NOTIFICATIONS_PATH, type NotificationsResponse } from '#shared/notifications.ts'
 import { SPACES_PATH, type SpaceSummary } from '#shared/spaces.ts'
 import { api } from '../api.ts'
 import type { ActiveDocumentBridge } from '../assistant/folioTools.ts'
@@ -12,7 +11,6 @@ interface WorkspaceContextValue {
   spaces: SpaceSummary[]
   treesBySpace: Record<string, DocumentTreeNode[]>
   treeErrors: Record<string, boolean>
-  notifications: NotificationsResponse
   loadingSpaces: boolean
   workspaceError: string | null
   searchOpen: boolean
@@ -27,7 +25,6 @@ interface WorkspaceContextValue {
   setActiveDoc: (bridge: ActiveDocumentBridge | null) => void
   refreshSpaces: () => Promise<SpaceSummary[]>
   loadTree: (spaceId: string) => Promise<DocumentTreeNode[]>
-  refreshNotifications: () => Promise<void>
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null)
@@ -39,7 +36,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [treesBySpace, setTreesBySpace] = useState<Record<string, DocumentTreeNode[]>>({})
   const [treeErrors, setTreeErrors] = useState<Record<string, boolean>>({})
   const treeRequests = useRef(new Map<string, Promise<DocumentTreeNode[]>>())
-  const [notifications, setNotifications] = useState<NotificationsResponse>({ unreadCount: 0, notifications: [] })
   const [workspaceError, setWorkspaceError] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [activeDoc, setActiveDoc] = useState<ActiveDocumentBridge | null>(null)
@@ -96,16 +92,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return request
   }, [])
 
-  const refreshNotifications = useCallback(async () => {
-    if (!userId) {
-      setNotifications({ unreadCount: 0, notifications: [] })
-      return
-    }
-    try {
-      setNotifications(await api<NotificationsResponse>(NOTIFICATIONS_PATH))
-    } catch { /* ignore */ }
-  }, [userId])
-
   // A failed sidebar refresh must never make a committed write look like a failed one.
   const refreshTree = useCallback(async (spaceId: string) => {
     try {
@@ -143,7 +129,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setSpaces(null)
       setTreesBySpace({})
       setTreeErrors({})
-      setNotifications({ unreadCount: 0, notifications: [] })
       setWorkspaceError(null)
       setSearchOpen(false)
       setSpaceOpenOverrides({})
@@ -153,18 +138,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (!active) return
         for (const sp of list.slice(0, 6)) void loadTree(sp.id).catch(() => undefined)
       })
-      void refreshNotifications()
     })
     return () => { active = false; requests.clear() }
-  }, [userId, refreshSpaces, loadTree, refreshNotifications])
-
-  // Refresh notifications when window regains focus.
-  useEffect(() => {
-    if (!userId) return
-    const onFocus = () => void refreshNotifications()
-    window.addEventListener('focus', onFocus)
-    return () => window.removeEventListener('focus', onFocus)
-  }, [userId, refreshNotifications])
+  }, [userId, refreshSpaces, loadTree])
 
   // Global Cmd+K / Ctrl+K shortcut for hybrid search (only while signed in)
   useEffect(() => {
@@ -187,7 +163,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       spaces: visibleSpaces,
       treesBySpace: visibleTrees,
       treeErrors,
-      notifications,
       loadingSpaces: spaces === null && !workspaceError,
       workspaceError,
       searchOpen,
@@ -202,9 +177,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setActiveDoc,
       refreshSpaces,
       loadTree,
-      refreshNotifications,
     }),
-    [visibleSpaces, visibleTrees, treeErrors, notifications, spaces, workspaceError, searchOpen, sidebarWidth, setSidebarWidth, spaceOpenOverrides, expandedDocs, activeDoc, refreshSpaces, loadTree, refreshNotifications],
+    [visibleSpaces, visibleTrees, treeErrors, spaces, workspaceError, searchOpen, sidebarWidth, setSidebarWidth, spaceOpenOverrides, expandedDocs, activeDoc, refreshSpaces, loadTree],
   )
 
   return <WorkspaceContext value={value}>{children}</WorkspaceContext>

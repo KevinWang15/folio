@@ -374,7 +374,7 @@ test('Markdown replies preserve file ownership, including links to other documen
 test('mentions in comments and replies use the editor grammar and recheck access on delivery', async t => {
   const { reader, read, send, remove, doc, bind, root } = await fixture(t)
   const grant = await bind('self')
-  const inbox = async () => (await read('/api/notifications', reader.cookie)).json().unreadCount
+  const inbox = async () => (await read('/api/notifications', reader.cookie)).json<{ notifications: Array<{ kind: string }> }>().notifications.filter(n => n.kind === 'mention').length
   const threads = doc(root) + '/comments'
   const thread = await send(threads, { body: 'Skip `@robin`, user@robin.test and @robin/pkg' })
   assert.equal(thread.statusCode, 201)
@@ -403,7 +403,7 @@ test('message edits notify only newly added mentions, including retries', async 
     })
     assert.equal(res.statusCode, 204, res.body)
   }
-  const inbox = async () => (await read('/api/notifications', reader.cookie)).json().unreadCount
+  const inbox = async () => (await read('/api/notifications', reader.cookie)).json<{ notifications: Array<{ kind: string }> }>().notifications.filter(n => n.kind === 'mention').length
   await edit('~~~text\n@robin\n~~~\n\n![@robin](/map.png)\n\n[notes](https://example.org/@robin)')
   assert.equal(await inbox(), 0)
   await edit('| Review |\n| --- |\n| Could @robin check this? |')
@@ -420,7 +420,7 @@ test('publication cannot keep a former reviewer in a room or expose comment noti
     handles: ['robin'], actorId: owner.id, actorName: 'Olive', documentId: leaf,
     documentTitle: 'Mistletoe', snippet: 'Private discussion',
   })
-  const inbox = async () => (await read('/api/notifications', reader.cookie)).json().unreadCount
+  const inbox = async () => (await read('/api/notifications', reader.cookie)).json<{ notifications: Array<{ kind: string }> }>().notifications.filter(n => n.kind === 'mention').length
   await mention()
   assert.equal(await inbox(), 1)
 

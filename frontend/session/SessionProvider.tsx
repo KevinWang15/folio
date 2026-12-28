@@ -10,6 +10,7 @@ import { api, endSession, onUnauthorized } from '../api.ts'
 import { clearCachedConnection } from '../assistant/keyStore.ts'
 import { withBase } from '../lib/base.ts'
 import { switchTheme, type ThemeMode } from '../lib/theme.ts'
+import { unsubscribeCurrentBrowserPush } from '../notifications/desktopPush.ts'
 
 interface SessionContextValue {
   loading: boolean
@@ -118,6 +119,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // (clears WorkspaceProvider trees, active Markora docs, Yjs WebSockets, and Ask AI memory).
   const signOut = useCallback(async () => {
     const prevUser = session?.user?.username ?? null
+    await unsubscribeCurrentBrowserPush()
     await api<Session>(SESSION_PATH, { method: 'DELETE' })
     endSession()
     clearCachedConnection(prevUser)

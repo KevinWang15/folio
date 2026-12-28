@@ -50,6 +50,8 @@ export interface Config {
   embeddings?: EmbeddingsConfig
   aiGateway?: AiGatewayConfig
   trustProxy?: boolean | string | string[]
+  /** Zero-data Web Push desktop notifications; enabled by default unless WEB_PUSH_ENABLED=false. */
+  webPushEnabled?: boolean
 }
 
 const BASE_PATH_RE = /^\/[A-Za-z0-9/_-]*$/
@@ -237,6 +239,13 @@ function readAttachmentsS3Config(): S3StorageConfig | undefined {
   }
 }
 
+function readWebPushEnabled(): boolean {
+  const raw = process.env.WEB_PUSH_ENABLED?.trim()
+  if (!raw || raw === 'true') return true
+  if (raw === 'false') return false
+  throw new Error('WEB_PUSH_ENABLED must be true or false')
+}
+
 export function readConfig(): Config {
   const port = Number(process.env.PORT ?? 3000)
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
@@ -282,5 +291,6 @@ export function readConfig(): Config {
     embeddings: readEmbeddingsConfig(),
     aiGateway: readAiGatewayConfig(),
     trustProxy: readTrustProxy(),
+    webPushEnabled: readWebPushEnabled(),
   }
 }

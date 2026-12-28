@@ -54,6 +54,13 @@ export interface AccessHooks {
   onBindingRemoved?: (bindingId: string) => void
   onAccessChanged?: (userId?: string) => void
   onDocsChanged?: (docIds: string[]) => void
+  onDocumentShared?: (event: {
+    actorId: string
+    actorName: string
+    documentId: string
+    subject: { type: 'user'; id: string } | { type: 'group'; id: string }
+    roleName: string
+  }) => void
   deleteAttachmentObject?: (storageKey: string) => Promise<void>
 }
 
@@ -995,7 +1002,14 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     },
 
     async createBinding(actorId, input, auditActor) {
-      return withAccessLock(db, async client => {
+      let shareEvent: {
+        actorId: string
+        actorName: string
+        documentId: string
+        subject: { type: 'user'; id: string } | { type: 'group'; id: string }
+        roleName: string
+      } | null = null
+      const view = await withAccessLock(db, async client => {
         const reader = await loadReader(client, actorId)
         const { rows: [role] } = await client.query<{ id: string; name: string; permissions: unknown }>(
           'SELECT id, name, permissions FROM roles WHERE id = $1',
@@ -1034,8 +1048,18 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
             targetId: inserted.id,
             after: { subject: input.subject, roleName: role.name, scope: input.scope },
           })
-          const [view] = await fetchBindings(client, await loadReader(client, actorId), 'WHERE b.id = $1', [inserted.id], { skipReadFilter: true })
-          return view
+          if (input.scope.kind === 'document' && input.subject.type !== 'anyone') {
+            const { rows: [actorRow] } = await client.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [actorId])
+            shareEvent = {
+              actorId,
+              actorName: actorRow?.name ?? 'Someone',
+              documentId: input.scope.documentId,
+              subject: input.subject,
+              roleName: role.name,
+            }
+          }
+          const [createdView] = await fetchBindings(client, await loadReader(client, actorId), 'WHERE b.id = $1', [inserted.id], { skipReadFilter: true })
+          return createdView
         } catch (err: unknown) {
           if ((err as { code?: string })?.code === '23505') {
             throw new ApiProblem('conflict', { detail: 'This role binding already exists.' })
@@ -1043,6 +1067,8 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           throw err
         }
       }, auditActor)
+      if (shareEvent) hooks.onDocumentShared?.(shareEvent)
+      return view
     },
 
     async deleteBinding(actorId, bindingId, auditActor) {

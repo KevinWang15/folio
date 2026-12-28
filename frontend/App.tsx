@@ -14,6 +14,7 @@ import { drivePaths } from './workspace/driveViews.ts'
 import { GroupsPage } from './pages/GroupsPage.tsx'
 import { HomePage } from './pages/HomePage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
+import { NotificationsPage } from './pages/NotificationsPage.tsx'
 import { SignupPage } from './pages/SignupPage.tsx'
 import { OrgPage } from './pages/OrgPage.tsx'
 import { SettingsPage } from './pages/SettingsPage.tsx'
@@ -23,6 +24,7 @@ import { SpacePage } from './pages/SpacePage.tsx'
 import { setPluginNavigate } from './plugins/bridge.ts'
 import { useHookValue } from './plugins/registry.ts'
 import type { RouteDefinition } from './plugins/types.ts'
+import { NotificationsProvider } from './notifications/NotificationsProvider.tsx'
 import { SessionProvider, useSession } from './session/SessionProvider.tsx'
 import { Alert, Button, ConfirmHost, LoadingStatus } from './ui/index.ts'
 import { ErrorBoundary } from './ui/ErrorBoundary.tsx'
@@ -101,6 +103,7 @@ function AppRoutes() {
     { path: '/spaces/:id', element: <RequireAuth><SpacePage /></RequireAuth> },
     { path: '/docs/:id', element: <RequireAuth><DocumentPage /></RequireAuth> },
     { path: '/ask', element: <RequireAuth><AskPage /></RequireAuth> },
+    { path: '/notifications', element: <RequireAuth><NotificationsPage /></RequireAuth> },
     { path: '/settings', element: <RequireAuth><SettingsPage /></RequireAuth> },
     { path: '/admin/access', element: <RequireAuth><AccessPage /></RequireAuth> },
     { path: '/admin/org', element: <RequireAuth><OrgPage /></RequireAuth> },
@@ -135,17 +138,19 @@ export function App() {
       <BrowserRouter basename={basePath() || undefined}>
         <PluginNavigateBridge />
         <SessionProvider>
-          <WorkspaceProvider>
-            <AskHostProvider>
-              <UpdateBanner />
-              <AppRoutes />
-              <ConfirmHost />
-              {createPortal(
-                <Toaster className="fl-toaster" position="bottom-right" closeButton />,
-                document.getElementById('toast-root')!,
-              )}
-            </AskHostProvider>
-          </WorkspaceProvider>
+          <NotificationsProvider>
+            <WorkspaceProvider>
+              <AskHostProvider>
+                <UpdateBanner />
+                <AppRoutes />
+                <ConfirmHost />
+                {createPortal(
+                  <Toaster className="fl-toaster" position="bottom-right" closeButton />,
+                  document.getElementById('toast-root')!,
+                )}
+              </AskHostProvider>
+            </WorkspaceProvider>
+          </NotificationsProvider>
         </SessionProvider>
       </BrowserRouter>
     </ErrorBoundary>

@@ -1,0 +1,106 @@
+import { Alert, Badge, Button, Icon, Switch } from '../ui/index.ts'
+import { useDesktopPush } from './useDesktopPush.ts'
+
+interface DesktopPushControlProps {
+  /** `card` for Settings & `/notifications`; `footer` for the inline toggle inside the Bell popover footer. */
+  variant: 'card' | 'footer'
+}
+
+/**
+ * Opt-in desktop Web Push notification preference (Edge WNS, Chrome FCM, Safari APNs, Firefox).
+ * Permission is only requested when the user explicitly toggles the switch on.
+ */
+export function DesktopPushControl({ variant }: DesktopPushControlProps) {
+  const push = useDesktopPush({ toastErrors: variant === 'footer' })
+
+  if (push.serverEnabled === false || !push.supported) {
+    if (variant === 'footer') return null
+    return (
+      <div className="fl-push-card fl-push-card--muted">
+        <Icon name="bell" size={16} className="fl-faint" />
+        <span className="fl-muted fl-small">
+          {push.supported
+            ? 'Desktop push notifications are disabled on this server.'
+            : 'Desktop push notifications require a modern browser over HTTPS or localhost.'}
+        </span>
+      </div>
+    )
+  }
+  if (push.serverEnabled === null) return null
+
+  if (variant === 'footer') {
+    if (push.permission === 'denied') {
+      return (
+        <span
+          className="fl-push-footer fl-faint"
+          title="Browser notifications are blocked for this site. Allow them in your browser site settings."
+        >
+          <Icon name="bell" size={13} />
+          <span>Desktop alerts blocked</span>
+        </span>
+      )
+    }
+    return (
+      <div className="fl-push-footer">
+        <Switch
+          size="sm"
+          checked={push.subscribed}
+          disabled={push.busy}
+          label="Desktop alerts"
+          onChange={next => { void push.toggle(next) }}
+        />
+        <span className="fl-push-footer__label">Desktop alerts</span>
+      </div>
+    )
+  }
+
+  return (
+    <div className="fl-push-card" aria-label="Desktop notifications">
+      <div className="fl-push-card__row">
+        <div className="fl-push-card__info">
+          <div className={`fl-push-card__icon ${push.subscribed ? 'is-active' : ''}`}>
+            <Icon name="bell" size={17} />
+          </div>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: '0.92rem' }}>Desktop Notifications</strong>
+              {push.subscribed && push.pushService && (
+                <Badge tone="success">On via {push.pushService}</Badge>
+              )}
+              {!push.subscribed && push.permission === 'denied' && (
+                <Badge tone="warning">Blocked in browser</Badge>
+              )}
+            </div>
+            <p className="fl-muted fl-small" style={{ marginTop: 3 }}>
+              {push.permission === 'denied'
+                ? 'Notifications are blocked for this site. Allow them in your browser address bar or site settings, then reload.'
+                : 'Get OS notifications in Edge, Chrome, Safari, or Firefox even when this tab is closed. External push relays only receive an empty wake-up ping; document titles never leave Folio.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="fl-push-card__controls">
+          {push.subscribed && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={push.testing || push.busy}
+              busy={push.testing}
+              onClick={() => void push.sendTest(0)}
+            >
+              Send test
+            </Button>
+          )}
+          <Switch
+            checked={push.subscribed}
+            disabled={push.busy || push.permission === 'denied'}
+            label="Enable desktop notifications"
+            onChange={next => { void push.toggle(next) }}
+          />
+        </div>
+      </div>
+
+      {push.error && <Alert tone="danger">{push.error}</Alert>}
+    </div>
+  )
+}
