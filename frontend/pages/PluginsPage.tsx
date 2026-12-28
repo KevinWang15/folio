@@ -210,14 +210,15 @@ export default function PluginsPage() {
             </div>
           )}
 
-          <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <h2>{msg('Supported Hook Points')}</h2>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          <details className="fl-card fl-plugin-reference">
+            <summary>{msg('Build a plugin')}</summary>
+            <h3>{msg('Supported Hook Points')}</h3>
+            <div className="fl-badges fl-badges--wrap">
               {PLUGIN_HOOK_NAMES.map(name => (
                 <Badge key={name}>{name}</Badge>
               ))}
             </div>
-            <pre style={{ margin: 0, padding: 12, borderRadius: 'var(--fl-radius-sm)', background: 'var(--fl-bg-subtle)', fontSize: '0.78rem', overflowX: 'auto' }}>{`// manifest.json example
+            <pre className="fl-md__pre">{`// manifest.json example
 {
   "id": "acme.doc-badges",
   "name": "Doc Status Badges",
@@ -229,7 +230,7 @@ export default function PluginsPage() {
 export function topbarActions(items, next, ctx) {
   return next([...items, { id: ctx.plugin.id, render: () => null }])
 }`}</pre>
-          </section>
+          </details>
         </div>
       </div>
 

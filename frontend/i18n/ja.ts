@@ -1530,4 +1530,5 @@ export default {
   "{count, plural, one {# unchanged line} other {# unchanged lines}}": "変更のない {count} 行",
   "{count, plural, one {# comment on the whole page} other {# comments on the whole page}}": "ページ全体へのコメント {count} 件",
   "Comment on the whole page": "ページ全体にコメント",
+  "Build a plugin": "プラグインを作る",
 } as const

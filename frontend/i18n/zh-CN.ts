@@ -1530,4 +1530,5 @@ export default {
   "{count, plural, one {# unchanged line} other {# unchanged lines}}": "{count} 行未更改",
   "{count, plural, one {# comment on the whole page} other {# comments on the whole page}}": "{count} 条针对整页的评论",
   "Comment on the whole page": "评论整页",
+  "Build a plugin": "开发插件",
 } as const

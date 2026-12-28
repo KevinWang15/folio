@@ -1010,6 +1010,12 @@
   }
 }
 
+// A narrow document header shows the Edit, Suggest and View switch as icons.
+.fl-main:has(.fl-studio) .fl-topbar { container-type: inline-size; }
+@container (max-width: 1000px) {
+  .fl-topbar .fl-segmented__btn { padding: 0 6px; > span { display: none; } }
+}
+
 // Keep document actions reachable when the sidebar leaves a narrow header.
 @media (max-width: 1160px) {
   .fl-main:has(.fl-studio) .fl-topbar__right {

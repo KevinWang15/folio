@@ -196,3 +196,13 @@
   &[open] summary { margin-bottom: 12px; }
 }
 .fl-mcp-snippets { display: flex; flex-direction: column; gap: 12px; .fl-between { margin-bottom: 4px; } }
+
+.fl-plugin-reference {
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  summary { cursor: pointer; font-size: 0.9rem; font-weight: 600; }
+  &[open] summary { margin-bottom: 4px; }
+  h3 { font-size: 0.82rem; font-weight: 600; }
+}

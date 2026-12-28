@@ -8,7 +8,7 @@ import { spacePath, type SpaceSummary } from '#shared/spaces.ts'
 import { api, ApiError } from '../api.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
-import { Alert, LoadingStatus, Badge, Button, confirm, EmptyState, Field, Icon, Modal } from '../ui/index.ts'
+import { Alert, LoadingStatus, Badge, Button, confirm, EmptyState, Field, Icon, MenuButton, Modal } from '../ui/index.ts'
 import { usePageImport } from '../workspace/usePageImport.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 import { DocumentMenuButton } from '../workspace/DocumentMenu.tsx'
@@ -151,42 +151,32 @@ export function SpacePage() {
                   </div>
                 </div>
                 {space.canWrite && space.kind === 'wiki' && (
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <Button
-                      size="sm"
-                      icon="edit"
-                      onClick={() => {
-                        setEditName(space.name)
-                        setEditDesc(space.description)
-                        setEditError(null)
-                        setEditOpen(true)
-                      }}
-                    >
-                      {msg('Edit Space')}</Button>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      icon="trash"
-                      onClick={async () => {
-                        const ok = await confirm({
-                          title: msg('Delete space'),
-                          message: msg('Delete “{name}” and {count, plural, one {its # document} other {all # documents}}? This action cannot be undone.', { name: space.name, count: docCount }),
-                          confirmLabel: msg('Delete Space'),
-                          tone: 'danger',
-                        })
-                        if (!ok) return
-                        try {
-                          await api(spacePath(space.id), { method: 'DELETE' })
-                          await refreshSpaces()
-                          notify.success(msg('Space deleted'))
-                          navigate('/')
-                        } catch (err) {
-                          notify.error(err instanceof Error ? err.message : msg('Could not delete space'))
-                        }
-                      }}
-                    >
-                      {msg('Delete Space')}</Button>
-                  </div>
+                  <MenuButton label={msg('Actions for {name}', { name: space.name })} actionKey={'space:' + space.id} entries={[
+                    { kind: 'item', id: 'edit', icon: 'edit', label: msg('Edit Space'), onSelect: () => {
+                      setEditName(space.name)
+                      setEditDesc(space.description)
+                      setEditError(null)
+                      setEditOpen(true)
+                    } },
+                    { kind: 'sep', id: 'sep' },
+                    { kind: 'item', id: 'delete', icon: 'trash', label: msg('Delete Space'), danger: true, onSelect: async () => {
+                      const ok = await confirm({
+                        title: msg('Delete space'),
+                        message: msg('Delete “{name}” and {count, plural, one {its # document} other {all # documents}}? This action cannot be undone.', { name: space.name, count: docCount }),
+                        confirmLabel: msg('Delete Space'),
+                        tone: 'danger',
+                      })
+                      if (!ok) return
+                      try {
+                        await api(spacePath(space.id), { method: 'DELETE' })
+                        await refreshSpaces()
+                        notify.success(msg('Space deleted'))
+                        navigate('/')
+                      } catch (err) {
+                        notify.error(err instanceof Error ? err.message : msg('Could not delete space'))
+                      }
+                    } },
+                  ]} />
                 )}
               </div>
 

@@ -306,6 +306,8 @@ export function Segmented<T extends string>({
             type="button"
             role="radio"
             aria-checked={checked}
+            aria-label={opt.icon ? opt.label : undefined}
+            title={opt.icon ? opt.label : undefined}
             tabIndex={checked ? 0 : -1}
             className="fl-segmented__btn"
             disabled={opt.disabled}
