@@ -26,7 +26,6 @@
   border-right: 1px solid var(--fl-border);
   background: var(--fl-bg-elevated);
   overflow: hidden;
-  transition: width 0.18s mixins.$ease-out;
 
   &--collapsed { width: 64px; }
 
@@ -83,6 +82,7 @@
 
   &__group-title {
     display: flex;
+    span { @include mixins.truncate; }
     align-items: center;
     justify-content: space-between;
     padding: 4px 10px 6px;
@@ -100,6 +100,7 @@
 
   &__link {
     display: flex;
+    span { @include mixins.truncate; }
     align-items: center;
     gap: 10px;
     height: var(--fl-control);
@@ -146,6 +147,38 @@
     .fl-sidebar__link { padding: 0; justify-content: center; }
     .fl-sidebar__account { padding: 0; flex-direction: column; gap: 6px; }
   }
+}
+
+// Move clipped snapshots at their natural scale. Use only the incoming page
+// so differently wrapped paragraphs never show through each other.
+:root:active-view-transition-type(fl-sidebar) {
+  .fl-sidebar { view-transition-name: fl-nav; }
+  .fl-topbar__left { view-transition-name: fl-heading; }
+  .fl-main > .fl-page, .fl-studio__canvas-scroll { view-transition-name: fl-canvas; }
+  .fl-shell__body:has(.fl-studio) { background: var(--fl-bg-elevated); }
+
+  @each $part in fl-nav, fl-heading, fl-canvas {
+    &::view-transition-group(#{$part}) {
+      overflow: clip;
+      animation-duration: 200ms;
+      animation-timing-function: mixins.$ease-out;
+    }
+
+    &::view-transition-old(#{$part}), &::view-transition-new(#{$part}) {
+      height: 100%;
+      object-fit: none;
+      object-position: left top;
+      animation-duration: 80ms;
+    }
+  }
+
+  &::view-transition-group(fl-nav) {
+    background: var(--fl-bg-elevated);
+    border-inline-end: 1px solid var(--fl-border);
+  }
+
+  &::view-transition-old(fl-heading), &::view-transition-old(fl-canvas) { display: none; }
+  &::view-transition-new(fl-heading), &::view-transition-new(fl-canvas) { animation: none; }
 }
 
 .fl-resize-handle {

@@ -1,5 +1,6 @@
 import { msg } from '../i18n/messages.ts'
 import { useCallback, useEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { Link, useLinkClickHandler, useLocation, type LinkProps } from 'react-router'
 import type { DocumentTreeNode } from '#shared/documents.ts'
 import { preventFileNavigation } from '../components/useFileDrop.tsx'
@@ -256,7 +257,18 @@ export function AppFrame({
   }, [activeDocId, treesBySpace, setSpaceOpenOverrides, setExpandedDocs])
 
   const sidebarToggle = usePendingAction('toggle-sidebar')
-  const toggleCollapsed = () => sidebarToggle.run(() => updateSettings({ sidebarCollapsed: !collapsed }))
+  const toggleCollapsed = () => {
+    const toggle = () => { void sidebarToggle.run(() => updateSettings({ sidebarCollapsed: !collapsed })) }
+    if (!document.startViewTransition || !CSS.supports('selector(:active-view-transition-type(fl-sidebar))')
+      || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      toggle()
+      return
+    }
+
+    // Capture the two settled layouts. Only the optimistic React commit belongs
+    // in the transition callback, so a slow settings write never blocks painting.
+    document.startViewTransition({ types: ['fl-sidebar'], update: () => flushSync(toggle) })
+  }
 
   const onResizePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.preventDefault()

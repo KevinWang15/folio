@@ -1,7 +1,7 @@
 import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
 import type { CollabWsStatus, SaveState } from '../editor/roomSync.ts'
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import type { CollabPeer } from 'markora/collab'
 import type { OverlappingHighlightPolicy } from 'markora/comments'
@@ -159,19 +159,22 @@ export default function DocumentPage({
 
   // The outline can squeeze the editor even on desktop with a wide sidebar.
   // Close it once on entering a narrow layout. Explicitly reopened panels overlay the page.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const studio = canvasScrollRef.current?.parentElement
     if (!studio) return
     let compact = false
-    const observer = new ResizeObserver(([entry]) => {
-      const next = entry.contentRect.width < 680
+    const measure = () => {
+      const next = studio.clientWidth < 680
       if (next && !compact) setRail(current => current === 'outline' ? null : current)
       compact = next
       setCompactStudio(next)
-    })
+    }
+    // Resolve the compact layout before the sidebar transition captures it.
+    measure()
+    const observer = new ResizeObserver(measure)
     observer.observe(studio)
     return () => observer.disconnect()
-  }, [doc?.id])
+  }, [doc?.id, settings.sidebarCollapsed])
 
   // Outline scroll-spy: track which heading is currently nearest the top of the reading canvas.
   useEffect(() => {
