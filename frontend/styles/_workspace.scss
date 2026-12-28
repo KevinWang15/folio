@@ -767,11 +767,21 @@
     input { padding-right: 64px; }
     button { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
   }
+  &__divider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--fl-text-faint);
+    font-size: 0.78rem;
+    &::before, &::after { content: ''; flex: 1; height: 1px; background: var(--fl-border); }
+  }
+  a.fl-btn { text-decoration: none; }
   &__footer {
     text-align: center;
     color: var(--fl-text-muted);
     a { color: var(--fl-accent-text); font-weight: 600; }
   }
+  &__hint { color: var(--fl-text-faint); font-size: 0.76rem; text-align: center; }
 }
 
 // Pin search and formatting together, even when jumping between matches.

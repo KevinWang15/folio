@@ -106,7 +106,7 @@ function SharedDocView({ token, root, path, pageId }: {
           <Field label={msg('Enter link password')}>
             <input className="fl-input" type="password" value={password} onChange={e => setPassword(e.target.value)} required />
           </Field>
-          <Button type="submit" busy={busy} variant="primary" block>{msg('Unlock Document')}</Button>
+          <Button type="submit" busy={busy} variant="primary" block>{msg('Unlock document')}</Button>
         </form>
       ) : needsLogin ? <Link className="fl-btn fl-btn--primary" to={'/login?returnTo=' + encodeURIComponent(location.pathname)}>
         {msg('Sign in to open this link')}</Link> : <Alert tone="danger">{error ?? msg('This page is unavailable.')}</Alert>}

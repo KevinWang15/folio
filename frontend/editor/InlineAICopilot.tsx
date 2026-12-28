@@ -158,7 +158,7 @@ function InlineAICopilotBody({
                 openFloating({ page: 'settings' })
               }}
             >
-              {msg('Connect Model')}</Button>
+              {msg('Connect model')}</Button>
           </div>
         </Alert>
       )}
@@ -244,12 +244,12 @@ function InlineAICopilotBody({
               icon="suggest"
               onClick={() => {
                 if (onApply(output, 'suggest') !== false) {
-                  notify.success(msg('Applied as Tracked Suggestion'))
+                  notify.success(msg('Applied as tracked suggestion'))
                   onClose()
                 }
               }}
             >
-              {msg('Apply as Tracked Suggestion')}</Button>
+              {msg('Apply as tracked suggestion')}</Button>
           )}
           {canWrite && selectedText && (
             <Button
@@ -283,7 +283,7 @@ export function InlineAICopilot(props: CopilotBodyProps & { open: boolean }) {
   const { open, onClose, ...rest } = props
   // Mounting the inner body only while open guarantees fresh output/error/prompt state on every open.
   return (
-    <Modal open={open} onClose={onClose} title={msg('Inline AI Writing Copilot')} wide>
+    <Modal open={open} onClose={onClose} title={msg('Inline AI writing copilot')} wide>
       {open && <InlineAICopilotBody onClose={onClose} {...rest} />}
     </Modal>
   )

@@ -31,7 +31,7 @@ export function ProfileSection() {
           <span>@{user.username}{user.email ? ` · ${user.email}` : ''}</span>
         </div>
         {canEdit && <Button size="sm" icon="camera" onClick={() => setAvatarOpen(true)}>
-          {user.avatar ? msg('Change Avatar') : msg('Upload Avatar')}
+          {user.avatar ? msg('Change avatar') : msg('Upload avatar')}
         </Button>}
       </div>
       <AvatarUploadDialog open={avatarOpen} onClose={() => setAvatarOpen(false)} currentAvatar={user.avatar} onSaved={() => { void refresh() }} />
@@ -88,7 +88,7 @@ function PasswordCard() {
             value={again} onChange={e => setAgain(e.target.value)} required />
         </Field>
         <div className="fl-row">
-          <Button type="submit" variant="primary" busy={busy}>{msg('Update Password')}</Button>
+          <Button type="submit" variant="primary" busy={busy}>{msg('Update password')}</Button>
           <Button type="button" variant="ghost" disabled={busy} onClick={reset}>{msg('Cancel')}</Button>
         </div>
       </form>}
@@ -160,7 +160,7 @@ export function AiSection() {
         </div>
         <div className="fl-row">
           <Button variant="primary" icon="sparkles" onClick={() => askHost.openFloating({ page: 'settings' })}>
-            {state.status === 'ready' ? msg('Manage AI Connection') : msg('Connect AI Provider')}
+            {state.status === 'ready' ? msg('Manage AI connection') : msg('Connect AI provider')}
           </Button>
           {state.status === 'ready' && <Button variant="danger" onClick={async () => {
             if (!await confirm({ title: msg('Disconnect AI provider'), message: msg('Remove your saved AI API key from Folio?'), confirmLabel: msg('Disconnect'), tone: 'danger' })) return

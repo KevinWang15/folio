@@ -101,8 +101,8 @@ export function HomePage() {
       topbarRight={
         session?.user ? (
           <div className="fl-split">
-            <Button size="sm" variant="primary" icon="plus" aria-label={msg('New Doc')} title={msg('New Doc')} disabled={!defaultSpaceId} actionKey={createKey} onClick={() => handleQuickCreate()}>
-              <span className="fl-home-create-label">{msg('New Doc')}</span>
+            <Button size="sm" variant="primary" icon="plus" aria-label={msg('New page')} title={msg('New page')} disabled={!defaultSpaceId} actionKey={createKey} onClick={() => handleQuickCreate()}>
+              <span className="fl-home-create-label">{msg('New page')}</span>
             </Button>
             <IconButton size="sm" variant="primary" icon="chevronDown" label={msg('More ways to create')} busy={importing.busy}
               aria-haspopup="menu" aria-expanded={!!createMenu} onClick={event => setCreateMenu(createMenu ? null : event.currentTarget)} />
@@ -164,12 +164,12 @@ export function HomePage() {
       <Modal
         open={newSpaceOpen}
         onClose={() => setNewSpaceOpen(false)}
-        title={msg('Create Knowledge Space')}
+        title={msg('Create space')}
         footer={
           <>
             <Button onClick={() => setNewSpaceOpen(false)}>{msg('Cancel')}</Button>
             <Button variant="primary" disabled={!orgs || !spaceName.trim() || !spaceOrgId} actionKey="new-space" onClick={submitNewSpace}>
-              {msg('Create Space')}</Button>
+              {msg('Create space')}</Button>
           </>
         }
       >

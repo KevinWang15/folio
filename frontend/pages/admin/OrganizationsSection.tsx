@@ -185,7 +185,7 @@ export function OrganizationsSection() {
       <Modal
         open={Boolean(createParent)}
         onClose={() => setCreateParent(null)}
-        title={createParent ? msg('Add Sub-Department under {name}', { name: createParent.name }) : msg('Add Department')}
+        title={createParent ? msg('Add sub-department under {name}', { name: createParent.name }) : msg('Add department')}
         footer={
           <>
             <Button onClick={() => setCreateParent(null)}>{msg('Cancel')}</Button>
@@ -214,7 +214,7 @@ export function OrganizationsSection() {
         }
       >
         {createError && <Alert tone="danger">{createError}</Alert>}
-        <Field label={msg('Department Name')}>
+        <Field label={msg('Department name')}>
           <input className="fl-input" value={newName} onChange={e => setNewName(e.target.value)} placeholder={msg('e.g. AI Research')} autoFocus />
         </Field>
       </Modal>
@@ -222,7 +222,7 @@ export function OrganizationsSection() {
       <Modal
         open={Boolean(renameNode)}
         onClose={() => setRenameNode(null)}
-        title={msg('Rename Department')}
+        title={msg('Rename department')}
         footer={
           <>
             <Button onClick={() => setRenameNode(null)}>{msg('Cancel')}</Button>
@@ -259,7 +259,7 @@ export function OrganizationsSection() {
       <Modal
         open={Boolean(moveBranch)}
         onClose={() => setMoveBranch(null)}
-        title={moveBranch ? msg('Move "{name}"', { name: moveBranch.node.name }) : msg('Move Department')}
+        title={moveBranch ? msg('Move "{name}"', { name: moveBranch.node.name }) : msg('Move department')}
         footer={
           <>
             <Button onClick={() => setMoveBranch(null)}>{msg('Cancel')}</Button>
@@ -283,7 +283,7 @@ export function OrganizationsSection() {
                 }
               }}
             >
-              {msg('Move Department')}</Button>
+              {msg('Move department')}</Button>
           </>
         }
       >
@@ -291,7 +291,7 @@ export function OrganizationsSection() {
         {validMoveParents.length === 0 ? (
           <p className="fl-muted fl-small">{msg('No other valid parent nodes available.')}</p>
         ) : (
-          <Field label={msg('New Parent Organization Node')}>
+          <Field label={msg('New parent organization node')}>
             <select className="fl-select" value={moveTargetId} onChange={e => setMoveTargetId(e.target.value)}>
               {validMoveParents.map(n => (
                 <option key={n.id} value={n.id}>{n.path.join(' / ')}</option>

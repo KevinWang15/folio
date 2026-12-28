@@ -46,13 +46,13 @@ export function UsersSection() {
       message: user.isFullAdmin
         ? msg('Revoke Full Admin privileges from @{username}? Their Personal Space ownership will be preserved.', { username: user.username })
         : msg('Grant Full Admin capabilities across global and root organization scopes to @{username}?', { username: user.username }),
-      confirmLabel: user.isFullAdmin ? msg('Demote') : msg('Make Admin'),
+      confirmLabel: user.isFullAdmin ? msg('Demote') : msg('Make admin'),
       tone: user.isFullAdmin ? 'danger' : 'default',
     })
     if (!ok) return
     try {
       await api(`${USERS_PATH}/${user.id}/admin`, { method: 'PUT', body: { admin: !user.isFullAdmin } })
-      notify.success(user.isFullAdmin ? msg('Revoked admin from {name}', { name: user.name }) : msg('Promoted {name} to Full Admin', { name: user.name }))
+      notify.success(user.isFullAdmin ? msg('Revoked admin from {name}', { name: user.name }) : msg('Promoted {name} to full admin', { name: user.name }))
       users.reload()
     } catch (err) {
       notify.error(err instanceof Error ? err.message : msg('Failed to update admin status'))
@@ -63,7 +63,7 @@ export function UsersSection() {
     <PageSection
       title={msg('Users')}
       description={msg('Accounts, sign-in methods and sessions. Impersonation is audited under your own name.')}
-      actions={canWrite && <Button size="sm" variant="primary" icon="plus" onClick={() => setCreating(true)}>{msg('New User')}</Button>}
+      actions={canWrite && <Button size="sm" variant="primary" icon="plus" onClick={() => setCreating(true)}>{msg('New user')}</Button>}
     >
       <Loaded error={users.error} loading={!users.data} retry={users.reload}>{() => <>
         <div className="fl-sections__toolbar">
@@ -79,7 +79,7 @@ export function UsersSection() {
                   <th className="fl-hide-mobile">{msg('Organization')}</th>
                   <th className="fl-hide-mobile">{msg('Sign-in')}</th>
                   <th>{msg('Role')}</th>
-                  <th className="fl-hide-mobile">{msg('Last Active')}</th>
+                  <th className="fl-hide-mobile">{msg('Last active')}</th>
                   <th className="fl-table__actions"><span className="fl-sr-only">{msg('Actions')}</span></th>
                 </tr>
               </thead>
@@ -109,7 +109,7 @@ export function UsersSection() {
                     <td>
                       <div className="fl-badges">
                         {user.disabledAt && <Badge tone="danger">{msg('Disabled')}</Badge>}
-                        {user.isFullAdmin ? <Badge tone="warning">{msg('Full Admin')}</Badge> : <Badge>{msg('Member')}</Badge>}
+                        {user.isFullAdmin ? <Badge tone="warning">{msg('Full admin')}</Badge> : <Badge>{msg('Member')}</Badge>}
                       </div>
                     </td>
                     <td className="fl-small fl-muted fl-hide-mobile">{user.lastActiveAt ? formatRelativeTime(user.lastActiveAt) : msg('Never')}</td>
@@ -124,7 +124,7 @@ export function UsersSection() {
                             }] : []),
                             ...(canWrite ? [{
                               kind: 'item' as const, id: 'admin', icon: 'shield' as const,
-                              label: user.isFullAdmin ? msg('Demote') : msg('Make Admin'),
+                              label: user.isFullAdmin ? msg('Demote') : msg('Make admin'),
                               onSelect: () => toggleAdmin(user),
                             }] : []),
                           ]} />
@@ -149,7 +149,7 @@ export function UsersSection() {
 function OrgSelect({ orgTree, value, onChange }: { orgTree: OrgTreeView | null; value: string; onChange: (id: string) => void }) {
   if (!orgTree) return null
   return (
-    <Field label={msg('Department / Org Node')}>
+    <Field label={msg('Department / org node')}>
       <select className="fl-select" value={value || orgTree.rootId} onChange={e => onChange(e.target.value)}>
         {orgTree.nodes.map(n => <option key={n.id} value={n.id}>{n.path.join(' / ')}</option>)}
       </select>
@@ -188,12 +188,12 @@ function CreateUserDialog({ orgTree, onClose, onSaved }: { orgTree: OrgTreeView 
     }
   }
   return (
-    <Modal open onClose={onClose} title={msg('Create User Account')} footer={<>
+    <Modal open onClose={onClose} title={msg('Create user account')} footer={<>
       <Button onClick={onClose}>{msg('Cancel')}</Button>
-      <Button variant="primary" disabled={!name.trim() || !username.trim()} actionKey="new-user" onClick={submit}>{msg('Create User')}</Button>
+      <Button variant="primary" disabled={!name.trim() || !username.trim()} actionKey="new-user" onClick={submit}>{msg('Create user')}</Button>
     </>}>
       {error && <Alert tone="danger">{error}</Alert>}
-      <Field label={msg('Full Name')}>
+      <Field label={msg('Full name')}>
         <input className="fl-input" value={name} onChange={e => setName(e.target.value)} placeholder="Lin Mei" />
       </Field>
       <Field label={msg('Username')}>
@@ -270,19 +270,19 @@ function EditUserDialog({ user, users, orgTree, onClose, onSaved, onChanged }: {
 
   const recipient = users.find(u => u.id === transferTo)
   return (
-    <Modal open onClose={onClose} title={msg('Edit User: @{username}', { username: user.username })} footer={<>
+    <Modal open onClose={onClose} title={msg('Edit user: @{username}', { username: user.username })} footer={<>
       <Button onClick={onClose}>{msg('Cancel')}</Button>
-      <Button variant="primary" disabled={!name.trim()} actionKey={key} onClick={save}>{msg('Save Changes')}</Button>
+      <Button variant="primary" disabled={!name.trim()} actionKey={key} onClick={save}>{msg('Save changes')}</Button>
     </>}>
       {error && <Alert tone="danger">{error}</Alert>}
-      <Field label={msg('Full Name')}>
+      <Field label={msg('Full name')}>
         <input className="fl-input" value={name} onChange={e => setName(e.target.value)} />
       </Field>
       <Field label={msg('Email')}>
         <input className="fl-input" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="user@company.local" />
       </Field>
       <OrgSelect orgTree={orgTree} value={orgNodeId} onChange={setOrgNodeId} />
-      <Field label={msg('Set / Reset Password (optional)')} hint={msg('Leave empty to keep current password. Minimum 8 characters.')}>
+      <Field label={msg('Set or reset password (optional)')} hint={msg('Leave empty to keep current password. Minimum 8 characters.')}>
         <input className="fl-input" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
       </Field>
 
@@ -299,7 +299,7 @@ function EditUserDialog({ user, users, orgTree, onClose, onSaved, onChanged }: {
                 message: msg('Transfer {count, plural, one {# document} other {all # documents}} from @{owner} to @{recipient}?', {
                   count: user.ownedDocCount ?? 0, owner: user.username, recipient: recipient.username,
                 }),
-                confirmLabel: msg('Transfer Ownership'),
+                confirmLabel: msg('Transfer ownership'),
                 run: () => api<{ transferredDocuments: number }>(`${USERS_PATH}/${user.id}/transfer-ownership`, { method: 'POST', body: { toUserId: recipient.id } }),
                 done: result => msg('Transferred {count, plural, one {# document} other {# documents}}', { count: (result as { transferredDocuments: number }).transferredDocuments }),
                 close: true, failure: msg('Ownership transfer failed.'),
@@ -311,7 +311,7 @@ function EditUserDialog({ user, users, orgTree, onClose, onSaved, onChanged }: {
           <Button size="sm" actionKey={key} onClick={() => act({
             title: msg('Revoke all sessions'),
             message: msg('Sign out all active browser sessions and WebSockets for @{username}?', { username: user.username }),
-            confirmLabel: msg('Revoke Sessions'), danger: true,
+            confirmLabel: msg('Revoke sessions'), danger: true,
             run: () => api(`${USERS_PATH}/${user.id}/revoke-sessions`, { method: 'POST' }),
             done: msg('Active sessions revoked'), failure: msg('Failed to revoke sessions.'),
           })}>{msg('Revoke sessions ({count})', { count: user.activeSessions ?? 0 })}</Button>
@@ -319,34 +319,34 @@ function EditUserDialog({ user, users, orgTree, onClose, onSaved, onChanged }: {
             <Button size="sm" actionKey={key} onClick={() => act({
               title: msg('Remove local password'),
               message: msg('Disable password login for @{username}? They will still be able to sign in via SSO.', { username: user.username }),
-              confirmLabel: msg('Remove Password'), danger: true,
+              confirmLabel: msg('Remove password'), danger: true,
               run: () => api(`${USERS_PATH}/${user.id}/password`, { method: 'DELETE' }),
               done: msg('Local password removed'), close: true, failure: msg('Failed to remove password.'),
-            })}>{msg('Remove Password')}</Button>
+            })}>{msg('Remove password')}</Button>
           )}
           {!self && (
             <Button size="sm" variant={user.disabledAt ? 'default' : 'danger'} actionKey={key} onClick={() => act(user.disabledAt ? {
               title: msg('Re-enable user account'),
               message: msg('Re-enable @{username} so they can sign in again?', { username: user.username }),
-              confirmLabel: msg('Re-enable Account'),
+              confirmLabel: msg('Re-enable account'),
               run: () => api(`${USERS_PATH}/${user.id}/status`, { method: 'PATCH', body: { disabled: false } }),
               done: msg('Re-enabled @{username}', { username: user.username }), close: true, failure: msg('Could not update account status.'),
             } : {
               title: msg('Disable user account'),
               message: msg('Disable @{username}? This immediately revokes all sessions, PATs, and sign-in access while preserving authored documents.', { username: user.username }),
-              confirmLabel: msg('Disable Account'), danger: true,
+              confirmLabel: msg('Disable account'), danger: true,
               run: () => api(`${USERS_PATH}/${user.id}/status`, { method: 'PATCH', body: { disabled: true } }),
               done: msg('Disabled @{username}', { username: user.username }), close: true, failure: msg('Could not update account status.'),
-            })}>{user.disabledAt ? msg('Re-enable Account') : msg('Disable Account')}</Button>
+            })}>{user.disabledAt ? msg('Re-enable account') : msg('Disable account')}</Button>
           )}
           {!self && (
             <Button size="sm" variant="danger" actionKey={key} onClick={() => act({
               title: msg('Delete user account'),
               message: msg('Permanently delete user @{username}? This cannot be undone.', { username: user.username }),
-              confirmLabel: msg('Delete User'), danger: true,
+              confirmLabel: msg('Delete user'), danger: true,
               run: () => api(`${USERS_PATH}/${user.id}`, { method: 'DELETE' }),
               done: msg('Deleted @{username}', { username: user.username }), close: true, failure: msg('Could not delete user.'),
-            })}>{msg('Delete User')}</Button>
+            })}>{msg('Delete user')}</Button>
           )}
         </div>
       </div>

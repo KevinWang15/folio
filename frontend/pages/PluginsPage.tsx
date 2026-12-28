@@ -71,14 +71,14 @@ export default function PluginsPage() {
                 const ok = await confirm({
                   title: msg('Disable all plugins'),
                   message: msg('Disable every installed browser plugin?'),
-                  confirmLabel: msg('Disable All'),
+                  confirmLabel: msg('Disable all'),
                 })
                 if (!ok) return
                 await disableAllPlugins()
                 notify.success(msg('All plugins disabled'))
               }}
             >
-              {msg('Disable All')}</Button>
+              {msg('Disable all')}</Button>
         )
       }
     >
@@ -94,8 +94,8 @@ export default function PluginsPage() {
           {snapshot.safeMode && (
             <Alert tone="warning">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-                <span><strong>{msg('Safe Mode Active:')}</strong> {msg('All plugins are paused for this session.')}</span>
-                <Button size="sm" onClick={() => { window.location.href = withBase('/plugins') }}>{msg('Exit Safe Mode')}</Button>
+                <span><strong>{msg('Safe mode active:')}</strong> {msg('All plugins are paused for this session.')}</span>
+                <Button size="sm" onClick={() => { window.location.href = withBase('/plugins') }}>{msg('Exit safe mode')}</Button>
               </div>
             </Alert>
           )}
@@ -104,7 +104,7 @@ export default function PluginsPage() {
             <Alert tone="info">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
                 <span>{msg('A plugin with boot hooks changed. Reload to apply boot CSS / pre-mount hooks.')}</span>
-                <Button size="sm" variant="primary" onClick={() => window.location.reload()}>{msg('Reload Now')}</Button>
+                <Button size="sm" variant="primary" onClick={() => window.location.reload()}>{msg('Reload now')}</Button>
               </div>
             </Alert>
           )}
@@ -212,7 +212,7 @@ export default function PluginsPage() {
 
           <details className="fl-card fl-plugin-reference">
             <summary>{msg('Build a plugin')}</summary>
-            <h3>{msg('Supported Hook Points')}</h3>
+            <h3>{msg('Supported hook points')}</h3>
             <div className="fl-badges fl-badges--wrap">
               {PLUGIN_HOOK_NAMES.map(name => (
                 <Badge key={name}>{name}</Badge>
@@ -237,7 +237,7 @@ export function topbarActions(items, next, ctx) {
       <Modal
         open={Boolean(settingsPlugin)}
         onClose={() => setSettingsPlugin(null)}
-        title={settingsPlugin ? msg('{name} Settings', { name: settingsPlugin.manifest.name }) : msg('Plugin Settings')}
+        title={settingsPlugin ? msg('{name} settings', { name: settingsPlugin.manifest.name }) : msg('Plugin settings')}
       >
         {settingsPlugin && renderScopedHook(settingsPlugin.id, 'plugin.settings', {
           onClose: () => setSettingsPlugin(null),

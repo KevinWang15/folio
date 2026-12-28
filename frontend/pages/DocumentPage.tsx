@@ -286,7 +286,7 @@ export default function DocumentPage({
       setTitle: nextTitle => renameDocument(doc.id, nextTitle, shareRef),
       applyPatch: (patch, asSuggestion) => {
         const ok = editorRef.current?.applyAiPatch(patch, asSuggestion) ?? false
-        if (ok) notify.success(asSuggestion ? msg('Folio AI proposed Tracked Suggestions') : msg('Folio AI edited the document'))
+        if (ok) notify.success(asSuggestion ? msg('Folio AI proposed tracked suggestions') : msg('Folio AI edited the document'))
         return ok
       },
     })
@@ -722,7 +722,7 @@ export default function DocumentPage({
                     ? msg('Comments')
                     : rail === 'files'
                       ? attachmentsLabel
-                      : msg('Tracked Changes ({suggestions})', { suggestions })}
+                      : msg('Tracked changes ({suggestions})', { suggestions })}
               </span>
               <IconButton icon="close" label={msg('Close panel')} size="sm" onClick={() => setRail(null)} />
             </div>
@@ -902,7 +902,7 @@ export default function DocumentPage({
           <Modal
             open={coverOpen}
             onClose={() => setCoverOpen(false)}
-            title={doc.coverUrl ? msg('Change Cover Image') : msg('Add Cover Image')}
+            title={doc.coverUrl ? msg('Change cover image') : msg('Add cover image')}
             footer={
               <>
                 {doc.coverUrl && (
@@ -912,7 +912,7 @@ export default function DocumentPage({
                     actionKey={coverKey} onClick={() => updateCover(null)}
                     style={{ marginRight: 'auto' }}
                   >
-                    {msg('Remove Cover')}</Button>
+                    {msg('Remove cover')}</Button>
                 )}
                 <Button onClick={() => setCoverOpen(false)}>{msg('Close')}</Button>
               </>

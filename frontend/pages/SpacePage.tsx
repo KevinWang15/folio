@@ -152,18 +152,18 @@ export function SpacePage() {
                 </div>
                 {space.canWrite && space.kind === 'wiki' && (
                   <MenuButton label={msg('Actions for {name}', { name: space.name })} actionKey={'space:' + space.id} entries={[
-                    { kind: 'item', id: 'edit', icon: 'edit', label: msg('Edit Space'), onSelect: () => {
+                    { kind: 'item', id: 'edit', icon: 'edit', label: msg('Edit space'), onSelect: () => {
                       setEditName(space.name)
                       setEditDesc(space.description)
                       setEditError(null)
                       setEditOpen(true)
                     } },
                     { kind: 'sep', id: 'sep' },
-                    { kind: 'item', id: 'delete', icon: 'trash', label: msg('Delete Space'), danger: true, onSelect: async () => {
+                    { kind: 'item', id: 'delete', icon: 'trash', label: msg('Delete space'), danger: true, onSelect: async () => {
                       const ok = await confirm({
                         title: msg('Delete space'),
                         message: msg('Delete “{name}” and {count, plural, one {its # document} other {all # documents}}? This action cannot be undone.', { name: space.name, count: docCount }),
-                        confirmLabel: msg('Delete Space'),
+                        confirmLabel: msg('Delete space'),
                         tone: 'danger',
                       })
                       if (!ok) return
@@ -185,7 +185,7 @@ export function SpacePage() {
                   <EmptyState
                     icon="file"
                     title={msg('No pages in this space yet')}
-                    action={space.canCreateDoc ? <Button variant="primary" icon="plus" actionKey={newPageKey(space.id)} onClick={() => create({ spaceId: space.id })}>{msg('Create First Page')}</Button> : undefined}
+                    action={space.canCreateDoc ? <Button variant="primary" icon="plus" actionKey={newPageKey(space.id)} onClick={() => create({ spaceId: space.id })}>{msg('Create first page')}</Button> : undefined}
                   />
                 ) : (
                   <FlatTreeList nodes={tree} />
@@ -199,12 +199,12 @@ export function SpacePage() {
       <Modal
         open={editOpen}
         onClose={() => setEditOpen(false)}
-        title={msg('Edit Knowledge Space')}
+        title={msg('Edit space')}
         footer={
           <>
             <Button onClick={() => setEditOpen(false)}>{msg('Cancel')}</Button>
             <Button variant="primary" busy={saving} disabled={!editName.trim()} onClick={() => submitEdit()}>
-              {msg('Save Changes')}</Button>
+              {msg('Save changes')}</Button>
           </>
         }
       >

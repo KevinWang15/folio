@@ -43,62 +43,58 @@ export function LoginPage() {
       </div>
 
       <div className="fl-auth-page__card">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
-          <FolioMark size={34} />
+        <div className="fl-auth-page__brand"><FolioMark size={32} /> Folio</div>
+
+        <div className="fl-auth-page__form">
           <div>
-            <h1 style={{ fontSize: '1.35rem', fontWeight: 720 }}>{msg('Sign in to Folio')}</h1>
-            <p className="fl-muted fl-small">{msg('Collaborative Markdown Docs & Knowledge Base')}</p>
+            <h1>{msg('Sign in')}</h1>
+            <p className="fl-muted">{msg('Collaborative Markdown docs and knowledge base')}</p>
           </div>
+
+          {problem && (
+            <Alert tone="warning">
+              {problem === 'cancelled' ? msg('Single Sign-On was cancelled.') : msg('Single Sign-On failed. You can retry or use local credentials.')}
+            </Alert>
+          )}
+
+          {session?.oidcEnabled && (
+            <>
+              <a
+                href={withBase(`${SIGN_IN_PATH}?returnTo=${encodeURIComponent(returnTo)}`)}
+                className="fl-btn fl-btn--primary fl-btn--lg fl-btn--block"
+              >
+                {msg('Continue with single sign-on')}</a>
+              <div className="fl-auth-page__divider">{msg('or use your password')}</div>
+            </>
+          )}
+
+          <form onSubmit={submit} className="fl-auth-page__form">
+            {error && <Alert tone="danger">{error}</Alert>}
+            <Field label={msg('Username or verified email')}>
+              <input
+                className="fl-input"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={username}
+                onChange={e => setUsername(e.target.value)}
+                required
+              />
+            </Field>
+            <Field label={msg('Password')}>
+              <input
+                className="fl-input"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                required
+              />
+            </Field>
+            <Button type="submit" variant={session?.oidcEnabled ? 'default' : 'primary'} size="lg" block busy={busy}>
+              {session?.oidcEnabled ? msg('Sign in with password') : msg('Sign in')}</Button>
+          </form>
         </div>
-
-        {problem && (
-          <Alert tone="warning">
-            {problem === 'cancelled' ? msg('Single Sign-On was cancelled.') : msg('Single Sign-On failed. You can retry or use local credentials.')}
-          </Alert>
-        )}
-
-        {session?.oidcEnabled && (
-          <>
-            <a
-              href={withBase(`${SIGN_IN_PATH}?returnTo=${encodeURIComponent(returnTo)}`)}
-              className="fl-btn fl-btn--primary fl-btn--lg fl-btn--block"
-              style={{ textDecoration: 'none' }}
-            >
-              {msg('Continue with Single Sign-On (OIDC)')}</a>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--fl-text-faint)', fontSize: '0.78rem' }}>
-              <span style={{ flex: 1, height: 1, background: 'var(--fl-border)' }} />
-              <span>{msg('or sign in with username & password')}</span>
-              <span style={{ flex: 1, height: 1, background: 'var(--fl-border)' }} />
-            </div>
-          </>
-        )}
-
-        <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {error && <Alert tone="danger">{error}</Alert>}
-          <Field label={msg('Username or verified email')}>
-            <input
-              className="fl-input"
-              autoComplete="username"
-              placeholder={msg('Username or email')}
-              value={username}
-              onChange={e => setUsername(e.target.value)}
-              required
-            />
-          </Field>
-          <Field label={msg('Password')}>
-            <input
-              className="fl-input"
-              type="password"
-              autoComplete="current-password"
-              placeholder="••••••••"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              required
-            />
-          </Field>
-          <Button type="submit" variant={session?.oidcEnabled ? 'default' : 'primary'} size="lg" block busy={busy}>
-            {msg('Sign in with password')}</Button>
-        </form>
 
         {session?.signupEnabled && (
           <p className="fl-auth-page__footer">
@@ -107,7 +103,7 @@ export function LoginPage() {
         )}
 
         {import.meta.env.DEV && (
-          <p className="fl-faint" style={{ fontSize: '0.76rem', textAlign: 'center' }}>
+          <p className="fl-auth-page__hint">
             {msg('Seeded dev accounts:')} <code>ada</code> {msg('(Admin),')} <code>linus</code>, <code>mei</code>, <code>sam</code> {msg('· password')} <code>Password123!</code>
           </p>
         )}

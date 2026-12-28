@@ -479,7 +479,7 @@ export function AppFrame({
               ))}
             </nav>}
             <div className="fl-sidebar__group-title">
-              <span>{msg('Knowledge Spaces')}</span>
+              <span>{msg('Spaces')}</span>
             </div>
             {loadingSpaces && (
               <div className="fl-tree__empty" role="status">
@@ -493,7 +493,7 @@ export function AppFrame({
             <div
               ref={treeRef}
               role="tree"
-              aria-label={msg('Knowledge Spaces')}
+              aria-label={msg('Spaces')}
               onKeyDown={onTreeKeyDown}
               style={{ display: 'flex', flexDirection: 'column', gap: 4 }}
             >
@@ -615,7 +615,7 @@ export function AppFrame({
             <FloatingMenu anchor={accountMenu && { element: accountMenu, placement: 'bottom-start' }} onClose={() => setAccountMenu(null)} entries={[
               { kind: 'item', id: 'settings', icon: 'settings', label: msg('Settings'), onSelect: () => { setMobileNavOpen(false); navigate('/settings') } },
               { kind: 'item', id: 'plugins', icon: 'puzzle', label: msg('Plugins'), onSelect: () => { setMobileNavOpen(false); navigate('/plugins') } },
-              { kind: 'item', id: 'shortcuts', icon: 'info', label: msg('Keyboard Shortcuts'), onSelect: () => setShortcutsOpen(true) },
+              { kind: 'item', id: 'shortcuts', icon: 'info', label: msg('Keyboard shortcuts'), onSelect: () => setShortcutsOpen(true) },
               { kind: 'sep', id: 'sep' },
               { kind: 'item', id: 'sign-out', icon: 'logout', label: msg('Sign out'), actionKey: 'sign-out', onSelect: signOut },
             ]} />
@@ -717,14 +717,14 @@ export function AppFrame({
         <GlobalSearchDialog {...props} />
       ))}
 
-      <Modal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} title={msg('Keyboard Shortcuts')}>
+      <Modal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} title={msg('Keyboard shortcuts')}>
         <div className="fl-stack" style={{ gap: 8 }}>
           {[
             [SEARCH_KBD, msg('Open global hybrid & semantic search')],
             [ASK_KBD, msg('Toggle floating Ask AI assistant')],
             [FIND_KBD, msg('Find & replace in active document')],
             ['/', msg('Open Markdown slash command menu')],
-            ['/ai', msg('Open Inline AI Writing Copilot')],
+            ['/ai', msg('Open inline AI writing copilot')],
             ['?', msg('Toggle this shortcuts reference')],
           ].map(([keys, desc]) => (
             <div key={keys} className="fl-between" style={{ padding: '4px 0', borderBottom: '1px solid var(--fl-border)' }}>

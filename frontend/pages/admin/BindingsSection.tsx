@@ -61,7 +61,7 @@ export function BindingsSection() {
     <PageSection
       title={msg('Role bindings')}
       description={msg('Each binding gives a person, group or everyone one role at a place: the whole workspace, an organization, a space or a page.')}
-      actions={canWrite && <Button size="sm" variant="primary" icon="plus" onClick={() => setAdding(true)}>{msg('Add Binding')}</Button>}
+      actions={canWrite && <Button size="sm" variant="primary" icon="plus" onClick={() => setAdding(true)}>{msg('Add binding')}</Button>}
     >
       <Loaded error={bindings.error} loading={!bindings.data} retry={bindings.reload}>{() => !total
         ? <EmptyState icon="key" title={msg('No bindings visible')} description={msg('Add role bindings to grant access across global, org, space, or document scopes.')} />
@@ -165,9 +165,9 @@ function AddBindingDialog({ onClose, onSaved }: { onClose: () => void; onSaved: 
   }
 
   return (
-    <Modal open onClose={onClose} title={msg('Add Role Binding')} footer={<>
+    <Modal open onClose={onClose} title={msg('Add role binding')} footer={<>
       <Button onClick={onClose}>{msg('Cancel')}</Button>
-      <Button variant="primary" disabled={!role || (!everyone && !subject)} actionKey="new-binding" onClick={submit}>{msg('Create Binding')}</Button>
+      <Button variant="primary" disabled={!role || (!everyone && !subject)} actionKey="new-binding" onClick={submit}>{msg('Create binding')}</Button>
     </>}>
       {error && <Alert tone="danger">{error}</Alert>}
       {roles.error && <Alert tone="danger">{roles.error}</Alert>}
@@ -209,7 +209,7 @@ function AddBindingDialog({ onClose, onSaved }: { onClose: () => void; onSaved: 
         </select>
       </Field>}
       {where === 'document' && <>
-        <DocumentPicker value={docId} onChange={id => { setDocId(id); setDocReach('self') }} label={msg('Target Document')} />
+        <DocumentPicker value={docId} onChange={id => { setDocId(id); setDocReach('self') }} label={msg('Target document')} />
         <Field label={msg('Pages covered')}>
           <select className="fl-select" value={docReach} onChange={e => setDocReach(e.target.value as DocumentReach)}>
             {DOCUMENT_REACHES.map(r => <option key={r} value={r}>{{

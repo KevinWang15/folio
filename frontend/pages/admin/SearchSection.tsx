@@ -31,7 +31,7 @@ export function SearchSection() {
             <dt>{msg('Full-text search')}</dt>
             <dd>{status.data!.configured
               ? <Badge tone="success">Meilisearch</Badge>
-              : <><Badge tone="warning">{msg('PostgreSQL Fallback')}</Badge> <span className="fl-muted fl-small">{msg('Set MEILI_URL to use Meilisearch.')}</span></>}</dd>
+              : <><Badge tone="warning">{msg('PostgreSQL fallback')}</Badge> <span className="fl-muted fl-small">{msg('Set MEILI_URL to use Meilisearch.')}</span></>}</dd>
           </div>
           <div>
             <dt>{msg('Semantic search')}</dt>

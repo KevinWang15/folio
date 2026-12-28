@@ -167,8 +167,8 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
 
   const busy = saving || removing
   const title = group
-    ? (imageSrc ? msg('Crop Avatar — {name}', { name: group.name }) : msg('Group Avatar — {name}', { name: group.name }))
-    : (imageSrc ? msg('Crop Profile Avatar') : msg('Profile Avatar'))
+    ? (imageSrc ? msg('Crop avatar — {name}', { name: group.name }) : msg('Group avatar — {name}', { name: group.name }))
+    : (imageSrc ? msg('Crop profile avatar') : msg('Profile avatar'))
 
   return (
     <Modal
@@ -197,7 +197,7 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
               busy={saving}
               onClick={() => handleSave()}
             >
-              {msg('Save Avatar')}</Button>
+              {msg('Save avatar')}</Button>
           )}
         </>
       }

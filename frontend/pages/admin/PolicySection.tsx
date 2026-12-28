@@ -83,10 +83,10 @@ export function PolicySection() {
             </select>
           </Field>}
         </div>
-        {kind === 'document' && <DocumentPicker value={target} onChange={setTarget} label={msg('Target Document')} />}
+        {kind === 'document' && <DocumentPicker value={target} onChange={setTarget} label={msg('Target document')} />}
         <div>
           <Button variant="primary" icon="shield" busy={busy} disabled={(!anonymous && !person) || (kind === 'document' && !target)} onClick={run}>
-            {msg('Explain Decision')}</Button>
+            {msg('Explain decision')}</Button>
         </div>
         {result && (
           <div className="fl-policy__result">

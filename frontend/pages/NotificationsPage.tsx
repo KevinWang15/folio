@@ -18,7 +18,7 @@ const STATUS_TABS = ['all', 'unread'] as const
 const CATEGORY_TABS: readonly { id: NotificationCategory; label: string }[] = [
   { id: 'all', get label() { return msg('All types') } },
   { id: 'mentions', get label() { return msg('Mentions') } },
-  { id: 'comments', get label() { return msg('Comments & Replies') } },
+  { id: 'comments', get label() { return msg('Comments & replies') } },
   { id: 'shares', get label() { return msg('Shares') } },
 ]
 

@@ -89,7 +89,7 @@ export function TokensSection() {
                 <tr>
                   <th>{msg('Name')}</th>
                   <th>{msg('Permissions')}</th>
-                  <th>{msg('Last Used')}</th>
+                  <th>{msg('Last used')}</th>
                   <th>{msg('Expires')}</th>
                   {canWrite && <th className="fl-table__actions"><span className="fl-sr-only">{msg('Actions')}</span></th>}
                 </tr>
@@ -130,7 +130,7 @@ export function TokensSection() {
         )}</Loaded>
 
       <details className="fl-card fl-mcp-help">
-        <summary>{msg('Connect MCP Client (Claude Code, Codex, Cursor)')}</summary>
+        <summary>{msg('Connect MCP client (Claude Code, Codex, Cursor)')}</summary>
         <McpSnippets token="<YOUR_FOLIO_PAT>" />
       </details>
 
@@ -208,10 +208,10 @@ function TokenDialog({ token, onClose, onSaved }: { token: TokenSummary | null; 
   }
 
   return (
-    <Modal open onClose={onClose} title={token ? msg('Edit Token: {name}', { name: token.name }) : msg('New token')} wide footer={<>
+    <Modal open onClose={onClose} title={token ? msg('Edit token: {name}', { name: token.name }) : msg('New token')} wide footer={<>
       <Button onClick={onClose}>{msg('Cancel')}</Button>
       <Button variant="primary" icon={token ? undefined : 'key'} disabled={!name.trim()} actionKey={`token:${token?.id ?? 'new'}`} onClick={save}>
-        {token ? msg('Save Changes') : msg('Generate')}</Button>
+        {token ? msg('Save changes') : msg('Generate')}</Button>
     </>}>
       {error && <Alert tone="danger">{error}</Alert>}
       <div className="fl-grid-2">

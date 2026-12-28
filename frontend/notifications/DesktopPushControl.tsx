@@ -64,7 +64,7 @@ export function DesktopPushControl({ variant }: DesktopPushControlProps) {
           </div>
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <strong style={{ fontSize: '0.92rem' }}>{msg('Desktop Notifications')}</strong>
+              <strong style={{ fontSize: '0.92rem' }}>{msg('Desktop notifications')}</strong>
               {push.subscribed && push.pushService && (
                 <Badge tone="success">{msg('On via')} {push.pushService}</Badge>
               )}

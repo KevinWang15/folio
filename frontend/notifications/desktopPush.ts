@@ -32,7 +32,7 @@ export function detectPushService(endpoint: string): string {
     if (host === 'web.push.apple.com' || host.endsWith('.push.apple.com')) return 'Safari (APNs)'
     if (host === 'updates.push.services.mozilla.com' || host.endsWith('.push.services.mozilla.com')) return 'Firefox (Autopush)'
   } catch { /* ignore */ }
-  return msg('Browser Push')
+  return msg('Browser push')
 }
 
 /** Broadcasts local subscription state changes so Bell popover, Settings, and `/notifications` stay in sync. */

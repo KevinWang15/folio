@@ -18,8 +18,8 @@ const compatibleProvider: AssistantProvider = {
   get description() { return msg('OpenAI, OpenRouter, Ollama, or a custom endpoint') },
   defaultValues: { baseURL: 'https://api.openai.com/v1', apiKey: '', model: 'gpt-4o-mini' },
   fields: [
-    { name: 'baseURL', get label() { return msg('API Base URL') }, type: 'url', placeholder: 'https://api.openai.com/v1', required: true },
-    { name: 'apiKey', get label() { return msg('API Key') }, type: 'password', get placeholder() { return msg('sk-... (optional for local models)') } },
+    { name: 'baseURL', get label() { return msg('API base URL') }, type: 'url', placeholder: 'https://api.openai.com/v1', required: true },
+    { name: 'apiKey', get label() { return msg('API key') }, type: 'password', get placeholder() { return msg('sk-... (optional for local models)') } },
     { name: 'model', get label() { return msg('Model ID') }, get placeholder() { return msg('gpt-4o-mini (leave blank to auto-detect)') }, required: false },
   ],
   validate: values => validateEndpointUrl(values.baseURL),
@@ -53,7 +53,7 @@ function createGatewayProvider(gateway: AiGatewayPublicConfig): AssistantProvide
     description: msg('Workspace gateway at {host}', { host }),
     defaultValues: { baseURL: gateway.url, apiKey: '', model: gateway.models[0] ?? '' },
     fields: [
-      { name: 'apiKey', label: msg('Virtual API Key'), type: 'password', placeholder: msg('Enter your gateway key'), required: true },
+      { name: 'apiKey', label: msg('Virtual API key'), type: 'password', placeholder: msg('Enter your gateway key'), required: true },
       { name: 'model', label: msg('Model ID'), placeholder: gateway.models[0] || msg('Auto-detect'), required: false },
     ],
     validate: values => (!values.apiKey?.trim() ? msg('Enter your gateway API key.') : undefined),

@@ -37,7 +37,7 @@ export function RolesSection() {
     <PageSection
       title={msg('Roles')}
       description={msg('A role is a named set of capabilities at one scope. Bind it to people or groups to grant access.')}
-      actions={canWrite && <Button size="sm" variant="primary" icon="plus" onClick={() => setEditing('new')}>{msg('New Role')}</Button>}
+      actions={canWrite && <Button size="sm" variant="primary" icon="plus" onClick={() => setEditing('new')}>{msg('New role')}</Button>}
     >
       <Loaded error={roles.error} loading={!roles.data} retry={roles.reload}>{() => SCOPES.map(scope => {
         const list = roles.data!.roles.filter(role => role.scope === scope)
@@ -105,16 +105,16 @@ function RoleDialog({ role, onClose, onSaved }: { role: RoleView | null; onClose
   }
 
   return (
-    <Modal open onClose={onClose} title={role ? msg('Edit Custom Role') : msg('Create Custom Role')} wide footer={<>
+    <Modal open onClose={onClose} title={role ? msg('Edit custom role') : msg('Create custom role')} wide footer={<>
       <Button onClick={onClose}>{msg('Cancel')}</Button>
-      <Button variant="primary" actionKey={`save-role:${role?.id ?? 'new'}`} onClick={save}>{role ? msg('Save Role') : msg('Create Role')}</Button>
+      <Button variant="primary" actionKey={`save-role:${role?.id ?? 'new'}`} onClick={save}>{role ? msg('Save role') : msg('Create role')}</Button>
     </>}>
       {error && <Alert tone="danger">{error}</Alert>}
       <div className="fl-grid-2">
-        <Field label={msg('Role Name')}>
+        <Field label={msg('Role name')}>
           <input className="fl-input" value={name} onChange={e => setName(e.target.value)} placeholder={msg('Editorial team')} />
         </Field>
-        <Field label={msg('Capability Scope')}>
+        <Field label={msg('Capability scope')}>
           <select className="fl-select" value={scope} disabled={!!role} onChange={e => {
             setScope(e.target.value as CapabilityScope)
             setSelected({})

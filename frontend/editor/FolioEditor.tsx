@@ -529,7 +529,7 @@ export function FolioEditor({
         extraItems: [
           {
             id: 'folio-ai',
-            label: msg('Ask AI Copilot'),
+            label: msg('Ask AI copilot'),
             description: msg('Draft, summarize, polish, or translate with AI'),
             group: 'AI',
             keywords: ['ai', 'ask', 'copilot', 'write', 'translate', 'summarize'],
@@ -543,9 +543,9 @@ export function FolioEditor({
             ? [
                 {
                   id: 'folio-upload-image',
-                  label: msg('Upload Image'),
+                  label: msg('Upload image'),
                   description: msg('Insert a PNG, JPEG, WebP, GIF, or AVIF image'),
-                  group: msg('Media & Files'),
+                  group: msg('Media & files'),
                   keywords: ['image', 'photo', 'picture', 'upload', 'screenshot'],
                   run: () => {
                     imageInputRef.current?.click()
@@ -553,9 +553,9 @@ export function FolioEditor({
                 },
                 {
                   id: 'folio-upload-video',
-                  label: msg('Upload Video'),
+                  label: msg('Upload video'),
                   description: msg('Embed an inline MP4, WebM, Ogg, or MOV video player'),
-                  group: msg('Media & Files'),
+                  group: msg('Media & files'),
                   keywords: ['video', 'movie', 'clip', 'mp4', 'webm', 'upload'],
                   run: () => {
                     videoInputRef.current?.click()
@@ -563,9 +563,9 @@ export function FolioEditor({
                 },
                 {
                   id: 'folio-upload-file',
-                  label: msg('Attach File / HTML'),
+                  label: msg('Attach file / HTML'),
                   description: msg('Upload a PDF, interactive HTML page, archive, or document'),
-                  group: msg('Media & Files'),
+                  group: msg('Media & files'),
                   keywords: ['file', 'attachment', 'pdf', 'html', 'zip', 'upload'],
                   run: () => {
                     fileInputRef.current?.click()
@@ -1445,7 +1445,7 @@ export function FolioEditor({
           {canComment && (
             <IconButton
               icon="comment"
-              label={msg('Highlight & Comment')}
+              label={msg('Highlight & comment')}
               size="sm"
               onClick={triggerCreateComment}
             />

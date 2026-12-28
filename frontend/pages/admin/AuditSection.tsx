@@ -10,13 +10,13 @@ import { AUDIT_ACTION_LABELS } from './auditLabels.ts'
 
 function categoryLabels(): Record<AuditCategory, string> {
   return {
-    auth: msg('Authentication & Impersonation'),
-    user: msg('User Accounts & Admin'),
-    rbac: msg('Roles, Groups & Bindings'),
-    org: msg('Organization Hierarchy'),
-    document: msg('Documents, Versions & Shares'),
+    auth: msg('Authentication & impersonation'),
+    user: msg('User accounts & admin'),
+    rbac: msg('Roles, groups & bindings'),
+    org: msg('Organization hierarchy'),
+    document: msg('Documents, versions & shares'),
     space: msg('Spaces'),
-    token: msg('Personal Access Tokens'),
+    token: msg('Personal access tokens'),
     settings: msg('Settings'),
     ai: msg('AI credentials'),
   }
@@ -25,7 +25,7 @@ function categoryLabels(): Record<AuditCategory, string> {
 function targetLabel(type: string): string {
   const labels: Record<string, string> = {
     User: msg('User'), Document: msg('Document'), Space: msg('Space'), Binding: msg('Binding'), Role: msg('Role'),
-    Group: msg('Group'), OrgNode: msg('Organization Node'), ShareLink: msg('Share link'), PersonalAccessToken: msg('Token'),
+    Group: msg('Group'), OrgNode: msg('Organization node'), ShareLink: msg('Share link'), PersonalAccessToken: msg('Token'),
     Settings: msg('Settings'),
   }
   return labels[type] ?? type
@@ -130,7 +130,7 @@ export function AuditSection() {
                 <option value="Binding">{msg('Binding')}</option>
                 <option value="Role">{msg('Role')}</option>
                 <option value="Group">{msg('Group')}</option>
-                <option value="OrgNode">{msg('Organization Node')}</option>
+                <option value="OrgNode">{msg('Organization node')}</option>
                 <option value="ShareLink">{msg('Share link')}</option>
                 <option value="PersonalAccessToken">{msg('Token')}</option>
               </select>
@@ -146,7 +146,7 @@ export function AuditSection() {
           </div>
 
           {!canReadAudit ? (
-            <EmptyState icon="lock" title={msg('Audit Log access denied')} description={msg('Requires global audit.read capability.')} />
+            <EmptyState icon="lock" title={msg('Audit log access denied')} description={msg('Requires global audit.read capability.')} />
           ) : (
             <>
               {error && <Alert tone="danger">{error}</Alert>}

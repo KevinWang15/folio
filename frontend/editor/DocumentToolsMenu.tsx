@@ -84,7 +84,7 @@ export function DocumentToolsMenu({ doc, shareRef, allowExport, editor }: {
     )
   }
   if (editor) {
-    if (canUseAi) sections.more.push({ kind: 'item', id: 'ai-inline', label: msg('Inline AI Copilot'), icon: 'sparkles',
+    if (canUseAi) sections.more.push({ kind: 'item', id: 'ai-inline', label: msg('Inline AI copilot'), icon: 'sparkles',
       onSelect: () => editor.ref.current?.openInlineAi() })
     sections.more.push(...editor.more)
   }
