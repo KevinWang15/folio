@@ -42,7 +42,7 @@
     "fastify": "^5.12.8",
     "lib0": "^0.2.99",
     "marked": "^17.0.0",
-    "markora": "0.1.29",
+    "markora": "0.1.30",
     "markora-extension-components": "^0.0.4",
     "meilisearch": "^0.63.0",
     "nodemailer": "^11.3.0",
