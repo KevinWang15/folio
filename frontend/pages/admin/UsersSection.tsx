@@ -76,10 +76,10 @@ export function UsersSection() {
               <thead>
                 <tr>
                   <th>{msg('User')}</th>
-                  <th>{msg('Organization')}</th>
-                  <th>{msg('Sign-in')}</th>
+                  <th className="fl-hide-mobile">{msg('Organization')}</th>
+                  <th className="fl-hide-mobile">{msg('Sign-in')}</th>
                   <th>{msg('Role')}</th>
-                  <th>{msg('Last Active')}</th>
+                  <th className="fl-hide-mobile">{msg('Last Active')}</th>
                   <th className="fl-table__actions"><span className="fl-sr-only">{msg('Actions')}</span></th>
                 </tr>
               </thead>
@@ -98,8 +98,8 @@ export function UsersSection() {
                         </div>
                       </div>
                     </td>
-                    <td className="fl-small">{user.orgPath.join(' / ')}</td>
-                    <td>
+                    <td className="fl-small fl-hide-mobile">{user.orgPath.join(' / ')}</td>
+                    <td className="fl-hide-mobile">
                       <div className="fl-badges">
                         {user.hasPassword && <Badge>{msg('Password')}</Badge>}
                         {user.hasOidc && <Badge tone="accent">SSO</Badge>}
@@ -112,7 +112,7 @@ export function UsersSection() {
                         {user.isFullAdmin ? <Badge tone="warning">{msg('Full Admin')}</Badge> : <Badge>{msg('Member')}</Badge>}
                       </div>
                     </td>
-                    <td className="fl-small fl-muted">{user.lastActiveAt ? formatRelativeTime(user.lastActiveAt) : msg('Never')}</td>
+                    <td className="fl-small fl-muted fl-hide-mobile">{user.lastActiveAt ? formatRelativeTime(user.lastActiveAt) : msg('Never')}</td>
                     <td className="fl-table__actions">
                       <div className="fl-sections__row-actions">
                         {canWrite && <Button size="sm" variant="ghost" onClick={() => setEditing(user)}>{msg('Edit')}</Button>}

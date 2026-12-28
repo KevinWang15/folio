@@ -137,8 +137,8 @@ export function SpacePage() {
             <EmptyState icon="alert" title={error ?? msg('Space not found or access denied')} action={<Button icon="refresh" onClick={load}>{msg('Retry')}</Button>} />
           ) : (
             <>
-              <div className="fl-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
-                <div>
+              <div className="fl-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16 }}>
+                <div style={{ minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <Icon name={space.kind === 'personal' ? 'folder' : 'book'} size={22} style={{ color: 'var(--fl-accent)' }} />
                     <h1 style={{ fontSize: '1.5rem' }}>{space.name}</h1>

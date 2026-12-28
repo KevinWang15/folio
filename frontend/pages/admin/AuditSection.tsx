@@ -6,6 +6,7 @@ import { formatDateTime, formatRelativeTime } from '../../lib/utils.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
 import { Alert, LoadingStatus, Badge, Button, EmptyState } from '../../ui/index.ts'
 import { PageSection } from '../../workspace/Sections.tsx'
+import { AUDIT_ACTION_LABELS } from './auditLabels.ts'
 
 function categoryLabels(): Record<AuditCategory, string> {
   return {
@@ -19,6 +20,15 @@ function categoryLabels(): Record<AuditCategory, string> {
     settings: msg('Settings'),
     ai: msg('AI credentials'),
   }
+}
+
+function targetLabel(type: string): string {
+  const labels: Record<string, string> = {
+    User: msg('User'), Document: msg('Document'), Space: msg('Space'), Binding: msg('Binding'), Role: msg('Role'),
+    Group: msg('Group'), OrgNode: msg('Organization Node'), ShareLink: msg('Share link'), PersonalAccessToken: msg('Token'),
+    Settings: msg('Settings'),
+  }
+  return labels[type] ?? type
 }
 
 function actionTone(action: string): 'neutral' | 'accent' | 'success' | 'warning' | 'danger' {
@@ -166,11 +176,11 @@ export function AuditSection() {
                           return (
                             <Fragment key={entry.id}>
                               <tr>
-                                <td className="fl-small fl-muted" title={formatDateTime(entry.createdAt)}>
+                                <td className="fl-small fl-muted fl-nowrap" title={formatDateTime(entry.createdAt)}>
                                   {formatRelativeTime(entry.createdAt)}
                                 </td>
                                 <td>
-                                  <Badge tone={actionTone(entry.action)}>{entry.action}</Badge>
+                                  <span title={entry.action}><Badge tone={actionTone(entry.action)}>{AUDIT_ACTION_LABELS[entry.action] ?? entry.action}</Badge></span>
                                 </td>
                                 <td className="fl-small">
                                   {entry.actor ? (
@@ -188,7 +198,7 @@ export function AuditSection() {
                                   )}
                                 </td>
                                 <td className="fl-small">
-                                  <span>{entry.targetType}</span>
+                                  <span>{targetLabel(entry.targetType)}</span>
                                   {entry.targetId && (
                                     <> <code style={{ fontSize: '0.74rem' }}>{entry.targetId.slice(0, 12)}</code></>
                                   )}
@@ -201,7 +211,7 @@ export function AuditSection() {
                                       variant="ghost"
                                       onClick={() => setExpandedId(expanded ? null : entry.id)}
                                     >
-                                      {expanded ? msg('Hide') : msg('Diff')}
+                                      {expanded ? msg('Hide') : msg('Details')}
                                     </Button>
                                   )}
                                 </td>
