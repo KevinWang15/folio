@@ -433,10 +433,10 @@ export default function DocumentPage({
   const pluginSidebarPanels = useHookValue('doc.sidebarPanels', [] as RenderItem[], items => items)
 
   const canSaveVersion = syncState !== 'saving' && syncState !== 'error' && editorReady && wsStatus === 'connected'
+  // The header shows attachments and the page shows Source on every screen size.
+  // The outline button hides on phones, so the menu keeps it.
   const moreEntries: MenuEntry[] = [
     { kind: 'item', id: 'outline', label: rail === 'outline' ? msg('Hide outline') : msg('Show outline'), icon: 'outline', onSelect: () => setRail(r => r === 'outline' ? null : 'outline') },
-    { kind: 'item', id: 'files', label: rail === 'files' ? msg('Hide attachments') : attachmentsLabel, icon: 'paperclip', onSelect: () => setRail(r => r === 'files' ? null : 'files') },
-    { kind: 'item', id: 'source', label: sourceMode ? msg('Switch to visual editor') : msg('Switch to Markdown source'), icon: 'code', onSelect: () => setSourceMode(s => !s) },
   ]
   if (doc?.capabilities.canWrite) moreEntries.push({
     kind: 'item', id: 'cover', label: doc.coverUrl ? msg('Change cover image') : msg('Add cover image'), icon: 'image', onSelect: () => setCoverOpen(true),

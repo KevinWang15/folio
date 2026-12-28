@@ -131,6 +131,22 @@
     color: var(--fl-text-muted);
   }
 
+  &__alert {
+    --tone: var(--fl-accent);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 14px;
+    border-left: 3px solid var(--tone);
+    border-radius: 0 var(--fl-radius-xs) var(--fl-radius-xs) 0;
+    background: color-mix(in srgb, var(--tone) 9%, transparent);
+    &--tip { --tone: var(--fl-success); }
+    &--important { --tone: #a371f7; }
+    &--warning { --tone: var(--fl-warning); }
+    &--caution { --tone: var(--fl-danger); }
+  }
+  &__alert-title { color: var(--tone); font-size: 0.86rem; font-weight: 650; }
+
   &__hr { border: 0; border-top: 1px solid var(--fl-border); margin: 4px 0; }
 
   &__pre {

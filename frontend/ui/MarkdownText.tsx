@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { Fragment, type ReactNode } from 'react'
 import { Lexer, walkTokens, type Token, type Tokens } from 'marked'
 import { safeHref } from '../lib/safeHref.ts'
@@ -50,6 +51,34 @@ function renderInline(tokens: Token[] | undefined): ReactNode {
   })
 }
 
+const ALERTS = {
+  note: () => msg('Note'),
+  tip: () => msg('Tip'),
+  important: () => msg('Important'),
+  warning: () => msg('Warning'),
+  caution: () => msg('Caution'),
+} as const
+const ALERT_MARKER = /^\[!(note|tip|important|warning|caution)\][ \t]*\n?/i
+
+// GitHub-style alerts: a blockquote whose first line is [!TIP] and similar.
+// Returns the kind and the quote's tokens with the marker removed.
+function githubAlert(tokens: Token[]): { kind: keyof typeof ALERTS; tokens: Token[] } | null {
+  const [first, ...rest] = tokens
+  if (first?.type !== 'paragraph') return null
+  const match = ALERT_MARKER.exec(first.raw)
+  if (!match) return null
+  const strip = (inline: Token[] | undefined): Token[] | undefined => {
+    if (!inline?.length) return inline
+    const [head, ...tail] = inline
+    if (head!.type !== 'text') return inline
+    const text = (head as Tokens.Text).text.replace(ALERT_MARKER, '')
+    return [{ ...head, text, raw: text, tokens: strip((head as Tokens.Text).tokens) } as Token, ...tail]
+  }
+  const paragraph = { ...first, tokens: strip((first as Tokens.Paragraph).tokens) } as Token
+  const body = (paragraph as Tokens.Paragraph).tokens?.some(t => t.type !== 'text' || (t as Tokens.Text).text.trim()) ? [paragraph, ...rest] : rest
+  return { kind: match[1]!.toLowerCase() as keyof typeof ALERTS, tokens: body }
+}
+
 function renderBlocks(tokens: Token[]): ReactNode {
   return tokens.map((tok, i) => {
     const key = `${tok.type}-${i}`
@@ -73,12 +102,21 @@ function renderBlocks(tokens: Token[]): ReactNode {
           </pre>
         )
       }
-      case 'blockquote':
+      case 'blockquote': {
+        const quote = tok as Tokens.Blockquote
+        const alert = githubAlert(quote.tokens)
+        if (alert) return (
+          <div key={key} className={`fl-md__alert fl-md__alert--${alert.kind}`} role="note">
+            <strong className="fl-md__alert-title">{ALERTS[alert.kind]()}</strong>
+            {renderBlocks(alert.tokens)}
+          </div>
+        )
         return (
           <blockquote key={key} className="fl-md__quote">
-            {renderBlocks((tok as Tokens.Blockquote).tokens)}
+            {renderBlocks(quote.tokens)}
           </blockquote>
         )
+      }
       case 'list': {
         const list = tok as Tokens.List
         const hasTasks = list.items.some(item => item.task)
