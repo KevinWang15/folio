@@ -1,7 +1,9 @@
 import { msg } from '../i18n/messages.ts'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { searchPath, type HighlightedText, type SearchResults, type SearchType } from '#shared/search.ts'
+import { DOCS_PATH } from '#shared/documents.ts'
+import type { DriveResult } from '#shared/drive.ts'
+import { searchPath, type HighlightedText, type SearchHit, type SearchResults, type SearchType } from '#shared/search.ts'
 import { api, ApiError } from '../api.ts'
 import { hasHooks, runAsyncHook, usePluginRegistryVersion } from '../plugins/registry.ts'
 import { useSession } from '../session/SessionProvider.tsx'
@@ -81,7 +83,21 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
     }
   }, [query, typeFilter, pluginVersion])
 
-  const hits = results?.hits ?? []
+  // With no query, the dialog doubles as a switcher for recently opened pages.
+  const [recent, setRecent] = useState<SearchHit[] | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    api<DriveResult>(DOCS_PATH + '?view=recent&limit=8', { signal: controller.signal })
+      .then(res => setRecent(res.documents.map(doc => ({
+        kind: 'document' as const, id: doc.id, title: doc.title, url: '/docs/' + doc.id,
+        titleHighlight: [{ text: doc.title, match: false }], snippet: [],
+        spaceName: doc.spaceName, updatedAt: doc.lastViewedAt ?? doc.updatedAt,
+      }))))
+      .catch(() => { if (!controller.signal.aborted) setRecent([]) })
+    return () => controller.abort()
+  }, [])
+  const browsing = !query.trim()
+  const hits = browsing ? recent ?? [] : results?.hits ?? []
 
   useEffect(() => {
     if (hits.length === 0) return
@@ -98,8 +114,8 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
   const activeDescendant = hits[selectedIndex] ? `${listboxId}-opt-${selectedIndex}` : undefined
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid var(--fl-border)', paddingBottom: 10 }}>
+    <div className="fl-search">
+      <div className="fl-search__bar">
         <Icon name="search" size={18} className="fl-muted" />
         <input
           ref={inputRef}
@@ -110,16 +126,16 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
           aria-autocomplete="list"
           aria-label={msg('Search documents, spaces, and comments')}
           className="fl-input fl-search-input"
-          placeholder={msg('Search documents, spaces, comments across English & Chinese…')}
+          placeholder={msg('Search documents, spaces and comments…')}
           value={query}
           onChange={e => {
             const next = e.target.value
             setQuery(next)
             setError(null)
+            setSelectedIndex(0)
             if (!next.trim()) {
               setResults(null)
               setLoading(false)
-              setSelectedIndex(0)
             }
           }}
           onKeyDown={e => {
@@ -145,41 +161,35 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
         <span className="fl-kbd">Esc</span>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: 4 }}>
-          {availableFilters.map(kind => (
-            <button
-              key={kind}
-              type="button"
-              aria-pressed={typeFilter === kind}
-              className={`fl-btn fl-btn--sm ${typeFilter === kind ? 'fl-btn--primary' : 'fl-btn--ghost'}`}
-              onClick={() => setTypeFilter(kind)}
-            >
-              {KIND_LABEL[kind]}
-            </button>
-          ))}
+      {browsing ? <div className="fl-search__label">{msg('Recently opened')}</div> : (
+        <div className="fl-between">
+          <div className="fl-row" role="group" aria-label={msg('Result type')}>
+            {availableFilters.map(kind => (
+              <button
+                key={kind}
+                type="button"
+                aria-pressed={typeFilter === kind}
+                className={`fl-btn fl-btn--sm ${typeFilter === kind ? 'fl-btn--primary' : 'fl-btn--ghost'}`}
+                onClick={() => setTypeFilter(kind)}
+              >
+                {KIND_LABEL[kind]}
+              </button>
+            ))}
+          </div>
+          {results?.semanticEnabled && (
+            <span className="fl-faint fl-small" title={msg('Results include pages with a similar meaning, in any language.')}>
+              <Icon name="sparkles" size={12} /> {msg('Matching meaning too')}</span>
+          )}
         </div>
-        {results?.semanticEnabled && (
-          <Badge tone="accent">
-            <Icon name="sparkles" size={12} /> {msg('Cross-lingual Semantic Active')}</Badge>
-        )}
-      </div>
+      )}
 
       {error && <Alert tone="danger">{error}</Alert>}
 
-      <div
-        id={listboxId}
-        role="listbox"
-        aria-label={msg('Search results')}
-        style={{ maxHeight: 390, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}
-      >
-        {!query.trim() ? (
-          <div className="fl-muted fl-small" style={{ padding: '24px 12px', textAlign: 'center' }}>
-            {msg('Type keywords or a natural-language question in any language to search authorized docs, spaces, and discussions.')}</div>
-        ) : hits.length === 0 && !loading && !error ? (
-          <div className="fl-muted fl-small" style={{ padding: '24px 12px', textAlign: 'center' }}>
-            {msg('No matching documents found for “{query}”.', { query })}
-          </div>
+      <div id={listboxId} role="listbox" aria-label={browsing ? msg('Recently opened') : msg('Search results')} className="fl-search__results">
+        {browsing && recent && !recent.length ? (
+          <div className="fl-search__empty">{msg('Type keywords or a question in any language to search documents, spaces and discussions.')}</div>
+        ) : !browsing && hits.length === 0 && !loading && !error ? (
+          <div className="fl-search__empty">{msg('No matching documents found for “{query}”.', { query })}</div>
         ) : (
           hits.map((hit, idx) => (
             <button
@@ -189,43 +199,23 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
               type="button"
               role="option"
               aria-selected={idx === selectedIndex}
+              className="fl-search__hit"
               onClick={() => openHit(hit.url)}
               onMouseEnter={() => setSelectedIndex(idx)}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 4,
-                textAlign: 'left',
-                padding: '10px 12px',
-                borderRadius: 'var(--fl-radius-sm)',
-                border: '1px solid transparent',
-                background: idx === selectedIndex ? 'var(--fl-accent-soft)' : 'transparent',
-                cursor: 'pointer',
-                font: 'inherit',
-              }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div className="fl-search__hit-head">
                 <Icon name={KIND_ICON[hit.kind]} size={15} />
-                <strong style={{ fontSize: '0.9rem', color: 'var(--fl-text)' }}>
-                  <HighlightRuns runs={hit.titleHighlight} />
-                </strong>
+                <strong><HighlightRuns runs={hit.titleHighlight} /></strong>
                 {hit.spaceName && hit.kind !== 'space' && <Badge>{hit.spaceName}</Badge>}
-                {hit.semanticMatch && <Badge tone="accent">{msg('Semantic')}</Badge>}
-                {hit.updatedAt && (
-                  <span className="fl-faint" style={{ marginLeft: 'auto', fontSize: '0.75rem' }}>
-                    {formatRelativeTime(hit.updatedAt)}
-                  </span>
-                )}
+                {hit.semanticMatch && <Badge tone="accent">{msg('Similar meaning')}</Badge>}
+                {hit.updatedAt && <span className="fl-search__time">{formatRelativeTime(hit.updatedAt)}</span>}
               </div>
-              {hit.snippet.length > 0 && (
-                <p className="fl-muted" style={{ fontSize: '0.8rem', lineHeight: 1.45, marginLeft: 23 }}>
-                  <HighlightRuns runs={hit.snippet} />
-                </p>
-              )}
+              {hit.snippet.length > 0 && <p><HighlightRuns runs={hit.snippet} /></p>}
             </button>
           ))
         )}
       </div>
+      <div className="fl-search__keys" aria-hidden="true">{msg('↑↓ Select')} <span>{msg('Enter Open')}</span> {msg('Esc Close')}</div>
     </div>
   )
 }
