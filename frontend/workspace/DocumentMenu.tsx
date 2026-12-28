@@ -125,8 +125,9 @@ function DocumentMenu({ doc, shareRef, allowExport = true, editorEntries, anchor
     allowExport && { kind: 'submenu', id: 'download', icon: 'download', label: msg('Download as'), entries: downloads },
     ...editorEntries?.output ?? [],
   )
+  // The editor topbar always shows Share next to this menu.
   group(
-    !shareRef && canShare(doc) && { kind: 'item', id: 'share', icon: 'shield', label: msg('Sharing and permissions'),
+    !shareRef && !editorEntries && canShare(doc) && { kind: 'item', id: 'share', icon: 'share', label: msg('Sharing and permissions'),
       onSelect: () => open({ kind: 'share', doc }) },
     ...editorEntries?.details ?? [],
   )

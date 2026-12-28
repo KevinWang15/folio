@@ -14,7 +14,7 @@ import {
   uninstallPlugin,
 } from '../plugins/runtime.ts'
 import type { PluginRuntimeEntry, PluginStatus } from '../plugins/types.ts'
-import { Alert, Badge, Button, confirm, EmptyState, Icon, Modal } from '../ui/index.ts'
+import { Alert, Badge, Button, confirm, Icon, Modal } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
@@ -61,10 +61,9 @@ export default function PluginsPage() {
 
   return (
     <AppFrame
-      topbarLeft={<strong>{msg('Client Plugins')}</strong>}
+      topbarLeft={<h1 className="fl-topbar__title">{msg('Plugins')}</h1>}
       topbarRight={
-        <div style={{ display: 'flex', gap: 6 }}>
-          {snapshot.entries.some(e => e.enabled) && (
+        snapshot.entries.some(e => e.enabled) && (
             <Button
               size="sm"
               variant="ghost"
@@ -80,20 +79,14 @@ export default function PluginsPage() {
               }}
             >
               {msg('Disable All')}</Button>
-          )}
-          <Button size="sm" variant="primary" icon="upload" busy={installing} onClick={() => fileRef.current?.click()}>
-            {msg('Install .zip Plugin')}</Button>
-        </div>
+        )
       }
     >
       <div className="fl-page" data-plugins-page="true">
         <div className="fl-page__inner" style={{ maxWidth: 920 }}>
-          <div>
-            <h1>{msg('Client-Side Plugin Runtime (API v')}{PLUGIN_API_VERSION})</h1>
-            <p className="fl-muted fl-small">
-              {msg('Extend Folio\'s shell, Markora editor, search dialog, and Ask AI prompt using browser-local')} <code>.zip</code> {msg('plugin packages stored in IndexedDB. Safe mode is always available at')} <code>/plugins?safeMode=1</code>.
-            </p>
-          </div>
+          <p className="fl-muted fl-small">
+            {msg('Extend Folio\'s shell, Markora editor, search dialog, and Ask AI prompt using browser-local')} <code>.zip</code> {msg('plugin packages stored in IndexedDB. Safe mode is always available at')} <code>/plugins?safeMode=1</code>.
+          </p>
 
           <Alert tone="info">
             {msg('Plugins execute locally in your browser with access to your active Folio session and optional')} <code>ctx.ai</code> {msg('helpers. Only install plugin packages from sources you trust.')}</Alert>
@@ -146,13 +139,7 @@ export default function PluginsPage() {
             </div>
           </button>
 
-          {snapshot.entries.length === 0 ? (
-            <EmptyState
-              icon="puzzle"
-              title={msg('No plugins installed')}
-              description={msg('Install a ZIP package to customize themes, add topbar/editor toolbar actions, add custom routes, or augment Ask AI system instructions.')}
-            />
-          ) : (
+          {snapshot.entries.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {snapshot.entries.map((entry, idx) => {
                 const hasSettings = entry.status === 'active' && hasScopedHook(entry.id, 'plugin.settings')

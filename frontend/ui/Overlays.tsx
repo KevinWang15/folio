@@ -306,3 +306,22 @@ export function FloatingMenu({
   if (!anchor) return null
   return <FloatingMenuBody anchor={anchor} entries={entries} returnFocusTo={returnFocusTo} onClose={onClose} />
 }
+
+// A "more actions" button whose entries share one pending-action key.
+export function MenuButton({ label, actionKey, entries, className, size }: {
+  label: string
+  actionKey: string
+  entries: readonly MenuEntry[]
+  className?: string
+  size?: 'sm' | 'md'
+}) {
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null)
+  return (
+    <>
+      <IconButton icon="more" className={className} size={size} label={label} actionKey={actionKey} showSharedBusy
+        aria-haspopup="menu" aria-expanded={!!trigger} onClick={event => setTrigger(trigger ? null : event.currentTarget)} />
+      <FloatingMenu anchor={trigger && { element: trigger, placement: 'bottom-end' }} onClose={() => setTrigger(null)}
+        entries={entries.map(entry => entry.kind === 'item' ? { ...entry, actionKey } : entry)} />
+    </>
+  )
+}

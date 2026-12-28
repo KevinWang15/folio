@@ -2,19 +2,21 @@
   padding-top: clamp(20px, 3vw, 36px);
   .fl-page__inner { max-width: 1240px; gap: 20px; }
 }
-.fl-drive-title, .fl-drive-tools, .fl-drive-filters,
+.fl-drive-tools, .fl-drive-filters,
 .fl-drive-layout, .fl-drive-row-actions, .fl-drive-pager, .fl-permissions-bulk, .fl-permissions-badges {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.fl-drive-title svg { color: var(--fl-accent-text); }
 .fl-topbar:has(.fl-home-title) { container-type: inline-size; }
-@container (max-width: 670px) {
-  .fl-home-action-label { display: none; }
-}
 @container (max-width: 340px) {
   .fl-home-create-label { display: none; }
+}
+.fl-split {
+  display: inline-flex;
+  gap: 1px;
+  > .fl-btn:first-of-type { border-start-end-radius: 0; border-end-end-radius: 0; }
+  > .fl-btn:last-of-type { border-start-start-radius: 0; border-end-start-radius: 0; }
 }
 .fl-home-templates {
   display: grid;

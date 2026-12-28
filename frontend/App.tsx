@@ -90,6 +90,10 @@ function AppRoutes() {
     ...drivePaths.map(view => ({
       path: '/' + view, element: <RequireAuth><DrivePage key={view} view={view} /></RequireAuth>,
     })),
+    // These lists became Home tabs. Keep saved links working.
+    { path: '/recent', element: <Navigate to="/" replace /> },
+    { path: '/favorites', element: <Navigate to="/?tab=favorites" replace /> },
+    { path: '/shared', element: <Navigate to="/?tab=shared" replace /> },
     { path: '/spaces/:id', element: <RequireAuth><SpacePage /></RequireAuth> },
     { path: '/docs/:id', element: <RequireAuth><DocumentPage /></RequireAuth> },
     { path: '/ask', element: <RequireAuth><AskPage /></RequireAuth> },

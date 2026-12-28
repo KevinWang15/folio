@@ -9,7 +9,7 @@ import { notify } from '../lib/notify.ts'
 import { coverageLabel } from '../lib/sharedPages.ts'
 import { formatDateTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Alert, Badge, Button, confirm, CopyButton, Field, LoadingStatus, Modal, QRCode, Tabs } from '../ui/index.ts'
+import { Alert, Avatar, Badge, Button, confirm, CopyButton, Field, Icon, LoadingStatus, Modal, QRCode, Tabs } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
 import { SharingScopePicker } from './SharingScopePicker.tsx'
 
@@ -23,6 +23,30 @@ interface ShareProps {
 }
 
 const roles = { get viewer() { return msg('Can view') }, get reviewer() { return msg('Can review') }, get commenter() { return msg('Can comment & suggest') }, get editor() { return msg('Can edit') } }
+
+// Built-in document roles read as permissions. Custom roles keep their names.
+function roleLabel(name: string) {
+  switch (name) {
+    case 'DocViewer': return roles.viewer
+    case 'DocReviewer': return roles.reviewer
+    case 'DocCommenter': return roles.commenter
+    case 'DocEditor': return roles.editor
+    case 'DocManager': return msg('Can manage')
+    default: return name
+  }
+}
+
+// One entry per person, group or audience, listing each grant that applies.
+function bySubject(bindings: BindingView[]) {
+  const subjects = new Map<string, { subject: BindingView['subject']; grants: BindingView[] }>()
+  for (const b of bindings) {
+    const key = b.subject.type === 'anyone' ? 'anyone' : b.subject.type + ':' + b.subject.id
+    const entry = subjects.get(key) ?? { subject: b.subject, grants: [] }
+    entry.grants.push(b)
+    subjects.set(key, entry)
+  }
+  return [...subjects].map(([key, entry]) => ({ key, ...entry }))
+}
 
 export function SharingPermission({ value, onChange }: { value: SharingRole; onChange: (role: SharingRole) => void }) {
   const hint = value === 'viewer'
@@ -64,7 +88,7 @@ function Directory({ roles, grant, busy }: {
       <Field label={msg('Document role')}>
         <select className="fl-select" value={role} onChange={e => setRole(e.target.value)}>
           {!role && <option value="">{msg('Choose a role')}</option>}
-          {roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+          {roles.map(r => <option key={r.id} value={r.id}>{roleLabel(r.name)}</option>)}
         </select>
       </Field>
       <Button disabled={busy || !selected || !role} onClick={() => selected && grant(selected, role)}>{msg('Grant')}</Button>
@@ -200,13 +224,21 @@ export function ShareModal({ onClose, documentId, documentTitle, canShare, canMa
           <Button size="sm" onClick={() => remove('/api/invitations/' + item.id, msg('Cancel invitation'), msg('{email} will no longer be able to accept it.', { email: item.email }))}>{msg('Cancel')}</Button>
         </div>)}
         <strong>{msg('Who has access')}</strong>
-        {bindings.map(b => <div key={b.id} className="fl-share__row">
-          <div>{b.subject.type === 'anyone' ? msg('Anyone') : b.subject.name} <Badge>{b.role.name}</Badge>
-            <p>{b.inherited ? msg('Inherited from {source}', { source: b.scopeLabel }) : msg('Direct access')}
-              {b.scope.kind === 'document' && ' · ' + coverageLabel(b.scope)}</p>
+        {bySubject(bindings).map(({ key, subject, grants }) => {
+          const name = subject.type === 'anyone' ? msg('Anyone') : subject.name
+          return <div key={key} className="fl-share__row fl-share__person">
+            {subject.type === 'anyone' ? <span className="fl-share__anyone"><Icon name="globe" size={15} /></span>
+              : <Avatar name={name} size={28} shape={subject.type === 'group' ? 'square' : 'circle'} />}
+            <div>
+              <strong>{name}</strong> {subject.type === 'group' && <Badge>{msg('Group')}</Badge>}
+              {grants.map(b => <div key={b.id} className="fl-share__grant">
+                <p><span>{roleLabel(b.role.name)}</span> · {b.inherited ? msg('Inherited from {source}', { source: b.scopeLabel }) : msg('Direct access')}
+                  {b.scope.kind === 'document' && ' · ' + coverageLabel(b.scope)}</p>
+                {!b.inherited && b.removable !== false && <Button size="sm" onClick={() => removeGrant(b, msg('Remove access'))}>{msg('Remove')}</Button>}
+              </div>)}
+            </div>
           </div>
-          {!b.inherited && b.removable !== false && <Button size="sm" onClick={() => removeGrant(b, msg('Remove access'))}>{msg('Remove')}</Button>}
-        </div>)}
+        })}
         {!bindings.length && <p className="fl-muted">{msg('No document grants to show.')}</p>}
       </>}
       {tab === 'links' && <>

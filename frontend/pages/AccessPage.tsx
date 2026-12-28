@@ -36,7 +36,7 @@ import { SEARCH_PATH, searchPath, type SearchHit, type SearchResults } from '#sh
 import { api, ApiError } from '../api.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Alert, Avatar, Badge, Button, confirm, EmptyState, Field, Modal, Tabs } from '../ui/index.ts'
+import { Alert, Avatar, Badge, Button, confirm, EmptyState, Field, MenuButton, Modal, Tabs } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 
@@ -514,7 +514,7 @@ export default function AccessPage() {
 
   return (
     <AppFrame
-      topbarLeft={<strong>{msg('Access Control & RBAC')}</strong>}
+      topbarLeft={<h1 className="fl-topbar__title">{msg('Access & RBAC')}</h1>}
       topbarRight={
         <div style={{ display: 'flex', gap: 6 }}>
           {tab === 'users' && canWriteUsers && (
@@ -533,7 +533,6 @@ export default function AccessPage() {
         <div className="fl-page__inner">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
             <div>
-              <h1>{msg('Principled 4-Scope RBAC')}</h1>
               <p className="fl-muted fl-small">
                 {msg('Manage users, sessions, impersonation, system and custom roles, multi-scope bindings, and inspect effective policy decisions.')}</p>
             </div>
@@ -590,7 +589,7 @@ export default function AccessPage() {
                       <th>{msg('Auth & Sessions')}</th>
                       <th>{msg('Status & Role')}</th>
                       <th>{msg('Last Active')}</th>
-                      <th className="fl-table__actions" style={{ width: 280 }}>{msg('Actions')}</th>
+                      <th className="fl-table__actions">{msg('Actions')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -628,19 +627,23 @@ export default function AccessPage() {
                           {user.lastActiveAt ? formatRelativeTime(user.lastActiveAt) : msg('Never')}
                         </td>
                         <td className="fl-table__actions">
-                          <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          <div style={{ display: 'inline-flex', gap: 4, alignItems: 'center', justifyContent: 'flex-end' }}>
                             {canWriteUsers && (
                               <Button size="sm" variant="ghost" onClick={() => { setTransferTargetId(''); openEditUser(user) }}>
                                 {msg('Edit')}</Button>
                             )}
-                            {canImpersonate && !user.disabledAt && user.id !== session?.user?.id && (
-                              <Button size="sm" icon="eye" actionKey="impersonate" onClick={() => handleImpersonate(user)}>
-                                {msg('Impersonate')}</Button>
-                            )}
-                            {canWriteUsers && user.id !== session?.user?.id && (
-                              <Button size="sm" variant="ghost" actionKey={`user:${user.id}`} onClick={() => handleToggleAdmin(user)}>
-                                {user.isFullAdmin ? msg('Demote') : msg('Make Admin')}
-                              </Button>
+                            {user.id !== session?.user?.id && (canWriteUsers || (canImpersonate && !user.disabledAt)) && (
+                              <MenuButton size="sm" label={msg('Actions for {name}', { name: user.name })} actionKey={`user:${user.id}`} entries={[
+                                ...(canImpersonate && !user.disabledAt ? [{
+                                  kind: 'item' as const, id: 'impersonate', icon: 'eye' as const, label: msg('Impersonate'),
+                                  onSelect: () => handleImpersonate(user),
+                                }] : []),
+                                ...(canWriteUsers ? [{
+                                  kind: 'item' as const, id: 'admin', icon: 'shield' as const,
+                                  label: user.isFullAdmin ? msg('Demote') : msg('Make Admin'),
+                                  onSelect: () => handleToggleAdmin(user),
+                                }] : []),
+                              ]} />
                             )}
                           </div>
                         </td>

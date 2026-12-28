@@ -245,7 +245,7 @@ authorize a new request.
 
 ### Drive and Permissions
 
-Home and the standalone lists use the same drive queries. Recent includes
+Home tabs and Trash use the same drive queries. Recent includes
 readable pages across spaces and sorts by last visit or, for an unvisited
 page, last update. Owned by me narrows Recent to the caller's pages.
 Shared with me requires a document grant to the user or their group,

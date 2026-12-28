@@ -13,7 +13,7 @@ import { GlobalSearchDialog } from '../search/GlobalSearchDialog.tsx'
 import { ImpersonationBanner } from '../session/ImpersonationBanner.tsx'
 import { useSession } from '../session/SessionProvider.tsx'
 import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
-import { ActionButton, Avatar, Button, FolioMark, Icon, IconButton, Modal } from '../ui/index.ts'
+import { ActionButton, Avatar, FolioMark, Icon, IconButton, Modal } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
 import { drivePaths, driveViews } from './driveViews.ts'
 import { documentPath, newPageKey } from './documentActions.ts'
@@ -369,9 +369,7 @@ export function AppFrame({
 
   const defaultNavItems: SidebarNavItem[] = [
     ...(session?.user ? [{ id: 'home', to: '/', label: msg('Home'), group: 'main' as const, icon: 'home' as const }] : []),
-    ...(session?.user ? drivePaths.filter(id => id !== 'favorites' || canGlobal('favorite.read')).map(id => ({
-      id, to: '/' + id, group: 'main' as const, ...driveViews[id],
-    })) : []),
+    ...(session?.user ? drivePaths.map(id => ({ id, to: '/' + id, group: 'main' as const, ...driveViews[id] })) : []),
     ...(session?.user && canUseAi ? [{ id: 'ask', to: '/ask', label: msg('Ask AI'), group: 'footer' as const, icon: 'sparkles' as const }] : []),
     { id: 'plugins', to: '/plugins', label: msg('Plugins'), group: 'admin', icon: 'puzzle' },
     ...(session?.user ? [{ id: 'settings', to: '/settings', label: msg('Settings'), group: 'admin' as const, icon: 'settings' as const }] : []),
@@ -395,6 +393,25 @@ export function AppFrame({
   const sidebarLinks = (group: SidebarNavItem['group']) =>
     navItems.filter(item => item.group === group).map(item => {
       const active = location.pathname === item.to
+      // Ask AI opens the floating assistant over the current page. /ask stays available as a full page.
+      if (item.id === 'ask' && showAskFloatingButton) return (
+        <button
+          key={item.id}
+          type="button"
+          aria-label={collapsed ? item.label : undefined}
+          aria-expanded={askHost.floatingOpen}
+          className={cx('fl-sidebar__link', askHost.floatingOpen && 'is-active')}
+          title={msg('{label} ({ASK_KBD})', { label: item.label, ASK_KBD })}
+          onClick={event => {
+            askHost.setLauncherElement(event.currentTarget)
+            setMobileNavOpen(false)
+            askHost.toggleFloating()
+          }}
+        >
+          <Icon name={item.icon} size={16} />
+          {!collapsed && <span>{item.label}</span>}
+        </button>
+      )
       return (
         <Link
           key={item.id}
@@ -629,17 +646,18 @@ export function AppFrame({
           </ErrorBoundary>
         ))}
         {showAskFloatingButton && (
-          <Button
-            ref={el => askHost.setLauncherElement(el)}
+          <IconButton
             size="sm"
             variant={askHost.floatingOpen ? 'primary' : 'ghost'}
             icon="sparkles"
-            aria-label={msg('Ask AI')}
+            label={msg('Ask AI')}
+            className="fl-drawer-only"
             aria-expanded={askHost.floatingOpen}
-            onClick={() => askHost.toggleFloating()}
-          >
-            <span className="fl-hide-mobile">{msg('Ask AI')}</span>
-          </Button>
+            onClick={event => {
+              askHost.setLauncherElement(event.currentTarget)
+              askHost.toggleFloating()
+            }}
+          />
         )}
         <ThemeToggle />
         <NotificationBell />

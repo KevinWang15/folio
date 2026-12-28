@@ -10,7 +10,7 @@ import { SPACES_PATH } from '#shared/spaces.ts'
 import { api, isAbortError } from '../api.ts'
 import { Invitations } from './InvitationsPage.tsx'
 import { useSession } from '../session/SessionProvider.tsx'
-import { ActionButton, Alert, Badge, Button, Field, Icon, Modal } from '../ui/index.ts'
+import { ActionButton, Alert, Badge, Button, Field, FloatingMenu, Icon, IconButton, Modal } from '../ui/index.ts'
 import { useCreatePage } from '../workspace/documentCommands.ts'
 import { newPageKey } from '../workspace/documentActions.ts'
 import { usePageImport } from '../workspace/usePageImport.ts'
@@ -24,6 +24,7 @@ export function HomePage() {
   const navigate = useNavigate()
   const [templates, setTemplates] = useState<DocumentTemplateView[]>([])
   const [templatesOpen, setTemplatesOpen] = useState(false)
+  const [createMenu, setCreateMenu] = useState<HTMLButtonElement | null>(null)
   const [newSpaceOpen, setNewSpaceOpen] = useState(false)
   const [spaceModalError, setSpaceModalError] = useState<string | null>(null)
   const [orgs, setOrgs] = useState<OrgTreeView | null>(null)
@@ -99,25 +100,22 @@ export function HomePage() {
       topbarLeft={<h1 className="fl-topbar__title fl-home-title">{msg('Home')}</h1>}
       topbarRight={
         session?.user ? (
-          <>
-            <Button size="sm" icon="upload" aria-label={msg('Import .md')} title={msg('Import Markdown or drop text files onto Home')} className="fl-hide-mobile" disabled={!defaultSpaceId} busy={importing.busy} onClick={() => importInputRef.current?.click()}>
-              <span className="fl-home-action-label">{msg('Import .md')}</span>
-            </Button>
-            {canAnyOrg('space.create') && (
-              <Button size="sm" icon="book" aria-label={msg('New Space')} title={msg('New Space')} className="fl-hide-mobile" onClick={() => openCreateSpace()}>
-                <span className="fl-home-action-label">{msg('New Space')}</span>
-              </Button>
-            )}
-            {templates.length > 0 && (
-              <Button size="sm" icon="template" aria-label={msg('Templates')} title={msg('Start from a template')}
-                disabled={!defaultSpaceId} onClick={() => setTemplatesOpen(true)}>
-                <span className="fl-home-action-label">{msg('Templates')}</span>
-              </Button>
-            )}
+          <div className="fl-split">
             <Button size="sm" variant="primary" icon="plus" aria-label={msg('New Doc')} title={msg('New Doc')} disabled={!defaultSpaceId} actionKey={createKey} onClick={() => handleQuickCreate()}>
               <span className="fl-home-create-label">{msg('New Doc')}</span>
             </Button>
-          </>
+            <IconButton size="sm" variant="primary" icon="chevronDown" label={msg('More ways to create')} busy={importing.busy}
+              aria-haspopup="menu" aria-expanded={!!createMenu} onClick={event => setCreateMenu(createMenu ? null : event.currentTarget)} />
+            <FloatingMenu anchor={createMenu && { element: createMenu, placement: 'bottom-end' }} onClose={() => setCreateMenu(null)} entries={[
+              ...(templates.length ? [{ kind: 'item' as const, id: 'template', icon: 'template' as const, label: msg('Start from a template…'),
+                disabled: !defaultSpaceId, onSelect: () => setTemplatesOpen(true) }] : []),
+              { kind: 'item', id: 'import', icon: 'upload', label: msg('Import Markdown…'), disabled: !defaultSpaceId,
+                onSelect: () => importInputRef.current?.click() },
+              ...(canAnyOrg('space.create') ? [{ kind: 'sep' as const, id: 'sep' }, {
+                kind: 'item' as const, id: 'space', icon: 'book' as const, label: msg('New space…'), onSelect: () => openCreateSpace(),
+              }] : []),
+            ]} />
+          </div>
         ) : null
       }
     >

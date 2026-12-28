@@ -3,7 +3,7 @@ import { msg } from '../i18n/messages.ts'
 import { useEffect, useRef } from 'react'
 import { useAskHost } from '../assistant/askHost.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { EmptyState, Icon, LoadingStatus } from '../ui/index.ts'
+import { EmptyState, LoadingStatus } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
 export function AskPage() {
@@ -21,12 +21,7 @@ export function AskPage() {
 
   return (
     <AppFrame
-      topbarLeft={
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Icon name="sparkles" size={16} style={{ color: 'var(--fl-accent)' }} />
-          <strong>{msg('Ask Folio AI')}</strong>
-        </div>
-      }
+      topbarLeft={<h1 className="fl-topbar__title">{msg('Ask AI')}</h1>}
     >
       {canUseAi ? (
         <div ref={slotRef} className="fl-ai-slot">

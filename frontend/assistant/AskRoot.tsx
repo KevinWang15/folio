@@ -355,7 +355,7 @@ export default function AskRoot({
     () => ({
       id: FOLIO_ASSISTANT_ID,
       storagePrefix: scopeKey,
-      title: activeDoc ? msg('Folio AI · Document Studio') : msg('Ask Folio AI'),
+      title: msg('Ask AI'),
       subtitle: activeDoc?.title,
       systemPrompt,
       providers,

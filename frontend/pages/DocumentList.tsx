@@ -96,7 +96,7 @@ function DocumentRow({ doc, view, updated }: { doc: DriveDocument; view: DriveVi
   )
 }
 
-export function DocumentList({ view: route }: { view: DriveView | 'home' }) {
+export function DocumentList({ view: route }: { view: 'home' | 'trash' }) {
   const { canGlobal } = useSession()
   const [params, setParams] = useSearchParams()
   const tabs = homeTabs.filter(key => key !== 'favorites' || canGlobal('favorite.read'))
@@ -125,6 +125,8 @@ export function DocumentList({ view: route }: { view: DriveView | 'home' }) {
   }))
   const filtered = !!search.trim() || owner !== 'all' || page > 0
   const trash = view === 'trash'
+  // An empty Trash needs no tools or warning, only the empty state.
+  const emptyTrash = trash && !filtered && data?.documents.length === 0
   return (
     <section className="fl-drive-list" ref={top} {...pageDataContext(labelFor(selected), docsKey)}>
       {route === 'home' && (
@@ -139,10 +141,14 @@ export function DocumentList({ view: route }: { view: DriveView | 'home' }) {
             setParams(url, { replace: true })
           }} />
       )}
-      <div className="fl-drive-tools">
+      {trash && !!data?.documents.length && (
+        <Alert tone="warning">
+          {msg('Restore a parent page before its subpages. Permanently deleting a page also deletes its files and can’t be undone.')}</Alert>
+      )}
+      {!emptyTrash && <div className="fl-drive-tools">
         <SearchField value={search} onChange={next => { setPage(0); setSearch(next) }} placeholder={msg('Search by title, owner or location')} />
         <div className="fl-drive-filters">
-          {route !== 'home' && view !== 'shared' && <select className="fl-select" aria-label={msg('Filter by owner')} value={owner}
+          {route === 'trash' && <select className="fl-select" aria-label={msg('Filter by owner')} value={owner}
             onChange={e => { setPage(0); setOwner(e.target.value as typeof owner) }}>
             <option value="all">{msg('All owners')}</option><option value="mine">{msg('Owned by me')}</option><option value="others">{msg('Others')}</option>
           </select>}
@@ -160,7 +166,7 @@ export function DocumentList({ view: route }: { view: DriveView | 'home' }) {
               }} />)}
           </div>
         </div>
-      </div>
+      </div>}
       {error ? <Alert tone="danger">{error} <Button size="sm" onClick={retry}>{msg('Retry')}</Button></Alert> : (!data ? <LoadingStatus>{msg('Loading documents…')}</LoadingStatus>
         : !data.documents.length ? filtered ? <EmptyState icon="search" title={msg('No matching documents')}
           action={<Button onClick={() => { setPage(0); setSearch(''); setOwner('all') }}>{msg('Reset filters')}</Button>} />

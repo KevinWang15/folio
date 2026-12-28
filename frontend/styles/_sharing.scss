@@ -48,6 +48,29 @@
     + .fl-share__row:not(.fl-card) { padding-top: 12px; border-top: 1px solid var(--fl-border); }
     @media (max-width: 480px) { flex-wrap: wrap; > div { flex-basis: 100%; } }
   }
+  &__person {
+    align-items: flex-start;
+    > div { flex-basis: auto; }
+    @media (max-width: 480px) { flex-wrap: nowrap; }
+  }
+  &__anyone {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    color: var(--fl-accent-text);
+    background: var(--fl-accent-soft);
+  }
+  &__grant {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 24px;
+    p span { color: var(--fl-text); font-weight: 560; }
+  }
 }
 
 .fl-reader {

@@ -6,7 +6,7 @@ import { notify } from '../lib/notify.ts'
 import { ORG_PATH, type OrgNodeView, type OrgTreeView } from '#shared/access.ts'
 import { api, ApiError } from '../api.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Alert, Badge, Button, confirm, Field, Icon, LoadingStatus, Modal } from '../ui/index.ts'
+import { Alert, Badge, Button, confirm, Field, Icon, IconButton, LoadingStatus, MenuButton, Modal } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
 interface OrgBranch {
@@ -109,59 +109,46 @@ export default function OrgPage() {
             borderColor: isHighlighted ? 'var(--fl-accent)' : undefined,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
             <Icon name="org" size={16} style={{ color: 'var(--fl-accent)' }} />
-            <div>
-              <strong>{branch.node.name}</strong>
-              <div className="fl-faint" style={{ fontSize: '0.76rem' }}>
-                {branch.node.path.join(' / ')}
-              </div>
-            </div>
+            <strong>{branch.node.name}</strong>
             <Badge>{msg('{count, plural, one {# member} other {# members}}', { count: branch.node.memberCount })}</Badge>
             <Badge tone="accent">{msg('{count, plural, one {# space} other {# spaces}}', { count: branch.node.spaceCount })}</Badge>
           </div>
           {canEditNode && (
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              <Button
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <IconButton
                 size="sm"
                 icon="plus"
+                label={msg('Add sub-department to {name}', { name: branch.node.name })}
                 onClick={() => {
                   setCreateParent(branch.node)
                   setNewName('')
                   setCreateError(null)
                 }}
-              >
-                {msg('Add Child')}</Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setRenameNode(branch.node)
-                  setRenameVal(branch.node.name)
-                  setRenameError(null)
-                }}
-              >
-                {msg('Rename')}</Button>
-              {branch.node.parentId && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon="move"
-                  onClick={() => {
+              />
+              <MenuButton size="sm" label={msg('Actions for {name}', { name: branch.node.name })} actionKey={'org:' + branch.node.id} entries={[
+                {
+                  kind: 'item', id: 'rename', icon: 'edit', label: msg('Rename'),
+                  onSelect: () => {
+                    setRenameNode(branch.node)
+                    setRenameVal(branch.node.name)
+                    setRenameError(null)
+                  },
+                },
+                ...(branch.node.parentId ? [{
+                  kind: 'item' as const, id: 'move', icon: 'move' as const, label: msg('Move to…'),
+                  onSelect: () => {
                     const blocked = collectDescendantIds(branch)
                     const candidates = (tree?.nodes ?? []).filter(n => !blocked.has(n.id) && n.id !== branch.node.parentId)
                     setMoveBranch(branch)
                     setMoveTargetId(candidates[0]?.id ?? '')
                     setMoveError(null)
-                  }}
-                >
-                  {msg('Move')}</Button>
-              )}
-              {branch.node.parentId && branch.children.length === 0 && (
-                <Button
-                  size="sm"
-                  variant="danger"
-                  onClick={async () => {
+                  },
+                }] : []),
+                ...(branch.node.parentId && !branch.children.length ? [{ kind: 'sep' as const, id: 'sep' }, {
+                  kind: 'item' as const, id: 'delete', icon: 'trash' as const, label: msg('Delete'), danger: true,
+                  onSelect: async () => {
                     const ok = await confirm({
                       title: msg('Delete department'),
                       message: msg('Delete organization node "{name}"? Nodes with members or spaces must be reassigned first.', { name: branch.node.name }),
@@ -176,10 +163,9 @@ export default function OrgPage() {
                     } catch (err) {
                       notify.error(err instanceof Error ? err.message : msg('Cannot delete org node'))
                     }
-                  }}
-                >
-                  {msg('Delete')}</Button>
-              )}
+                  },
+                }] : []),
+              ]} />
             </div>
           )}
         </div>
@@ -193,15 +179,12 @@ export default function OrgPage() {
   }
 
   return (
-    <AppFrame topbarLeft={<strong>{msg('Organization Hierarchy')}</strong>}>
+    <AppFrame topbarLeft={<h1 className="fl-topbar__title">{msg('Organizations')}</h1>}>
       <div className="fl-page">
         <div className="fl-page__inner" style={{ maxWidth: 920 }}>
-          <div>
-            <h1>{msg('Organization Tree')}</h1>
-            <p className="fl-muted fl-small">
-              {msg('Users and spaces belong to departments. Role bindings can apply to a department, its descendants or its ancestors.')}
-            </p>
-          </div>
+          <p className="fl-muted fl-small">
+            {msg('Users and spaces belong to departments. Role bindings can apply to a department, its descendants or its ancestors.')}
+          </p>
           {error && <Alert tone="danger">{error}</Alert>}
           {!tree && !error ? <LoadingStatus>{msg('Loading departments…')}</LoadingStatus> : <div>{branches.map(b => renderBranch(b))}</div>}
         </div>

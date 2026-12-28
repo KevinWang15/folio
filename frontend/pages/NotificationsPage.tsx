@@ -9,7 +9,6 @@ import {
   type NotificationCategory,
 } from '#shared/notifications.ts'
 import { cx } from '../lib/utils.ts'
-import { DesktopPushControl } from '../notifications/DesktopPushControl.tsx'
 import { NotificationRow } from '../notifications/NotificationRow.tsx'
 import { useNotifications } from '../notifications/notifications.ts'
 import { Alert, Button, EmptyState, LoadingStatus } from '../ui/index.ts'
@@ -100,7 +99,7 @@ export function NotificationsPage() {
 
   return (
     <AppFrame
-      topbarLeft={<strong>{msg('Notifications')}</strong>}
+      topbarLeft={<h1 className="fl-topbar__title">{msg('Notifications')}</h1>}
       topbarRight={
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <Button size="sm" icon="settings" onClick={() => void navigate('/settings')}>{msg('Settings')}</Button>
@@ -113,14 +112,6 @@ export function NotificationsPage() {
     >
       <div className="fl-page">
         <div className="fl-page__inner" style={{ maxWidth: 860 }}>
-          <div className="fl-page-head">
-            <div>
-              <h1>{msg('Notifications')}</h1>
-              <p className="fl-muted fl-small" style={{ marginTop: 4 }}>
-                {msg('Mentions, comment threads, replies, and shared documents across your workspace.')}</p>
-            </div>
-          </div>
-
           {status === 'loading' ? (
             <div style={{ padding: '40px 0', display: 'flex', justifyContent: 'center' }}>
               <LoadingStatus>{msg('Loading notifications…')}</LoadingStatus>
@@ -140,8 +131,6 @@ export function NotificationsPage() {
             </Alert>
           ) : (
             <>
-              <DesktopPushControl variant="card" />
-
               <div className="fl-notif-bar">
                 <div className="fl-notif-bar__group" role="tablist" aria-label={msg('Read state')}>
                   {STATUS_TABS.map(item => {

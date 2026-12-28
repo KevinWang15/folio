@@ -49,9 +49,11 @@ View, Markdown source and comments.
 **Home** lists documents across spaces. Switch between **Recent**, **Owned by me**,
 **Shared with me** and **Favorites** without losing your search. Each count
 includes every matching page, even when the list spans multiple screens.
-Open **Templates** in the header to start a document from a template.
+Use **New Doc** in the header, or open its menu to start from a template,
+import Markdown or create a space. Trash and Permissions have their own
+pages in the sidebar. Old `/recent`, `/favorites` and `/shared` links open
+the matching Home tab.
 
-The sidebar also opens Recent, Favorites, Shared with me and Trash directly.
 Search by title, owner, space or visible parent page. Use the star to save a
 document to Favorites. The list and grid buttons remember your choice in
 this browser.
@@ -61,7 +63,8 @@ the editor. You can also right-click a document row. Arrow keys select
 an action, Enter runs it and Escape goes back or closes the menu. Right
 opens a submenu and Left returns to its parent. **Copy document link**
 copies the normal document URL and keeps existing permissions. Use
-**Sharing and permissions** to invite people or create a share link.
+**Sharing and permissions** to invite people or create a share link. In the
+editor, use **Share** in the header.
 
 **Pin to sidebar** keeps a personal shortcut on your account, separate
 from Favorites and the space's shared ordering. Removing the pin leaves

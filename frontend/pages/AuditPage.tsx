@@ -90,7 +90,7 @@ export default function AuditPage() {
 
   return (
     <AppFrame
-      topbarLeft={<strong>{msg('Audit Log')}</strong>}
+      topbarLeft={<h1 className="fl-topbar__title">{msg('Audit Log')}</h1>}
       topbarRight={
         <Button size="sm" icon="refresh" busy={loading} disabled={loadingMore || !canReadAudit} onClick={() => loadEntries(null)}>
           {msg('Refresh')}</Button>
@@ -99,11 +99,8 @@ export default function AuditPage() {
       <div className="fl-page">
         <div className="fl-page__inner">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
-            <div>
-              <h1>{msg('Security & Administration Audit Log')}</h1>
-              <p className="fl-muted fl-small">
-                {msg('Append-only record of authentication, impersonation, RBAC mutations, token lifecycle, share links, and destructive document actions.')}</p>
-            </div>
+            <p className="fl-muted fl-small">
+              {msg('Append-only record of authentication, impersonation, RBAC mutations, token lifecycle, share links, and destructive document actions.')}</p>
             <div className="fl-row" style={{ flexWrap: 'wrap' }}>
               <select
                 aria-label={msg('Filter by event category')}

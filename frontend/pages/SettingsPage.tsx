@@ -160,7 +160,7 @@ export default function SettingsPage() {
   }
 
   return (
-    <AppFrame topbarLeft={<strong>{msg('Settings')}</strong>}>
+    <AppFrame topbarLeft={<h1 className="fl-topbar__title">{msg('Settings')}</h1>}>
       <div className="fl-page">
         <div className="fl-page__inner" style={{ maxWidth: 840 }}>
           {/* Profile & Avatar */}
@@ -213,9 +213,9 @@ export default function SettingsPage() {
             </div>
             <div className="fl-appearance__group" style={{ maxWidth: 320 }}>
               <div className="fl-appearance__head">
-                <span className="fl-appearance__label">{msg('Document Canvas Width')}</span>
+                <span className="fl-appearance__label">{msg('Page width')}</span>
               </div>
-              <div className="fl-theme-seg" role="radiogroup" aria-label={msg('Document canvas width')}>
+              <div className="fl-theme-seg" role="radiogroup" aria-label={msg('Page width')}>
                 {(['normal', 'wide'] as const).map(w => (
                   <ActionButton
                     actionKey="editor-width"

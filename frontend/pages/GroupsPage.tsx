@@ -7,8 +7,8 @@ import { AvatarUploadDialog } from '../components/AvatarUploadDialog.tsx'
 import { notify } from '../lib/notify.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import {
-  Alert, Avatar, Badge, Button, confirm, EmptyState, FloatingMenu, Icon, IconButton,
-  LoadingStatus, SearchField, type MenuEntry,
+  Alert, Avatar, Badge, Button, confirm, EmptyState, Icon,
+  LoadingStatus, MenuButton, SearchField, type MenuEntry,
 } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 import { AddMemberDialog, GroupDetailsDialog } from './GroupDialogs.tsx'
@@ -55,7 +55,7 @@ export default function GroupsPage() {
   const results = groupDirectory(groups ?? [], search)
   return (
     <AppFrame
-      topbarLeft={<strong>{msg('Groups')}</strong>}
+      topbarLeft={<h1 className="fl-topbar__title">{msg('Groups')}</h1>}
       topbarRight={canWrite && (
         <Button size="sm" icon="plus" onClick={() => setDialog({ kind: 'details' })}>{msg('New group')}</Button>
       )}
@@ -63,10 +63,7 @@ export default function GroupsPage() {
       <div className="fl-page">
         <div className="fl-page__inner fl-groups">
           <header className="fl-groups__intro">
-            <div>
-              <h1>{msg('User groups')}</h1>
-              <p className="fl-muted">{msg('Share spaces and documents with everyone in a group.')}</p>
-            </div>
+            <p className="fl-muted">{msg('Share spaces and documents with everyone in a group.')}</p>
             {!!groups?.length && (
               <SearchField value={search} onChange={setSearch} placeholder={msg('Search groups or members')} />
             )}
@@ -96,18 +93,6 @@ export default function GroupsPage() {
         <AvatarUploadDialog open onClose={close} currentAvatar={dialog.group.avatar} group={dialog.group} onSaved={load} />
       )}
     </AppFrame>
-  )
-}
-
-function Actions({ label, actionKey, entries }: { label: string; actionKey: string; entries: MenuEntry[] }) {
-  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null)
-  return (
-    <>
-      <IconButton icon="more" className="fl-group__more" label={label} actionKey={actionKey} showSharedBusy
-        aria-haspopup="menu" aria-expanded={!!trigger} onClick={event => setTrigger(trigger ? null : event.currentTarget)} />
-      <FloatingMenu anchor={trigger && { element: trigger, placement: 'bottom-end' }} onClose={() => setTrigger(null)}
-        entries={entries.map(entry => entry.kind === 'item' ? { ...entry, actionKey } : entry)} />
-    </>
   )
 }
 
@@ -183,7 +168,7 @@ function GroupCard({ group, members, canWrite, open, reload }: {
             <Button icon="userPlus" variant="primary" onClick={() => open({ kind: 'add', group })}>{msg('Add member')}</Button>
           )}
           {canWrite && (
-            <Actions label={msg('Actions for {name}', { name: group.name })} actionKey={`group:${group.id}`} entries={[
+            <MenuButton className="fl-group__more" label={msg('Actions for {name}', { name: group.name })} actionKey={`group:${group.id}`} entries={[
               { kind: 'item', id: 'edit', label: msg('Edit group'), icon: 'edit', onSelect: () => open({ kind: 'details', group }) },
               { kind: 'item', id: 'avatar', label: msg('Change avatar'), icon: 'camera', onSelect: changeAvatar },
               { kind: 'sep', id: 'sep' },
@@ -220,7 +205,7 @@ function GroupCard({ group, members, canWrite, open, reload }: {
                   {member.isManager ? <span className="fl-group__manager"><Icon name="shield" size={14} /> {msg('Manager')}</span> : msg('Member')}
                 </td>
                 {actions && <td className="fl-group__actions">
-                  <Actions label={msg('Actions for {name} in {name2}', { name: member.name, name2: group.name })} actionKey={`group-member:${group.id}:${member.id}`}
+                  <MenuButton className="fl-group__more" label={msg('Actions for {name} in {name2}', { name: member.name, name2: group.name })} actionKey={`group-member:${group.id}:${member.id}`}
                     entries={memberActions(member)} />
                 </td>}
               </tr>
