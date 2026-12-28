@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { Button } from '../ui/index.ts'
 
 export function DrivePager({ page, hasMore, onChange }: {
@@ -7,10 +8,10 @@ export function DrivePager({ page, hasMore, onChange }: {
 }) {
   if (!page && !hasMore) return null
   return (
-    <nav aria-label="Document pages" className="fl-drive-pager">
-      <Button size="sm" disabled={!page} icon="chevronLeft" onClick={() => onChange(page - 1)}>Previous</Button>
-      Page {page + 1}
-      <Button size="sm" disabled={!hasMore} trailingIcon="chevronRight" onClick={() => onChange(page + 1)}>Next</Button>
+    <nav aria-label={msg('Document pages')} className="fl-drive-pager">
+      <Button size="sm" disabled={!page} icon="chevronLeft" onClick={() => onChange(page - 1)}>{msg('Previous')}</Button>
+      {msg('Page')} {page + 1}
+      <Button size="sm" disabled={!hasMore} trailingIcon="chevronRight" onClick={() => onChange(page + 1)}>{msg('Next')}</Button>
     </nav>
   )
 }

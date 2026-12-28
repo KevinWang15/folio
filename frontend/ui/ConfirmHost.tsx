@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useEffect, useState } from 'react'
 import { getCurrentConfirm, registerConfirmListener, settleConfirm, type PendingConfirm } from './confirm.ts'
 import { Modal } from './Overlays.tsx'
@@ -13,16 +14,16 @@ export function ConfirmHost() {
     <Modal
       open={Boolean(opts)}
       onClose={() => settleConfirm(false)}
-      title={opts?.title ?? 'Confirm'}
+      title={opts?.title ?? msg('Confirm')}
       footer={
         <>
-          <Button onClick={() => settleConfirm(false)}>{opts?.cancelLabel ?? 'Cancel'}</Button>
+          <Button onClick={() => settleConfirm(false)}>{opts?.cancelLabel ?? msg('Cancel')}</Button>
           <Button
             variant={opts?.tone === 'danger' ? 'danger-solid' : 'primary'}
             onClick={() => settleConfirm(true)}
             autoFocus
           >
-            {opts?.confirmLabel ?? 'Confirm'}
+            {opts?.confirmLabel ?? msg('Confirm')}
           </Button>
         </>
       }

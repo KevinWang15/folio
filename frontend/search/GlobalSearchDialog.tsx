@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { searchPath, type HighlightedText, type SearchResults, type SearchType } from '#shared/search.ts'
@@ -25,11 +26,11 @@ const KIND_ICON = {
 } as const
 
 const KIND_LABEL: Record<SearchType | 'all', string> = {
-  all: 'All',
-  document: 'Docs',
-  space: 'Spaces',
-  comment: 'Comments',
-  org: 'Orgs',
+  get all() { return msg('All') },
+  get document() { return msg('Docs') },
+  get space() { return msg('Spaces') },
+  get comment() { return msg('Comments') },
+  get org() { return msg('Orgs') },
 }
 
 function GlobalSearchBody({ onClose }: { onClose: () => void }) {
@@ -69,7 +70,7 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
         setSelectedIndex(0)
       } catch (err) {
         if (controller.signal.aborted) return
-        setError(err instanceof ApiError ? err.message : 'Search is temporarily unavailable.')
+        setError(err instanceof ApiError ? err.message : msg('Search is temporarily unavailable.'))
       } finally {
         if (!controller.signal.aborted) setLoading(false)
       }
@@ -107,9 +108,9 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
           aria-controls={listboxId}
           aria-activedescendant={activeDescendant}
           aria-autocomplete="list"
-          aria-label="Search documents, spaces, and comments"
+          aria-label={msg('Search documents, spaces, and comments')}
           className="fl-input fl-search-input"
-          placeholder="Search documents, spaces, comments across English & Chinese…"
+          placeholder={msg('Search documents, spaces, comments across English & Chinese…')}
           value={query}
           onChange={e => {
             const next = e.target.value
@@ -160,8 +161,7 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
         </div>
         {results?.semanticEnabled && (
           <Badge tone="accent">
-            <Icon name="sparkles" size={12} /> Cross-lingual Semantic Active
-          </Badge>
+            <Icon name="sparkles" size={12} /> {msg('Cross-lingual Semantic Active')}</Badge>
         )}
       </div>
 
@@ -170,16 +170,15 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
       <div
         id={listboxId}
         role="listbox"
-        aria-label="Search results"
+        aria-label={msg('Search results')}
         style={{ maxHeight: 390, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}
       >
         {!query.trim() ? (
           <div className="fl-muted fl-small" style={{ padding: '24px 12px', textAlign: 'center' }}>
-            Type keywords or a natural-language question in any language to search authorized docs, spaces, and discussions.
-          </div>
+            {msg('Type keywords or a natural-language question in any language to search authorized docs, spaces, and discussions.')}</div>
         ) : hits.length === 0 && !loading && !error ? (
           <div className="fl-muted fl-small" style={{ padding: '24px 12px', textAlign: 'center' }}>
-            No matching documents found for &quot;{query}&quot;.
+            {msg('No matching documents found for “{query}”.', { query })}
           </div>
         ) : (
           hits.map((hit, idx) => (
@@ -211,7 +210,7 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
                   <HighlightRuns runs={hit.titleHighlight} />
                 </strong>
                 {hit.spaceName && hit.kind !== 'space' && <Badge>{hit.spaceName}</Badge>}
-                {hit.semanticMatch && <Badge tone="accent">Semantic</Badge>}
+                {hit.semanticMatch && <Badge tone="accent">{msg('Semantic')}</Badge>}
                 {hit.updatedAt && (
                   <span className="fl-faint" style={{ marginLeft: 'auto', fontSize: '0.75rem' }}>
                     {formatRelativeTime(hit.updatedAt)}
@@ -236,7 +235,7 @@ export function GlobalSearchDialog({ open, onClose }: { open: boolean; onClose: 
   const userId = session?.user?.id ?? 'anon'
 
   return (
-    <Modal open={open} onClose={onClose} variant="search" ariaLabel="Global search">
+    <Modal open={open} onClose={onClose} variant="search" ariaLabel={msg('Global search')}>
       {open && <GlobalSearchBody key={userId} onClose={onClose} />}
     </Modal>
   )

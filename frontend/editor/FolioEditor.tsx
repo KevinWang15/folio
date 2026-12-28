@@ -1,3 +1,5 @@
+import { editorMessages, slashCommands } from '../i18n/markora.ts'
+import { msg } from '../i18n/messages.ts'
 import { connectRoom, type CollabWsStatus, type SaveState } from './roomSync.ts'
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ChangeEvent, type Ref } from 'react'
 import { createBlockHandlesExtension } from 'markora/block-handles'
@@ -212,7 +214,7 @@ function collectGalleryImages(
     nodes.forEach(img => {
       const src = img.currentSrc || img.src
       if (!src) return
-      const name = img.alt?.trim() || src.split('/').pop()?.split('?')[0] || 'Image'
+      const name = img.alt?.trim() || src.split('/').pop()?.split('?')[0] || msg('Image')
       if (
         activeIndex < 0
         && (normalizeHrefForMatch(src) === clickedHref || normalizeHrefForMatch(img.getAttribute('src') ?? '') === clickedHref)
@@ -223,7 +225,7 @@ function collectGalleryImages(
     })
   }
   if (activeIndex < 0) {
-    const name = clicked.alt?.trim() || clicked.url.split('/').pop()?.split('?')[0] || 'Image'
+    const name = clicked.alt?.trim() || clicked.url.split('/').pop()?.split('?')[0] || msg('Image')
     activeIndex = imgs.length
     imgs.push({ src: clicked.url, name, alt: name })
   }
@@ -399,7 +401,7 @@ export function FolioEditor({
       maxFiles: ATTACHMENT_MAX_FILES,
       async upload({ file, source, signal, reportProgress }) {
         // Drops are intercepted in capture and resubmitted as approved host uploads.
-        if (source === 'drop') throw new Error('Review dropped files before uploading.')
+        if (source === 'drop') throw new Error(msg('Review dropped files before uploading.'))
         const forcedKind = source === 'upload' ? uploadKindByFileRef.current.get(file) : undefined
         const uploaded = await uploadAttachment(file, {
           kind: forcedKind,
@@ -510,9 +512,9 @@ export function FolioEditor({
 
     const baseOptions: CreateEditorOptions = {
       element: el,
-      ariaLabel: documentTitle || 'Document editor',
+      ariaLabel: documentTitle || msg('Document editor'),
       editable: mode !== 'viewing' && (canWrite || canSuggest),
-      placeholder: 'Start writing Markdown, type "/" for commands or "/ai" for AI copilot…',
+      placeholder: msg('Start writing Markdown, type "/" for commands or "/ai" for AI copilot…'),
       ui: markoraUi.ui,
       callouts: true,
       virtualization: true,
@@ -520,12 +522,14 @@ export function FolioEditor({
         autoPairs: ['parentheses', 'square-brackets', 'braces', 'double-quotes', 'inline-code'],
         wrapSelection: true,
       },
+      messages: editorMessages(),
       slashCommands: {
+        ...slashCommands(),
         extraItems: [
           {
             id: 'folio-ai',
-            label: 'Ask AI Copilot',
-            description: 'Draft, summarize, polish, or translate with AI',
+            label: msg('Ask AI Copilot'),
+            description: msg('Draft, summarize, polish, or translate with AI'),
             group: 'AI',
             keywords: ['ai', 'ask', 'copilot', 'write', 'translate', 'summarize'],
             run: ({ editor }) => {
@@ -538,9 +542,9 @@ export function FolioEditor({
             ? [
                 {
                   id: 'folio-upload-image',
-                  label: 'Upload Image',
-                  description: 'Insert a PNG, JPEG, WebP, GIF, or AVIF image',
-                  group: 'Media & Files',
+                  label: msg('Upload Image'),
+                  description: msg('Insert a PNG, JPEG, WebP, GIF, or AVIF image'),
+                  group: msg('Media & Files'),
                   keywords: ['image', 'photo', 'picture', 'upload', 'screenshot'],
                   run: () => {
                     imageInputRef.current?.click()
@@ -548,9 +552,9 @@ export function FolioEditor({
                 },
                 {
                   id: 'folio-upload-video',
-                  label: 'Upload Video',
-                  description: 'Embed an inline MP4, WebM, Ogg, or MOV video player',
-                  group: 'Media & Files',
+                  label: msg('Upload Video'),
+                  description: msg('Embed an inline MP4, WebM, Ogg, or MOV video player'),
+                  group: msg('Media & Files'),
                   keywords: ['video', 'movie', 'clip', 'mp4', 'webm', 'upload'],
                   run: () => {
                     videoInputRef.current?.click()
@@ -558,9 +562,9 @@ export function FolioEditor({
                 },
                 {
                   id: 'folio-upload-file',
-                  label: 'Attach File / HTML',
-                  description: 'Upload a PDF, interactive HTML page, archive, or document',
-                  group: 'Media & Files',
+                  label: msg('Attach File / HTML'),
+                  description: msg('Upload a PDF, interactive HTML page, archive, or document'),
+                  group: msg('Media & Files'),
                   keywords: ['file', 'attachment', 'pdf', 'html', 'zip', 'upload'],
                   run: () => {
                     fileInputRef.current?.click()
@@ -618,8 +622,8 @@ export function FolioEditor({
       save: onSaveState,
       title: title => remoteTitleRef.current(title),
       reset(code) {
-        if (code === 4001) notify.info('Document was updated — reloading latest version…')
-        else notify.error('Your access to this document changed.')
+        if (code === 4001) notify.info(msg('Document was updated — reloading latest version…'))
+        else notify.error(msg('Your access to this document changed.'))
         onEpochResyncRef.current()
       },
     }) : null
@@ -661,7 +665,7 @@ export function FolioEditor({
 
     const unsubError = editor.subscribe('error', err => {
       const detail = err.error instanceof Error ? err.error.message : err.code
-      notify.error(detail || 'Editor error')
+      notify.error(detail || msg('Editor error'))
     })
 
     const onScrollOrResize = () => {
@@ -703,7 +707,7 @@ export function FolioEditor({
     const editable = mode !== 'viewing' && (canWrite || (mode === 'suggesting' && canSuggest))
     editor.updateOptions({
       editable,
-      ariaLabel: documentTitle || 'Document editor',
+      ariaLabel: documentTitle || msg('Document editor'),
       attributes: editable ? {} : { role: 'document', tabindex: '-1' },
     })
     editor.extensions.get(sug).commands.setMode(mode === 'suggesting' ? 'suggesting' : 'editing')
@@ -740,6 +744,8 @@ export function FolioEditor({
       createEditor,
       maxLength: COMMENT_MAX_LENGTH,
       configure: ({ editable }) => ({
+        messages: editorMessages(),
+        slashCommands: editable && slashCommands(),
         extensions: [createAttachments()],
         ui: editable ? createFolioMarkoraUi('inline').ui : undefined,
         resources: editorResources(editable ? 'comment' : 'reader'),
@@ -758,6 +764,7 @@ export function FolioEditor({
       comments: com,
       ...sessionRef.current.panel,
       container: commentsContainer,
+      title: msg('Comments'),
       currentUser: { id: currentUser.id, name: currentUser.name, color: pickCollabColor(currentUser.username) },
       ...discussionEditors,
     })
@@ -777,6 +784,7 @@ export function FolioEditor({
       editor,
       suggestions: sug,
       container: suggestionsContainer,
+      title: msg('Suggestions'),
     })
     return () => panel.destroy()
   }, [suggestionsContainer, documentId, yjsEpoch])
@@ -907,7 +915,7 @@ export function FolioEditor({
     if (current.length === findMatches.length && current.every((match, i) =>
       match.from === findMatches[i].from && match.to === findMatches[i].to)) return true
     runInDocFind(findQuery)
-    notify.warning('Search results changed. Review the current matches before replacing.')
+    notify.warning(msg('Search results changed. Review the current matches before replacing.'))
     return false
   }
 
@@ -951,7 +959,7 @@ export function FolioEditor({
       onMarkdownRef.current(nextText)
       setFindMatches([])
       setFindIdx(0)
-      notify.success(`Replaced ${findMatches.length} occurrence${findMatches.length === 1 ? '' : 's'}`)
+      notify.success(msg('Replaced {count, plural, one {# occurrence} other {# occurrences}}', { count: findMatches.length }))
       return
     }
     const editor = editorRef.current
@@ -965,7 +973,7 @@ export function FolioEditor({
     setFindMatches([])
     setFindIdx(0)
     applyFindHighlights([], -1)
-    notify.success(`Replaced ${findMatches.length} occurrence${findMatches.length === 1 ? '' : 's'}`)
+    notify.success(msg('Replaced {count, plural, one {# occurrence} other {# occurrences}}', { count: findMatches.length }))
   }
 
   // Re-run find highlights cleanly when switching Visual <-> Source while Find bar is open.
@@ -1030,7 +1038,7 @@ export function FolioEditor({
       }
       if (asSuggestion && sug) {
         if (!editor.view.editable) {
-          notify.error('Switch to Edit or Suggest mode before applying Tracked Suggestions.')
+          notify.error(msg('Switch to Edit or Suggest mode before applying Tracked Suggestions.'))
           return false
         }
         // Compute per-hunk spans via line diff and apply in reverse document order so untouched
@@ -1082,7 +1090,7 @@ export function FolioEditor({
           }
         }
         if (!anyChanged) {
-          notify.error('Could not apply Tracked Suggestions in the current editor state.')
+          notify.error(msg('Could not apply Tracked Suggestions in the current editor state.'))
           return false
         }
         if (firstFrom >= 0) {
@@ -1091,7 +1099,7 @@ export function FolioEditor({
         }
       } else {
         if (!canWrite) {
-          notify.error('You do not have permission to edit this document directly.')
+          notify.error(msg('You do not have permission to edit this document directly.'))
           return false
         }
         editor.commands.reconcileMarkdown(applied.text, { emitChange: true })
@@ -1148,14 +1156,14 @@ export function FolioEditor({
       return files => {
         if (editor !== resolveEditor() || editor.isDestroyed || !view.editable ||
             (!commentTarget && (modeRef.current !== 'editing' || sourceModeRef.current))) {
-          throw new Error('The editor changed. Drop the files again to review them.')
+          throw new Error(msg('The editor changed. Drop the files again to review them.'))
         }
         const { state } = view
         // A collaborator may have edited the page while the review was open.
-        if (!original.eq(state.doc)) throw new Error('The document changed. Drop the files again to choose where to insert them.')
+        if (!original.eq(state.doc)) throw new Error(msg('The document changed. Drop the files again to choose where to insert them.'))
         const at = state.doc.resolve(position)
         const cursor = TextSelection.between(at, at)
-        if (!cursor.empty) throw new Error('Choose a text position to insert the files.')
+        if (!cursor.empty) throw new Error(msg('Choose a text position to insert the files.'))
         view.dispatch(state.tr.setSelection(cursor))
         editor.assets.upload(files)
       }
@@ -1195,7 +1203,7 @@ export function FolioEditor({
 
     if (applyMode === 'suggest' && sug) {
       if (!editor.view.editable) {
-        notify.error('Switch out of Read-only View mode before applying Tracked Suggestions.')
+        notify.error(msg('Switch out of Read-only View mode before applying Tracked Suggestions.'))
         return false
       }
       const apiSug = editor.extensions.get(sug).commands
@@ -1203,7 +1211,7 @@ export function FolioEditor({
         ? Boolean(apiSug.suggestReplace(safeFrom, safeTo, text))
         : Boolean(apiSug.suggestInsert(text, { pos: safeFrom }))
       if (!ok) {
-        notify.error('Could not apply Tracked Suggestion.')
+        notify.error(msg('Could not apply Tracked Suggestion.'))
         return false
       }
       return true
@@ -1250,7 +1258,7 @@ export function FolioEditor({
     if (sel) {
       requestAnimationFrame(() => commentsPanelRef.current?.openComposer(sel))
     } else {
-      notify.info('Select a passage to comment on it.')
+      notify.info(msg('Select a passage to comment on it.'))
     }
   }
 
@@ -1318,14 +1326,14 @@ export function FolioEditor({
             />
           )}
           {findOpen && (
-            <div className="fl-find-bar" role="search" aria-label="Find in document">
+            <div className="fl-find-bar" role="search" aria-label={msg('Find in document')}>
               <Icon name="search" size={14} />
               <input
                 ref={findInputRef}
                 className="fl-input fl-input--sm"
                 autoFocus
-                aria-label="Find in document"
-                placeholder="Find in document…"
+                aria-label={msg('Find in document')}
+                placeholder={msg('Find in document…')}
                 value={findQuery}
                 onChange={e => runInDocFind(e.target.value)}
                 onKeyDown={e => {
@@ -1342,17 +1350,17 @@ export function FolioEditor({
                 type="button"
                 className={cx('fl-editor-toolbar__btn', findCaseSensitive && 'is-active')}
                 aria-pressed={findCaseSensitive}
-                aria-label="Match case"
-                title="Match case"
+                aria-label={msg('Match case')}
+                title={msg('Match case')}
                 onClick={() => runInDocFind(findQuery, !findCaseSensitive)}
               >
                 Aa
               </button>
               <span className="fl-muted fl-small" role="status" aria-live="polite" style={{ minWidth: 56, textAlign: 'center' }}>
-                {findMatches.length > 0 ? `${findIdx + 1} / ${findMatches.length}` : findQuery ? '0 matches' : ''}
+                {findMatches.length > 0 ? `${findIdx + 1} / ${findMatches.length}` : findQuery ? msg('0 matches') : ''}
               </span>
-              <IconButton icon="chevronLeft" label="Previous match" size="sm" disabled={findMatches.length === 0} onClick={() => jumpFind(-1)} />
-              <IconButton icon="chevronRight" label="Next match" size="sm" disabled={findMatches.length === 0} onClick={() => jumpFind(1)} />
+              <IconButton icon="chevronLeft" label={msg('Previous match')} size="sm" disabled={findMatches.length === 0} onClick={() => jumpFind(-1)} />
+              <IconButton icon="chevronRight" label={msg('Next match')} size="sm" disabled={findMatches.length === 0} onClick={() => jumpFind(1)} />
               {canWrite && mode === 'editing' && (
                 <button
                   type="button"
@@ -1361,16 +1369,15 @@ export function FolioEditor({
                   aria-pressed={showReplace}
                   onClick={() => setShowReplace(v => !v)}
                 >
-                  Replace
-                </button>
+                  {msg('Replace')}</button>
               )}
-              <IconButton icon="close" label="Close find bar" size="sm" onClick={closeFindBar} />
+              <IconButton icon="close" label={msg('Close find bar')} size="sm" onClick={closeFindBar} />
               {showReplace && canWrite && mode === 'editing' && (
                 <div className="fl-find-bar__replace">
                   <input
                     className="fl-input fl-input--sm"
-                    aria-label="Replace with"
-                    placeholder="Replace with…"
+                    aria-label={msg('Replace with')}
+                    placeholder={msg('Replace with…')}
                     value={replaceQuery}
                     onChange={e => setReplaceQuery(e.target.value)}
                     onKeyDown={e => {
@@ -1383,8 +1390,8 @@ export function FolioEditor({
                       }
                     }}
                   />
-                  <Button size="sm" disabled={findMatches.length === 0} onClick={replaceCurrent}>Replace</Button>
-                  <Button size="sm" disabled={findMatches.length === 0} onClick={replaceAll}>All</Button>
+                  <Button size="sm" disabled={findMatches.length === 0} onClick={replaceCurrent}>{msg('Replace')}</Button>
+                  <Button size="sm" disabled={findMatches.length === 0} onClick={replaceAll}>{msg('All')}</Button>
                 </div>
               )}
             </div>
@@ -1402,7 +1409,7 @@ export function FolioEditor({
         <textarea
           ref={sourceAreaRef}
           className="fl-studio__source-area"
-          aria-label={`${documentTitle || 'Document'} Markdown source`}
+          aria-label={msg('{value} Markdown source', { value: documentTitle || msg('Document') })}
           spellCheck={false}
           value={rawSource}
           readOnly={!canWrite || mode !== 'editing'}
@@ -1424,24 +1431,24 @@ export function FolioEditor({
         <div
           className="fl-floating-toolbar"
           role="toolbar"
-          aria-label="Selection actions"
+          aria-label={msg('Selection actions')}
           style={{ top: floatingRect.top, left: floatingRect.left }}
           onMouseDown={e => e.preventDefault()}
           onPointerDown={e => e.preventDefault()}
         >
           {canWrite && (
             <>
-              <IconButton icon="bold" label="Bold" size="sm" aria-pressed={toolbar.bold} onClick={() => runFormatting(c => c.toggleMark('strong'))} />
-              <IconButton icon="italic" label="Italic" size="sm" aria-pressed={toolbar.italic} onClick={() => runFormatting(c => c.toggleMark('em'))} />
-              <IconButton icon="strike" label="Strikethrough" size="sm" aria-pressed={toolbar.strike} onClick={() => runFormatting(c => c.toggleMark('strike'))} />
-              <IconButton icon="code" label="Inline code" size="sm" aria-pressed={toolbar.code} onClick={() => editorRef.current?.commands.toggleMark('code')} />
+              <IconButton icon="bold" label={msg('Bold')} size="sm" aria-pressed={toolbar.bold} onClick={() => runFormatting(c => c.toggleMark('strong'))} />
+              <IconButton icon="italic" label={msg('Italic')} size="sm" aria-pressed={toolbar.italic} onClick={() => runFormatting(c => c.toggleMark('em'))} />
+              <IconButton icon="strike" label={msg('Strikethrough')} size="sm" aria-pressed={toolbar.strike} onClick={() => runFormatting(c => c.toggleMark('strike'))} />
+              <IconButton icon="code" label={msg('Inline code')} size="sm" aria-pressed={toolbar.code} onClick={() => editorRef.current?.commands.toggleMark('code')} />
               <span className="fl-floating-toolbar__sep" />
             </>
           )}
           {canComment && (
             <IconButton
               icon="comment"
-              label="Highlight & Comment"
+              label={msg('Highlight & Comment')}
               size="sm"
               onClick={triggerCreateComment}
             />
@@ -1456,8 +1463,7 @@ export function FolioEditor({
               setAiOpen(true)
             }}
           >
-            Ask AI
-          </Button>
+            {msg('Ask AI')}</Button>
         </div>
       )}
 
@@ -1499,12 +1505,12 @@ export function OutlineList({
     return (
       <div className="fl-muted fl-small" style={{ padding: '12px 4px', display: 'flex', alignItems: 'center', gap: 8 }}>
         <Icon name="outline" size={16} />
-        <span>Add headings (# H1, ## H2…) to build an interactive outline.</span>
+        <span>{msg('Add headings (# H1, ## H2…) to build an interactive outline.')}</span>
       </div>
     )
   }
   return (
-    <nav aria-label="Document outline" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+    <nav aria-label={msg('Document outline')} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       {headings.map((h, i) => (
         <button
           key={`${h.pos}-${i}`}

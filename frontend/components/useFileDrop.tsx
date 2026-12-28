@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { useLocation } from 'react-router'
 import { formatAttachmentSize } from '#shared/attachments.ts'
@@ -16,12 +17,12 @@ interface Review {
   files: File[]
 }
 
-const dropLabels = {
-  import: { title: 'Import pages', action: 'Import', hint: 'Drop Markdown or text files', detail: 'Each file will become a new page in' },
-  insert: { title: 'Insert files', action: 'Upload', hint: 'Drop files to insert', detail: 'Insert these files as images or links in' },
-  attachment: { title: 'Add attachment', action: 'Upload', hint: 'Drop a file to attach', detail: 'Add this file to the attachments for' },
-  cover: { title: 'Set cover image', action: 'Upload', hint: 'Drop a cover image', detail: 'Upload this image and set it as the cover of' },
-}
+const dropLabels = () => ({
+  import: { title: msg('Import pages'), action: msg('Import'), hint: msg('Drop Markdown or text files'), detail: msg('Each file will become a new page in') },
+  insert: { title: msg('Insert files'), action: msg('Upload'), hint: msg('Drop files to insert'), detail: msg('Insert these files as images or links in') },
+  attachment: { title: msg('Add attachment'), action: msg('Upload'), hint: msg('Drop a file to attach'), detail: msg('Add this file to the attachments for') },
+  cover: { title: msg('Set cover image'), action: msg('Upload'), hint: msg('Drop a cover image'), detail: msg('Upload this image and set it as the cover of') },
+})
 
 function isFileDrag(event: DragEvent) {
   return Array.from(event.dataTransfer.types).includes('Files') || event.dataTransfer.files.length > 0
@@ -43,7 +44,7 @@ export function useFileDrop(kind: FileDropKind, scope: string, actionKey?: strin
   const [review, setReview] = useState<Review | null>(null)
   const { busy, run } = usePendingAction(actionKey)
   const submitted = useRef(false)
-  const text = dropLabels[kind]
+  const text = dropLabels()[kind]
 
   useEffect(() => {
     if (!hover) return
@@ -99,7 +100,7 @@ export function useFileDrop(kind: FileDropKind, scope: string, actionKey?: strin
     }
     const target = resolve({ left: event.clientX, top: event.clientY })
     if (!target) {
-      notify.error('This destination is no longer available.')
+      notify.error(msg('This destination is no longer available.'))
       return
     }
     submitted.current = false
@@ -118,7 +119,7 @@ export function useFileDrop(kind: FileDropKind, scope: string, actionKey?: strin
       {hover && kind !== 'cover' && kind !== 'attachment' && (
         <div className="fl-file-hint" role="status">
           <Icon name="upload" size={19} />
-          <div><strong>{text.hint}</strong><div className="fl-small fl-muted">Review before {kind === 'import' ? 'importing' : 'uploading'}</div></div>
+          <div><strong>{text.hint}</strong><div className="fl-small fl-muted">{kind === 'import' ? msg('Review before importing') : msg('Review before uploading')}</div></div>
         </div>
       )}
       <Modal
@@ -126,7 +127,7 @@ export function useFileDrop(kind: FileDropKind, scope: string, actionKey?: strin
         title={text.title}
         onClose={close}
         footer={<>
-          <Button onClick={close}>Cancel</Button>
+          <Button onClick={close}>{msg('Cancel')}</Button>
           <Button variant="primary" icon="upload" onClick={submit}>{text.action}</Button>
         </>}
       >
@@ -142,7 +143,7 @@ export function useFileDrop(kind: FileDropKind, scope: string, actionKey?: strin
                   {review.files.length > 1 && (
                     <IconButton
                       icon="close"
-                      label={`Remove ${file.name}`}
+                      label={msg('Remove {name}', { name: file.name })}
                       size="sm"
                       onClick={() => setReview({ ...review, files: review.files.filter((_, index) => index !== i) })}
                     />
@@ -151,8 +152,7 @@ export function useFileDrop(kind: FileDropKind, scope: string, actionKey?: strin
               ))}
             </ul>
             <div className="fl-small fl-muted">
-              {review.files.length} {review.files.length === 1 ? 'file' : 'files'} · {formatAttachmentSize(review.files.reduce((sum, file) => sum + file.size, 0))} total
-            </div>
+              {msg('{count, plural, one {# file} other {# files}}', { count: review.files.length })} · {formatAttachmentSize(review.files.reduce((sum, file) => sum + file.size, 0))} {msg('total')}</div>
           </div>
         )}
       </Modal>

@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import Cropper, { type Area, type Point } from 'react-easy-crop'
 import 'react-easy-crop/react-easy-crop.css'
@@ -65,11 +66,11 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
   const loadFile = useCallback((file: File | undefined) => {
     if (!file) return
     if (file.type && !ACCEPTED_TYPES.has(file.type)) {
-      setError('Please choose a PNG, JPEG, WebP, GIF, or AVIF image.')
+      setError(msg('Please choose a PNG, JPEG, WebP, GIF, or AVIF image.'))
       return
     }
     if (file.size > AVATAR_UPLOAD_MAX_BYTES) {
-      setError('Avatar image must be 5 MB or smaller.')
+      setError(msg('Avatar image must be 5 MB or smaller.'))
       return
     }
     setError(null)
@@ -82,7 +83,7 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
         setRotation(0)
         setCroppedAreaPixels(null)
       },
-      () => setError('Could not read the selected image file.'),
+      () => setError(msg('Could not read the selected image file.')),
     )
   }, [])
 
@@ -136,11 +137,11 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
       const croppedFile = await renderCroppedAvatarFile(imageSrc, croppedAreaPixels, rotation, fileName)
       const { avatar } = group ? await uploadGroupAvatar(group.id, croppedFile) : await uploadUserAvatar(croppedFile)
       onSaved(avatar)
-      notify.success(group ? `Updated avatar for ${group.name}` : 'Profile avatar updated')
+      notify.success(group ? msg('Updated avatar for {name}', { name: group.name }) : msg('Profile avatar updated'))
       reset()
       onClose()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to save avatar.')
+      setError(err instanceof ApiError ? err.message : msg('Failed to save avatar.'))
     } finally {
       setSaving(false)
     }
@@ -154,11 +155,11 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
       if (group) await removeGroupAvatar(group.id)
       else await removeUserAvatar()
       onSaved(undefined)
-      notify.success(group ? `Removed avatar for ${group.name}` : 'Profile avatar removed')
+      notify.success(group ? msg('Removed avatar for {name}', { name: group.name }) : msg('Profile avatar removed'))
       reset()
       onClose()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to remove avatar.')
+      setError(err instanceof ApiError ? err.message : msg('Failed to remove avatar.'))
     } finally {
       setRemoving(false)
     }
@@ -166,8 +167,8 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
 
   const busy = saving || removing
   const title = group
-    ? (imageSrc ? `Crop Avatar — ${group.name}` : `Group Avatar — ${group.name}`)
-    : (imageSrc ? 'Crop Profile Avatar' : 'Profile Avatar')
+    ? (imageSrc ? msg('Crop Avatar — {name}', { name: group.name }) : msg('Group Avatar — {name}', { name: group.name }))
+    : (imageSrc ? msg('Crop Profile Avatar') : msg('Profile Avatar'))
 
   return (
     <Modal
@@ -185,10 +186,9 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
               onClick={() => handleRemove()}
               style={{ marginRight: 'auto' }}
             >
-              Remove
-            </Button>
+              {msg('Remove')}</Button>
           )}
-          <Button disabled={busy} onClick={handleClose}>Cancel</Button>
+          <Button disabled={busy} onClick={handleClose}>{msg('Cancel')}</Button>
           {imageSrc && (
             <Button
               variant="primary"
@@ -197,8 +197,7 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
               busy={saving}
               onClick={() => handleSave()}
             >
-              Save Avatar
-            </Button>
+              {msg('Save Avatar')}</Button>
           )}
         </>
       }
@@ -216,7 +215,7 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
           accept={ATTACHMENT_IMAGE_ACCEPT}
           onChange={event => loadFile(event.target.files?.[0])}
           className="fl-sr-only"
-          aria-label="Choose avatar image"
+          aria-label={msg('Choose avatar image')}
         />
 
         {!imageSrc ? (
@@ -230,11 +229,10 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
               <Icon name="upload" size={22} />
             </span>
             <span className="fl-avatar-dropzone__title">
-              {dragging ? 'Drop image to crop' : 'Click to choose, drag & drop, or paste an image'}
+              {dragging ? msg('Drop image to crop') : msg('Click to choose, drag & drop, or paste an image')}
             </span>
             <span className="fl-avatar-dropzone__hint">
-              PNG, JPEG, WebP, GIF, or AVIF · up to 5 MB · normalized to 512×512 WebP
-            </span>
+              {msg('PNG, JPEG, WebP, GIF, or AVIF · up to 5 MB · normalized to 512×512 WebP')}</span>
           </button>
         ) : (
           <div className="fl-avatar-crop">
@@ -268,7 +266,7 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
                 value={zoom}
                 disabled={busy}
                 onChange={event => setZoom(Number(event.target.value))}
-                aria-label="Zoom avatar"
+                aria-label={msg('Zoom avatar')}
                 style={{ flex: 1 }}
               />
               <Icon name="zoomIn" size={15} />
@@ -276,11 +274,9 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
 
             <div className="fl-avatar-crop__actions">
               <Button size="sm" icon="rotateCw" disabled={busy} onClick={() => setRotation(r => (r + 90) % 360)}>
-                Rotate 90°
-              </Button>
+                {msg('Rotate 90°')}</Button>
               <Button size="sm" icon="upload" disabled={busy} onClick={openFilePicker}>
-                Choose another
-              </Button>
+                {msg('Choose another')}</Button>
             </div>
           </div>
         )}

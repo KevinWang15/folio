@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { MarkdownEditor } from 'markora'
 import type { CommentMarkdownOptions } from 'markora/comments'
@@ -17,7 +18,7 @@ export interface DiscussionEditors {
 function settings({ markdown, mentions }: DiscussionEditors, editable: boolean) {
   const config = markdown.configure?.({ editable })
   const people = createMentionsExtension({ items: mentions ?? [], enabled: editable && !!mentions })
-  return { ...config, editable, extensions: [...(config?.extensions ?? []), people], slashCommands: editable }
+  return { ...config, editable, extensions: [...(config?.extensions ?? []), people] }
 }
 
 /** Keep full Markdown readers out of the initial document load for long discussions. */
@@ -119,22 +120,22 @@ export function DiscussionComposer({ editors, initial = '', locked = false, labe
       <div className="mdw-comment-markdown" inert={busy}>
         <div className="mdw-comment-markdown__canvas" ref={host} hidden={raw} />
         {raw && <textarea className="mdw-comment-markdown__source" ref={source} rows={4}
-          aria-label={label + ' Markdown source'} value={body} onChange={event => setBody(event.target.value)} />}
-        <div className="fl-discussion__tools" role="group" aria-label="Comment formatting"
+          aria-label={label + msg(' Markdown source')} value={body} onChange={event => setBody(event.target.value)} />}
+        <div className="fl-discussion__tools" role="group" aria-label={msg('Comment formatting')}
           onMouseDown={event => { if (event.target instanceof Element && event.target.closest('button')) event.preventDefault() }}>
           {!raw && <>
-            <IconButton size="sm" icon="bold" label="Bold" onClick={() => execute(e => e.commands.toggleMark('strong'))} />
-            <IconButton size="sm" icon="italic" label="Italic" onClick={() => execute(e => e.commands.toggleMark('em'))} />
-            {editors.mentions && <IconButton size="sm" icon="at" label="Mention someone" onClick={() => execute(e => {
+            <IconButton size="sm" icon="bold" label={msg('Bold')} onClick={() => execute(e => e.commands.toggleMark('strong'))} />
+            <IconButton size="sm" icon="italic" label={msg('Italic')} onClick={() => execute(e => e.commands.toggleMark('em'))} />
+            {editors.mentions && <IconButton size="sm" icon="at" label={msg('Mention someone')} onClick={() => execute(e => {
               const { $from } = e.view.state.selection
               const before = $from.parent.textBetween(0, $from.parentOffset)
               e.commands.pastePlainText(before && !/\s$/.test(before) ? ' @' : '@')
             })} />}
-            {linkCommand && <IconButton size="sm" icon="link" label="Insert link" onClick={() => execute(editor => {
+            {linkCommand && <IconButton size="sm" icon="link" label={msg('Insert link')} onClick={() => execute(editor => {
               const { view } = editor
               void linkCommand.run({ editor, view, range: view.state.selection, query: '', deleteTrigger() {} })
             })} />}
-            <IconButton size="sm" icon="table" label="Insert table"
+            <IconButton size="sm" icon="table" label={msg('Insert table')}
               onClick={() => execute(e => e.commands.insertTable({ rows: 3, columns: 2 }))} />
             {editors.canUpload && <>
               <input type="file" ref={picker} multiple hidden onChange={event => {
@@ -142,10 +143,10 @@ export function DiscussionComposer({ editors, initial = '', locked = false, labe
                 if (input.files?.length) editorRef.current?.assets.upload(input.files)
                 input.value = ''
               }} />
-              <IconButton size="sm" icon="paperclip" label="Attach files or images" onClick={() => picker.current?.click()} />
+              <IconButton size="sm" icon="paperclip" label={msg('Attach files or images')} onClick={() => picker.current?.click()} />
             </>}
           </>}
-          <IconButton size="sm" label="Markdown source" icon="code" aria-pressed={raw} disabled={hasUploads}
+          <IconButton size="sm" label={msg('Markdown source')} icon="code" aria-pressed={raw} disabled={hasUploads}
             onClick={() => {
               const editor = editorRef.current
               if (!editor) return
@@ -158,10 +159,10 @@ export function DiscussionComposer({ editors, initial = '', locked = false, labe
         </div>
       </div>
       {uploadStatus}
-      {locked && <span role="status">This discussion was resolved. Reopen it to post your draft.</span>}
-      {tooLong && <span role="alert">Comment exceeds {limit} characters.</span>}
+      {locked && <span role="status">{msg('This discussion was resolved. Reopen it to post your draft.')}</span>}
+      {tooLong && <span role="alert">{msg('Comment exceeds {limit} characters.', { limit: limit! })}</span>}
       <div className="fl-row">
-        <Button variant="ghost" size="sm" onClick={close} disabled={busy}>Cancel</Button>
+        <Button variant="ghost" size="sm" onClick={close} disabled={busy}>{msg('Cancel')}</Button>
         <Button variant="primary" size="sm" busy={busy} disabled={locked || !body.trim() || tooLong || hasUploads}
           title={submitLabel + ' (Ctrl/⌘ + Enter)'} onClick={submit}>{submitLabel}</Button>
       </div>

@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useMemo } from 'react'
 import { encode } from 'uqr'
 
@@ -16,7 +17,7 @@ export function QRCode({ value, size = 144 }: { value: string; size?: number }) 
       height={size}
       viewBox={`-2 -2 ${count + 4} ${count + 4}`}
       role="img"
-      aria-label={`QR code for ${value}`}
+      aria-label={msg('QR code for {value}', { value })}
       style={{ background: '#ffffff', borderRadius: 8, border: '1px solid var(--fl-border)' }}
     >
       <path d={cells.join('')} fill="#111827" />

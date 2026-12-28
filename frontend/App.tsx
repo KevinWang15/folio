@@ -1,3 +1,5 @@
+import { msg } from './i18n/messages.ts'
+import { useLanguage } from './i18n/messages.ts'
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
@@ -46,17 +48,16 @@ function RequireAuth({ children }: { children: ReactNode }) {
   const { loading, loadError, session, refresh } = useSession()
   const location = useLocation()
 
-  if (loading) return <RouteFallback>Loading session…</RouteFallback>
+  if (loading) return <RouteFallback>{msg('Loading session…')}</RouteFallback>
 
   if (loadError) {
     return (
       <main className="fl-auth-page">
         <div className="fl-auth-page__card">
-          <h1 style={{ fontSize: '1.2rem' }}>Could not reach Folio</h1>
+          <h1 style={{ fontSize: '1.2rem' }}>{msg('Could not reach Folio')}</h1>
           <Alert tone="danger">{loadError}</Alert>
           <Button variant="primary" icon="refresh" onClick={() => refresh()}>
-            Retry connection
-          </Button>
+            {msg('Retry connection')}</Button>
         </div>
       </main>
     )
@@ -79,10 +80,9 @@ function UpdateBanner() {
   if (!updateAvailable) return null
   return (
     <div className="fl-update-banner" role="status">
-      <span>A new version of Folio has been deployed.</span>
+      <span>{msg('A new version of Folio has been deployed.')}</span>
       <Button size="sm" variant="primary" icon="refresh" onClick={() => window.location.reload()}>
-        Reload
-      </Button>
+        {msg('Reload')}</Button>
     </div>
   )
 }
@@ -95,7 +95,7 @@ function AppRoutes() {
     { path: '/p/:root/:pageId?', element: <SharedDocPage /> },
     { path: '/invitations', element: <InvitationsPage /> },
     // Intentionally outside RequireAuth so a broken client plugin can always be rescued at /plugins
-    { path: '/plugins', element: <Suspense fallback={<RouteFallback>Loading page…</RouteFallback>}><PluginsPage /></Suspense> },
+    { path: '/plugins', element: <Suspense fallback={<RouteFallback>{msg('Loading page…')}</RouteFallback>}><PluginsPage /></Suspense> },
     { path: '/', element: <RequireAuth><HomePage /></RequireAuth> },
     ...drivePaths.map(view => ({
       path: '/' + view, element: <RequireAuth><DrivePage key={view} view={view} /></RequireAuth>,
@@ -133,6 +133,7 @@ function PluginNavigateBridge() {
 }
 
 export function App() {
+  useLanguage()
   return (
     <ErrorBoundary label="app">
       <BrowserRouter basename={basePath() || undefined}>

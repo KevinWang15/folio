@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import {
@@ -148,7 +149,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       await api<void>(notificationReadPath(id), { method: nextRead ? 'PUT' : 'DELETE' })
     } catch (error) {
       if (isAbortError(error)) return
-      notify.error(error instanceof Error ? error.message : 'Could not update notification status.')
+      notify.error(error instanceof Error ? error.message : msg('Could not update notification status.'))
       setState(prev => {
         const item = prev.notifications.find(n => n.id === id)
         if (!item || item.read === prevRead) return prev
@@ -181,7 +182,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       await api<void>(NOTIFICATIONS_READ_ALL_PATH, { method: 'POST' })
     } catch (error) {
       if (isAbortError(error)) return
-      notify.error(error instanceof Error ? error.message : 'Could not mark notifications as read.')
+      notify.error(error instanceof Error ? error.message : msg('Could not mark notifications as read.'))
       setState(prev => ({
         ...prev,
         notifications: prev.notifications.map(item => (unreadIds.has(item.id) ? { ...item, read: false, readAt: null } : item)),
@@ -209,7 +210,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       await api<void>(notificationPath(id), { method: 'DELETE' })
     } catch (error) {
       if (isAbortError(error)) return
-      notify.error(error instanceof Error ? error.message : 'Could not delete notification.')
+      notify.error(error instanceof Error ? error.message : msg('Could not delete notification.'))
       setState(snapshot)
       void load(true)
     }
@@ -237,10 +238,10 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
         method: 'POST',
         body: { ids: unique } satisfies DeleteNotificationsBody,
       })
-      notify.success(`Deleted ${unique.length} notification${unique.length === 1 ? '' : 's'}`)
+      notify.success(msg('Deleted {count, plural, one {# notification} other {# notifications}}', { count: unique.length }))
     } catch (error) {
       if (isAbortError(error)) return
-      notify.error(error instanceof Error ? error.message : 'Could not delete notifications.')
+      notify.error(error instanceof Error ? error.message : msg('Could not delete notifications.'))
       setState(snapshot)
       void load(true)
     }

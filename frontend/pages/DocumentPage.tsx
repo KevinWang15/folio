@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import type { CollabWsStatus, SaveState } from '../editor/roomSync.ts'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
@@ -66,8 +67,8 @@ function DocumentLoading({ withTitle, retry }: { withTitle?: boolean; retry: () 
       {withTitle && <div className="fl-doc-loading__header" aria-hidden="true"><span /><span /></div>}
       <div className="fl-doc-loading__status">
         <span className="fl-spinner" aria-hidden="true" />
-        <span role="status">{slow ? 'Still loading document…' : 'Loading document…'}</span>
-        {slow && <Button size="sm" onClick={retry}>Retry</Button>}
+        <span role="status">{slow ? msg('Still loading document…') : msg('Loading document…')}</span>
+        {slow && <Button size="sm" onClick={retry}>{msg('Retry')}</Button>}
       </div>
       <LoadingLines />
       <LoadingLines />
@@ -144,7 +145,7 @@ export function DocumentPage({
   const [attachments, setAttachments] = useState<{ docId: string; files: AttachmentMetadata[] | null }>()
   const [attachmentRevision, setAttachmentRevision] = useState(0)
   const docAttachments = attachments?.docId === docId ? attachments.files : undefined
-  const attachmentsLabel = docAttachments ? `Attachments (${docAttachments.length})` : 'Attachments'
+  const attachmentsLabel = docAttachments ? msg('Attachments ({length})', { length: docAttachments.length }) : msg('Attachments')
   const activeDocIdRef = useRef(docId)
   const editingTitle = useRef(false)
   const handledCommentDeepLinkRef = useRef<string | null>(null)
@@ -247,10 +248,10 @@ export function DocumentPage({
       setMode(data.capabilities.canWrite && data.capabilities.canReview ? 'editing' : data.capabilities.canSuggest ? 'suggesting' : 'viewing')
     } catch (err) {
       if (!abort.signal.aborted) {
-        setError(err instanceof Error ? err.message : 'Document not found')
+        setError(err instanceof Error ? err.message : msg('Document not found'))
       }
     }
-  }, [docId, shareRef])
+  }, [docId, shareRef, setHistoryOpen, setCoverOpen])
 
   useEffect(() => {
     let active = true
@@ -262,7 +263,7 @@ export function DocumentPage({
   }, [loadDocument])
 
   useEffect(() => {
-    document.title = `${doc ? title || doc.title : 'Document'} · Folio`
+    document.title = `${doc ? title || doc.title : msg('Document')} · Folio`
   }, [title, doc])
 
   const jumpToThread = useCallback((thread: CommentThreadView) => {
@@ -303,12 +304,12 @@ export function DocumentPage({
       getMarkdown: () => editorRef.current?.getMarkdown() ?? doc.markdown,
       setMarkdown: (md: string) => {
         editorRef.current?.setMarkdown(md)
-        notify.success('Document updated by Folio AI')
+        notify.success(msg('Document updated by Folio AI'))
       },
       setTitle: nextTitle => renameDocument(doc.id, nextTitle, shareRef),
       applyPatch: (patch, asSuggestion) => {
         const ok = editorRef.current?.applyAiPatch(patch, asSuggestion) ?? false
-        if (ok) notify.success(asSuggestion ? 'Folio AI proposed Tracked Suggestions' : 'Folio AI edited the document')
+        if (ok) notify.success(asSuggestion ? msg('Folio AI proposed Tracked Suggestions') : msg('Folio AI edited the document'))
         return ok
       },
     })
@@ -355,7 +356,7 @@ export function DocumentPage({
     if (!doc || doc.id !== activeDocIdRef.current) return
     if (doc.title !== next) {
       void documentChanged({ type: 'renamed', id: doc.id, spaceId: doc.spaceId, title: next })
-        .catch(err => { if (!isAbortError(err)) notify.warning('Could not refresh the document title.') })
+        .catch(err => { if (!isAbortError(err)) notify.warning(msg('Could not refresh the document title.')) })
     }
   }
 
@@ -378,7 +379,7 @@ export function DocumentPage({
       if (activeDocIdRef.current === doc.id) {
         setTitleSync('error')
         editingTitle.current = true
-        notify.error('Could not save the document title.')
+        notify.error(msg('Could not save the document title.'))
       }
     }
   }
@@ -408,7 +409,7 @@ export function DocumentPage({
       }
       if (current && !shareRef) applyLocation(change.destination)
       else void api<DocumentDetail>(docPath(doc.id), { shareRef }).then(applyLocation).catch(err => {
-        if (!isAbortError(err) && activeDocIdRef.current === doc.id) notify.warning('Reopen this page to refresh its location and access.')
+        if (!isAbortError(err) && activeDocIdRef.current === doc.id) notify.warning(msg('Reopen this page to refresh its location and access.'))
       })
     }
   })
@@ -429,9 +430,9 @@ export function DocumentPage({
   }, [docId, shareRef, attachmentRevision])
 
   const attachmentsStatus = docAttachments === undefined
-    ? <LoadingStatus>Loading attachments…</LoadingStatus>
+    ? <LoadingStatus>{msg('Loading attachments…')}</LoadingStatus>
     : docAttachments === null
-      ? <div className="fl-row">Couldn’t load attachments. <Button size="sm" onClick={reloadAttachments}>Retry</Button></div>
+      ? <div className="fl-row">{msg('Couldn’t load attachments.')} <Button size="sm" onClick={reloadAttachments}>{msg('Retry')}</Button></div>
       : null
 
   const coverKey = `cover:${docId}`
@@ -445,23 +446,23 @@ export function DocumentPage({
       })
       setDoc(prev => (prev?.id === doc.id ? { ...prev, coverUrl } : prev))
       setCoverOpen(false)
-      notify.success(coverUrl ? 'Cover image updated' : 'Cover image removed')
+      notify.success(coverUrl ? msg('Cover image updated') : msg('Cover image removed'))
       reloadAttachments()
     } catch (err) {
-      notify.error(err instanceof ApiError ? err.message : 'Failed to update cover image.')
+      notify.error(err instanceof ApiError ? err.message : msg('Failed to update cover image.'))
     }
-  }, [doc, shareRef, reloadAttachments])
+  }, [doc, shareRef, reloadAttachments, setCoverOpen])
 
   const pluginSidebarPanels = useHookValue('doc.sidebarPanels', [] as RenderItem[], items => items)
 
   const canSaveVersion = syncState !== 'saving' && syncState !== 'error' && editorReady && wsStatus === 'connected'
   const moreEntries: MenuEntry[] = [
-    { kind: 'item', id: 'outline', label: rail === 'outline' ? 'Hide outline' : 'Show outline', icon: 'outline', onSelect: () => setRail(r => r === 'outline' ? null : 'outline') },
-    { kind: 'item', id: 'files', label: rail === 'files' ? 'Hide attachments' : attachmentsLabel, icon: 'paperclip', onSelect: () => setRail(r => r === 'files' ? null : 'files') },
-    { kind: 'item', id: 'source', label: sourceMode ? 'Switch to visual editor' : 'Switch to Markdown source', icon: 'code', onSelect: () => setSourceMode(s => !s) },
+    { kind: 'item', id: 'outline', label: rail === 'outline' ? msg('Hide outline') : msg('Show outline'), icon: 'outline', onSelect: () => setRail(r => r === 'outline' ? null : 'outline') },
+    { kind: 'item', id: 'files', label: rail === 'files' ? msg('Hide attachments') : attachmentsLabel, icon: 'paperclip', onSelect: () => setRail(r => r === 'files' ? null : 'files') },
+    { kind: 'item', id: 'source', label: sourceMode ? msg('Switch to visual editor') : msg('Switch to Markdown source'), icon: 'code', onSelect: () => setSourceMode(s => !s) },
   ]
   if (doc?.capabilities.canWrite) moreEntries.push({
-    kind: 'item', id: 'cover', label: doc.coverUrl ? 'Change cover image' : 'Add cover image', icon: 'image', onSelect: () => setCoverOpen(true),
+    kind: 'item', id: 'cover', label: doc.coverUrl ? msg('Change cover image') : msg('Add cover image'), icon: 'image', onSelect: () => setCoverOpen(true),
   })
 
   const topbarLeft = doc ? (
@@ -481,7 +482,7 @@ export function DocumentPage({
       <span className="fl-hide-mobile"><SyncBadge state={syncState} /></span>
     </div>
   ) : (
-    <span className="fl-muted fl-small">Document</span>
+    <span className="fl-muted fl-small">{msg('Document')}</span>
   )
 
   const topbarRight = doc && editorReady ? (
@@ -496,13 +497,13 @@ export function DocumentPage({
       )}
       <span className="fl-hide-mobile">
         <Segmented<EditorMode>
-          ariaLabel="Document mode"
+          ariaLabel={msg('Document mode')}
           value={mode}
           onChange={setMode}
           options={[
-            { value: 'editing', label: 'Edit', icon: 'edit', disabled: !canEditBody },
-            { value: 'suggesting', label: 'Suggest', icon: 'suggest', disabled: !doc.capabilities.canSuggest },
-            { value: 'viewing', label: 'View', icon: 'eye' },
+            { value: 'editing', label: msg('Edit'), icon: 'edit', disabled: !canEditBody },
+            { value: 'suggesting', label: msg('Suggest'), icon: 'suggest', disabled: !doc.capabilities.canSuggest },
+            { value: 'viewing', label: msg('View'), icon: 'eye' },
           ]}
         />
       </span>
@@ -510,7 +511,7 @@ export function DocumentPage({
       <span className="fl-topbar__sep" />
       <IconButton
         icon="outline"
-        label="Document outline"
+        label={msg('Document outline')}
         size="sm"
         className="fl-hide-mobile"
         aria-pressed={rail === 'outline'}
@@ -520,7 +521,7 @@ export function DocumentPage({
         <span className="fl-icon-badge">
           <IconButton
             icon="comment"
-            label={`Comments (${openComments})`}
+            label={msg('Comments ({openComments})', { openComments })}
             size="sm"
             aria-pressed={rail === 'comments'}
             onClick={() => setRail(r => (r === 'comments' ? null : 'comments'))}
@@ -530,7 +531,7 @@ export function DocumentPage({
         <span className="fl-icon-badge fl-hide-mobile">
           <IconButton
             icon="suggest"
-            label={`Tracked changes (${suggestions})`}
+            label={msg('Tracked changes ({suggestions})', { suggestions })}
             size="sm"
             aria-pressed={rail === 'suggestions'}
             onClick={() => setRail(r => (r === 'suggestions' ? null : 'suggestions'))}
@@ -545,7 +546,7 @@ export function DocumentPage({
         aria-pressed={rail === 'files'}
         onClick={() => setRail(r => (r === 'files' ? null : 'files'))}
       />
-      {doc.capabilities.canReview && <IconButton icon="history" label="Version history" size="sm" className="fl-hide-mobile" onClick={() => setHistoryOpen(true)} />}
+      {doc.capabilities.canReview && <IconButton icon="history" label={msg('Version history')} size="sm" className="fl-hide-mobile" onClick={() => setHistoryOpen(true)} />}
       <DocumentToolsMenu key={doc.id} doc={doc} allowExport={allowExport} shareRef={shareRef} editor={{
         ref: editorRef, wide: wideCanvas, toggleWidth: toggleWideCanvas, hasText: !!liveMarkdown.trim(),
         replace: canEditBody && mode === 'editing', canSave: canSaveVersion, threads, jump: jumpToThread,
@@ -570,7 +571,7 @@ export function DocumentPage({
       drop.receive(event, target ? point => {
         const comment = target !== canvasScrollRef.current
         const accept = editorRef.current?.prepareFileDrop(point, comment ? target : undefined)
-        const label = comment ? `a comment on ${uploadDestination}` : uploadDestination
+        const label = comment ? msg('a comment on {uploadDestination}', { uploadDestination }) : uploadDestination
         return accept ? { label, accept } : null
       } : null)
     },
@@ -603,13 +604,13 @@ export function DocumentPage({
           <div className="fl-page__inner">
             <div className="fl-empty">
               <Icon name="alert" size={32} />
-              <div className="fl-empty__title">{error ?? 'Document not found'}</div>
-              <Button onClick={() => navigate('/')}>Back to Home</Button>
+              <div className="fl-empty__title">{error ?? msg('Document not found')}</div>
+              <Button onClick={() => navigate('/')}>{msg('Back to Home')}</Button>
             </div>
           </div>
         </div>
       ) : (
-        <div className="fl-studio" data-compact={compactStudio || undefined} {...pagePartsContext(`Document studio: ${title || doc.title}`)}>
+        <div className="fl-studio" data-compact={compactStudio || undefined} {...pagePartsContext(msg('Document studio: {value}', { value: title || doc.title }))}>
           {drop.ui}
           <div
             ref={canvasScrollRef}
@@ -624,13 +625,13 @@ export function DocumentPage({
                 <div className="fl-doc-cover">
                   <img
                     src={attachmentHref(doc.coverUrl, shareRef)}
-                    alt={`${title || doc.title} cover`}
+                    alt={msg('{value} cover', { value: title || doc.title })}
                     draggable={false}
                   />
                   {doc.capabilities.canWrite && (
                     <div className="fl-doc-cover__actions">
-                      <Button size="sm" icon="image" onClick={() => setCoverOpen(true)}>Change cover</Button>
-                      <Button size="sm" variant="danger" icon="trash" actionKey={coverKey} onClick={() => updateCover(null)}>Remove</Button>
+                      <Button size="sm" icon="image" onClick={() => setCoverOpen(true)}>{msg('Change cover')}</Button>
+                      <Button size="sm" variant="danger" icon="trash" actionKey={coverKey} onClick={() => updateCover(null)}>{msg('Remove')}</Button>
                     </div>
                   )}
                 </div>
@@ -640,11 +641,11 @@ export function DocumentPage({
                 ref={titleInputRef}
                 rows={1}
                 className="fl-studio__title-input"
-                aria-label="Document title"
+                aria-label={msg('Document title')}
                 value={title}
                 maxLength={240}
                 readOnly={!editorReady || !doc.capabilities.canWrite || titleSync === 'saving'}
-                placeholder="Untitled document"
+                placeholder={msg('Untitled document')}
                 onChange={e => {
                   editingTitle.current = true
                   setTitle(e.target.value.replace(/\r?\n/g, ' '))
@@ -659,16 +660,16 @@ export function DocumentPage({
               />
 
               <div className="fl-studio__meta">
-                <span>Owner: <strong>{doc.ownerName}</strong></span>
-                <span>Updated {formatRelativeTime(doc.updatedAt)} by {doc.updatedByName}</span>
-                <span>{liveWordCount} words</span>
+                <span>{msg('Owner:')} <strong>{doc.ownerName}</strong></span>
+                <span>{msg('Updated {time} by {author}', { time: formatRelativeTime(doc.updatedAt), author: doc.updatedByName })}</span>
+                <span>{msg('{count, plural, one {# word} other {# words}}', { count: liveWordCount })}</span>
                 {mode !== 'editing' && (
                   <Badge tone={mode === 'suggesting' ? 'warning' : 'neutral'}>
-                    {mode === 'suggesting' ? 'Suggesting · changes are tracked' : 'Read-only'}
+                    {mode === 'suggesting' ? msg('Suggesting · changes are tracked') : msg('Read-only')}
                   </Badge>
                 )}
-                {doc.capabilities.canReview && wsStatus === 'disconnected' && <Badge tone="warning">Offline · reconnecting…</Badge>}
-                {doc.capabilities.canReview && wsStatus === 'connected' && peers.length > 0 && <Badge tone="success">{peers.length + 1} live</Badge>}
+                {doc.capabilities.canReview && wsStatus === 'disconnected' && <Badge tone="warning">{msg('Offline · reconnecting…')}</Badge>}
+                {doc.capabilities.canReview && wsStatus === 'connected' && peers.length > 0 && <Badge tone="success">{peers.length + 1} {msg('live')}</Badge>}
                 <button
                   type="button"
                   className="fl-btn fl-btn--sm fl-btn--ghost"
@@ -676,19 +677,19 @@ export function DocumentPage({
                   disabled={!editorReady}
                   onClick={() => setSourceMode(s => !s)}
                 >
-                  <Icon name="code" size={14} /> {sourceMode ? 'Visual' : 'Source'}
+                  <Icon name="code" size={14} /> {sourceMode ? msg('Visual') : msg('Source')}
                 </button>
               </div>
 
               <ErrorBoundary label="editor">
                 {!editorReady && (wsStatus === 'disconnected' ? (
                   <div className="fl-reader__article">
-                    <p role="status">Showing the last saved version. Editing will resume when connected.</p>
+                    <p role="status">{msg('Showing the last saved version. Editing will resume when connected.')}</p>
                     <MarkdownText content={doc.markdown} resolveUrl={url => attachmentHref(url, shareRef)} />
                   </div>
                 ) : <DocumentLoading retry={loadDocument} />)}
                 {bodySync === 'error' && (
-                  <p role="alert">Changes are unsaved. Keep this page open while Folio retries.</p>
+                  <p role="alert">{msg('Changes are unsaved. Keep this page open while Folio retries.')}</p>
                 )}
                 <FolioEditor
                   ref={editorRef}
@@ -734,19 +735,19 @@ export function DocumentPage({
           <aside
             className="fl-studio__rail"
             hidden={!rail || (!editorReady && compactStudio)}
-            {...(rail === 'outline' ? pageDataContext(`Outline of ${title || doc.title}`, outlineContextKey) : {})}
+            {...(rail === 'outline' ? pageDataContext(msg('Outline of {value}', { value: title || doc.title }), outlineContextKey) : {})}
           >
             <div className="fl-studio__rail-head">
               <span>
                 {rail === 'outline'
-                  ? 'Outline'
+                  ? msg('Outline')
                   : rail === 'comments'
-                    ? `Inline comments (${openComments - documentCount})`
+                    ? msg('Inline comments ({value})', { value: openComments - documentCount })
                     : rail === 'files'
                       ? attachmentsLabel
-                      : `Tracked Changes (${suggestions})`}
+                      : msg('Tracked Changes ({suggestions})', { suggestions })}
               </span>
-              <IconButton icon="close" label="Close panel" size="sm" onClick={() => setRail(null)} />
+              <IconButton icon="close" label={msg('Close panel')} size="sm" onClick={() => setRail(null)} />
             </div>
 
             {!editorReady && <div className="fl-studio__rail-body"><LoadingLines /></div>}
@@ -771,7 +772,7 @@ export function DocumentPage({
                     shareRef={shareRef}
                     prompt="Upload file, HTML, PDF, or media"
                     onUploaded={() => {
-                      notify.success('Attachment uploaded')
+                      notify.success(msg('Attachment uploaded'))
                       reloadAttachments()
                     }}
                   />
@@ -779,8 +780,7 @@ export function DocumentPage({
 
                 {!docAttachments ? attachmentsStatus : docAttachments.length === 0 ? (
                   <p className="fl-muted fl-small" style={{ textAlign: 'center', padding: '16px 8px' }}>
-                    No attachments on this document yet.
-                  </p>
+                    {msg('No attachments on this document yet.')}</p>
                 ) : (
                   <ul className="fl-attachments-list">
                     {docAttachments.map(item => {
@@ -810,8 +810,8 @@ export function DocumentPage({
                               target="_blank"
                               rel="noopener noreferrer"
                               className="fl-icon-btn fl-icon-btn--sm"
-                              title="Open in new tab"
-                              aria-label={`Open ${item.filename}`}
+                              title={msg('Open in new tab')}
+                              aria-label={msg('Open {filename}', { filename: item.filename })}
                             >
                               <Icon name="externalLink" size={14} />
                             </a>
@@ -819,8 +819,8 @@ export function DocumentPage({
                               href={dlHref}
                               download={item.filename}
                               className="fl-icon-btn fl-icon-btn--sm"
-                              title="Download"
-                              aria-label={`Download ${item.filename}`}
+                              title={msg('Download')}
+                              aria-label={msg('Download {filename}', { filename: item.filename })}
                             >
                               <Icon name="download" size={14} />
                             </a>
@@ -828,10 +828,10 @@ export function DocumentPage({
                               <IconButton
                                 icon="plus"
                                 size="sm"
-                                label={`Insert ${item.filename} into document`}
+                                label={msg('Insert {filename} into document', { filename: item.filename })}
                                 onClick={() => {
                                   editorRef.current?.insertAttachment({ url: item.url, name: item.filename, kind: item.kind })
-                                  notify.success(`Inserted ${item.filename}`)
+                                  notify.success(msg('Inserted {filename}', { filename: item.filename }))
                                 }}
                               />
                             )}
@@ -839,12 +839,12 @@ export function DocumentPage({
                               <IconButton
                                 icon="trash"
                                 size="sm"
-                                label={`Delete ${item.filename}`}
+                                label={msg('Delete {filename}', { filename: item.filename })}
                                 onClick={async () => {
                                   const ok = await confirm({
-                                    title: 'Delete attachment',
-                                    message: `Permanently delete "${item.filename}"? Any Markdown links referencing it will stop loading.`,
-                                    confirmLabel: 'Delete',
+                                    title: msg('Delete attachment'),
+                                    message: msg('Permanently delete "{filename}"? Any Markdown links referencing it will stop loading.', { filename: item.filename }),
+                                    confirmLabel: msg('Delete'),
                                     tone: 'danger',
                                   })
                                   if (!ok) return
@@ -853,10 +853,10 @@ export function DocumentPage({
                                     if (doc.coverUrl === item.url) {
                                       setDoc(prev => (prev ? { ...prev, coverUrl: null } : prev))
                                     }
-                                    notify.success(`Deleted ${item.filename}`)
+                                    notify.success(msg('Deleted {filename}', { filename: item.filename }))
                                     reloadAttachments()
                                   } catch (err) {
-                                    notify.error(err instanceof ApiError ? err.message : 'Could not delete attachment.')
+                                    notify.error(err instanceof ApiError ? err.message : msg('Could not delete attachment.'))
                                   }
                                 }}
                               />
@@ -874,12 +874,12 @@ export function DocumentPage({
                   <Button icon="comment" disabled={!threads} onClick={() => {
                     setRail(null)
                     requestAnimationFrame(() => editorRef.current?.focusComment())
-                  }}>Document comments ({documentCount})</Button>
+                  }}>{msg('Document comments ({count})', { count: documentCount })}</Button>
                 )}
                 {doc.capabilities.canComment && <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span className="fl-faint" style={{ fontSize: '0.76rem' }}>Overlap:</span>
+                  <span className="fl-faint" style={{ fontSize: '0.76rem' }}>{msg('Overlap:')}</span>
                   <select
-                    aria-label="Highlight overlap policy"
+                    aria-label={msg('Highlight overlap policy')}
                     className="fl-select fl-select--sm"
                     value={overlapPolicy}
                     onChange={e => {
@@ -888,10 +888,10 @@ export function DocumentPage({
                       editorRef.current?.setOverlapPolicy(p)
                     }}
                   >
-                    <option value="allow">Allow overlapping</option>
-                    <option value="merge">Merge overlapping</option>
-                    <option value="deleteOverlappedHighlight">Replace existing</option>
-                    <option value="dontCreateNewHighlight">Block overlap</option>
+                    <option value="allow">{msg('Allow overlapping')}</option>
+                    <option value="merge">{msg('Merge overlapping')}</option>
+                    <option value="deleteOverlappedHighlight">{msg('Replace existing')}</option>
+                    <option value="dontCreateNewHighlight">{msg('Block overlap')}</option>
                   </select>
                 </div>}
                 <div ref={setCommentsEl} {...fileDropProps} />
@@ -905,11 +905,9 @@ export function DocumentPage({
                 {doc.capabilities.canWrite && suggestions > 0 && (
                   <div style={{ display: 'flex', gap: 6 }}>
                     <Button size="sm" variant="primary" icon="check" onClick={() => editorRef.current?.acceptAllSuggestions()}>
-                      Accept all
-                    </Button>
+                      {msg('Accept all')}</Button>
                     <Button size="sm" variant="danger" icon="close" onClick={() => editorRef.current?.rejectAllSuggestions()}>
-                      Reject all
-                    </Button>
+                      {msg('Reject all')}</Button>
                   </div>
                 )}
                 <div ref={setSuggestionsEl} />
@@ -941,7 +939,7 @@ export function DocumentPage({
           <Modal
             open={coverOpen}
             onClose={() => setCoverOpen(false)}
-            title={doc.coverUrl ? 'Change Cover Image' : 'Add Cover Image'}
+            title={doc.coverUrl ? msg('Change Cover Image') : msg('Add Cover Image')}
             footer={
               <>
                 {doc.coverUrl && (
@@ -951,10 +949,9 @@ export function DocumentPage({
                     actionKey={coverKey} onClick={() => updateCover(null)}
                     style={{ marginRight: 'auto' }}
                   >
-                    Remove Cover
-                  </Button>
+                    {msg('Remove Cover')}</Button>
                 )}
-                <Button onClick={() => setCoverOpen(false)}>Close</Button>
+                <Button onClick={() => setCoverOpen(false)}>{msg('Close')}</Button>
               </>
             }
           >

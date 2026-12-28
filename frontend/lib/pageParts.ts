@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { byName, CONTEXT_ATTRIBUTES, pageContext, type PageSource } from './pageContext.ts'
 
 export const PAGE_PARTS_READER = 'page-parts'
@@ -37,7 +38,7 @@ export function pagePartsReader(readers: Readonly<Record<string, PageReader>>): 
     }
     if (typeof record.reader === 'string') {
       const reader = record.reader === PAGE_PARTS_READER ? readParts : readers[record.reader]
-      if (!reader) throw new Error(`No "${record.reader}" page reader registered.`)
+      if (!reader) throw new Error(msg('No "{reader}" page reader registered.', { reader: record.reader }))
       return reader(record.args, context)
     }
     return Object.fromEntries(

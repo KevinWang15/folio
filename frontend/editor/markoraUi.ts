@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import type { EditorUiFactory, MarkdownEditor } from 'markora'
 
 type EditorView = MarkdownEditor['view']
@@ -101,7 +102,7 @@ export function createFolioMarkoraUi(tableControls?: 'inline' | (() => boolean))
         const box = doc.createElement('div')
         box.className = 'fl-md-popover'
         box.setAttribute('role', 'dialog')
-        box.setAttribute('aria-label', 'Edit link')
+        box.setAttribute('aria-label', msg('Edit link'))
 
         const input = doc.createElement('input')
         input.type = 'url'
@@ -113,12 +114,12 @@ export function createFolioMarkoraUi(tableControls?: 'inline' | (() => boolean))
         const saveBtn = doc.createElement('button')
         saveBtn.type = 'button'
         saveBtn.className = 'fl-btn fl-btn--sm fl-btn--primary'
-        saveBtn.textContent = 'Apply'
+        saveBtn.textContent = msg('Apply')
 
         const removeBtn = doc.createElement('button')
         removeBtn.type = 'button'
         removeBtn.className = 'fl-btn fl-btn--sm fl-btn--ghost'
-        removeBtn.textContent = 'Unlink'
+        removeBtn.textContent = msg('Unlink')
 
         const apply = () => {
           const next = input.value.trim()
@@ -146,7 +147,7 @@ export function createFolioMarkoraUi(tableControls?: 'inline' | (() => boolean))
         if (href) {
           const openLink = doc.createElement('a')
           openLink.className = 'fl-btn fl-btn--sm fl-btn--ghost'
-          openLink.textContent = 'Open'
+          openLink.textContent = msg('Open')
           openLink.target = '_blank'
           openLink.rel = 'noopener noreferrer'
           openLink.href = href
@@ -194,16 +195,16 @@ export function createFolioMarkoraUi(tableControls?: 'inline' | (() => boolean))
         const box = doc.createElement('div')
         box.className = 'fl-md-popover fl-md-popover--col'
         box.setAttribute('role', 'dialog')
-        box.setAttribute('aria-label', 'Edit image')
+        box.setAttribute('aria-label', msg('Edit image'))
 
         const srcInput = doc.createElement('input')
         srcInput.className = 'fl-input fl-input--sm'
-        srcInput.placeholder = 'Image URL'
+        srcInput.placeholder = msg('Image URL')
         srcInput.value = String(info.node.attrs.src ?? '')
 
         const altInput = doc.createElement('input')
         altInput.className = 'fl-input fl-input--sm'
-        altInput.placeholder = 'Alt text (accessibility description)'
+        altInput.placeholder = msg('Alt text (accessibility description)')
         altInput.value = String(info.node.attrs.alt ?? '')
 
         const actions = doc.createElement('div')
@@ -212,12 +213,12 @@ export function createFolioMarkoraUi(tableControls?: 'inline' | (() => boolean))
         const removeBtn = doc.createElement('button')
         removeBtn.type = 'button'
         removeBtn.className = 'fl-btn fl-btn--sm fl-btn--danger'
-        removeBtn.textContent = 'Remove'
+        removeBtn.textContent = msg('Remove')
 
         const saveBtn = doc.createElement('button')
         saveBtn.type = 'button'
         saveBtn.className = 'fl-btn fl-btn--sm fl-btn--primary'
-        saveBtn.textContent = 'Save'
+        saveBtn.textContent = msg('Save')
 
         const apply = () => {
           const src = srcInput.value.trim()
@@ -298,7 +299,7 @@ export function createFolioMarkoraUi(tableControls?: 'inline' | (() => boolean))
         const box = doc.createElement('div')
         box.className = 'fl-md-popover'
         box.setAttribute('role', 'dialog')
-        box.setAttribute('aria-label', 'Code block language')
+        box.setAttribute('aria-label', msg('Code block language'))
 
         const datalist = doc.createElement('datalist')
         datalist.id = listId
@@ -311,7 +312,7 @@ export function createFolioMarkoraUi(tableControls?: 'inline' | (() => boolean))
         const input = doc.createElement('input')
         input.className = 'fl-input fl-input--sm'
         input.setAttribute('list', listId)
-        input.placeholder = 'Language (e.g. typescript)'
+        input.placeholder = msg('Language (e.g. typescript)')
         input.value = request.language
         input.style.width = '170px'
         input.addEventListener('compositionstart', () => { langComposing = true })
@@ -326,7 +327,7 @@ export function createFolioMarkoraUi(tableControls?: 'inline' | (() => boolean))
         const saveBtn = doc.createElement('button')
         saveBtn.type = 'button'
         saveBtn.className = 'fl-btn fl-btn--sm fl-btn--primary'
-        saveBtn.textContent = 'Set'
+        saveBtn.textContent = msg('Set')
         saveBtn.addEventListener('click', apply)
 
         input.addEventListener('keydown', e => {
@@ -390,7 +391,7 @@ export function createFolioMarkoraUi(tableControls?: 'inline' | (() => boolean))
           const bar = doc.createElement('div')
           bar.className = inlineTables ? 'fl-md-table-bar fl-md-table-bar--inline' : 'fl-md-popover fl-md-table-bar'
           bar.setAttribute('role', 'toolbar')
-          bar.setAttribute('aria-label', 'Table actions')
+          bar.setAttribute('aria-label', msg('Table actions'))
           bar.addEventListener('mousedown', e => e.preventDefault())
 
           const addBtn = (label: string, title: string, onClick: () => void, danger = false) => {
@@ -407,16 +408,16 @@ export function createFolioMarkoraUi(tableControls?: 'inline' | (() => boolean))
             return b
           }
 
-          addBtn('+Row ↑', 'Insert row above', () => options.addTableRow(view, 'before'))
-          addBtn('+Row ↓', 'Insert row below', () => options.addTableRow(view, 'after'))
-          addBtn('−Row', 'Delete row', () => options.removeTableRow(view))
-          addBtn('+Col ←', 'Insert column left', () => options.addTableColumn(view, 'before'))
-          addBtn('+Col →', 'Insert column right', () => options.addTableColumn(view, 'after'))
-          addBtn('−Col', 'Delete column', () => options.removeTableColumn(view))
-          addBtn('Left', 'Align column left', () => options.setTableColumnAlignment(view, 'left'))
-          addBtn('Center', 'Align column center', () => options.setTableColumnAlignment(view, 'center'))
-          addBtn('Right', 'Align column right', () => options.setTableColumnAlignment(view, 'right'))
-          addBtn('Del Table', 'Delete table', () => options.removeActiveTable(view), true)
+          addBtn(msg('+Row ↑'), msg('Insert row above'), () => options.addTableRow(view, 'before'))
+          addBtn(msg('+Row ↓'), msg('Insert row below'), () => options.addTableRow(view, 'after'))
+          addBtn(msg('−Row'), msg('Delete row'), () => options.removeTableRow(view))
+          addBtn(msg('+Col ←'), msg('Insert column left'), () => options.addTableColumn(view, 'before'))
+          addBtn(msg('+Col →'), msg('Insert column right'), () => options.addTableColumn(view, 'after'))
+          addBtn(msg('−Col'), msg('Delete column'), () => options.removeTableColumn(view))
+          addBtn(msg('Left'), msg('Align column left'), () => options.setTableColumnAlignment(view, 'left'))
+          addBtn(msg('Center'), msg('Align column center'), () => options.setTableColumnAlignment(view, 'center'))
+          addBtn(msg('Right'), msg('Align column right'), () => options.setTableColumnAlignment(view, 'right'))
+          addBtn(msg('Del Table'), msg('Delete table'), () => options.removeActiveTable(view), true)
 
           const container = inlineTables ? options.hostElement : root
           container.append(bar)

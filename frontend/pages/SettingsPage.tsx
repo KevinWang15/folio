@@ -1,3 +1,5 @@
+import { msg } from '../i18n/messages.ts'
+import { LanguageSelect } from '../i18n/LanguageSelect.tsx'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { usePendingForm } from '../ui/usePendingAction.ts'
@@ -61,9 +63,8 @@ export function SettingsPage() {
     try { return localStorage.getItem('folio.editorWidth') === 'wide' ? 'wide' : 'normal' } catch { return 'normal' }
   })
 
-  useEffect(() => {
-    document.title = 'Settings — Folio'
-  }, [])
+  const pageTitle = msg('Settings — Folio')
+  useEffect(() => { document.title = pageTitle }, [pageTitle])
 
   useEffect(() => {
     if (canUseAi) aiKeyController.start(true)
@@ -77,7 +78,7 @@ export function SettingsPage() {
       if (!signal?.aborted) setTokens(tokRes.tokens)
     } catch (err) {
       if (!signal?.aborted) {
-        setTokenError(err instanceof ApiError ? err.message : 'Could not load personal access tokens.')
+        setTokenError(err instanceof ApiError ? err.message : msg('Could not load personal access tokens.'))
       }
     }
   }, [canReadTokens])
@@ -91,11 +92,11 @@ export function SettingsPage() {
   const { busy: pwBusy, onSubmit: submitPasswordChange } = usePendingForm(async () => {
     setPwError(null)
     if (newPassword.length < PASSWORD_LOGIN_LIMITS.passwordMin) {
-      setPwError(`New password must be at least ${PASSWORD_LOGIN_LIMITS.passwordMin} characters.`)
+      setPwError(msg('New password must be at least {passwordMin} characters.', { passwordMin: PASSWORD_LOGIN_LIMITS.passwordMin }))
       return
     }
     if (newPassword !== confirmPassword) {
-      setPwError('New password and confirmation do not match.')
+      setPwError(msg('New password and confirmation do not match.'))
       return
     }
     try {
@@ -106,16 +107,16 @@ export function SettingsPage() {
       setCurrentPassword('')
       setNewPassword('')
       setConfirmPassword('')
-      notify.success('Password updated')
+      notify.success(msg('Password updated'))
     } catch (err) {
-      setPwError(err instanceof ApiError ? err.message : 'Failed to update password.')
+      setPwError(err instanceof ApiError ? err.message : msg('Failed to update password.'))
     }
   })
 
   const createToken = async () => {
     if (!tokenName.trim()) return
     if (Object.keys(tokenPerms).length === 0) {
-      setTokenError('Select at least one resource permission for the token.')
+      setTokenError(msg('Select at least one resource permission for the token.'))
       return
     }
     setTokenError(null)
@@ -132,17 +133,17 @@ export function SettingsPage() {
       setCreatedSecret(res.secret)
       setTokenName('')
       setTokenDesc('')
-      notify.success('Personal access token created')
+      notify.success(msg('Personal access token created'))
       await loadTokens()
     } catch (err) {
-      setTokenError(err instanceof ApiError ? err.message : 'Failed to create token.')
+      setTokenError(err instanceof ApiError ? err.message : msg('Failed to create token.'))
     }
   }
 
   const saveTokenEdit = async () => {
     if (!editingToken || !editTokenName.trim()) return
     if (Object.keys(editTokenPerms).length === 0) {
-      setEditTokenError('Select at least one resource permission.')
+      setEditTokenError(msg('Select at least one resource permission.'))
       return
     }
     setEditTokenError(null)
@@ -156,34 +157,34 @@ export function SettingsPage() {
         },
       })
       setEditingToken(null)
-      notify.success('Token updated')
+      notify.success(msg('Token updated'))
       await loadTokens()
     } catch (err) {
-      setEditTokenError(err instanceof ApiError ? err.message : 'Could not update token.')
+      setEditTokenError(err instanceof ApiError ? err.message : msg('Could not update token.'))
     }
   }
 
   return (
-    <AppFrame topbarLeft={<strong>Settings</strong>}>
+    <AppFrame topbarLeft={<strong>{msg('Settings')}</strong>}>
       <div className="fl-page">
         <div className="fl-page__inner" style={{ maxWidth: 840 }}>
           {/* Profile & Avatar */}
           {session?.user && (
             <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <h2>Profile</h2>
+              <h2>{msg('Profile')}</h2>
               <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className="fl-avatar-trigger"
                   disabled={!canWriteSettings}
                   onClick={() => setAvatarOpen(true)}
-                  title={canWriteSettings ? 'Change profile avatar' : session.user.name}
-                  aria-label="Change profile avatar"
+                  title={canWriteSettings ? msg('Change profile avatar') : session.user.name}
+                  aria-label={msg('Change profile avatar')}
                 >
                   <Avatar name={session.user.name} src={session.user.avatar} size={56} />
                   {canWriteSettings && (
                     <span className="fl-avatar-trigger__badge" aria-hidden="true">
-                      <span style={{ fontSize: 11 }}>Edit</span>
+                      <span style={{ fontSize: 11 }}>{msg('Edit')}</span>
                     </span>
                   )}
                 </button>
@@ -195,7 +196,7 @@ export function SettingsPage() {
                 </div>
                 {canWriteSettings && (
                   <Button size="sm" icon="camera" onClick={() => setAvatarOpen(true)}>
-                    {session.user.avatar ? 'Change Avatar' : 'Upload Avatar'}
+                    {session.user.avatar ? msg('Change Avatar') : msg('Upload Avatar')}
                   </Button>
                 )}
               </div>
@@ -210,12 +211,16 @@ export function SettingsPage() {
 
           {/* Appearance */}
           <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <h2>Appearance</h2>
+            <h2>{msg('Appearance')}</h2>
+            <div className="fl-appearance__group">
+              <span className="fl-appearance__label">{msg('Language')}</span>
+              <LanguageSelect />
+            </div>
             <div className="fl-appearance__group" style={{ maxWidth: 320 }}>
               <div className="fl-appearance__head">
-                <span className="fl-appearance__label">Document Canvas Width</span>
+                <span className="fl-appearance__label">{msg('Document Canvas Width')}</span>
               </div>
-              <div className="fl-theme-seg" role="radiogroup" aria-label="Document canvas width">
+              <div className="fl-theme-seg" role="radiogroup" aria-label={msg('Document canvas width')}>
                 {(['normal', 'wide'] as const).map(w => (
                   <ActionButton
                     actionKey="editor-width"
@@ -231,7 +236,7 @@ export function SettingsPage() {
                       return syncPreferences({ editorWidth: w })
                     }}
                   >
-                    {w === 'normal' ? 'Standard' : 'Wide'}
+                    {w === 'normal' ? msg('Standard') : msg('Wide')}
                   </ActionButton>
                 ))}
               </div>
@@ -242,10 +247,9 @@ export function SettingsPage() {
           {canReadNotifications && (
             <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                <h2>Notifications</h2>
+                <h2>{msg('Notifications')}</h2>
                 <Link to="/notifications" className="fl-small" style={{ fontWeight: 540 }}>
-                  Open inbox →
-                </Link>
+                  {msg('Open inbox →')}</Link>
               </div>
               <DesktopPushControl variant="card" />
             </section>
@@ -256,54 +260,52 @@ export function SettingsPage() {
             <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <h2>AI Assistant &amp; Inline Copilot</h2>
+                  <h2>{msg('AI Assistant & Inline Copilot')}</h2>
                   <p className="fl-muted fl-small" style={{ marginTop: 2 }}>
-                    Your browser connects directly to your configured OpenAI-compatible provider or gateway. Folio never proxies LLM calls.
-                  </p>
+                    {msg('Your browser connects directly to your configured OpenAI-compatible provider or gateway. Folio never proxies LLM calls.')}</p>
                 </div>
                 <Badge
                   className="fl-shrink-0"
                   tone={aiKeyState.status === 'ready' ? 'success' : aiKeyState.status === 'failed' ? 'danger' : 'neutral'}
                 >
                   {aiKeyState.status === 'ready'
-                    ? 'Connected'
+                    ? msg('Connected')
                     : aiKeyState.status === 'loading'
-                      ? 'Checking…'
+                      ? msg('Checking…')
                       : aiKeyState.status === 'failed'
-                        ? 'Needs attention'
-                        : 'Not configured'}
+                        ? msg('Needs attention')
+                        : msg('Not configured')}
                 </Badge>
               </div>
 
               {aiKeyState.status === 'ready' && (
                 <div className="fl-small" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <div><strong>Endpoint:</strong> <code>{aiKeyState.key.baseUrl}</code></div>
-                  <div><strong>Model:</strong> <code>{aiKeyState.key.model}</code></div>
-                  <div className="fl-faint">Updated {formatRelativeTime(aiKeyState.key.updatedAt)}</div>
+                  <div><strong>{msg('Endpoint:')}</strong> <code>{aiKeyState.key.baseUrl}</code></div>
+                  <div><strong>{msg('Model:')}</strong> <code>{aiKeyState.key.model}</code></div>
+                  <div className="fl-faint">{msg('Updated')} {formatRelativeTime(aiKeyState.key.updatedAt)}</div>
                 </div>
               )}
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <Button variant="primary" icon="sparkles" onClick={() => askHost.openFloating({ page: 'settings' })}>
-                  {aiKeyState.status === 'ready' ? 'Manage AI Connection' : 'Connect AI Provider'}
+                  {aiKeyState.status === 'ready' ? msg('Manage AI Connection') : msg('Connect AI Provider')}
                 </Button>
                 {aiKeyState.status === 'ready' && (
                   <Button
                     variant="danger"
                     onClick={async () => {
                       const ok = await confirm({
-                        title: 'Disconnect AI provider',
-                        message: 'Remove your saved AI API key from Folio?',
-                        confirmLabel: 'Disconnect',
+                        title: msg('Disconnect AI provider'),
+                        message: msg('Remove your saved AI API key from Folio?'),
+                        confirmLabel: msg('Disconnect'),
                         tone: 'danger',
                       })
                       if (!ok) return
                       await aiKeyController.remove()
-                      notify.success('AI provider disconnected')
+                      notify.success(msg('AI provider disconnected'))
                     }}
                   >
-                    Disconnect
-                  </Button>
+                    {msg('Disconnect')}</Button>
                 )}
               </div>
             </section>
@@ -313,14 +315,13 @@ export function SettingsPage() {
           {session?.user && !session.impersonator && (
             <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div>
-                <h2>Account Password</h2>
+                <h2>{msg('Account Password')}</h2>
                 <p className="fl-muted fl-small">
-                  Update your local sign-in password. Accounts that sign in exclusively via SSO do not require a local password.
-                </p>
+                  {msg('Update your local sign-in password. Accounts that sign in exclusively via SSO do not require a local password.')}</p>
               </div>
               {pwError && <Alert tone="danger">{pwError}</Alert>}
               <form onSubmit={submitPasswordChange} style={{ display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 420 }}>
-                <Field label="Current password">
+                <Field label={msg('Current password')}>
                   <input
                     className="fl-input"
                     type="password"
@@ -330,7 +331,7 @@ export function SettingsPage() {
                     required
                   />
                 </Field>
-                <Field label="New password" hint={`At least ${PASSWORD_LOGIN_LIMITS.passwordMin} characters.`}>
+                <Field label={msg('New password')} hint={msg('At least {passwordMin} characters.', { passwordMin: PASSWORD_LOGIN_LIMITS.passwordMin })}>
                   <input
                     className="fl-input"
                     type="password"
@@ -341,7 +342,7 @@ export function SettingsPage() {
                     required
                   />
                 </Field>
-                <Field label="Confirm new password">
+                <Field label={msg('Confirm new password')}>
                   <input
                     className="fl-input"
                     type="password"
@@ -353,7 +354,7 @@ export function SettingsPage() {
                   />
                 </Field>
                 <div>
-                  <Button type="submit" variant="primary" busy={pwBusy}>Update Password</Button>
+                  <Button type="submit" variant="primary" busy={pwBusy}>{msg('Update Password')}</Button>
                 </div>
               </form>
             </section>
@@ -363,9 +364,9 @@ export function SettingsPage() {
           {canReadTokens && (
             <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div>
-                <h2>Personal Access Tokens &amp; MCP Server</h2>
+                <h2>{msg('Personal Access Tokens & MCP Server')}</h2>
                 <p className="fl-muted fl-small">
-                  Generate scoped <code>flpat_</code> tokens for REST automation or connecting AI coding agents to Folio&apos;s MCP endpoint at <code>{`${window.location.origin}${withBase('/mcp')}`}</code>.
+                  {msg('Generate scoped')} <code>flpat_</code> {msg('tokens for REST automation or connecting AI coding agents to Folio\'s MCP endpoint at')} <code>{`${window.location.origin}${withBase('/mcp')}`}</code>.
                 </p>
               </div>
 
@@ -374,38 +375,37 @@ export function SettingsPage() {
               {canWriteTokens && (
                 <>
                   <div className="fl-grid-pat">
-                    <Field label="Token label">
+                    <Field label={msg('Token label')}>
                       <input
                         className="fl-input"
-                        placeholder="e.g. Coding Agent MCP"
+                        placeholder={msg('e.g. Coding Agent MCP')}
                         value={tokenName}
                         onChange={e => setTokenName(e.target.value)}
                       />
                     </Field>
-                    <Field label="Description (optional)">
+                    <Field label={msg('Description (optional)')}>
                       <input
                         className="fl-input"
-                        placeholder="What uses this token?"
+                        placeholder={msg('What uses this token?')}
                         value={tokenDesc}
                         onChange={e => setTokenDesc(e.target.value)}
                       />
                     </Field>
-                    <Field label="Expires">
+                    <Field label={msg('Expires')}>
                       <select
                         className="fl-select"
                         value={tokenExpiry}
                         onChange={e => setTokenExpiry(e.target.value as typeof tokenExpiry)}
                       >
-                        <option value="7">7 days</option>
-                        <option value="30">30 days</option>
-                        <option value="90">90 days</option>
-                        <option value="365">1 year</option>
-                        <option value="never">Never</option>
+                        <option value="7">{msg('7 days')}</option>
+                        <option value="30">{msg('30 days')}</option>
+                        <option value="90">{msg('90 days')}</option>
+                        <option value="365">{msg('1 year')}</option>
+                        <option value="never">{msg('Never')}</option>
                       </select>
                     </Field>
                     <Button variant="primary" icon="key" disabled={!tokenName.trim()} actionKey="new-token" onClick={createToken}>
-                      Generate
-                    </Button>
+                      {msg('Generate')}</Button>
                   </div>
 
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -426,9 +426,9 @@ export function SettingsPage() {
                             })
                           }}
                         >
-                          <option value="none">None</option>
-                          <option value="read">Read</option>
-                          <option value="write">Write</option>
+                          <option value="none">{msg('None')}</option>
+                          <option value="read">{msg('Read')}</option>
+                          <option value="write">{msg('Write')}</option>
                         </select>
                       </label>
                     ))}
@@ -439,17 +439,16 @@ export function SettingsPage() {
               {createdSecret && (
                 <Alert tone="info">
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <strong>Copy your token secret now (it will not be shown again):</strong>
+                    <strong>{msg('Copy your token secret now (it will not be shown again):')}</strong>
                     <code style={{ wordBreak: 'break-all' }}>{createdSecret}</code>
-                    <div><CopyButton value={createdSecret} label="Copy secret" /></div>
+                    <div><CopyButton value={createdSecret} label={msg('Copy secret')} /></div>
                   </div>
                 </Alert>
               )}
 
               <details className="fl-card" style={{ padding: '10px 12px', background: 'var(--fl-bg-subtle)' }}>
                 <summary className="fl-small" style={{ cursor: 'pointer', fontWeight: 600 }}>
-                  Connect MCP Client (Claude Code, Codex, Cursor)
-                </summary>
+                  {msg('Connect MCP Client (Claude Code, Codex, Cursor)')}</summary>
                 {(() => {
                   const mcpUrl = `${window.location.origin}${withBase('/mcp')}`
                   const tok = createdSecret ?? '<YOUR_FOLIO_PAT>'
@@ -467,15 +466,15 @@ export function SettingsPage() {
                     <div className="fl-stack" style={{ marginTop: 10, gap: 10 }}>
                       <div>
                         <div className="fl-between" style={{ marginBottom: 4 }}>
-                          <span className="fl-faint fl-small">CLI command</span>
-                          <CopyButton value={cliCmd} label="Copy CLI" />
+                          <span className="fl-faint fl-small">{msg('CLI command')}</span>
+                          <CopyButton value={cliCmd} label={msg('Copy CLI')} />
                         </div>
                         <pre className="fl-md__pre"><code>{cliCmd}</code></pre>
                       </div>
                       <div>
                         <div className="fl-between" style={{ marginBottom: 4 }}>
                           <span className="fl-faint fl-small">mcpServers JSON</span>
-                          <CopyButton value={jsonSnippet} label="Copy JSON" />
+                          <CopyButton value={jsonSnippet} label={msg('Copy JSON')} />
                         </div>
                         <pre className="fl-md__pre"><code>{jsonSnippet}</code></pre>
                       </div>
@@ -488,19 +487,19 @@ export function SettingsPage() {
                 <table className="fl-table">
                   <thead>
                     <tr>
-                      <th>Name</th>
-                      <th>Prefix</th>
-                      <th>Scopes</th>
-                      <th>Last Used</th>
-                      <th>Expires</th>
-                      {canWriteTokens && <th className="fl-table__actions" style={{ width: 190 }}>Actions</th>}
+                      <th>{msg('Name')}</th>
+                      <th>{msg('Prefix')}</th>
+                      <th>{msg('Scopes')}</th>
+                      <th>{msg('Last Used')}</th>
+                      <th>{msg('Expires')}</th>
+                      {canWriteTokens && <th className="fl-table__actions" style={{ width: 190 }}>{msg('Actions')}</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {!tokens ? (tokenError ? null : (
-                      <tr><td colSpan={canWriteTokens ? 6 : 5}><LoadingStatus>Loading tokens…</LoadingStatus></td></tr>
+                      <tr><td colSpan={canWriteTokens ? 6 : 5}><LoadingStatus>{msg('Loading tokens…')}</LoadingStatus></td></tr>
                     )) : tokens.length === 0 ? (
-                      <tr><td colSpan={canWriteTokens ? 6 : 5} className="fl-muted">No personal access tokens issued.</td></tr>
+                      <tr><td colSpan={canWriteTokens ? 6 : 5} className="fl-muted">{msg('No personal access tokens issued.')}</td></tr>
                     ) : (
                       tokens.map(tok => (
                         <tr key={tok.id}>
@@ -516,8 +515,8 @@ export function SettingsPage() {
                               ))}
                             </div>
                           </td>
-                          <td className="fl-small fl-muted">{tok.lastUsedAt ? formatRelativeTime(tok.lastUsedAt) : 'Never'}</td>
-                          <td className="fl-small">{tok.expiresAt ? formatDateTime(tok.expiresAt) : 'Never'}</td>
+                          <td className="fl-small fl-muted">{tok.lastUsedAt ? formatRelativeTime(tok.lastUsedAt) : msg('Never')}</td>
+                          <td className="fl-small">{tok.expiresAt ? formatDateTime(tok.expiresAt) : msg('Never')}</td>
                           {canWriteTokens && (
                             <td className="fl-table__actions">
                               <div style={{ display: 'inline-flex', gap: 4 }}>
@@ -532,53 +531,51 @@ export function SettingsPage() {
                                     setEditTokenError(null)
                                   }}
                                 >
-                                  Edit
-                                </Button>
+                                  {msg('Edit')}</Button>
                                 <Button
                                   size="sm"
                                   variant="ghost"
                                   actionKey={`token:${tok.id}`}
                                   onClick={async () => {
                                     const ok = await confirm({
-                                      title: 'Regenerate token',
-                                      message: `Rotate secret for "${tok.name}"? Any integration using the old secret will stop working immediately.`,
-                                      confirmLabel: 'Regenerate',
+                                      title: msg('Regenerate token'),
+                                      message: msg('Rotate secret for "{name}"? Any integration using the old secret will stop working immediately.', { name: tok.name }),
+                                      confirmLabel: msg('Regenerate'),
                                     })
                                     if (!ok) return
                                     try {
                                       const res = await api<CreatedTokenResponse>(tokenRegeneratePath(tok.id), { method: 'POST' })
                                       setCreatedSecret(res.secret)
-                                      notify.success('Token regenerated')
+                                      notify.success(msg('Token regenerated'))
                                       await loadTokens()
                                     } catch (err) {
-                                      notify.error(err instanceof Error ? err.message : 'Could not regenerate token')
+                                      notify.error(err instanceof Error ? err.message : msg('Could not regenerate token'))
                                     }
                                   }}
                                 >
-                                  Rotate
-                                </Button>
+                                  {msg('Rotate')}</Button>
                                 <Button
                                   size="sm"
                                   variant="danger"
                                   actionKey={`token:${tok.id}`}
                                   onClick={async () => {
                                     const ok = await confirm({
-                                      title: 'Revoke token',
-                                      message: `Permanently revoke personal access token "${tok.name}"?`,
-                                      confirmLabel: 'Revoke',
+                                      title: msg('Revoke token'),
+                                      message: msg('Permanently revoke personal access token "{name}"?', { name: tok.name }),
+                                      confirmLabel: msg('Revoke'),
                                       tone: 'danger',
                                     })
                                     if (!ok) return
                                     try {
                                       await api(tokenPath(tok.id), { method: 'DELETE' })
-                                      notify.success('Token revoked')
+                                      notify.success(msg('Token revoked'))
                                       await loadTokens()
                                     } catch (err) {
-                                      notify.error(err instanceof Error ? err.message : 'Revoke failed')
+                                      notify.error(err instanceof Error ? err.message : msg('Revoke failed'))
                                     }
                                   }}
                                 >
-                                  Revoke
+                                  {msg('Revoke')}
                                 </Button>
                               </div>
                             </td>
@@ -597,25 +594,24 @@ export function SettingsPage() {
       <Modal
         open={Boolean(editingToken)}
         onClose={() => setEditingToken(null)}
-        title={editingToken ? `Edit Token: ${editingToken.name}` : 'Edit Token'}
+        title={editingToken ? msg('Edit Token: {name}', { name: editingToken.name }) : msg('Edit Token')}
         footer={
           <>
-            <Button onClick={() => setEditingToken(null)}>Cancel</Button>
+            <Button onClick={() => setEditingToken(null)}>{msg('Cancel')}</Button>
             <Button variant="primary" disabled={!editTokenName.trim()} actionKey={`token:${editingToken?.id}`} onClick={saveTokenEdit}>
-              Save Changes
-            </Button>
+              {msg('Save Changes')}</Button>
           </>
         }
       >
         {editTokenError && <Alert tone="danger">{editTokenError}</Alert>}
-        <Field label="Token label">
+        <Field label={msg('Token label')}>
           <input className="fl-input" value={editTokenName} onChange={e => setEditTokenName(e.target.value)} />
         </Field>
-        <Field label="Description">
+        <Field label={msg('Description')}>
           <input className="fl-input" value={editTokenDesc} onChange={e => setEditTokenDesc(e.target.value)} />
         </Field>
         <div>
-          <div className="fl-field__label" style={{ marginBottom: 6 }}>Resource Scopes</div>
+          <div className="fl-field__label" style={{ marginBottom: 6 }}>{msg('Resource Scopes')}</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {TOKEN_RESOURCES.map(res => (
               <label key={res} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.8rem' }}>
@@ -634,9 +630,9 @@ export function SettingsPage() {
                     })
                   }}
                 >
-                  <option value="none">None</option>
-                  <option value="read">Read</option>
-                  <option value="write">Write</option>
+                  <option value="none">{msg('None')}</option>
+                  <option value="read">{msg('Read')}</option>
+                  <option value="write">{msg('Write')}</option>
                 </select>
               </label>
             ))}

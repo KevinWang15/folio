@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { notify } from '../lib/notify.ts'
@@ -30,9 +31,8 @@ export function HomePage() {
   const [spaceOrgId, setSpaceOrgId] = useState('')
   const importInputRef = useRef<HTMLInputElement>(null)
 
-  useEffect(() => {
-    document.title = 'Home — Folio'
-  }, [])
+  const pageTitle = msg('Home — Folio')
+  useEffect(() => { document.title = pageTitle }, [pageTitle])
 
   const signedInUserId = session?.user?.id ?? null
   const canReadTemplates = canGlobal('template.read')
@@ -66,7 +66,7 @@ export function HomePage() {
       setSpaceOrgId(current => tree.nodes.some(node => node.id === current) ? current : tree.rootId)
     } catch (error) {
       if (isAbortError(error)) return
-      const message = 'Could not load organizations. Reopen this dialog to try again.'
+      const message = msg('Could not load organizations. Reopen this dialog to try again.')
       setSpaceModalError(message)
       notify.error(message)
     }
@@ -84,11 +84,11 @@ export function HomePage() {
       setSpaceName('')
       setSpaceDesc('')
       await refreshSpaces()
-      notify.success('Created Wiki space')
+      notify.success(msg('Created Wiki space'))
       navigate(`/spaces/${sp.id}`)
     } catch (err) {
       if (isAbortError(err)) return
-      const message = err instanceof Error ? err.message : 'Failed to create space'
+      const message = err instanceof Error ? err.message : msg('Failed to create space')
       setSpaceModalError(message)
       notify.error(message)
     }
@@ -96,26 +96,26 @@ export function HomePage() {
 
   return (
     <AppFrame
-      topbarLeft={<h1 className="fl-topbar__title fl-home-title">Home</h1>}
+      topbarLeft={<h1 className="fl-topbar__title fl-home-title">{msg('Home')}</h1>}
       topbarRight={
         session?.user ? (
           <>
-            <Button size="sm" icon="upload" aria-label="Import .md" title="Import Markdown or drop text files onto Home" className="fl-hide-mobile" disabled={!defaultSpaceId} busy={importing.busy} onClick={() => importInputRef.current?.click()}>
-              <span className="fl-home-action-label">Import .md</span>
+            <Button size="sm" icon="upload" aria-label={msg('Import .md')} title={msg('Import Markdown or drop text files onto Home')} className="fl-hide-mobile" disabled={!defaultSpaceId} busy={importing.busy} onClick={() => importInputRef.current?.click()}>
+              <span className="fl-home-action-label">{msg('Import .md')}</span>
             </Button>
             {canAnyOrg('space.create') && (
-              <Button size="sm" icon="book" aria-label="New Space" title="New Space" className="fl-hide-mobile" onClick={() => openCreateSpace()}>
-                <span className="fl-home-action-label">New Space</span>
+              <Button size="sm" icon="book" aria-label={msg('New Space')} title={msg('New Space')} className="fl-hide-mobile" onClick={() => openCreateSpace()}>
+                <span className="fl-home-action-label">{msg('New Space')}</span>
               </Button>
             )}
             {templates.length > 0 && (
-              <Button size="sm" icon="template" aria-label="Templates" title="Start from a template"
+              <Button size="sm" icon="template" aria-label={msg('Templates')} title={msg('Start from a template')}
                 disabled={!defaultSpaceId} onClick={() => setTemplatesOpen(true)}>
-                <span className="fl-home-action-label">Templates</span>
+                <span className="fl-home-action-label">{msg('Templates')}</span>
               </Button>
             )}
-            <Button size="sm" variant="primary" icon="plus" aria-label="New Doc" title="New Doc" disabled={!defaultSpaceId} actionKey={createKey} onClick={() => handleQuickCreate()}>
-              <span className="fl-home-create-label">New Doc</span>
+            <Button size="sm" variant="primary" icon="plus" aria-label={msg('New Doc')} title={msg('New Doc')} disabled={!defaultSpaceId} actionKey={createKey} onClick={() => handleQuickCreate()}>
+              <span className="fl-home-create-label">{msg('New Doc')}</span>
             </Button>
           </>
         ) : null
@@ -141,7 +141,7 @@ export function HomePage() {
         </div>
       </div>
 
-      <Modal open={templatesOpen} onClose={() => setTemplatesOpen(false)} title="Start from a template" wide>
+      <Modal open={templatesOpen} onClose={() => setTemplatesOpen(false)} title={msg('Start from a template')} wide>
         <div className="fl-home-templates">
           {templates.map(tpl => (
             <ActionButton
@@ -166,24 +166,23 @@ export function HomePage() {
       <Modal
         open={newSpaceOpen}
         onClose={() => setNewSpaceOpen(false)}
-        title="Create Knowledge Space"
+        title={msg('Create Knowledge Space')}
         footer={
           <>
-            <Button onClick={() => setNewSpaceOpen(false)}>Cancel</Button>
+            <Button onClick={() => setNewSpaceOpen(false)}>{msg('Cancel')}</Button>
             <Button variant="primary" disabled={!orgs || !spaceName.trim() || !spaceOrgId} actionKey="new-space" onClick={submitNewSpace}>
-              Create Space
-            </Button>
+              {msg('Create Space')}</Button>
           </>
         }
       >
         {spaceModalError && <Alert tone="danger">{spaceModalError}</Alert>}
-        <Field label="Space name">
-          <input className="fl-input" placeholder="e.g. Security & Compliance" value={spaceName} onChange={e => setSpaceName(e.target.value)} />
+        <Field label={msg('Space name')}>
+          <input className="fl-input" placeholder={msg('e.g. Security & Compliance')} value={spaceName} onChange={e => setSpaceName(e.target.value)} />
         </Field>
-        <Field label="Description">
-          <textarea className="fl-textarea" placeholder="What knowledge lives in this space?" value={spaceDesc} onChange={e => setSpaceDesc(e.target.value)} />
+        <Field label={msg('Description')}>
+          <textarea className="fl-textarea" placeholder={msg('What knowledge lives in this space?')} value={spaceDesc} onChange={e => setSpaceDesc(e.target.value)} />
         </Field>
-        <Field label="Organization scope" hint="Spaces under a child org stay private to that org unless explicitly shared.">
+        <Field label={msg('Organization scope')} hint={msg('Spaces under a child org stay private to that org unless explicitly shared.')}>
           <select className="fl-select" value={spaceOrgId} onChange={e => setSpaceOrgId(e.target.value)}>
             {orgs?.nodes.map(n => <option key={n.id} value={n.id}>{n.path.join(' / ')}</option>)}
           </select>

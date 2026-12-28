@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import type { PendingInvitation } from '#shared/documents.ts'
@@ -21,11 +22,11 @@ export function InvitationsPage() {
   return <div className="fl-auth-page">
     <div className="fl-auth-page__card">
       <FolioMark size={30} />
-      <h1>Document invitations</h1>
-      {loading ? <LoadingStatus>Loading account…</LoadingStatus> : session?.user ? <Invitations standalone /> : <>
-        <p className="fl-muted">Use the email address that received the invitation.</p>
-        <Link className="fl-btn fl-btn--primary" to="/login?returnTo=%2Finvitations">Sign in</Link>
-        {session?.signupEnabled && <Link to="/signup">Create an account</Link>}
+      <h1>{msg('Document invitations')}</h1>
+      {loading ? <LoadingStatus>{msg('Loading account…')}</LoadingStatus> : session?.user ? <Invitations standalone /> : <>
+        <p className="fl-muted">{msg('Use the email address that received the invitation.')}</p>
+        <Link className="fl-btn fl-btn--primary" to="/login?returnTo=%2Finvitations">{msg('Sign in')}</Link>
+        {session?.signupEnabled && <Link to="/signup">{msg('Create an account')}</Link>}
       </>}
     </div>
   </div>
@@ -49,23 +50,23 @@ export function Invitations({ standalone = false }: { standalone?: boolean }) {
   }, [token])
 
   if (error) return <Alert tone="danger">{error}</Alert>
-  if (!items) return standalone ? <LoadingStatus>Checking invitations…</LoadingStatus> : null
+  if (!items) return standalone ? <LoadingStatus>{msg('Checking invitations…')}</LoadingStatus> : null
   if (!items.length) return standalone ? <>
-    <p>No pending invitations for this account. Check the address, or ask the sender for a new invitation.</p>
-    <Link to="/">Go to Home</Link>
+    <p>{msg('No pending invitations for this account. Check the address, or ask the sender for a new invitation.')}</p>
+    <Link to="/">{msg('Go to Home')}</Link>
   </> : null
   return <section className="fl-share__stack">
-    {!standalone && <strong>Document invitations</strong>}
+    {!standalone && <strong>{msg('Document invitations')}</strong>}
     {items.map(item => <div key={item.id} className="fl-card fl-share__row">
       <div><strong>{item.title}</strong>
-        <p>{item.inviter} invited you as {item.role} · {coverageLabel(item)}</p>
-        <p>Expires {formatDateTime(item.expiresAt)}</p>
+        <p>{item.inviter} {msg('invited you as')} {item.role} · {coverageLabel(item)}</p>
+        <p>{msg('Expires')} {formatDateTime(item.expiresAt)}</p>
       </div>
       <Button variant="primary" actionKey={'accept:' + item.id} onClick={async () => {
         const result = await api<{ documentId: string }>('/api/invitations/' + item.id + '/accept', { method: 'POST', body: { token } })
         sessionStorage.removeItem(proofKey)
         navigate('/docs/' + result.documentId)
-      }}>Accept</Button>
+      }}>{msg('Accept')}</Button>
     </div>)}
   </section>
 }

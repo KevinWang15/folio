@@ -84,7 +84,8 @@ test('verified registration is atomic, private, case-insensitive and separate fr
     "INSERT INTO spaces(slug,name,kind,org_node_id,created_by) VALUES ('staff','Staff handbook','wiki',org_root(),$1) RETURNING id", [staff.id],
   )
   const { rows: [other] } = await db.query("SELECT id FROM spaces WHERE kind='personal' AND owner_id=$1", [staff.id])
-  const request = { email: ' Private@Example.org ' }
+  const request = { email: ' Private@Example.org ', locale: 'ja' }
+  assert.equal((await post(SIGNUP_REQUEST_PATH, { ...request, locale: 'xx' })).statusCode, 400)
   assert.equal((await post(SIGNUP_REQUEST_PATH, request, { origin: 'https://elsewhere.example' })).statusCode, 403)
   assert.equal((await post(SIGNUP_REQUEST_PATH, { email: 'a@b\r\nbcc:other@example.org' })).statusCode, 400)
   const sent = await post(SIGNUP_REQUEST_PATH, request)
@@ -95,6 +96,9 @@ test('verified registration is atomic, private, case-insensitive and separate fr
   await waitFor(() => messages.length > 0)
   const [mail] = messages
   assert.equal(mail.to, 'private@example.org')
+  assert.match(mail.subject, /メールアドレス確認/)
+  assert.match(mail.html, /lang="ja"/)
+  assert.match(signupMessage(mail.to, 'https://folio.example', 'test-token', 'zh-CN').text, /验证邮箱/)
   const token = tokenOf(mail)
   assert.ok(mail.html.includes('https://folio.example/wiki/signup#' + token))
   const pending = (await db.query('SELECT * FROM signup_requests WHERE email=$1', [mail.to])).rows[0]

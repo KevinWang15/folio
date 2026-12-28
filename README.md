@@ -19,6 +19,20 @@ Read [Authorization and sharing](docs/rbac.md) for the RBAC model, document hier
 - **Browser-Direct Ask AI, Inline Copilot & MCP Server:** Zero-proxy browser-direct `@kevinwang15/byok-ai` assistant with per-user saved credentials (`/api/ai/keys`), live model probing, workspace search/read/edit tools, inline selection copilot outputting directly to Tracked Suggestions, and an authenticated stateless Streamable HTTP MCP endpoint (`/mcp`).
 - **Client-Side ZIP Plugin System:** Extensible browser-local plugin runtime (IndexedDB storage, CRC-32 + streaming ZIP-bomb-safe extraction, ES module URL rewriting, middleware hook chains, `ctx.ai` browser runs, cross-tab sync, and safe mode via `/plugins?safeMode=1`).
 
+## Interface language
+
+Choose **Settings → Appearance → Language** to use English, 简体中文
+(Simplified Chinese) or 日本語 (Japanese). **Browser language** follows the
+first supported language in the browser list. Chinese variants use Simplified
+Chinese. The fallback is English.
+
+A selection on the sign-in, sign-up or anonymous reader page stays in that
+browser. An explicit account preference takes priority across devices. The
+verification email uses the language of the sign-up form. Changing the
+interface leaves document content, space names and comments as written.
+
+See [Localization](docs/i18n.md) for the message format and checks.
+
 ## Inserting and moving blocks
 
 In the main document, hover over a block in Edit mode to reveal its handles.

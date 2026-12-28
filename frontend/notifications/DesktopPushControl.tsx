@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { Alert, Badge, Button, Icon, Switch } from '../ui/index.ts'
 import { useDesktopPush } from './useDesktopPush.ts'
 
@@ -20,8 +21,8 @@ export function DesktopPushControl({ variant }: DesktopPushControlProps) {
         <Icon name="bell" size={16} className="fl-faint" />
         <span className="fl-muted fl-small">
           {push.supported
-            ? 'Desktop push notifications are disabled on this server.'
-            : 'Desktop push notifications require a modern browser over HTTPS or localhost.'}
+            ? msg('Desktop push notifications are disabled on this server.')
+            : msg('Desktop push notifications require a modern browser over HTTPS or localhost.')}
         </span>
       </div>
     )
@@ -33,10 +34,10 @@ export function DesktopPushControl({ variant }: DesktopPushControlProps) {
       return (
         <span
           className="fl-push-footer fl-faint"
-          title="Browser notifications are blocked for this site. Allow them in your browser site settings."
+          title={msg('Browser notifications are blocked for this site. Allow them in your browser site settings.')}
         >
           <Icon name="bell" size={13} />
-          <span>Desktop alerts blocked</span>
+          <span>{msg('Desktop alerts blocked')}</span>
         </span>
       )
     }
@@ -46,16 +47,16 @@ export function DesktopPushControl({ variant }: DesktopPushControlProps) {
           size="sm"
           checked={push.subscribed}
           disabled={push.busy}
-          label="Desktop alerts"
+          label={msg('Desktop alerts')}
           onChange={next => { void push.toggle(next) }}
         />
-        <span className="fl-push-footer__label">Desktop alerts</span>
+        <span className="fl-push-footer__label">{msg('Desktop alerts')}</span>
       </div>
     )
   }
 
   return (
-    <div className="fl-push-card" aria-label="Desktop notifications">
+    <div className="fl-push-card" aria-label={msg('Desktop notifications')}>
       <div className="fl-push-card__row">
         <div className="fl-push-card__info">
           <div className={`fl-push-card__icon ${push.subscribed ? 'is-active' : ''}`}>
@@ -63,18 +64,18 @@ export function DesktopPushControl({ variant }: DesktopPushControlProps) {
           </div>
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <strong style={{ fontSize: '0.92rem' }}>Desktop Notifications</strong>
+              <strong style={{ fontSize: '0.92rem' }}>{msg('Desktop Notifications')}</strong>
               {push.subscribed && push.pushService && (
-                <Badge tone="success">On via {push.pushService}</Badge>
+                <Badge tone="success">{msg('On via')} {push.pushService}</Badge>
               )}
               {!push.subscribed && push.permission === 'denied' && (
-                <Badge tone="warning">Blocked in browser</Badge>
+                <Badge tone="warning">{msg('Blocked in browser')}</Badge>
               )}
             </div>
             <p className="fl-muted fl-small" style={{ marginTop: 3 }}>
               {push.permission === 'denied'
-                ? 'Notifications are blocked for this site. Allow them in your browser address bar or site settings, then reload.'
-                : 'Get OS notifications in Edge, Chrome, Safari, or Firefox even when this tab is closed. External push relays only receive an empty wake-up ping; document titles never leave Folio.'}
+                ? msg('Notifications are blocked for this site. Allow them in your browser address bar or site settings, then reload.')
+                : msg('Get OS notifications in Edge, Chrome, Safari, or Firefox even when this tab is closed. External push relays only receive an empty wake-up ping; document titles never leave Folio.')}
             </p>
           </div>
         </div>
@@ -88,13 +89,12 @@ export function DesktopPushControl({ variant }: DesktopPushControlProps) {
               busy={push.testing}
               onClick={() => void push.sendTest(0)}
             >
-              Send test
-            </Button>
+              {msg('Send test')}</Button>
           )}
           <Switch
             checked={push.subscribed}
             disabled={push.busy || push.permission === 'denied'}
-            label="Enable desktop notifications"
+            label={msg('Enable desktop notifications')}
             onChange={next => { void push.toggle(next) }}
           />
         </div>

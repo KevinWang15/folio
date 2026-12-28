@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useCallback, useEffect, useState } from 'react'
 import { BINDINGS_PATH, PEOPLE_PATH, ROLES_PATH, type BindingView, type PersonLookupItem, type RoleView } from '#shared/access.ts'
 import { docSharesPath, type CreatedShareLinkResponse, type SharingRole, type ShareLinkScope, type ShareLinkView,
@@ -21,13 +22,13 @@ interface ShareProps {
   canManageAccess: boolean
 }
 
-const roles = { viewer: 'Can view', reviewer: 'Can review', commenter: 'Can comment & suggest', editor: 'Can edit' }
+const roles = { get viewer() { return msg('Can view') }, get reviewer() { return msg('Can review') }, get commenter() { return msg('Can comment & suggest') }, get editor() { return msg('Can edit') } }
 
 export function SharingPermission({ value, onChange }: { value: SharingRole; onChange: (role: SharingRole) => void }) {
   const hint = value === 'viewer'
-    ? 'Read the saved pages and download their files.'
-    : 'Includes files, discussion, version history and live updates.'
-  return <Field label="Permission" hint={hint}>
+    ? msg('Read the saved pages and download their files.')
+    : msg('Includes files, discussion, version history and live updates.')
+  return <Field label={msg('Permission')} hint={hint}>
     <select className="fl-select" value={value} onChange={e => onChange(e.target.value as SharingRole)}>
       {Object.entries(roles).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
     </select>
@@ -54,19 +55,19 @@ function Directory({ roles, grant, busy }: {
     return () => { clearTimeout(timer); abort.abort() }
   }, [query, selected])
   return <details>
-    <summary>Add from the directory</summary>
+    <summary>{msg('Add from the directory')}</summary>
     <div className="fl-share__fields">
-      <Field label="Person or group">
-        <input className="fl-input" placeholder="Search directory…" value={selected?.name ?? query}
+      <Field label={msg('Person or group')}>
+        <input className="fl-input" placeholder={msg('Search directory…')} value={selected?.name ?? query}
           onChange={e => { setSelected(undefined); setPeople([]); setQuery(e.target.value) }} />
       </Field>
-      <Field label="Document role">
+      <Field label={msg('Document role')}>
         <select className="fl-select" value={role} onChange={e => setRole(e.target.value)}>
-          {!role && <option value="">Choose a role</option>}
+          {!role && <option value="">{msg('Choose a role')}</option>}
           {roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
         </select>
       </Field>
-      <Button disabled={busy || !selected || !role} onClick={() => selected && grant(selected, role)}>Grant</Button>
+      <Button disabled={busy || !selected || !role} onClick={() => selected && grant(selected, role)}>{msg('Grant')}</Button>
     </div>
     {!selected && people.map(person => (
       <button key={person.id} type="button" className="fl-menu__item" onClick={() => setSelected(person)}>
@@ -113,7 +114,7 @@ export function ShareModal({ onClose, documentId, documentTitle, canShare, canMa
       if (l) setLinks(l.links)
       setLoadError('')
     } catch (err) {
-      if (!signal?.aborted) setLoadError(err instanceof Error ? err.message : 'Unable to load access settings.')
+      if (!signal?.aborted) setLoadError(err instanceof Error ? err.message : msg('Unable to load access settings.'))
     }
   }, [base, canManageAccess, canShare, directory, documentId])
 
@@ -134,35 +135,35 @@ export function ShareModal({ onClose, documentId, documentTitle, canShare, canMa
     await change(async () => {
       await api(path, { method: 'DELETE' })
       if (created && path === docSharesPath(documentId) + '/' + created.link.id) setCreated(undefined)
-    }, 'Sharing updated')
+    }, msg('Sharing updated'))
   }
   const removeGrant = (b: BindingView, label: string) => remove(BINDINGS_PATH + '/' + b.id, label,
-    'This removes the grant for all pages it covers. Other grants and share links will keep working.')
+    msg('This removes the grant for all pages it covers. Other grants and share links will keep working.'))
   const publicGrants = bindings.filter(b => b.subject.type === 'anyone')
   const published = publicGrants.filter(b => !b.inherited && b.publication)
   const picker = details && <SharingScopePicker pages={details.pages} value={scope} onChange={setScope} />
   const tabs: { value: Tab; label: string }[] = []
-  if (canManageAccess) tabs.push({ value: 'people', label: 'People' })
-  if (canShare) tabs.push({ value: 'links', label: 'Share links' })
-  if (canManageAccess) tabs.push({ value: 'publish', label: 'Publish' })
+  if (canManageAccess) tabs.push({ value: 'people', label: msg('People') })
+  if (canShare) tabs.push({ value: 'links', label: msg('Share links') })
+  if (canManageAccess) tabs.push({ value: 'publish', label: msg('Publish') })
 
-  return <Modal open onClose={() => { if (!busy) onClose() }} title={'Share “' + documentTitle + '”'} wide>
-    <Tabs<Tab> value={tab} ariaLabel="Share options" items={tabs} onChange={next => {
+  return <Modal open onClose={() => { if (!busy) onClose() }} title={msg('Share “{title}”', { title: documentTitle })} wide>
+    <Tabs<Tab> value={tab} ariaLabel={msg('Share options')} items={tabs} onChange={next => {
       if (busy || next === tab) return
       setTab(next)
       setScope({})
       setRole('viewer')
     }} />
-    {loadError && <Alert tone="danger">{loadError} <Button size="sm" busy={busy} onClick={() => run(() => load())}>Retry</Button></Alert>}
+    {loadError && <Alert tone="danger">{loadError} <Button size="sm" busy={busy} onClick={() => run(() => load())}>{msg('Retry')}</Button></Alert>}
     {created && tab === 'links' && <div className="fl-share__row fl-card">
       <QRCode value={created.url} size={88} />
       <div>
-        <strong>Copy your link now. It’s shown only once.</strong>
+        <strong>{msg('Copy your link now. It’s shown only once.')}</strong>
         <p className="fl-small">{created.url}</p>
-        <CopyButton value={created.url} label="Copy share URL" />
+        <CopyButton value={created.url} label={msg('Copy share URL')} />
       </div>
     </div>}
-    {!details && !loadError && <LoadingStatus>Loading access settings…</LoadingStatus>}
+    {!details && !loadError && <LoadingStatus>{msg('Loading access settings…')}</LoadingStatus>}
     {details && !loadError && <fieldset className="fl-share" disabled={busy}>
       {tab === 'people' && <>
         {(details.mailEnabled || directory) && <div className="fl-card fl-share__stack">
@@ -172,41 +173,41 @@ export function ShareModal({ onClose, documentId, documentTitle, canShare, canMa
             change(async () => {
               await api(base + '/invitations', { method: 'POST', body: { email, role, ...scope } })
               setEmail('')
-            }, 'Invitation sent')
+            }, msg('Invitation sent'))
           }}>
             <div className="fl-share__fields">
-              <Field label="Email address">
+              <Field label={msg('Email address')}>
                 <input type="email" className="fl-input" value={email} onChange={e => setEmail(e.target.value)}
                   placeholder="name@example.com" required maxLength={200} />
               </Field>
               <SharingPermission value={role} onChange={setRole} />
-              <Button type="submit" variant="primary" busy={busy} disabled={!email.trim()}>Invite</Button>
+              <Button type="submit" variant="primary" busy={busy} disabled={!email.trim()}>{msg('Invite')}</Button>
             </div>
-            <p className="fl-muted fl-small">Invitations expire in 7 days. Recipients get the selected permission when they accept.</p>
+            <p className="fl-muted fl-small">{msg('Invitations expire in 7 days. Recipients get the selected permission when they accept.')}</p>
           </form>}
           {directory && <Directory roles={docRoles} busy={busy} grant={(person, roleId) => change(async () => {
             await api(BINDINGS_PATH, { method: 'POST', body: {
               subject: { type: person.kind, id: person.id }, roleId, scope: { kind: 'document', documentId, ...scope },
             } })
-          }, 'Access granted')} />}
+          }, msg('Access granted'))} />}
         </div>}
-        {!details.mailEnabled && <p className="fl-muted fl-small">Email invitations are unavailable. You can still create a share link.</p>}
-        {details.invitations.length > 0 && <strong>Pending invitations</strong>}
+        {!details.mailEnabled && <p className="fl-muted fl-small">{msg('Email invitations are unavailable. You can still create a share link.')}</p>}
+        {details.invitations.length > 0 && <strong>{msg('Pending invitations')}</strong>}
         {details.invitations.map(item => <div key={item.id} className="fl-share__row">
           <div>{item.email} · {roles[item.role]}
-            <p>{coverageLabel(item)} · Expires {formatDateTime(item.expiresAt)}</p>
+            <p>{coverageLabel(item)} {msg('· Expires')} {formatDateTime(item.expiresAt)}</p>
           </div>
-          <Button size="sm" onClick={() => remove('/api/invitations/' + item.id, 'Cancel invitation', item.email + ' will no longer be able to accept it.')}>Cancel</Button>
+          <Button size="sm" onClick={() => remove('/api/invitations/' + item.id, msg('Cancel invitation'), msg('{email} will no longer be able to accept it.', { email: item.email }))}>{msg('Cancel')}</Button>
         </div>)}
-        <strong>Who has access</strong>
+        <strong>{msg('Who has access')}</strong>
         {bindings.map(b => <div key={b.id} className="fl-share__row">
-          <div>{b.subject.type === 'anyone' ? 'Anyone' : b.subject.name} <Badge>{b.role.name}</Badge>
-            <p>{b.inherited ? 'Inherited from ' + b.scopeLabel : 'Direct access'}
+          <div>{b.subject.type === 'anyone' ? msg('Anyone') : b.subject.name} <Badge>{b.role.name}</Badge>
+            <p>{b.inherited ? msg('Inherited from ') + b.scopeLabel : msg('Direct access')}
               {b.scope.kind === 'document' && ' · ' + coverageLabel(b.scope)}</p>
           </div>
-          {!b.inherited && b.removable !== false && <Button size="sm" onClick={() => removeGrant(b, 'Remove access')}>Remove</Button>}
+          {!b.inherited && b.removable !== false && <Button size="sm" onClick={() => removeGrant(b, msg('Remove access'))}>{msg('Remove')}</Button>}
         </div>)}
-        {!bindings.length && <p className="fl-muted">No document grants to show.</p>}
+        {!bindings.length && <p className="fl-muted">{msg('No document grants to show.')}</p>}
       </>}
       {tab === 'links' && <>
         <form className="fl-card fl-share__stack" onSubmit={e => {
@@ -218,61 +219,61 @@ export function ShareModal({ onClose, documentId, documentTitle, canShare, canMa
             })
             setCreated(res)
             setPassword('')
-          }, 'Share link created')
+          }, msg('Share link created'))
         }}>
           {picker}
           <div className="fl-share__fields">
-            <Field label="Who can open the link">
+            <Field label={msg('Who can open the link')}>
               <select className="fl-select" value={audience} onChange={e => setAudience(e.target.value as ShareLinkScope)}>
-                <option value="anyone">Anyone with the link</option>
-                <option value="signed_in">Anyone signed in to Folio</option>
+                <option value="anyone">{msg('Anyone with the link')}</option>
+                <option value="signed_in">{msg('Anyone signed in to Folio')}</option>
               </select>
             </Field>
             <SharingPermission value={role} onChange={setRole} />
-            <Field label="Expires">
+            <Field label={msg('Expires')}>
               <select className="fl-select" value={expires} onChange={e => setExpires(e.target.value)}>
-                {[7, 30, 90].map(days => <option key={days} value={days}>{days} days</option>)}
-                <option value="">Never</option>
+                {[7, 30, 90].map(days => <option key={days} value={days}>{days} {msg('days')}</option>)}
+                <option value="">{msg('Never')}</option>
               </select>
             </Field>
           </div>
-          <Field label="Password (optional)">
-            <input className="fl-input" type="password" autoComplete="new-password" placeholder="At least 8 characters"
+          <Field label={msg('Password (optional)')}>
+            <input className="fl-input" type="password" autoComplete="new-password" placeholder={msg('At least 8 characters')}
               minLength={8} maxLength={128} value={password} onChange={e => setPassword(e.target.value)} />
           </Field>
-          <label><input type="checkbox" checked={allowExport} onChange={e => setAllowExport(e.target.checked)} /> Allow Markdown and HTML export</label>
-          <Button type="submit" variant="primary" icon="link" busy={busy}>Create link</Button>
+          <label><input type="checkbox" checked={allowExport} onChange={e => setAllowExport(e.target.checked)} /> {msg('Allow Markdown and HTML export')}</label>
+          <Button type="submit" variant="primary" icon="link" busy={busy}>{msg('Create link')}</Button>
         </form>
-        {links.length > 0 && <strong>Active links</strong>}
+        {links.length > 0 && <strong>{msg('Active links')}</strong>}
         {links.map(link => <div key={link.id} className="fl-share__row">
-          <div><code>{link.tokenPreview}</code> · {roles[link.role]} {link.hasPassword && <Badge>Password</Badge>}
-            <p>{coverageLabel(link)} · {link.accessScope === 'anyone' ? 'Anyone with link' : 'Sign-in required'}
-              {link.allowExport && ' · Export'}</p>
-            <p>{link.expiresAt ? 'Expires ' + formatDateTime(link.expiresAt) : 'Never expires'}</p>
+          <div><code>{link.tokenPreview}</code> · {roles[link.role]} {link.hasPassword && <Badge>{msg('Password')}</Badge>}
+            <p>{coverageLabel(link)} · {link.accessScope === 'anyone' ? msg('Anyone with link') : msg('Sign-in required')}
+              {link.allowExport && msg(' · Export')}</p>
+            <p>{link.expiresAt ? msg('Expires ') + formatDateTime(link.expiresAt) : msg('Never expires')}</p>
           </div>
-          <Button size="sm" onClick={() => remove(docSharesPath(documentId) + '/' + link.id, 'Revoke link',
-            'Anyone relying on this link will lose access to the shared pages and files.')}>Revoke</Button>
+          <Button size="sm" onClick={() => remove(docSharesPath(documentId) + '/' + link.id, msg('Revoke link'),
+            msg('Anyone relying on this link will lose access to the shared pages and files.'))}>{msg('Revoke')}</Button>
         </div>)}
       </>}
       {tab === 'publish' && <>
-        <p>Anyone on the internet can read published pages and download their files. No sign-in or secret link is required. Discussion and history stay private.</p>
-        {publicGrants.length > published.length && <Alert tone="warning">Other grants for “Anyone” also exist. Check People before changing public access.</Alert>}
+        <p>{msg('Anyone on the internet can read published pages and download their files. No sign-in or secret link is required. Discussion and history stay private.')}</p>
+        {publicGrants.length > published.length && <Alert tone="warning">{msg('Other grants for “Anyone” also exist. Check People before changing public access.')}</Alert>}
         {published.length ? <>
           <div className="fl-share__row fl-card">
-            <div><Badge tone="success">Published</Badge><p><a href={publicUrl} target="_blank" rel="noreferrer">{publicUrl}</a></p></div>
-            <CopyButton value={publicUrl} label="Copy public URL" />
+            <div><Badge tone="success">{msg('Published')}</Badge><p><a href={publicUrl} target="_blank" rel="noreferrer">{publicUrl}</a></p></div>
+            <CopyButton value={publicUrl} label={msg('Copy public URL')} />
           </div>
           {published.map(b => <div key={b.id} className="fl-share__row">
             <div>{b.scope.kind === 'document' && coverageLabel(b.scope)}</div>
-            <Button size="sm" variant="danger" onClick={() => removeGrant(b, 'Unpublish')}>Unpublish</Button>
+            <Button size="sm" variant="danger" onClick={() => removeGrant(b, msg('Unpublish'))}>{msg('Unpublish')}</Button>
           </div>)}
         </> : <div className="fl-card fl-share__stack">
           {picker}
           <Button variant="primary" busy={busy} onClick={async () => {
-            if (await confirm({ title: 'Publish to the web?', message: coverageLabel(scope) + '. Anyone can read these pages and download all their files.', confirmLabel: 'Publish' })) {
-              await change(() => api<void>(base + '/publish', { method: 'POST', body: scope }), 'Published to the web')
+            if (await confirm({ title: msg('Publish to the web?'), message: coverageLabel(scope) + msg('. Anyone can read these pages and download all their files.'), confirmLabel: msg('Publish') })) {
+              await change(() => api<void>(base + '/publish', { method: 'POST', body: scope }), msg('Published to the web'))
             }
-          }}>Publish to the web</Button>
+          }}>{msg('Publish to the web')}</Button>
         </div>}
       </>}
     </fieldset>}

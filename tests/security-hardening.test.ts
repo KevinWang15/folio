@@ -106,7 +106,17 @@ test('security hardening: CSRF, headers, delegated admin guard, groupInUse, shar
 
   const settings = await app.inject({ method: 'GET', url: '/api/settings', headers: { cookie: aliceCookie } })
   assert.equal(settings.statusCode, 200)
-  assert.deepEqual(settings.json(), { theme: 'dark', sidebarCollapsed: false, editorWidth: 'normal' })
+  assert.deepEqual(settings.json(), { theme: 'dark', sidebarCollapsed: false, editorWidth: 'normal', language: null })
+  const patchPreferences = (payload: Record<string, string>) => app.inject({
+    method: 'PATCH', url: '/api/settings', headers: { cookie: aliceCookie }, payload,
+  })
+  assert.equal((await patchPreferences({ language: 'de' })).statusCode, 400)
+  for (const language of ['zh-CN', 'ja', 'en', 'system']) {
+    assert.equal((await patchPreferences({ language })).statusCode, 200)
+    assert.equal((await patchPreferences({ theme: 'dark' })).statusCode, 200)
+    const result = await app.inject({ method: 'GET', url: '/api/settings', headers: { cookie: aliceCookie } })
+    assert.deepEqual(result.json(), { ...settings.json(), language })
+  }
 
   // 3. Password change endpoint
   const badPwChange = await app.inject({

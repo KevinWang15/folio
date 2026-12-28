@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useCallback, useEffect, useState } from 'react'
 import {
   PUSH_CONFIG_PATH,
@@ -131,7 +132,7 @@ export function useDesktopPush(options: { toastErrors?: boolean } = {}): Desktop
       const result = await Notification.requestPermission()
       setPermission(result)
       if (result !== 'granted') {
-        reportError('Browser notifications are blocked for this site. Allow notifications in your browser site settings and try again.')
+        reportError(msg('Browser notifications are blocked for this site. Allow notifications in your browser site settings and try again.'))
         return
       }
 
@@ -161,13 +162,13 @@ export function useDesktopPush(options: { toastErrors?: boolean } = {}): Desktop
       setEndpoint(subscription.endpoint)
       setPushService(res.pushService)
       notifyDesktopPushChanged()
-      notify.success(`Desktop notifications enabled via ${res.pushService}`)
+      notify.success(msg('Desktop notifications enabled via {pushService}', { pushService: res.pushService }))
     } catch (err) {
       const message = isPushServiceNetworkError(err)
-        ? 'Could not reach the browser push service. If Chrome cannot reach Google FCM on this network, try Microsoft Edge (Windows Push) or check your proxy.'
+        ? msg('Could not reach the browser push service. If Chrome cannot reach Google FCM on this network, try Microsoft Edge (Windows Push) or check your proxy.')
         : err instanceof ApiError
           ? err.message
-          : `Failed to enable desktop notifications: ${err instanceof Error ? err.message : String(err)}`
+          : msg('Failed to enable desktop notifications: {value}', { value: err instanceof Error ? err.message : String(err) })
       reportError(message)
     } finally {
       setBusy(false)
@@ -191,9 +192,9 @@ export function useDesktopPush(options: { toastErrors?: boolean } = {}): Desktop
       setEndpoint(null)
       setPushService(null)
       notifyDesktopPushChanged()
-      notify.success('Desktop notifications turned off for this browser')
+      notify.success(msg('Desktop notifications turned off for this browser'))
     } catch (err) {
-      reportError(err instanceof Error ? err.message : 'Failed to turn off desktop notifications.')
+      reportError(err instanceof Error ? err.message : msg('Failed to turn off desktop notifications.'))
     } finally {
       setBusy(false)
     }
@@ -214,23 +215,23 @@ export function useDesktopPush(options: { toastErrors?: boolean } = {}): Desktop
         body: { endpoint, delaySeconds } satisfies SendPushTestBody,
       })
       if (res.scheduled) {
-        notify.success(`Test notification scheduled in ${res.delaySeconds}s via ${res.pushService}`)
+        notify.success(msg('Test notification scheduled in {delaySeconds}s via {pushService}', { delaySeconds: res.delaySeconds, pushService: res.pushService }))
         return
       }
       if (res.ok) {
-        notify.success(`Test notification sent via ${res.pushService} (${res.latencyMs}ms)`)
+        notify.success(msg('Test notification sent via {pushService} ({latencyMs}ms)', { pushService: res.pushService, latencyMs: res.latencyMs }))
       } else if (res.expired) {
         const existing = await getExistingPushSubscription()
         await existing?.unsubscribe().catch(() => undefined)
         setEndpoint(null)
         setPushService(null)
         notifyDesktopPushChanged()
-        reportError('This browser’s push subscription expired. Toggle desktop notifications back on to re-subscribe.')
+        reportError(msg('This browser’s push subscription expired. Toggle desktop notifications back on to re-subscribe.'))
       } else {
-        reportError(`Push delivery failed (${res.error ?? (res.status !== null ? `HTTP ${res.status}` : 'Network error')}).`)
+        reportError(msg('Push delivery failed ({value}).', { value: res.error ?? (res.status !== null ? `HTTP ${res.status}` : msg('Network error')) }))
       }
     } catch (err) {
-      reportError(err instanceof Error ? err.message : 'Could not send test notification.')
+      reportError(err instanceof Error ? err.message : msg('Could not send test notification.'))
     } finally {
       setTesting(false)
     }

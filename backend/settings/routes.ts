@@ -1,3 +1,4 @@
+import { languagePreferences } from '#shared/locale.ts'
 import type { FastifyInstance } from 'fastify'
 import { transaction, type Database } from '../db.ts'
 import { actorFromRequest, writeAudit } from '../audit.ts'
@@ -8,6 +9,7 @@ import { routeAccess } from '../auth/routeAuthz.ts'
 import type { UserSettings } from '#shared/settings.ts'
 
 const DEFAULT_SETTINGS: UserSettings = {
+  language: null,
   theme: 'system',
   sidebarCollapsed: false,
   editorWidth: 'normal',
@@ -22,7 +24,7 @@ export function settingsRoutes(
     const user = await authn.require(request, 'settings:read')
     authorize(await access.reader(user.id), 'setting.read')
     const { rows: [row] } = await db.query<UserSettings>(
-      `SELECT theme, sidebar_collapsed AS "sidebarCollapsed",
+      `SELECT language, theme, sidebar_collapsed AS "sidebarCollapsed",
               editor_width AS "editorWidth"
          FROM user_settings WHERE user_id = $1`,
       [user.id],
@@ -40,6 +42,7 @@ export function settingsRoutes(
           minProperties: 1,
           additionalProperties: false,
           properties: {
+            language: { type: 'string', enum: languagePreferences },
             theme: { type: 'string', enum: ['system', 'light', 'dark'] },
             sidebarCollapsed: { type: 'boolean' },
             editorWidth: { type: 'string', enum: ['normal', 'wide'] },
@@ -57,18 +60,20 @@ export function settingsRoutes(
 
       await transaction(db, async client => {
         await client.query(
-          `INSERT INTO user_settings (user_id, theme, sidebar_collapsed, editor_width, updated_at)
-           VALUES ($1, COALESCE($2, 'system'), COALESCE($3, false), COALESCE($4, 'normal'), now())
+          `INSERT INTO user_settings (user_id, theme, sidebar_collapsed, editor_width, language, updated_at)
+           VALUES ($1, COALESCE($2, 'system'), COALESCE($3, false), COALESCE($4, 'normal'), $5, now())
            ON CONFLICT (user_id) DO UPDATE
              SET theme = COALESCE($2, user_settings.theme),
                  sidebar_collapsed = COALESCE($3, user_settings.sidebar_collapsed),
                  editor_width = COALESCE($4, user_settings.editor_width),
+                 language = COALESCE($5, user_settings.language),
                  updated_at = now()`,
           [
             user.id,
             b.theme ?? null,
             b.sidebarCollapsed ?? null,
             b.editorWidth ?? null,
+            b.language ?? null,
           ],
         )
         await writeAudit(client, actorFromRequest(request, user.id, impId), {

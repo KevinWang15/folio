@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { groupAvatarPath } from '#shared/access.ts'
 import {
   ATTACHMENT_FILENAME_HEADER,
@@ -49,7 +50,7 @@ function uploadBinary<T>(
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     if (signal?.aborted) {
-      reject(new DOMException('The upload was aborted.', 'AbortError'))
+      reject(new DOMException(msg('The upload was aborted.'), 'AbortError'))
       return
     }
 
@@ -72,25 +73,25 @@ function uploadBinary<T>(
 
     xhr.onabort = () => {
       cleanup()
-      reject(new DOMException('The upload was aborted.', 'AbortError'))
+      reject(new DOMException(msg('The upload was aborted.'), 'AbortError'))
     }
 
     xhr.onerror = () => {
       cleanup()
-      reject(new Error('Upload network error'))
+      reject(new Error(msg('Upload network error')))
     }
 
     xhr.onload = () => {
       cleanup()
       if (xhr.status < 200 || xhr.status >= 300) {
         const parsed = parseErrorBody(xhr.responseText)
-        reject(new ApiError(xhr.status, { ...parsed, error: parsed.error ?? `Upload failed (HTTP ${xhr.status})` }))
+        reject(new ApiError(xhr.status, { ...parsed, error: parsed.error ?? msg('Upload failed (HTTP {status})', { status: xhr.status }) }))
         return
       }
       try {
         resolve(JSON.parse(xhr.responseText) as T)
       } catch {
-        reject(new Error('Invalid upload response from server'))
+        reject(new Error(msg('Invalid upload response from server')))
       }
     }
 

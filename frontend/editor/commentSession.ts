@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import type { MarkdownEditor } from 'markora'
 import { encodeYjsRange, pickCollabColor, resolveYjsRange, type Y } from 'markora/collab'
 import {
@@ -90,7 +91,7 @@ export function createCommentSession(
             notify.error(error.message)
             return
           }
-          if (!failed) notify.error('Could not refresh comments. Retrying…')
+          if (!failed) notify.error(msg('Could not refresh comments. Retrying…'))
           failed = true
           retry = setTimeout(refresh, 5000)
           return
@@ -111,25 +112,25 @@ export function createCommentSession(
         ? extractCommentQuote(pmDoc, selection.from, selection.to) : null
       const range = match?.quote.text === selection.quote.text
         ? selection : reanchorQuoteInDoc(pmDoc, selection.quote)
-      if (!range) throw new Error('The selected text changed. Select the passage again.')
+      if (!range) throw new Error(msg('The selected text changed. Select the passage again.'))
       const policy = state.getOverlappingPolicy()
       const resolved = resolveOverlapPolicy(state.getThreads(), range.from, range.to, policy)
-      if (!resolved.accepted) throw new Error('This passage already has a highlight. Allow overlap or choose another passage.')
+      if (!resolved.accepted) throw new Error(msg('This passage already has a highlight. Allow overlap or choose another passage.'))
       const affected = resolved.deletedThreads.map(({ id }) => {
         const thread = threads.get(id)
-        if (!thread?.canDelete) throw new Error('You cannot remove an overlapping thread. Choose “Allow overlapping” to keep both.')
+        if (!thread?.canDelete) throw new Error(msg('You cannot remove an overlapping thread. Choose “Allow overlapping” to keep both.'))
         return { id, updatedAt: thread.updatedAt }
       })
       const anchor = extractCommentQuote(pmDoc, resolved.from, resolved.to)
-      if (!anchor) throw new Error('Select a passage to comment on it.')
+      if (!anchor) throw new Error(msg('Select a passage to comment on it.'))
       const { text, textBefore, textAfter } = anchor.quote
       const endpoints = encodeYjsRange(doc, editor, resolved) ?? undefined
       const merge = policy === 'merge'
       if (affected.length) {
         const accepted = await confirm({
-          title: merge ? 'Merge overlapping discussions?' : 'Replace overlapping discussions?',
-          message: merge ? 'Move all messages to this new thread?' : 'Permanently delete all overlapping threads and their replies?',
-          confirmLabel: merge ? 'Merge' : 'Replace', tone: 'danger',
+          title: merge ? msg('Merge overlapping discussions?') : msg('Replace overlapping discussions?'),
+          message: merge ? msg('Move all messages to this new thread?') : msg('Permanently delete all overlapping threads and their replies?'),
+          confirmLabel: merge ? msg('Merge') : msg('Replace'), tone: 'danger',
         })
         if (!accepted || signal.aborted) return false
       }
@@ -155,8 +156,8 @@ export function createCommentSession(
           break
         case 'deleteThread':
           if (!await confirm({
-            title: 'Delete thread?', message: 'Permanently delete this discussion and all its replies?',
-            confirmLabel: 'Delete', tone: 'danger',
+            title: msg('Delete thread?'), message: msg('Permanently delete this discussion and all its replies?'),
+            confirmLabel: msg('Delete'), tone: 'danger',
           }) || signal.aborted) return false
           await api(thread, { method: 'DELETE', shareRef })
           break
@@ -181,7 +182,7 @@ export function createCommentSession(
     canDeleteMessage: m => messages.get(m.id)?.canDelete === true,
     onMutation: submit,
     onMutationError(error) {
-      notify.error(error instanceof Error ? error.message : 'Could not save your comment.')
+      notify.error(error instanceof Error ? error.message : msg('Could not save your comment.'))
       if (error instanceof ApiError && [403, 404, 409].includes(error.status)) void refresh()
     },
   } satisfies Partial<CommentsPanelOptions>

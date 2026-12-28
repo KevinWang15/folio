@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { notify } from '../lib/notify.ts'
@@ -25,7 +26,7 @@ function FlatTreeList({ nodes, depth = 0 }: { nodes: readonly DocumentTreeNode[]
             <Link to={`/docs/${node.id}`} className="fl-menu__item" style={{ paddingLeft: 12 + Math.min(depth, 5) * 16 }}>
               <Icon name={node.docType === 'folder' ? 'folder' : 'file'} size={15} />
               <strong title={node.title}>{node.title}</strong>
-              {node.isPinned && <Badge tone="accent">Pinned</Badge>}
+              {node.isPinned && <Badge tone="accent">{msg('Pinned')}</Badge>}
               <span className="fl-faint fl-small fl-hide-mobile">{formatRelativeTime(node.updatedAt)}</span>
             </Link>
             <DocumentMenuButton doc={node} />
@@ -68,7 +69,7 @@ export function SpacePage() {
     } catch (err) {
       if (!abort.signal.aborted) {
         setSpace(null)
-        setError(err instanceof ApiError ? err.message : 'Could not load this space.')
+        setError(err instanceof ApiError ? err.message : msg('Could not load this space.'))
       }
     } finally {
       if (!abort.signal.aborted) setLoading(false)
@@ -85,7 +86,7 @@ export function SpacePage() {
   }, [load])
 
   useEffect(() => {
-    document.title = space ? `${space.name} — Folio` : 'Space — Folio'
+    document.title = space ? `${space.name} — Folio` : msg('Space — Folio')
   }, [space])
 
   const spaceContextKey = pageKey('space', id)
@@ -108,9 +109,9 @@ export function SpacePage() {
       })
       setEditOpen(false)
       await Promise.all([load(), refreshSpaces()])
-      notify.success('Space updated')
+      notify.success(msg('Space updated'))
     } catch (err) {
-      setEditError(err instanceof Error ? err.message : 'Failed to update space')
+      setEditError(err instanceof Error ? err.message : msg('Failed to update space'))
     } finally {
       setSaving(false)
     }
@@ -122,8 +123,7 @@ export function SpacePage() {
       topbarRight={
         space?.canCreateDoc ? (
           <Button size="sm" variant="primary" icon="plus" actionKey={newPageKey(space.id)} onClick={() => create({ spaceId: space.id })}>
-            New Page
-          </Button>
+            {msg('New Page')}</Button>
         ) : null
       }
     >
@@ -131,9 +131,9 @@ export function SpacePage() {
       <div className="fl-page" {...importing.bind(!loading && space?.id === id ? space : undefined)}>
         <div className="fl-page__inner" {...(space ? pageDataContext(`Space: ${space.name}`, spaceContextKey) : {})}>
           {loading ? (
-            <LoadingStatus>Loading space…</LoadingStatus>
+            <LoadingStatus>{msg('Loading space…')}</LoadingStatus>
           ) : !space || !tree ? (
-            <EmptyState icon="alert" title={error ?? 'Space not found or access denied'} action={<Button icon="refresh" onClick={load}>Retry</Button>} />
+            <EmptyState icon="alert" title={error ?? msg('Space not found or access denied')} action={<Button icon="refresh" onClick={load}>{msg('Retry')}</Button>} />
           ) : (
             <>
               <div className="fl-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
@@ -144,7 +144,7 @@ export function SpacePage() {
                     <Badge tone="accent">{space.orgPath.join(' / ')}</Badge>
                   </div>
                   {space.description && <p className="fl-muted" style={{ marginTop: 6 }}>{space.description}</p>}
-                  <div className="fl-faint fl-small" style={{ marginTop: 8 }}>{spaces.find(s => s.id === space.id)?.docCount ?? space.docCount} documents{space.canCreateDoc && ' · Drop Markdown or text files here to import'}</div>
+                  <div className="fl-faint fl-small" style={{ marginTop: 8 }}>{spaces.find(s => s.id === space.id)?.docCount ?? space.docCount} {msg('documents')}{space.canCreateDoc && msg(' · Drop Markdown or text files here to import')}</div>
                 </div>
                 {space.canWrite && space.kind === 'wiki' && (
                   <div style={{ display: 'flex', gap: 6 }}>
@@ -158,32 +158,30 @@ export function SpacePage() {
                         setEditOpen(true)
                       }}
                     >
-                      Edit Space
-                    </Button>
+                      {msg('Edit Space')}</Button>
                     <Button
                       size="sm"
                       variant="danger"
                       icon="trash"
                       onClick={async () => {
                         const ok = await confirm({
-                          title: 'Delete space',
-                          message: `Delete space "${space.name}" and all ${space.docCount} document(s) inside it? This action cannot be undone.`,
-                          confirmLabel: 'Delete Space',
+                          title: msg('Delete space'),
+                          message: msg('Delete space "{name}" and all {docCount} document(s) inside it? This action cannot be undone.', { name: space.name, docCount: space.docCount }),
+                          confirmLabel: msg('Delete Space'),
                           tone: 'danger',
                         })
                         if (!ok) return
                         try {
                           await api(spacePath(space.id), { method: 'DELETE' })
                           await refreshSpaces()
-                          notify.success('Space deleted')
+                          notify.success(msg('Space deleted'))
                           navigate('/')
                         } catch (err) {
-                          notify.error(err instanceof Error ? err.message : 'Could not delete space')
+                          notify.error(err instanceof Error ? err.message : msg('Could not delete space'))
                         }
                       }}
                     >
-                      Delete Space
-                    </Button>
+                      {msg('Delete Space')}</Button>
                   </div>
                 )}
               </div>
@@ -192,8 +190,8 @@ export function SpacePage() {
                 {tree.length === 0 ? (
                   <EmptyState
                     icon="file"
-                    title="No pages in this space yet"
-                    action={space.canCreateDoc ? <Button variant="primary" icon="plus" actionKey={newPageKey(space.id)} onClick={() => create({ spaceId: space.id })}>Create First Page</Button> : undefined}
+                    title={msg('No pages in this space yet')}
+                    action={space.canCreateDoc ? <Button variant="primary" icon="plus" actionKey={newPageKey(space.id)} onClick={() => create({ spaceId: space.id })}>{msg('Create First Page')}</Button> : undefined}
                   />
                 ) : (
                   <FlatTreeList nodes={tree} />
@@ -207,21 +205,20 @@ export function SpacePage() {
       <Modal
         open={editOpen}
         onClose={() => setEditOpen(false)}
-        title="Edit Knowledge Space"
+        title={msg('Edit Knowledge Space')}
         footer={
           <>
-            <Button onClick={() => setEditOpen(false)}>Cancel</Button>
+            <Button onClick={() => setEditOpen(false)}>{msg('Cancel')}</Button>
             <Button variant="primary" busy={saving} disabled={!editName.trim()} onClick={() => submitEdit()}>
-              Save Changes
-            </Button>
+              {msg('Save Changes')}</Button>
           </>
         }
       >
         {editError && <Alert tone="danger">{editError}</Alert>}
-        <Field label="Space name">
+        <Field label={msg('Space name')}>
           <input className="fl-input" value={editName} onChange={e => setEditName(e.target.value)} autoFocus />
         </Field>
-        <Field label="Description">
+        <Field label={msg('Description')}>
           <textarea className="fl-textarea" value={editDesc} onChange={e => setEditDesc(e.target.value)} />
         </Field>
       </Modal>

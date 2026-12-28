@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../api.ts'
 import { useSession } from '../session/SessionProvider.tsx'
@@ -19,8 +20,8 @@ export function useDriveData<T>(url: string, debounce = false) {
         if (!controller.signal.aborted) setResult({ key, data })
       }).catch(err => {
         if (controller.signal.aborted) return
-        setResult({ key, error: timeout.aborted ? 'Loading documents timed out.'
-          : err instanceof ApiError ? err.message : 'Could not load documents. Check your connection.' })
+        setResult({ key, error: timeout.aborted ? msg('Loading documents timed out.')
+          : err instanceof ApiError ? err.message : msg('Could not load documents. Check your connection.') })
       })
     }, debounce ? 200 : 0)
     return () => { clearTimeout(timer); controller.abort() }

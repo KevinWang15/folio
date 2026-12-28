@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import type { MouseEvent } from 'react'
 import { useNavigate } from 'react-router'
 import type { NotificationKind, NotificationView } from '#shared/notifications.ts'
@@ -5,12 +6,12 @@ import { cx, formatRelativeTime } from '../lib/utils.ts'
 import { Badge, Icon, IconButton, type IconName } from '../ui/index.ts'
 
 const KIND_META: Record<NotificationKind, { icon: IconName; label: string }> = {
-  mention: { icon: 'user', label: 'Mention' },
-  comment: { icon: 'comment', label: 'Comment' },
-  reply: { icon: 'comment', label: 'Reply' },
-  share: { icon: 'share', label: 'Shared' },
-  suggestion: { icon: 'suggest', label: 'Suggestion' },
-  version: { icon: 'history', label: 'Version' },
+  mention: { icon: 'user', get label() { return msg('Mention') } },
+  comment: { icon: 'comment', get label() { return msg('Comment') } },
+  reply: { icon: 'comment', get label() { return msg('Reply') } },
+  share: { icon: 'share', get label() { return msg('Shared') } },
+  suggestion: { icon: 'suggest', get label() { return msg('Suggestion') } },
+  version: { icon: 'history', get label() { return msg('Version') } },
 }
 
 export function NotificationRow({
@@ -60,7 +61,7 @@ export function NotificationRow({
           <input
             type="checkbox"
             checked={selected}
-            aria-label={`Select notification: ${item.message}`}
+            aria-label={msg('Select notification: {message}', { message: item.message })}
             onChange={() => undefined}
             onClick={e => onToggleSelect(item.id, e.shiftKey)}
           />
@@ -98,7 +99,7 @@ export function NotificationRow({
           <p className="fl-notif-row__msg">{item.message}</p>
         </div>
 
-        {!item.read && <span className="fl-notif-row__dot" aria-label="Unread" />}
+        {!item.read && <span className="fl-notif-row__dot" aria-label={msg('Unread')} />}
       </div>
 
       {canWrite && (
@@ -106,7 +107,7 @@ export function NotificationRow({
           <IconButton
             icon={item.read ? 'bell' : 'check'}
             size="sm"
-            label={item.read ? 'Mark as unread' : 'Mark as read'}
+            label={item.read ? msg('Mark as unread') : msg('Mark as read')}
             onClick={e => {
               e.stopPropagation()
               void onMarkRead(item.id, !item.read)
@@ -115,7 +116,7 @@ export function NotificationRow({
           <IconButton
             icon="trash"
             size="sm"
-            label="Delete notification"
+            label={msg('Delete notification')}
             onClick={e => {
               e.stopPropagation()
               void onDelete(item.id)

@@ -1,3 +1,4 @@
+import { startLanguage } from './i18n/language.ts'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App.tsx'
@@ -38,6 +39,7 @@ async function loadStockCss(decision: StockCssDecision): Promise<void> {
 }
 
 async function start() {
+  const language = startLanguage()
   // Zero-plugin fast path: skip IndexedDB entirely when no active plugins exist and not in safe mode.
   // Keep account verification links and new credentials outside plugin hooks.
   if (location.pathname === withBase('/signup') || (!isSafeModeUrl() && !hasActivePluginsFlag())) {
@@ -54,6 +56,7 @@ async function start() {
     }
   }
 
+  await language
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />

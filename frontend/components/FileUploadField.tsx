@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import {
   ATTACHMENT_IMAGE_MAX_BYTES,
@@ -50,7 +51,7 @@ export function FileUploadField({
   shareRef,
   kind,
   accept,
-  prompt = 'Drop a file here or click to upload',
+  prompt = msg('Drop a file here or click to upload'),
   hint,
   compact = false,
   disabled = false,
@@ -68,8 +69,8 @@ export function FileUploadField({
 
   const maxBytes = kind === 'image' ? ATTACHMENT_IMAGE_MAX_BYTES : ATTACHMENT_MAX_BYTES
   const resolvedHint = hint ?? (kind === 'image'
-    ? 'PNG, JPEG, WebP, GIF, or AVIF · up to 10 MB'
-    : 'Interactive HTML, PDF, video, archive, or any file · up to 500 MB')
+    ? msg('PNG, JPEG, WebP, GIF, or AVIF · up to 10 MB')
+    : msg('Interactive HTML, PDF, video, archive, or any file · up to 500 MB'))
 
   useEffect(() => {
     onUploadedRef.current = onUploaded
@@ -85,7 +86,7 @@ export function FileUploadField({
   const startUpload = (file: File | undefined) => {
     if (!file || abortRef.current || transfer !== null || disabled) return
     if (file.size === 0) {
-      setError('Selected file is empty.')
+      setError(msg('Selected file is empty.'))
       return
     }
     if (file.size > maxBytes) {
@@ -126,7 +127,7 @@ export function FileUploadField({
       })
       .catch((err: unknown) => {
         if (abortRef.current !== controller || isAbortError(err)) return
-        setError(err instanceof ApiError ? err.message : (err instanceof Error ? err.message : 'Upload failed.'))
+        setError(err instanceof ApiError ? err.message : (err instanceof Error ? err.message : msg('Upload failed.')))
       })
       .finally(() => {
         if (abortRef.current === controller) {
@@ -183,17 +184,17 @@ export function FileUploadField({
               <span className="fl-spinner" aria-hidden="true" />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="fl-upload-field__name" title={transfer.filename}>
-                  {transfer.phase === 'finishing' ? `Saving ${transfer.filename}…` : transfer.filename}
+                  {transfer.phase === 'finishing' ? msg('Saving {filename}…', { filename: transfer.filename }) : transfer.filename}
                 </div>
                 <div className="fl-upload-field__meta">
                   {formatAttachmentSize(transfer.loadedBytes)} / {formatAttachmentSize(transfer.totalBytes)} · {transfer.percent}%
                 </div>
               </div>
-              <Button size="sm" variant="ghost" onClick={cancelUpload}>Cancel</Button>
+              <Button size="sm" variant="ghost" onClick={cancelUpload}>{msg('Cancel')}</Button>
             </div>
             <div
               role="progressbar"
-              aria-label={`Uploading ${transfer.filename}`}
+              aria-label={msg('Uploading {filename}', { filename: transfer.filename })}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={transfer.percent}
@@ -214,7 +215,7 @@ export function FileUploadField({
           >
             <Icon name="upload" size={compact ? 16 : 18} />
             <span className="fl-upload-field__text">
-              <span className="fl-upload-field__prompt">{drop.hover ? 'Drop to review' : prompt}</span>
+              <span className="fl-upload-field__prompt">{drop.hover ? msg('Drop to review') : prompt}</span>
               <span className="fl-upload-field__hint">{resolvedHint}</span>
             </span>
           </button>

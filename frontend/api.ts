@@ -1,3 +1,4 @@
+import { msg, localizeError } from './i18n/messages.ts'
 import type { ErrorAnswer } from '#shared/errors.ts'
 import { withBase } from './lib/base.ts'
 import { hasHooks, runAsyncHook } from './plugins/registry.ts'
@@ -12,7 +13,7 @@ export class ApiError extends Error {
   readonly detail?: string
 
   constructor(status: number, body: Partial<ErrorAnswer>) {
-    super(body.error ?? `Request failed (${status})`)
+    super(localizeError(body) ?? msg('Request failed ({status})', { status }))
     this.name = 'ApiError'
     this.status = status
     this.code = body.code ?? 'unknown'

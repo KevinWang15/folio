@@ -1,3 +1,4 @@
+import { locales, type Locale } from '#shared/locale.ts'
 import { createHash, randomBytes } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import {
@@ -29,17 +30,17 @@ async function addressAvailable(client: Client, email: string): Promise<boolean>
 
 // Admission is independent of account eligibility and provider response time.
 // Repeated requests share a single row, cooldown and hourly delivery budget.
-async function enqueue(db: Database, email: string) {
+async function enqueue(db: Database, email: string, locale: Locale) {
   await db.query(
-    `INSERT INTO signup_requests (email)
-     SELECT $1 WHERE (SELECT count(*) FROM signup_requests WHERE requested_at > now() - interval '1 hour') < 1000
+    `INSERT INTO signup_requests (email, locale)
+     SELECT $1, $3 WHERE (SELECT count(*) FROM signup_requests WHERE requested_at > now() - interval '1 hour') < 1000
      ON CONFLICT (email) DO UPDATE SET
-       requested_at = now(), next_attempt_at = now(), attempts = 0,
+       locale = EXCLUDED.locale, requested_at = now(), next_attempt_at = now(), attempts = 0,
        sends = CASE WHEN signup_requests.window_start <= now() - interval '1 hour' THEN 1 ELSE signup_requests.sends + 1 END,
        window_start = CASE WHEN signup_requests.window_start <= now() - interval '1 hour' THEN now() ELSE signup_requests.window_start END
      WHERE signup_requests.requested_at <= now() - make_interval(secs => $2)
        AND (signup_requests.sends < 5 OR signup_requests.window_start <= now() - interval '1 hour')`,
-    [email, SIGNUP_RESEND_SECONDS],
+    [email, SIGNUP_RESEND_SECONDS, locale],
   )
 }
 
@@ -53,21 +54,21 @@ function startDelivery(app: FastifyInstance, db: Database, site: string, send: S
   async function deliverNext(): Promise<boolean> {
     const token = randomBytes(32).toString('base64url')
     const hash = digest(token)
-    const { rows: [job] } = await db.query<{ email: string; attempts: number }>(
+    const { rows: [job] } = await db.query<{ email: string; locale: Locale; attempts: number }>(
       `UPDATE signup_requests SET token_hash = $1, expires_at = now() + interval '24 hours',
               next_attempt_at = now() + interval '2 minutes', attempts = attempts + 1
         WHERE email = (
           SELECT email FROM signup_requests WHERE next_attempt_at <= now()
             AND requested_at > now() - interval '15 minutes' AND attempts < 3
           ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED
-        ) RETURNING email, attempts`,
+        ) RETURNING email, locale, attempts`,
       [hash],
     )
     if (!job) return false
     let retry = false
     if (await addressAvailable(db, job.email)) {
       try {
-        await send(signupMessage(job.email, site, token))
+        await send(signupMessage(job.email, site, token, job.locale))
         app.log.info('Sign-up email accepted by provider')
       } catch {
         // SMTP errors can contain message bodies, recipients or credentials.
@@ -140,13 +141,13 @@ export function signupRoutes(app: FastifyInstance, options: {
   }
 
   const common = { config: routeAccess.public(), bodyLimit: 4096, preHandler: guard }
-  app.post<{ Body: { email: string } }>(SIGNUP_REQUEST_PATH, {
+  app.post<{ Body: { email: string; locale?: Locale } }>(SIGNUP_REQUEST_PATH, {
     ...common,
-    schema: { body: { type: 'object', additionalProperties: false, required: ['email'], properties: { email: filled(200) } } },
+    schema: { body: { type: 'object', additionalProperties: false, required: ['email'], properties: { email: filled(200), locale: { type: 'string', enum: locales } } } },
   }, async (request, reply) => {
     const email = request.body.email.trim().toLowerCase()
     if (!emailAddress.safeParse(email).success) throw new ApiProblem('invalidInput', { detail: 'Enter a valid email address.' })
-    await enqueue(db, email)
+    await enqueue(db, email, request.body.locale ?? 'en')
     wake()
     return reply.header('Cache-Control', 'no-store').status(202).send({ accepted: true })
   })

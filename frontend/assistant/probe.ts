@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { needsResponses } from './openai.ts'
 
 export type KeyProblem =
@@ -27,10 +28,10 @@ export function endpointOf(raw: string | undefined): URL | null {
 
 export function validateEndpointUrl(raw: string | undefined): string | undefined {
   const url = endpointOf(raw)
-  if (!url) return 'Enter a valid API base URL.'
-  if (url.username || url.password) return 'Remove embedded credentials from the API base URL.'
+  if (!url) return msg('Enter a valid API base URL.')
+  if (url.username || url.password) return msg('Remove embedded credentials from the API base URL.')
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname))) {
-    return 'Use HTTPS for this API. HTTP is only allowed for localhost.'
+    return msg('Use HTTPS for this API. HTTP is only allowed for localhost.')
   }
   return undefined
 }
@@ -59,15 +60,15 @@ function gatewayErrorDetail(body: unknown, apiKey: string): string | undefined {
 export function formatKeyProblem(problem: KeyProblem, host: string): string {
   switch (problem.problem) {
     case 'invalidEndpoint': return problem.message
-    case 'timeout': return `${host} took too long to respond. Try again.`
-    case 'emptyList': return 'No chat models were listed. Enter a model ID manually.'
-    case 'unreachable': return `Could not reach ${host} from your browser (check URL and CORS settings).`
-    case 'rejected': return `The API key was rejected by ${host}.`
-    case 'budget': return `This key has exceeded its budget at ${host}.`
-    case 'rateLimited': return `${host} rate-limited this request. Please try again shortly.`
-    case 'noModel': return `No compatible chat model with tool support answered for this key at ${host}.`
-    case 'unreadable': return `${host} returned an unexpected response. Check the API base URL.`
-    case 'status': return `${host} returned HTTP ${problem.status}.`
+    case 'timeout': return msg('{host} took too long to respond. Try again.', { host })
+    case 'emptyList': return msg('No chat models were listed. Enter a model ID manually.')
+    case 'unreachable': return msg('Could not reach {host} from your browser (check URL and CORS settings).', { host })
+    case 'rejected': return msg('The API key was rejected by {host}.', { host })
+    case 'budget': return msg('This key has exceeded its budget at {host}.', { host })
+    case 'rateLimited': return msg('{host} rate-limited this request. Please try again shortly.', { host })
+    case 'noModel': return msg('No compatible chat model with tool support answered for this key at {host}.', { host })
+    case 'unreadable': return msg('{host} returned an unexpected response. Check the API base URL.', { host })
+    case 'status': return msg('{host} returned HTTP {status}.', { host, status: problem.status })
   }
 }
 

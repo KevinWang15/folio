@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { withBase } from '../lib/base.ts'
 
@@ -38,20 +39,17 @@ export class ErrorBoundary extends Component<Props, State> {
     return (
       <main className="fl-auth-page" role="alert">
         <div className="fl-auth-page__card">
-          <h1 style={{ fontSize: '1.2rem', fontWeight: 680 }}>Something went wrong</h1>
+          <h1 style={{ fontSize: '1.2rem', fontWeight: 680 }}>{msg('Something went wrong')}</h1>
           <p className="fl-muted fl-small">
-            {error.message || 'An unexpected rendering error occurred.'}
+            {error.message || msg('An unexpected rendering error occurred.')}
           </p>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" className="fl-btn fl-btn--primary" onClick={this.reset}>
-              Try again
-            </button>
+              {msg('Try again')}</button>
             <button type="button" className="fl-btn" onClick={() => window.location.reload()}>
-              Reload page
-            </button>
+              {msg('Reload page')}</button>
             <a className="fl-btn fl-btn--ghost" href={withBase('/plugins')}>
-              Plugin safe mode
-            </a>
+              {msg('Plugin safe mode')}</a>
           </div>
         </div>
       </main>

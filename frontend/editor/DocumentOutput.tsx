@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { attachmentHref } from '../lib/attachments.ts'
@@ -34,7 +35,7 @@ export function Presentation({ page, close }: { page: DocumentSnapshot; close: (
     }
   }, [])
   return createPortal(
-    <dialog ref={dialog} className="fl-present-shell" aria-label="Presentation" onCancel={close}
+    <dialog ref={dialog} className="fl-present-shell" aria-label={msg('Presentation')} onCancel={close}
       onKeyDown={e => {
         if (e.altKey || e.ctrlKey || e.metaKey) return
         switch (e.key) {
@@ -50,9 +51,9 @@ export function Presentation({ page, close }: { page: DocumentSnapshot; close: (
       <div className="fl-present">
         <header>
           <span>{page.title}</span>
-          {document.fullscreenEnabled && <IconButton label={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+          {document.fullscreenEnabled && <IconButton label={fullscreen ? msg('Exit fullscreen') : msg('Enter fullscreen')}
             icon={fullscreen ? 'collapse' : 'expand'} onClick={() => fullscreen ? document.exitFullscreen() : dialog.current?.firstElementChild?.requestFullscreen()} />}
-          <Button variant="ghost" icon="close" onClick={close}>Exit</Button>
+          <Button variant="ghost" icon="close" onClick={close}>{msg('Exit')}</Button>
         </header>
         <div className="fl-present__page" key={index}>
           <article>
@@ -61,11 +62,11 @@ export function Presentation({ page, close }: { page: DocumentSnapshot; close: (
           </article>
         </div>
         <footer>
-          <IconButton label="Previous slide" icon="chevronLeft" disabled={index === 0} onClick={() => go(-1)} />
+          <IconButton label={msg('Previous slide')} icon="chevronLeft" disabled={index === 0} onClick={() => go(-1)} />
           <span aria-live="polite">{index + 1} / {slides.length}</span>
-          <IconButton label="Next slide" icon="chevronRight" disabled={index === slides.length - 1} onClick={() => go(1)} />
+          <IconButton label={msg('Next slide')} icon="chevronRight" disabled={index === slides.length - 1} onClick={() => go(1)} />
         </footer>
-        <progress aria-label="Presentation progress" value={index + 1} max={slides.length} />
+        <progress aria-label={msg('Presentation progress')} value={index + 1} max={slides.length} />
       </div>
     </dialog>, document.body)
 }
@@ -78,13 +79,13 @@ export function PrintDocument({ page, close }: { page: DocumentSnapshot; close: 
     const images = Array.from(article.current!.querySelectorAll('img'))
     const timeout = window.setTimeout(() => {
       cancelled = true
-      notify.error('Images took too long to load. Please try printing again.')
+      notify.error(msg('Images took too long to load. Please try printing again.'))
       close()
     }, 30000)
     void Promise.allSettled([document.fonts.ready, ...images.map(image => image.decode())]).then(results => {
       if (cancelled) return
       clearTimeout(timeout)
-      if (results.some(result => result.status === 'rejected')) notify.warning('Some images could not be printed.')
+      if (results.some(result => result.status === 'rejected')) notify.warning(msg('Some images could not be printed.'))
       window.print()
     })
     window.addEventListener('afterprint', close)
@@ -96,8 +97,8 @@ export function PrintDocument({ page, close }: { page: DocumentSnapshot; close: 
   }, [close])
   return createPortal(<>
     <div className="fl-print-status">
-      <LoadingStatus>Preparing print…</LoadingStatus>
-      <Button size="sm" variant="ghost" onClick={close}>Cancel</Button>
+      <LoadingStatus>{msg('Preparing print…')}</LoadingStatus>
+      <Button size="sm" variant="ghost" onClick={close}>{msg('Cancel')}</Button>
     </div>
     <article ref={article} className="fl-print">
       <Cover page={page} />

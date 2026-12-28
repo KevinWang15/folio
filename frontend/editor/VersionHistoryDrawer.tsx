@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useCallback, useEffect, useState } from 'react'
 import { attachmentHref } from '../lib/attachments.ts'
 import { notify } from '../lib/notify.ts'
@@ -57,7 +58,7 @@ export function VersionHistoryDrawer({
       setSelectedId(prev => (prev && res.versions.some(v => v.id === prev) ? prev : res.versions[0]?.id ?? null))
     } catch (err) {
       if (!signal?.aborted) {
-        setDrawerError(err instanceof Error ? err.message : 'Could not load version history.')
+        setDrawerError(err instanceof Error ? err.message : msg('Could not load version history.'))
       }
     }
   }, [open, documentId, shareRef])
@@ -99,10 +100,10 @@ export function VersionHistoryDrawer({
     try {
       await api(`${docVersionsPath(documentId)}/${selectedId}/restore`, { method: 'POST', shareRef })
       onClose()
-      notify.success('Restored document version')
+      notify.success(msg('Restored document version'))
       onRestored()
     } catch (err) {
-      setDrawerError(err instanceof Error ? err.message : 'Failed to restore version')
+      setDrawerError(err instanceof Error ? err.message : msg('Failed to restore version'))
     } finally {
       setRestoring(false)
     }
@@ -112,7 +113,7 @@ export function VersionHistoryDrawer({
   const compareTarget = versions.find(v => v.id === compareToId) ?? null
 
   return (
-    <Modal open={open} onClose={onClose} title="Version History & Diff" variant="drawer">
+    <Modal open={open} onClose={onClose} title={msg('Version History & Diff')} variant="drawer">
       {drawerError && <Alert tone="danger">{drawerError}</Alert>}
 
       {canWrite && (
@@ -124,25 +125,24 @@ export function VersionHistoryDrawer({
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <strong style={{ fontSize: '0.84rem' }}>Revisions ({versions.length})</strong>
+          <strong style={{ fontSize: '0.84rem' }}>{msg('Revisions (')}{versions.length})</strong>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             {showChanges && versions.length > 1 && (
               <select
-                aria-label="Compare against version"
+                aria-label={msg('Compare against version')}
                 className="fl-select fl-select--sm"
                 value={compareToId}
                 onChange={e => setCompareToId(e.target.value)}
               >
-                <option value="">vs Current draft</option>
+                <option value="">{msg('vs Current draft')}</option>
                 {versions.filter(v => v.id !== selectedId).map(v => (
-                  <option key={v.id} value={v.id}>vs v{v.versionNumber}{v.label ? ` (${v.label})` : ''}</option>
+                  <option key={v.id} value={v.id}>{msg('vs v')}{v.versionNumber}{v.label ? ` (${v.label})` : ''}</option>
                 ))}
               </select>
             )}
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.8rem' }}>
               <input type="checkbox" checked={showChanges} onChange={e => setShowChanges(e.target.checked)} />
-              Diff
-            </label>
+              {msg('Diff')}</label>
           </div>
         </div>
         <div style={{ maxHeight: 200, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -166,13 +166,12 @@ export function VersionHistoryDrawer({
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'space-between' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <Badge tone={v.isNamed ? 'accent' : 'neutral'}>v{v.versionNumber}</Badge>
-                  <strong style={{ fontSize: '0.84rem' }}>{v.label ?? v.changeSummary ?? 'Auto snapshot'}</strong>
+                  <strong style={{ fontSize: '0.84rem' }}>{v.label ?? v.changeSummary ?? msg('Auto snapshot')}</strong>
                 </div>
                 <span className="fl-faint" style={{ fontSize: '0.74rem' }}>{formatDateTime(v.createdAt)}</span>
               </div>
               <div className="fl-muted" style={{ fontSize: '0.76rem', marginTop: 4 }}>
-                {v.createdByName} · {v.wordCount} words
-              </div>
+                {v.createdByName} · {v.wordCount} {msg('words')}</div>
             </button>
           ))}
         </div>
@@ -184,8 +183,8 @@ export function VersionHistoryDrawer({
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <strong style={{ fontSize: '0.83rem' }}>
                 {showChanges
-                  ? `Diff: v${selectedVersion.versionNumber} → ${compareTarget ? `v${compareTarget.versionNumber}` : 'Current'}`
-                  : `Snapshot preview: v${selectedVersion.versionNumber}`}
+                  ? `Diff: v${selectedVersion.versionNumber} → ${compareTarget ? `v${compareTarget.versionNumber}` : msg('Current')}`
+                  : msg('Snapshot preview: v{versionNumber}', { versionNumber: selectedVersion.versionNumber })}
               </strong>
               {showChanges && diff && (
                 <>
@@ -196,7 +195,7 @@ export function VersionHistoryDrawer({
             </div>
             {canRestore && (
               <Button size="sm" variant="primary" icon="refresh" busy={restoring} onClick={() => restoreSelected()}>
-                Restore v{selectedVersion.versionNumber}
+                {msg('Restore v')}{selectedVersion.versionNumber}
               </Button>
             )}
           </div>
@@ -204,7 +203,7 @@ export function VersionHistoryDrawer({
           {showChanges && diff ? (
             <div className="fl-diff" style={{ maxHeight: 320 }}>
               {diff.lines.length === 0 ? (
-                <div className="fl-muted fl-small" style={{ padding: 12 }}>No differences between these revisions.</div>
+                <div className="fl-muted fl-small" style={{ padding: 12 }}>{msg('No differences between these revisions.')}</div>
               ) : (
                 diff.lines.map((line, i) => (
                   <div
@@ -223,7 +222,7 @@ export function VersionHistoryDrawer({
             <div className="fl-card" style={{ maxHeight: 340, overflowY: 'auto' }}>
               {previewDoc
                 ? <VersionPreview markdown={previewDoc.markdown} shareRef={shareRef} />
-                : <span className="fl-muted fl-small">Loading preview…</span>}
+                : <span className="fl-muted fl-small">{msg('Loading preview…')}</span>}
             </div>
           )}
         </div>
@@ -247,22 +246,22 @@ export function SaveVersionForm({ documentId, shareRef, canSave, onSaved }: {
     })
     setLabel('')
     setDescription('')
-    notify.success('Version saved')
+    notify.success(msg('Version saved'))
     await onSaved(created)
   }, 'save-version:' + documentId)
   return (
     <form className="fl-stack" onSubmit={onSubmit}>
-      <Field label="Version name">
-        <input className="fl-input" placeholder="Design review" maxLength={120} required
+      <Field label={msg('Version name')}>
+        <input className="fl-input" placeholder={msg('Design review')} maxLength={120} required
           value={label} disabled={busy} onChange={e => setLabel(e.target.value)} />
       </Field>
-      <Field label="Notes (optional)">
-        <input className="fl-input" placeholder="What changed?" maxLength={500}
+      <Field label={msg('Notes (optional)')}>
+        <input className="fl-input" placeholder={msg('What changed?')} maxLength={500}
           value={description} disabled={busy} onChange={e => setDescription(e.target.value)} />
       </Field>
-      {!canSave && <p className="fl-small fl-muted" role="status">Wait for the document to finish syncing before saving a version.</p>}
+      {!canSave && <p className="fl-small fl-muted" role="status">{msg('Wait for the document to finish syncing before saving a version.')}</p>}
       <div className="fl-btn-row">
-        <Button type="submit" variant="primary" busy={busy} disabled={!label.trim() || !canSave}>Save version</Button>
+        <Button type="submit" variant="primary" busy={busy} disabled={!label.trim() || !canSave}>{msg('Save version')}</Button>
       </div>
     </form>
   )

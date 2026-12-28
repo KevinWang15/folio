@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { autoUpdate, flip, offset, size, useFloating } from '@floating-ui/react-dom'
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Button, Icon, IconButton } from '../ui/index.ts'
@@ -127,15 +128,14 @@ export function ModelPicker({ id, value, placeholder, models, loading, onChange,
           onMouseDown={event => { if (open) event.preventDefault() }}
           onClick={() => open ? close() : show()}
         >
-          List models
-          {!loading && <Icon name="chevronDown" size={14} />}
+          {msg('List models')} {!loading && <Icon name="chevronDown" size={14} />}
         </Button>
       </div>
       {open && (
         <div
           id={menuId}
           role="dialog"
-          aria-label="Choose a model"
+          aria-label={msg('Choose a model')}
           ref={setFloating}
           className="fl-model-menu"
           style={{ ...floatingStyles, visibility: isPositioned ? 'visible' : 'hidden' }}
@@ -145,28 +145,28 @@ export function ModelPicker({ id, value, placeholder, models, loading, onChange,
             <input
               ref={filter}
               role="combobox"
-              aria-label="Filter models"
+              aria-label={msg('Filter models')}
               aria-autocomplete="list"
               aria-controls={`${menuId}-list`}
               aria-expanded="true"
               aria-activedescendant={matches[cursor] ? `${menuId}-${cursor}` : undefined}
               autoComplete="off"
               spellCheck={false}
-              placeholder="Filter models…"
+              placeholder={msg('Filter models…')}
               value={query}
               onChange={event => { setQuery(event.target.value); setCursor(0) }}
               onKeyDown={navigate}
             />
             <span className="fl-small" role="status">{matches.length}</span>
             <IconButton
-              label="Refresh models"
+              label={msg('Refresh models')}
               icon="refresh"
               size="sm"
               onMouseDown={event => event.preventDefault()}
               onClick={() => show(true)}
             />
           </div>
-          <div ref={list} id={`${menuId}-list`} role="listbox" aria-label="Models" className="fl-model-menu__list">
+          <div ref={list} id={`${menuId}-list`} role="listbox" aria-label={msg('Models')} className="fl-model-menu__list">
             {matches.map((model, index) => (
               <div
                 key={model}
@@ -182,7 +182,7 @@ export function ModelPicker({ id, value, placeholder, models, loading, onChange,
               </div>
             ))}
           </div>
-          {!matches.length && <p role="status">No matching models. You can enter a custom ID in the field.</p>}
+          {!matches.length && <p role="status">{msg('No matching models. You can enter a custom ID in the field.')}</p>}
         </div>
       )}
     </div>

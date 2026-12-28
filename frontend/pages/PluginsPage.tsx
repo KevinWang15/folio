@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useEffect, useRef, useState } from 'react'
 import { PLUGIN_API_VERSION, PLUGIN_HOOK_NAMES } from '#shared/plugins.ts'
 import { withBase } from '../lib/base.ts'
@@ -31,7 +32,7 @@ export function PluginsPage() {
   const [settingsPlugin, setSettingsPlugin] = useState<PluginRuntimeEntry | null>(null)
 
   useEffect(() => {
-    document.title = 'Plugins — Folio'
+    document.title = msg('Plugins — Folio')
     void syncPluginList()
   }, [])
 
@@ -39,9 +40,9 @@ export function PluginsPage() {
     if (!file) return
     try {
       const res = await installAndActivatePluginZip(file)
-      notify.success(`${res.upgraded ? 'Updated' : 'Installed'} plugin "${res.record.manifest.name}"`)
+      notify.success(`${res.upgraded ? msg('Updated') : msg('Installed')} plugin "${res.record.manifest.name}"`)
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : 'Plugin installation failed')
+      notify.error(err instanceof Error ? err.message : msg('Plugin installation failed'))
     } finally {
       if (fileRef.current) fileRef.current.value = ''
     }
@@ -54,12 +55,12 @@ export function PluginsPage() {
     const [moved] = next.splice(index, 1)
     next.splice(target, 0, moved!)
     await reorderActivePlugins(next.map(e => e.id))
-    notify.success('Plugin load order updated')
+    notify.success(msg('Plugin load order updated'))
   }
 
   return (
     <AppFrame
-      topbarLeft={<strong>Client Plugins</strong>}
+      topbarLeft={<strong>{msg('Client Plugins')}</strong>}
       topbarRight={
         <div style={{ display: 'flex', gap: 6 }}>
           {snapshot.entries.some(e => e.enabled) && (
@@ -68,42 +69,39 @@ export function PluginsPage() {
               variant="ghost"
               onClick={async () => {
                 const ok = await confirm({
-                  title: 'Disable all plugins',
-                  message: 'Disable every installed browser plugin?',
-                  confirmLabel: 'Disable All',
+                  title: msg('Disable all plugins'),
+                  message: msg('Disable every installed browser plugin?'),
+                  confirmLabel: msg('Disable All'),
                 })
                 if (!ok) return
                 await disableAllPlugins()
-                notify.success('All plugins disabled')
+                notify.success(msg('All plugins disabled'))
               }}
             >
-              Disable All
-            </Button>
+              {msg('Disable All')}</Button>
           )}
           <Button size="sm" variant="primary" icon="upload" busy={installing} onClick={() => fileRef.current?.click()}>
-            Install .zip Plugin
-          </Button>
+            {msg('Install .zip Plugin')}</Button>
         </div>
       }
     >
       <div className="fl-page" data-plugins-page="true">
         <div className="fl-page__inner" style={{ maxWidth: 920 }}>
           <div>
-            <h1>Client-Side Plugin Runtime (API v{PLUGIN_API_VERSION})</h1>
+            <h1>{msg('Client-Side Plugin Runtime (API v')}{PLUGIN_API_VERSION})</h1>
             <p className="fl-muted fl-small">
-              Extend Folio&apos;s shell, Markora editor, search dialog, and Ask AI prompt using browser-local <code>.zip</code> plugin packages stored in IndexedDB. Safe mode is always available at <code>/plugins?safeMode=1</code>.
+              {msg('Extend Folio\'s shell, Markora editor, search dialog, and Ask AI prompt using browser-local')} <code>.zip</code> {msg('plugin packages stored in IndexedDB. Safe mode is always available at')} <code>/plugins?safeMode=1</code>.
             </p>
           </div>
 
           <Alert tone="info">
-            Plugins execute locally in your browser with access to your active Folio session and optional <code>ctx.ai</code> helpers. Only install plugin packages from sources you trust.
-          </Alert>
+            {msg('Plugins execute locally in your browser with access to your active Folio session and optional')} <code>ctx.ai</code> {msg('helpers. Only install plugin packages from sources you trust.')}</Alert>
 
           {snapshot.safeMode && (
             <Alert tone="warning">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-                <span><strong>Safe Mode Active:</strong> All plugins are paused for this session.</span>
-                <Button size="sm" onClick={() => { window.location.href = withBase('/plugins') }}>Exit Safe Mode</Button>
+                <span><strong>{msg('Safe Mode Active:')}</strong> {msg('All plugins are paused for this session.')}</span>
+                <Button size="sm" onClick={() => { window.location.href = withBase('/plugins') }}>{msg('Exit Safe Mode')}</Button>
               </div>
             </Alert>
           )}
@@ -111,8 +109,8 @@ export function PluginsPage() {
           {snapshot.needsReload && (
             <Alert tone="info">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-                <span>A plugin with boot hooks changed. Reload to apply boot CSS / pre-mount hooks.</span>
-                <Button size="sm" variant="primary" onClick={() => window.location.reload()}>Reload Now</Button>
+                <span>{msg('A plugin with boot hooks changed. Reload to apply boot CSS / pre-mount hooks.')}</span>
+                <Button size="sm" variant="primary" onClick={() => window.location.reload()}>{msg('Reload Now')}</Button>
               </div>
             </Alert>
           )}
@@ -141,17 +139,17 @@ export function PluginsPage() {
             onClick={() => fileRef.current?.click()}
           >
             <Icon name="upload" size={24} style={{ color: 'var(--fl-accent)' }} />
-            <div style={{ fontWeight: 600, marginTop: 8 }}>{installing ? 'Installing plugin…' : 'Drop a Folio plugin .zip here or click to browse'}</div>
+            <div style={{ fontWeight: 600, marginTop: 8 }}>{installing ? msg('Installing plugin…') : msg('Drop a Folio plugin .zip here or click to browse')}</div>
             <div className="fl-muted fl-small" style={{ marginTop: 4 }}>
-              Must include <code>manifest.json</code> with <code>pluginApiVersion: {PLUGIN_API_VERSION}</code>.
+              {msg('Must include')} <code>manifest.json</code> {msg('with')} <code>pluginApiVersion: {PLUGIN_API_VERSION}</code>.
             </div>
           </button>
 
           {snapshot.entries.length === 0 ? (
             <EmptyState
               icon="puzzle"
-              title="No plugins installed"
-              description="Install a ZIP package to customize themes, add topbar/editor toolbar actions, add custom routes, or augment Ask AI system instructions."
+              title={msg('No plugins installed')}
+              description={msg('Install a ZIP package to customize themes, add topbar/editor toolbar actions, add custom routes, or augment Ask AI system instructions.')}
             />
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -165,44 +163,42 @@ export function PluginsPage() {
                           <strong>{entry.manifest.name}</strong>
                           <code className="fl-small">{entry.id}@{entry.manifest.version}</code>
                           <Badge tone={statusTone(entry.status)}>{entry.status}</Badge>
-                          {entry.hasBootHooks && <Badge tone="accent">boot hooks</Badge>}
+                          {entry.hasBootHooks && <Badge tone="accent">{msg('boot hooks')}</Badge>}
                         </div>
                         {entry.manifest.description && (
                           <p className="fl-muted fl-small" style={{ marginTop: 4 }}>{entry.manifest.description}</p>
                         )}
                       </div>
                       <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                        <Button size="sm" variant="ghost" aria-label="Move plugin up" disabled={idx === 0} onClick={() => moveOrder(idx, -1)}>↑</Button>
-                        <Button size="sm" variant="ghost" aria-label="Move plugin down" disabled={idx === snapshot.entries.length - 1} onClick={() => moveOrder(idx, 1)}>↓</Button>
+                        <Button size="sm" variant="ghost" aria-label={msg('Move plugin up')} disabled={idx === 0} onClick={() => moveOrder(idx, -1)}>↑</Button>
+                        <Button size="sm" variant="ghost" aria-label={msg('Move plugin down')} disabled={idx === snapshot.entries.length - 1} onClick={() => moveOrder(idx, 1)}>↓</Button>
                         {hasSettings && (
                           <Button size="sm" icon="settings" onClick={() => setSettingsPlugin(entry)}>
-                            Settings
-                          </Button>
+                            {msg('Settings')}</Button>
                         )}
                         <Button
                           size="sm"
                           variant={entry.enabled ? 'default' : 'primary'}
                           onClick={() => togglePluginEnabled(entry.id, !entry.enabled)}
                         >
-                          {entry.enabled ? 'Disable' : 'Enable'}
+                          {entry.enabled ? msg('Disable') : msg('Enable')}
                         </Button>
                         <Button
                           size="sm"
                           variant="danger"
                           onClick={async () => {
                             const ok = await confirm({
-                              title: 'Uninstall plugin',
-                              message: `Uninstall "${entry.manifest.name}" and delete its local plugin storage?`,
-                              confirmLabel: 'Uninstall',
+                              title: msg('Uninstall plugin'),
+                              message: msg('Uninstall "{name}" and delete its local plugin storage?', { name: entry.manifest.name }),
+                              confirmLabel: msg('Uninstall'),
                               tone: 'danger',
                             })
                             if (!ok) return
                             await uninstallPlugin(entry.id)
-                            notify.success(`Uninstalled ${entry.manifest.name}`)
+                            notify.success(msg('Uninstalled {name}', { name: entry.manifest.name }))
                           }}
                         >
-                          Uninstall
-                        </Button>
+                          {msg('Uninstall')}</Button>
                       </div>
                     </div>
 
@@ -216,8 +212,8 @@ export function PluginsPage() {
 
                     {entry.conflicts && entry.conflicts.length > 0 && (
                       <Alert tone="danger">
-                        Replacement conflict:{' '}
-                        {entry.conflicts.map(c => `${c.hook} is already replaced by ${c.ownerName}`).join('; ')}
+                        {msg('Replacement conflict:')}{' '}
+                        {entry.conflicts.map(c => msg('{hook} is already replaced by {ownerName}', { hook: c.hook, ownerName: c.ownerName })).join('; ')}
                       </Alert>
                     )}
                   </section>
@@ -227,7 +223,7 @@ export function PluginsPage() {
           )}
 
           <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <h2>Supported Hook Points</h2>
+            <h2>{msg('Supported Hook Points')}</h2>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
               {PLUGIN_HOOK_NAMES.map(name => (
                 <Badge key={name}>{name}</Badge>
@@ -252,7 +248,7 @@ export function topbarActions(items, next, ctx) {
       <Modal
         open={Boolean(settingsPlugin)}
         onClose={() => setSettingsPlugin(null)}
-        title={settingsPlugin ? `${settingsPlugin.manifest.name} Settings` : 'Plugin Settings'}
+        title={settingsPlugin ? msg('{name} Settings', { name: settingsPlugin.manifest.name }) : msg('Plugin Settings')}
       >
         {settingsPlugin && renderScopedHook(settingsPlugin.id, 'plugin.settings', {
           onClose: () => setSettingsPlugin(null),

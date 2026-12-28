@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
@@ -35,14 +36,14 @@ const CHAT_COMPONENTS = { UserMessage, AssistantMessage, EditComposer, Empty: Em
 const MARGIN = 16
 const margin = () => MARGIN
 const HANDLES: { edge: ResizeEdge; label: string }[] = [
-  { edge: 'n', label: 'top' },
-  { edge: 's', label: 'bottom' },
-  { edge: 'w', label: 'left' },
-  { edge: 'e', label: 'right' },
-  { edge: 'nw', label: 'top left' },
-  { edge: 'ne', label: 'top right' },
-  { edge: 'sw', label: 'bottom left' },
-  { edge: 'se', label: 'bottom right' },
+  { edge: 'n', get label() { return msg('top') } },
+  { edge: 's', get label() { return msg('bottom') } },
+  { edge: 'w', get label() { return msg('left') } },
+  { edge: 'e', get label() { return msg('right') } },
+  { edge: 'nw', get label() { return msg('top left') } },
+  { edge: 'ne', get label() { return msg('top right') } },
+  { edge: 'sw', get label() { return msg('bottom left') } },
+  { edge: 'se', get label() { return msg('bottom right') } },
 ]
 const GUEST_STORE = memoryConversationStore()
 
@@ -75,7 +76,7 @@ function AssistantNotices() {
   useEffect(() => {
     if (error?.reason === 'failed') {
       const status = error.status ? ` (HTTP ${error.status})` : ''
-      notify.error(`AI request failed${status}. See the conversation for details.`)
+      notify.error(msg('AI request failed{status}. See the conversation for details.', { status }))
     } else if (error?.reason === 'connectionLost' || error?.reason === 'empty' || error?.reason === 'attachmentFailed') {
       notify.error(text.problem(error))
     }
@@ -133,7 +134,7 @@ function AssistantSurface({
   const model = connection ? connected?.model(connection.values) ?? connection.provider.name : null
   const headerTitle = embedded && model ? model : title
   const subtitle = config.subtitle && model ? `${config.subtitle} · ${model}` : model
-  const status = busy ? 'Working…' : embedded ? null : subtitle
+  const status = busy ? msg('Working…') : embedded ? null : subtitle
 
   const body = (
     <>
@@ -144,11 +145,10 @@ function AssistantSurface({
       >
         {movable && (
           <span id={`${id}-move-help`} className="fl-sr-only">
-            Drag the header, or focus it and use arrow keys, to move the panel.
-          </span>
+            {msg('Drag the header, or focus it and use arrow keys, to move the panel.')}</span>
         )}
         {secondary ? (
-          <IconButton icon="arrowLeft" label="Back to chat" size="sm" disabled={busy} onClick={() => setPage('chat')} />
+          <IconButton icon="arrowLeft" label={msg('Back to chat')} size="sm" disabled={busy} onClick={() => setPage('chat')} />
         ) : embedded && connection ? (
           <ProviderMark provider={connection.provider.id} />
         ) : (
@@ -161,25 +161,24 @@ function AssistantSurface({
           {status && <span className={busy ? 'is-busy' : undefined}>{status}</span>}
         </div>
         <div className="fl-ai-header-actions">
-          {connection && <IconButton icon="edit" label="New conversation" size="sm" disabled={busy} onClick={newConversation} />}
-          {connection && <IconButton icon="history" label="Conversations" size="sm" disabled={busy} onClick={() => setPage('history')} />}
-          {connection && <IconButton icon="settings" label="Model settings" size="sm" disabled={busy} onClick={() => setPage('settings')} />}
+          {connection && <IconButton icon="edit" label={msg('New conversation')} size="sm" disabled={busy} onClick={newConversation} />}
+          {connection && <IconButton icon="history" label={msg('Conversations')} size="sm" disabled={busy} onClick={() => setPage('history')} />}
+          {connection && <IconButton icon="settings" label={msg('Model settings')} size="sm" disabled={busy} onClick={() => setPage('settings')} />}
           {!embedded && !narrow && (
             <IconButton
               icon={layout.maximized ? 'collapse' : 'expand'}
-              label={layout.maximized ? 'Exit full screen' : 'Maximize'}
+              label={layout.maximized ? msg('Exit full screen') : msg('Maximize')}
               size="sm"
               onClick={layout.toggleMaximized}
             />
           )}
-          {!embedded && <IconButton icon="close" label={`Close ${title}`} size="sm" onClick={onClose} />}
+          {!embedded && <IconButton icon="close" label={msg('Close {title}', { title })} size="sm" onClick={onClose} />}
         </div>
       </header>
 
       {storageError && (
         <p className="fl-ai-error fl-ai-error--banner" role="alert">
-          Could not persist assistant settings or conversation history.
-        </p>
+          {msg('Could not persist assistant settings or conversation history.')}</p>
       )}
 
       {(!connection || page === 'settings') && (
@@ -211,7 +210,7 @@ function AssistantSurface({
             key={edge}
             type="button"
             className="fl-ai-resize"
-            aria-label={`Resize panel from ${label}`}
+            aria-label={msg('Resize panel from {label}', { label })}
             {...layout.handleProps(edge)}
           />
         ))}
@@ -356,7 +355,7 @@ export default function AskRoot({
     () => ({
       id: FOLIO_ASSISTANT_ID,
       storagePrefix: scopeKey,
-      title: activeDoc ? 'Folio AI · Document Studio' : 'Ask Folio AI',
+      title: activeDoc ? msg('Folio AI · Document Studio') : msg('Ask Folio AI'),
       subtitle: activeDoc?.title,
       systemPrompt,
       providers,
@@ -369,33 +368,33 @@ export default function AskRoot({
       ...limits,
       copy: activeDoc
         ? {
-            heading: `Co-author "${activeDoc.title}"`,
-            intro: 'Ask about this document or suggest edits for review.',
-            placeholder: 'Ask or request an edit…',
+            heading: msg('Co-author "{title}"', { title: activeDoc.title }),
+            intro: msg('Ask about this document or suggest edits for review.'),
+            placeholder: msg('Ask or request an edit…'),
             suggestions: [
-              { icon: 'outline', label: 'Summarize key decisions', prompt: 'Read the open draft and summarize its key points and decisions concisely.' },
-              { icon: 'suggest', label: 'Suggest clearer wording', prompt: 'Read the open draft and propose clarity and conciseness improvements as Tracked Suggestions.' },
-              { icon: 'search', label: 'Find related documents', prompt: 'Search the workspace for documents related to this open draft and link them.' },
+              { icon: 'outline', label: msg('Summarize key decisions'), prompt: 'Read the open draft and summarize its key points and decisions concisely.' },
+              { icon: 'suggest', label: msg('Suggest clearer wording'), prompt: 'Read the open draft and propose clarity and conciseness improvements as Tracked Suggestions.' },
+              { icon: 'search', label: msg('Find related documents'), prompt: 'Search the workspace for documents related to this open draft and link them.' },
             ],
             history: {
-              title: 'Conversations',
-              description: 'Saved across your Folio sessions.',
-              empty: 'No past conversations yet.',
+              title: msg('Conversations'),
+              description: msg('Saved across your Folio sessions.'),
+              empty: msg('No past conversations yet.'),
             },
           }
         : {
-            heading: 'What would you like to work on?',
-            intro: 'Ask about your documents, attach a screenshot, or start a draft.',
-            placeholder: 'Ask about your docs…',
+            heading: msg('What would you like to work on?'),
+            intro: msg('Ask about your documents, attach a screenshot, or start a draft.'),
+            placeholder: msg('Ask about your docs…'),
             suggestions: [
-              { icon: 'book', label: 'Explore my spaces', prompt: 'List the spaces I can access and summarize the main guides or RFCs.' },
-              { icon: 'search', label: 'Find remote work policies', prompt: 'Search our docs for remote work and reimbursement policies (including Chinese guides) and summarize them.' },
-              { icon: 'edit', label: 'Draft an engineering RFC', prompt: 'Create a structured Engineering RFC document in my Personal Space with context, goals, architecture, and rollout sections.' },
+              { icon: 'book', label: msg('Explore my spaces'), prompt: 'List the spaces I can access and summarize the main guides or RFCs.' },
+              { icon: 'search', label: msg('Find remote work policies'), prompt: 'Search our docs for remote work and reimbursement policies (including Chinese guides) and summarize them.' },
+              { icon: 'edit', label: msg('Draft an engineering RFC'), prompt: 'Create a structured Engineering RFC document in my Personal Space with context, goals, architecture, and rollout sections.' },
             ],
             history: {
-              title: 'Conversations',
-              description: 'Saved across your Folio sessions.',
-              empty: 'No past conversations yet.',
+              title: msg('Conversations'),
+              description: msg('Saved across your Folio sessions.'),
+              empty: msg('No past conversations yet.'),
             },
           },
     }),

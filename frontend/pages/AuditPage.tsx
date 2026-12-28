@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { AUDIT_PATH, type AuditEntryView, type AuditLogResponse } from '#shared/audit.ts'
 import { api, ApiError } from '../api.ts'
@@ -7,15 +8,15 @@ import { Alert, LoadingStatus, Badge, Button, EmptyState } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
 const ACTION_FILTERS = [
-  { value: '', label: 'All events' },
-  { value: 'auth.', label: 'Authentication & Impersonation' },
-  { value: 'user.', label: 'User Accounts & Admin' },
-  { value: 'rbac.', label: 'Roles, Groups & Bindings' },
-  { value: 'org.', label: 'Organization Hierarchy' },
-  { value: 'document.', label: 'Documents, Versions & Shares' },
-  { value: 'space.', label: 'Spaces' },
-  { value: 'token.', label: 'Personal Access Tokens' },
-  { value: 'settings.', label: 'Settings' },
+  { value: '', get label() { return msg('All events') } },
+  { value: 'auth.', get label() { return msg('Authentication & Impersonation') } },
+  { value: 'user.', get label() { return msg('User Accounts & Admin') } },
+  { value: 'rbac.', get label() { return msg('Roles, Groups & Bindings') } },
+  { value: 'org.', get label() { return msg('Organization Hierarchy') } },
+  { value: 'document.', get label() { return msg('Documents, Versions & Shares') } },
+  { value: 'space.', get label() { return msg('Spaces') } },
+  { value: 'token.', get label() { return msg('Personal Access Tokens') } },
+  { value: 'settings.', get label() { return msg('Settings') } },
 ] as const
 
 function actionTone(action: string): 'neutral' | 'accent' | 'success' | 'warning' | 'danger' {
@@ -40,9 +41,8 @@ export function AuditPage() {
   const canReadAudit = canGlobal('audit.read')
   const loadAbortRef = useRef<AbortController | null>(null)
 
-  useEffect(() => {
-    document.title = 'Audit Log — Folio'
-  }, [])
+  const pageTitle = msg('Audit Log — Folio')
+  useEffect(() => { document.title = pageTitle }, [pageTitle])
 
   const loadEntries = useCallback(async (cursor?: string | null) => {
     loadAbortRef.current?.abort()
@@ -67,7 +67,7 @@ export function AuditPage() {
       setNextCursor(res.nextCursor)
     } catch (err) {
       if (!abort.signal.aborted) {
-        setError(err instanceof ApiError ? err.message : 'Failed to load audit log.')
+        setError(err instanceof ApiError ? err.message : msg('Failed to load audit log.'))
       }
     } finally {
       if (!abort.signal.aborted) {
@@ -88,25 +88,23 @@ export function AuditPage() {
 
   return (
     <AppFrame
-      topbarLeft={<strong>Audit Log</strong>}
+      topbarLeft={<strong>{msg('Audit Log')}</strong>}
       topbarRight={
         <Button size="sm" icon="refresh" busy={loading} disabled={loadingMore || !canReadAudit} onClick={() => loadEntries(null)}>
-          Refresh
-        </Button>
+          {msg('Refresh')}</Button>
       }
     >
       <div className="fl-page">
         <div className="fl-page__inner">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
             <div>
-              <h1>Security &amp; Administration Audit Log</h1>
+              <h1>{msg('Security & Administration Audit Log')}</h1>
               <p className="fl-muted fl-small">
-                Append-only record of authentication, impersonation, RBAC mutations, token lifecycle, share links, and destructive document actions.
-              </p>
+                {msg('Append-only record of authentication, impersonation, RBAC mutations, token lifecycle, share links, and destructive document actions.')}</p>
             </div>
             <div className="fl-row" style={{ flexWrap: 'wrap' }}>
               <select
-                aria-label="Filter by event category"
+                aria-label={msg('Filter by event category')}
                 className="fl-select"
                 style={{ width: 220 }}
                 value={actionFilter}
@@ -117,28 +115,28 @@ export function AuditPage() {
                 ))}
               </select>
               <select
-                aria-label="Filter by target type"
+                aria-label={msg('Filter by target type')}
                 className="fl-select"
                 style={{ width: 155 }}
                 value={targetTypeFilter}
                 onChange={e => setTargetTypeFilter(e.target.value)}
               >
-                <option value="">All target types</option>
-                <option value="User">User</option>
-                <option value="Document">Document</option>
-                <option value="Space">Space</option>
-                <option value="Binding">Binding</option>
-                <option value="Role">Role</option>
-                <option value="Group">Group</option>
-                <option value="OrgNode">OrgNode</option>
-                <option value="ShareLink">ShareLink</option>
-                <option value="PersonalAccessToken">Token</option>
+                <option value="">{msg('All target types')}</option>
+                <option value="User">{msg('User')}</option>
+                <option value="Document">{msg('Document')}</option>
+                <option value="Space">{msg('Space')}</option>
+                <option value="Binding">{msg('Binding')}</option>
+                <option value="Role">{msg('Role')}</option>
+                <option value="Group">{msg('Group')}</option>
+                <option value="OrgNode">{msg('Organization Node')}</option>
+                <option value="ShareLink">{msg('Share link')}</option>
+                <option value="PersonalAccessToken">{msg('Token')}</option>
               </select>
               <input
-                aria-label="Filter by target ID"
+                aria-label={msg('Filter by target ID')}
                 className="fl-input"
                 style={{ width: 190 }}
-                placeholder="Target ID…"
+                placeholder={msg('Target ID…')}
                 value={targetIdFilter}
                 onChange={e => setTargetIdFilter(e.target.value)}
               />
@@ -146,27 +144,27 @@ export function AuditPage() {
           </div>
 
           {!canReadAudit ? (
-            <EmptyState icon="lock" title="Audit Log access denied" description="Requires global audit.read capability." />
+            <EmptyState icon="lock" title={msg('Audit Log access denied')} description={msg('Requires global audit.read capability.')} />
           ) : (
             <>
               {error && <Alert tone="danger">{error}</Alert>}
 
               {loading ? (
-                <LoadingStatus>Loading audit log…</LoadingStatus>
+                <LoadingStatus>{msg('Loading audit log…')}</LoadingStatus>
               ) : error && entries.length === 0 ? null : entries.length === 0 ? (
-                <EmptyState icon="history" title="No audit events found" description="Try clearing the category filter or perform an audited action." />
+                <EmptyState icon="history" title={msg('No audit events found')} description={msg('Try clearing the category filter or perform an audited action.')} />
               ) : (
                 <>
                   <div className="fl-table-wrap">
                     <table className="fl-table">
                       <thead>
                         <tr>
-                          <th>Time</th>
-                          <th>Action</th>
-                          <th>Actor</th>
-                          <th>Target</th>
+                          <th>{msg('Time')}</th>
+                          <th>{msg('Action')}</th>
+                          <th>{msg('Actor')}</th>
+                          <th>{msg('Target')}</th>
                           <th>IP</th>
-                          <th className="fl-table__actions" style={{ width: 90 }}>Details</th>
+                          <th className="fl-table__actions" style={{ width: 90 }}>{msg('Details')}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -193,7 +191,7 @@ export function AuditPage() {
                                   )}
                                   {entry.impersonator && (
                                     <div className="fl-faint" style={{ fontSize: '0.73rem' }}>
-                                      impersonated by @{entry.impersonator.username}
+                                      {msg('impersonated by @')}{entry.impersonator.username}
                                     </div>
                                   )}
                                 </td>
@@ -211,7 +209,7 @@ export function AuditPage() {
                                       variant="ghost"
                                       onClick={() => setExpandedId(expanded ? null : entry.id)}
                                     >
-                                      {expanded ? 'Hide' : 'Diff'}
+                                      {expanded ? msg('Hide') : msg('Diff')}
                                     </Button>
                                   )}
                                 </td>
@@ -222,7 +220,7 @@ export function AuditPage() {
                                     <div style={{ display: 'grid', gridTemplateColumns: entry.before !== null && entry.after !== null ? '1fr 1fr' : '1fr', gap: 12 }}>
                                       {entry.before !== null && (
                                         <div>
-                                          <div className="fl-faint" style={{ fontSize: '0.74rem', marginBottom: 4 }}>BEFORE</div>
+                                          <div className="fl-faint" style={{ fontSize: '0.74rem', marginBottom: 4 }}>{msg('BEFORE')}</div>
                                           <pre style={{ margin: 0, fontSize: '0.76rem', overflowX: 'auto' }}>
                                             {JSON.stringify(entry.before, null, 2)}
                                           </pre>
@@ -230,7 +228,7 @@ export function AuditPage() {
                                       )}
                                       {entry.after !== null && (
                                         <div>
-                                          <div className="fl-faint" style={{ fontSize: '0.74rem', marginBottom: 4 }}>AFTER</div>
+                                          <div className="fl-faint" style={{ fontSize: '0.74rem', marginBottom: 4 }}>{msg('AFTER')}</div>
                                           <pre style={{ margin: 0, fontSize: '0.76rem', overflowX: 'auto' }}>
                                             {JSON.stringify(entry.after, null, 2)}
                                           </pre>
@@ -250,8 +248,7 @@ export function AuditPage() {
                   {nextCursor && (
                     <div style={{ display: 'flex', justifyContent: 'center' }}>
                       <Button busy={loadingMore} onClick={() => loadEntries(nextCursor)}>
-                        Load older events
-                      </Button>
+                        {msg('Load older events')}</Button>
                     </div>
                   )}
                 </>

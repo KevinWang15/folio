@@ -1,3 +1,5 @@
+import { getLocale, msg } from '../i18n/messages.ts'
+
 export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ')
 }
@@ -20,18 +22,19 @@ export function avatarColor(seed: string): string {
 export function formatRelativeTime(iso: string): string {
   const date = new Date(iso)
   const diffSec = Math.round((Date.now() - date.getTime()) / 1000)
-  if (diffSec < 45) return 'Just now'
+  if (diffSec < 45) return msg('Just now')
+  const relative = new Intl.RelativeTimeFormat(getLocale(), { style: 'short' })
   const diffMin = Math.round(diffSec / 60)
-  if (diffMin < 60) return `${diffMin}m ago`
+  if (diffMin < 60) return relative.format(-diffMin, 'minute')
   const diffHr = Math.round(diffMin / 60)
-  if (diffHr < 24) return `${diffHr}h ago`
+  if (diffHr < 24) return relative.format(-diffHr, 'hour')
   const diffDay = Math.round(diffHr / 24)
-  if (diffDay < 7) return `${diffDay}d ago`
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: date.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined })
+  if (diffDay < 7) return relative.format(-diffDay, 'day')
+  return date.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric', year: date.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined })
 }
 
 export function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
+  return new Date(iso).toLocaleString(getLocale(), {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',

@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useEffect, useRef, type DragEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { DOCS_PATH, type DocumentTreeNode } from '#shared/documents.ts'
@@ -35,17 +36,17 @@ export function usePageImport() {
         created.push(result.id)
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Import failed'
-      const progress = created.length ? ` Imported ${created.length} of ${pages.length} pages.` : ''
-      throw new Error(`Could not import “${files[created.length].name}”. ${message}${progress}`, { cause: error })
+      const message = error instanceof Error ? error.message : msg('Import failed')
+      const progress = created.length ? msg(' Imported {length} of {length2} pages.', { length: created.length, length2: pages.length }) : ''
+      throw new Error(msg('Could not import “{name}”. {message}{progress}', { name: files[created.length].name, message, progress }), { cause: error })
     } finally {
       if (created.length) await documentChanged({ type: 'created', id: created[0], spaceId })
     }
     if (created.length !== pages.length) {
-      notify.warning(`Import stopped after ${created.length} of ${pages.length} pages.`)
+      notify.warning(msg('Import stopped after {length} of {length2} pages.', { length: created.length, length2: pages.length }))
       return
     }
-    notify.success(pages.length === 1 ? `Imported “${pages[0].title}”` : `Imported ${pages.length} pages`)
+    notify.success(pages.length === 1 ? msg('Imported “{title}”', { title: pages[0].title }) : msg('Imported {length} pages', { length: pages.length }))
     if (active.current === context) navigate(`/docs/${created[0]}`)
   }
 

@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import type { Area } from 'react-easy-crop'
 import { AVATAR_DIMENSION } from '#shared/attachments.ts'
 
@@ -10,9 +11,9 @@ export function readImageAsDataUrl(file: File): Promise<string> {
     const reader = new FileReader()
     reader.onload = () => {
       if (typeof reader.result === 'string') resolve(reader.result)
-      else reject(new Error('Could not read image file'))
+      else reject(new Error(msg('Could not read image file')))
     }
-    reader.onerror = () => reject(reader.error ?? new Error('Could not read image file'))
+    reader.onerror = () => reject(reader.error ?? new Error(msg('Could not read image file')))
     reader.readAsDataURL(file)
   })
 }
@@ -21,7 +22,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image()
     image.onload = () => resolve(image)
-    image.onerror = () => reject(new Error('Could not decode image'))
+    image.onerror = () => reject(new Error(msg('Could not decode image')))
     image.src = src
   })
 }
@@ -51,7 +52,7 @@ export async function renderCroppedAvatarFile(
   out.width = AVATAR_DIMENSION
   out.height = AVATAR_DIMENSION
   const outCtx = out.getContext('2d')
-  if (!outCtx) throw new Error('Canvas 2D context unavailable')
+  if (!outCtx) throw new Error(msg('Canvas 2D context unavailable'))
   outCtx.imageSmoothingEnabled = true
   outCtx.imageSmoothingQuality = 'high'
 
@@ -76,7 +77,7 @@ export async function renderCroppedAvatarFile(
     rotated.width = Math.max(1, Math.round(image.naturalWidth * cos + image.naturalHeight * sin))
     rotated.height = Math.max(1, Math.round(image.naturalWidth * sin + image.naturalHeight * cos))
     const rotCtx = rotated.getContext('2d')
-    if (!rotCtx) throw new Error('Canvas 2D context unavailable')
+    if (!rotCtx) throw new Error(msg('Canvas 2D context unavailable'))
 
     rotCtx.translate(rotated.width / 2, rotated.height / 2)
     rotCtx.rotate(rad)
@@ -99,7 +100,7 @@ export async function renderCroppedAvatarFile(
   if (!blob || blob.type !== 'image/webp') {
     blob = await canvasToBlob(out, 'image/png')
   }
-  if (!blob) throw new Error('Failed to encode cropped avatar')
+  if (!blob) throw new Error(msg('Failed to encode cropped avatar'))
 
   return new File([blob], normalizedAvatarFilename(originalFilename, blob.type), { type: blob.type })
 }

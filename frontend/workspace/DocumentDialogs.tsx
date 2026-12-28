@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { DocumentActionTarget, DocumentTreeNode } from '#shared/documents.ts'
 import { ApiError, isAbortError } from '../api.ts'
@@ -25,7 +26,7 @@ function ActionDialog({ doc, onClose, title, submit, label, disabled, children }
     await submit()
   }, documentMenuKey(doc.id))
   return <Modal open title={title} onClose={() => { if (!busy) onClose() }} footer={<>
-    <Button disabled={busy} onClick={onClose}>Cancel</Button>
+    <Button disabled={busy} onClick={onClose}>{msg('Cancel')}</Button>
     <Button variant="primary" type="submit" form={formId} disabled={disabled} busy={busy}>{label}</Button>
   </>}>
     <form id={formId} onSubmit={onSubmit}>
@@ -38,13 +39,13 @@ export function RenameDocument({ doc, onClose, shareRef }: DialogProps & { share
   const [title, setTitle] = useState(doc.title)
   const input = useRef<HTMLInputElement>(null)
   useLayoutEffect(() => { input.current?.focus(); input.current?.select() }, [])
-  return <ActionDialog doc={doc} onClose={onClose} title="Rename document" label="Rename"
+  return <ActionDialog doc={doc} onClose={onClose} title={msg('Rename document')} label={msg('Rename')}
     disabled={!title.trim() || title.trim() === doc.title}
     submit={async () => {
       await renameDocument(doc.id, title, shareRef)
       onClose()
     }}>
-    <Field label="Document name">
+    <Field label={msg('Document name')}>
       <input ref={input} className="fl-input" value={title} maxLength={240} required onChange={e => setTitle(e.target.value)} />
     </Field>
   </ActionDialog>
@@ -62,7 +63,7 @@ export function MoveDocument({ doc, onClose }: DialogProps) {
   const [retry, setRetry] = useState(0)
   const choices = spaces.filter(space => space.id === doc.spaceId || space.canReceiveDoc)
   const current = choices.find(space => space.id === spaceId)
-  const name = current?.name ?? 'Current space'
+  const name = current?.name ?? msg('Current space')
 
   useEffect(() => {
     let active = true
@@ -93,16 +94,17 @@ export function MoveDocument({ doc, onClose }: DialogProps) {
     }
   }
 
-  return <ActionDialog doc={doc} onClose={onClose} title="Move document" submit={submit}
-    label={warning ? 'Move and change access' : 'Move'} disabled={!selected || (!!warning && !accepted)}>
-    <p className="fl-small fl-doc-location">Move <strong>{doc.title}</strong> and its subpages
-      {selected ? <> to <strong>{selected.id ? selected.path + ' / ' : ''}{selected.title}</strong></> : ' to a space or under another page'}.</p>
+  return <ActionDialog doc={doc} onClose={onClose} title={msg('Move document')} submit={submit}
+    label={warning ? msg('Move and change access') : msg('Move')} disabled={!selected || (!!warning && !accepted)}>
+    <p className="fl-small fl-doc-location">{selected
+      ? msg('Move “{title}” and its subpages to “{destination}”.', { title: doc.title, destination: (selected.id ? selected.path + ' / ' : '') + selected.title })
+      : msg('Move “{title}” and its subpages to a space or under another page.', { title: doc.title })}</p>
     {warning ? <>
       <Alert tone="warning">{warning}</Alert>
-      <label className="fl-small"><input type="checkbox" checked={accepted} onChange={e => setAccepted(e.target.checked)} /> I approve this access change</label>
-      <Button onClick={() => { setWarning(''); setAccepted(false) }}>Change destination</Button>
+      <label className="fl-small"><input type="checkbox" checked={accepted} onChange={e => setAccepted(e.target.checked)} /> {msg('I approve this access change')}</label>
+      <Button onClick={() => { setWarning(''); setAccepted(false) }}>{msg('Change destination')}</Button>
     </> : <>
-      <Field label="Space">
+      <Field label={msg('Space')}>
         <select className="fl-select" value={spaceId} onChange={e => {
           setSpaceId(e.target.value)
           setTree(undefined)
@@ -110,27 +112,27 @@ export function MoveDocument({ doc, onClose }: DialogProps) {
           setSearch('')
           setSelected(undefined)
         }}>
-          {!choices.some(space => space.id === doc.spaceId) && <option value={doc.spaceId}>Current space</option>}
+          {!choices.some(space => space.id === doc.spaceId) && <option value={doc.spaceId}>{msg('Current space')}</option>}
           {choices.map(space => <option key={space.id} value={space.id}>{space.name}</option>)}
         </select>
       </Field>
-      <Field label="Destination">
-        <input className="fl-input" type="search" placeholder="Find a page or folder" value={search}
+      <Field label={msg('Destination')}>
+        <input className="fl-input" type="search" placeholder={msg('Find a page or folder')} value={search}
           onChange={e => { setSearch(e.target.value); setSelected(undefined) }} />
       </Field>
-      {failed ? <Alert tone="danger">Could not load destinations. <Button size="sm" onClick={() => {
+      {failed ? <Alert tone="danger">{msg('Could not load destinations.')} <Button size="sm" onClick={() => {
         setFailed(false)
         setRetry(n => n + 1)
-      }}>Retry</Button></Alert> : !options ? <LoadingStatus>Loading destinations…</LoadingStatus> :
-        !options.length ? <p className="fl-muted">No matching destinations</p> :
-          <div className="fl-move-options" role="radiogroup" aria-label="Move under">
+      }}>{msg('Retry')}</Button></Alert> : !options ? <LoadingStatus>{msg('Loading destinations…')}</LoadingStatus> :
+        !options.length ? <p className="fl-muted">{msg('No matching destinations')}</p> :
+          <div className="fl-move-options" role="radiogroup" aria-label={msg('Move under')}>
             {options.map(option => {
               const here = doc.spaceId === spaceId && option.id === doc.parentId
               return <label key={option.id ?? 'root'}>
                 <input type="radio" name="parent" checked={selected?.id === option.id} disabled={here}
                   onChange={() => setSelected(option)} />
                 <Icon name={option.folder ? 'folder' : 'file'} size={16} />
-                <span><strong>{option.title}</strong><small>{option.path}{here && ' · Current location'}</small></span>
+                <span><strong>{option.title}</strong><small>{option.path}{here && msg(' · Current location')}</small></span>
               </label>
             })}
           </div>}

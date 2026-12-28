@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useId, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import type { DocumentActionTarget as Target } from '#shared/documents.ts'
@@ -15,7 +16,7 @@ import { MoveDocument, RenameDocument } from './DocumentDialogs.tsx'
 import { DocumentMenuContext, useDocumentActions, type MenuOptions, type Overlay } from './documentMenuContext.ts'
 
 const canShare = ({ capabilities: c }: Target) => c.canShare || c.canManageAccess
-const favoriteLabel = (doc: Target) => doc.isFavorite ? 'Remove from favorites' : 'Add to favorites'
+const favoriteLabel = (doc: Target) => doc.isFavorite ? msg('Remove from favorites') : msg('Add to favorites')
 
 function useCanFavorite() {
   const { session, canGlobal } = useSession()
@@ -34,8 +35,8 @@ export function ShareDocumentButton({ doc }: { doc: Target }) {
   if (!canShare(doc)) return null
   return <>
     <span className="fl-topbar__sep" />
-    <Button size="sm" variant="primary" icon="share" aria-label="Share document" onClick={() => open({ kind: 'share', doc })}>
-      <span className="fl-hide-mobile">Share</span>
+    <Button size="sm" variant="primary" icon="share" aria-label={msg('Share document')} onClick={() => open({ kind: 'share', doc })}>
+      <span className="fl-hide-mobile">{msg('Share')}</span>
     </Button>
   </>
 }
@@ -43,7 +44,7 @@ export function ShareDocumentButton({ doc }: { doc: Target }) {
 export function DocumentMenuButton({ label, placement = 'bottom-end', ...options }: MenuOptions & { label?: string; placement?: MenuPlacement }) {
   const { trigger, open } = useDocumentActions()
   const id = useId()
-  return <IconButton icon="more" label={label ?? 'Actions for ' + options.doc.title} size="sm"
+  return <IconButton icon="more" label={label ?? msg('Actions for ') + options.doc.title} size="sm"
     aria-haspopup="menu" aria-expanded={id === trigger} actionKey={documentMenuKey(options.doc.id)} showSharedBusy
     onClick={event => open({ kind: 'menu', ...options, trigger: id,
       anchor: { element: event.currentTarget, placement } })} />
@@ -97,21 +98,21 @@ function DocumentMenu({ doc, shareRef, allowExport = true, editorEntries, anchor
 
   // Temporary grants never participate in account actions or copied links.
   if (!shareRef) group(
-    { kind: 'item', id: 'copy', icon: 'link', label: 'Copy document link', onSelect: () => copyDocumentLink(id) },
-    caps.canWrite && { kind: 'item', id: 'move', icon: 'move', label: 'Move to…',
+    { kind: 'item', id: 'copy', icon: 'link', label: msg('Copy document link'), onSelect: () => copyDocumentLink(id) },
+    caps.canWrite && { kind: 'item', id: 'move', icon: 'move', label: msg('Move to…'),
       onSelect: () => open({ kind: 'move', doc }) },
-    canFavorite && pinned !== undefined && { kind: 'item', id: 'pin', icon: 'pin', label: pinned ? 'Unpin from sidebar' : 'Pin to sidebar',
+    canFavorite && pinned !== undefined && { kind: 'item', id: 'pin', icon: 'pin', label: pinned ? msg('Unpin from sidebar') : msg('Pin to sidebar'),
       actionKey: sidebarPinKey(id), onSelect: () => setPinned(id, !pinned) },
     canFavorite && { kind: 'item', id: 'favorite', icon: 'star', label: favoriteLabel(doc),
       actionKey: favoriteKey(id), onSelect: () => toggleFavorite(doc) },
   )
-  if (!shareRef) more.push({ kind: 'item', id: 'open', icon: 'externalLink', label: 'Open in new tab',
+  if (!shareRef) more.push({ kind: 'item', id: 'open', icon: 'externalLink', label: msg('Open in new tab'),
     onSelect: () => { window.open(documentLink(id), '_blank', 'noopener,noreferrer') } })
-  if (caps.canWrite) more.push({ kind: 'item', id: 'rename', icon: 'edit', label: 'Rename',
+  if (caps.canWrite) more.push({ kind: 'item', id: 'rename', icon: 'edit', label: msg('Rename'),
     onSelect: () => open({ kind: 'rename', doc, shareRef }) })
-  if (!shareRef && caps.canCreateChild) more.push({ kind: 'item', id: 'subpage', icon: 'plus', label: 'Add subpage',
+  if (!shareRef && caps.canCreateChild) more.push({ kind: 'item', id: 'subpage', icon: 'plus', label: msg('Add subpage'),
     actionKey: newPageKey(doc.spaceId, id), onSelect: () => create({ spaceId: doc.spaceId, parentId: id }) })
-  if (!shareRef && caps.canDuplicate) more.push({ kind: 'item', id: 'duplicate', icon: 'copy', label: 'Duplicate',
+  if (!shareRef && caps.canDuplicate) more.push({ kind: 'item', id: 'duplicate', icon: 'copy', label: msg('Duplicate'),
     actionKey: key, onSelect: () => duplicate(id) })
 
   const downloads: MenuEntry[] = [
@@ -121,24 +122,23 @@ function DocumentMenu({ doc, shareRef, allowExport = true, editorEntries, anchor
       onSelect: () => exportDocument(doc, 'html', shareRef) },
   ]
   group(
-    allowExport && { kind: 'submenu', id: 'download', icon: 'download', label: 'Download as', entries: downloads },
+    allowExport && { kind: 'submenu', id: 'download', icon: 'download', label: msg('Download as'), entries: downloads },
     ...editorEntries?.output ?? [],
   )
   group(
-    !shareRef && canShare(doc) && { kind: 'item', id: 'share', icon: 'shield', label: 'Sharing and permissions',
+    !shareRef && canShare(doc) && { kind: 'item', id: 'share', icon: 'shield', label: msg('Sharing and permissions'),
       onSelect: () => open({ kind: 'share', doc }) },
     ...editorEntries?.details ?? [],
   )
   if (editorEntries) {
     more.push(...editorEntries.more)
-    if (more.length) group({ kind: 'submenu', id: 'more', label: 'More', icon: 'more', entries: more })
+    if (more.length) group({ kind: 'submenu', id: 'more', label: msg('More'), icon: 'more', entries: more })
   } else group(...more)
   if (!shareRef && caps.canDelete) group(
-    { kind: 'item', id: 'trash', icon: 'trash', label: 'Move to Trash', danger: true,
+    { kind: 'item', id: 'trash', icon: 'trash', label: msg('Move to Trash'), danger: true,
       actionKey: key, onSelect: () => trashDocument(doc) },
   )
   if (!editorEntries) entries.push({ kind: 'custom', id: 'shortcuts', content: <div className="fl-doc-menu-keys" aria-hidden="true">
-    ↑↓ Select <span>Enter Confirm</span> Esc Close
-  </div> })
+    {msg('↑↓ Select')} <span>{msg('Enter Confirm')}</span> {msg('Esc Close')}</div> })
   return <FloatingMenu anchor={anchor} entries={entries} onClose={onClose} />
 }

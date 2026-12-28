@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { tool, type ToolSet } from 'ai'
 import { z } from 'zod'
 import {
@@ -331,18 +332,18 @@ export function createFolioTools({
   const readTools = createFolioReadTools(loadTree)
 
   const tools: Record<string, PageTool> = {
-    search_documents: { label: 'Search workspace', tool: readTools.search_documents },
-    list_documents: { label: 'List documents', tool: readTools.list_documents },
-    read_document: { label: 'Read document', tool: readTools.read_document },
-    list_document_comments: { label: 'List comments', tool: readTools.list_document_comments },
-    list_spaces: { label: 'List spaces', tool: readTools.list_spaces },
-    get_space_tree: { label: 'List space pages', tool: readTools.get_space_tree },
-    get_document_versions: { label: 'List versions', tool: readTools.get_document_versions },
-    get_document_version: { label: 'Read version', tool: readTools.get_document_version },
-    diff_document_versions: { label: 'Diff versions', tool: readTools.diff_document_versions },
+    search_documents: { label: msg('Search workspace'), tool: readTools.search_documents },
+    list_documents: { label: msg('List documents'), tool: readTools.list_documents },
+    read_document: { label: msg('Read document'), tool: readTools.read_document },
+    list_document_comments: { label: msg('List comments'), tool: readTools.list_document_comments },
+    list_spaces: { label: msg('List spaces'), tool: readTools.list_spaces },
+    get_space_tree: { label: msg('List space pages'), tool: readTools.get_space_tree },
+    get_document_versions: { label: msg('List versions'), tool: readTools.get_document_versions },
+    get_document_version: { label: msg('Read version'), tool: readTools.get_document_version },
+    diff_document_versions: { label: msg('Diff versions'), tool: readTools.diff_document_versions },
 
     open_document: {
-      label: 'Open document',
+      label: msg('Open document'),
       edits: true,
       tool: tool({
         description: 'Navigate the Folio app directly to a document or space page.',
@@ -362,7 +363,7 @@ export function createFolioTools({
     },
 
     create_document: {
-      label: 'Create document',
+      label: msg('Create document'),
       edits: true,
       tool: tool({
         description: 'Create a new Markdown document inside a writable space and optionally open it immediately.',
@@ -392,7 +393,7 @@ export function createFolioTools({
     },
 
     set_theme: {
-      label: 'Switch theme',
+      label: msg('Switch theme'),
       edits: true,
       tool: tool({
         description: 'Switch Folio color theme: light, dark, or system.',
@@ -406,7 +407,7 @@ export function createFolioTools({
     },
 
     get_draft: {
-      label: 'Read open draft',
+      label: msg('Read open draft'),
       tool: tool({
         description:
           'Inspect the document currently open in the Markora editor (if any): its ID, title, space, permissions, and exact Markdown lines to copy verbatim into edit_body or suggest_body_edit patches.',
@@ -427,7 +428,7 @@ export function createFolioTools({
     },
 
     update_draft: {
-      label: 'Update open draft',
+      label: msg('Update open draft'),
       edits: true,
       tool: tool({
         description:
@@ -460,7 +461,7 @@ export function createFolioTools({
     },
 
     edit_body: {
-      label: 'Edit document body',
+      label: msg('Edit document body'),
       edits: true,
       tool: tool({
         description:
@@ -496,7 +497,7 @@ export function createFolioTools({
     },
 
     suggest_body_edit: {
-      label: 'Propose tracked suggestion',
+      label: msg('Propose tracked suggestion'),
       edits: true,
       tool: tool({
         description:

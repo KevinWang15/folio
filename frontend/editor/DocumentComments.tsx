@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import type { MarkdownEditor } from 'markora'
 import type { CommentThreadView } from '#shared/documents.ts'
@@ -40,24 +41,24 @@ export function DocumentComments({ ref, threads, ...props }: DiscussionProps & {
       setFocusRequest({ threadId: thread?.id })
     },
   }))
-  if (!threads) return <LoadingStatus>Loading comments…</LoadingStatus>
+  if (!threads) return <LoadingStatus>{msg('Loading comments…')}</LoadingStatus>
   if (!threads.length && !props.canComment) return null
   const resolved = threads.filter(t => t.status === 'resolved').length
   const open = threads.length - resolved
-  const prompt = 'Leave a comment on this document…'
+  const prompt = msg('Leave a comment on this document…')
   return (
-    <section ref={section} tabIndex={-1} className="fl-discussion" aria-label="Document comments">
+    <section ref={section} tabIndex={-1} className="fl-discussion" aria-label={msg('Document comments')}>
       <header className="fl-discussion__heading">
-        <h2>Document comments <Badge>{open}</Badge></h2>
+        <h2>{msg('Document comments')} <Badge>{open}</Badge></h2>
         {resolved > 0 && <Button size="sm" variant="ghost" icon="check" aria-pressed={showResolved}
           onClick={() => setShowResolved(value => !value)}>
-          {showResolved ? 'Hide' : 'Show'} resolved ({resolved})
+          {showResolved ? msg('Hide') : msg('Show')} {msg('resolved (')}{resolved})
         </Button>}
       </header>
       {threads.map(thread =>
         <DiscussionThread key={thread.id} thread={thread} showResolved={showResolved} {...props} />)}
       {props.canComment && (composing
-        ? <DiscussionComposer editors={props.editors} label={prompt} submitLabel="Comment"
+        ? <DiscussionComposer editors={props.editors} label={prompt} submitLabel={msg('Comment')}
             save={body => props.post({ type: 'createDiscussion', body })} close={() => setComposing(false)} />
         : <button type="button" className="fl-discussion__prompt" onClick={() => setComposing(true)}>
             <Icon name="comment" size={16} />{prompt}
@@ -92,32 +93,32 @@ function DiscussionThread({ thread, showResolved, canComment, editors, post }: D
               <time dateTime={message.createdAt} title={formatDateTime(message.createdAt)}>
                 {formatRelativeTime(message.createdAt)}
               </time>
-              {message.updatedAt !== message.createdAt && <span title={formatDateTime(message.updatedAt)}>Edited</span>}
-              {first && resolved && <Badge tone="success">Resolved</Badge>}
+              {message.updatedAt !== message.createdAt && <span title={formatDateTime(message.updatedAt)}>{msg('Edited')}</span>}
+              {first && resolved && <Badge tone="success">{msg('Resolved')}</Badge>}
             </div>
             <div className="fl-discussion__actions">
               {message.canEdit && !drafting &&
-                <IconButton size="sm" label={first ? 'Edit comment' : 'Edit reply'} icon="edit" actionKey={actionKey}
+                <IconButton size="sm" label={first ? msg('Edit comment') : msg('Edit reply')} icon="edit" actionKey={actionKey}
                   onClick={() => setEditing(message.id)} />}
               {first && canComment && (!drafting || resolved) &&
-                <IconButton size="sm" label={resolved ? 'Reopen discussion' : 'Resolve discussion'}
+                <IconButton size="sm" label={resolved ? msg('Reopen discussion') : msg('Resolve discussion')}
                   icon={resolved ? 'undo' : 'check'} actionKey={actionKey}
                   onClick={async () => { await post({ type: 'setStatus', threadId: thread.id, status: resolved ? 'open' : 'resolved' }) }} />}
               {first && thread.canDelete && !drafting &&
-                <IconButton size="sm" label="Delete discussion" icon="trash" actionKey={actionKey}
+                <IconButton size="sm" label={msg('Delete discussion')} icon="trash" actionKey={actionKey}
                   onClick={async () => { await post({ type: 'deleteThread', threadId: thread.id }) }} />}
               {!first && message.canDelete && !drafting &&
-                <IconButton size="sm" label="Delete reply" icon="trash" actionKey={actionKey}
+                <IconButton size="sm" label={msg('Delete reply')} icon="trash" actionKey={actionKey}
                   onClick={async () => {
-                    if (await confirm({ title: 'Delete reply?', message: 'Permanently delete this reply?', confirmLabel: 'Delete', tone: 'danger' })) {
+                    if (await confirm({ title: msg('Delete reply?'), message: msg('Permanently delete this reply?'), confirmLabel: msg('Delete'), tone: 'danger' })) {
                       await post({ type: 'deleteMessage', threadId: thread.id, messageId: message.id })
                     }
                   }} />}
             </div>
             <div className="fl-discussion__body">
               {editing === message && canComment && (message.canEdit || resolved)
-                ? <DiscussionComposer editors={editors} label={first ? 'Edit comment' : 'Edit reply'} initial={message.body} locked={resolved}
-                    actionKey={actionKey} submitLabel="Save" close={() => setEditing(undefined)}
+                ? <DiscussionComposer editors={editors} label={first ? msg('Edit comment') : msg('Edit reply')} initial={message.body} locked={resolved}
+                    actionKey={actionKey} submitLabel={msg('Save')} close={() => setEditing(undefined)}
                     save={body => post({ type: 'editMessage', threadId: thread.id, messageId: message.id, body })} />
                 : <DiscussionBody body={message.body} editors={editors} />}
             </div>
@@ -125,10 +126,10 @@ function DiscussionThread({ thread, showResolved, canComment, editors, post }: D
         )
       })}
       {canComment && !editing && (!resolved || replying) && (
-        replying ? <DiscussionComposer editors={editors} actionKey={actionKey} label="Write a reply…" submitLabel="Reply" locked={resolved}
+        replying ? <DiscussionComposer editors={editors} actionKey={actionKey} label={msg('Write a reply…')} submitLabel={msg('Reply')} locked={resolved}
           save={body => post({ type: 'reply', threadId: thread.id, body })} close={() => setReplying(false)} />
           : <Button size="sm" variant="ghost" className="fl-discussion__reply" actionKey={actionKey}
-              onClick={() => setReplying(true)}>Reply</Button>
+              onClick={() => setReplying(true)}>{msg('Reply')}</Button>
       )}
     </article>
   )

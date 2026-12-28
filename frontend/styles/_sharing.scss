@@ -63,7 +63,8 @@
     align-items: center;
     border-bottom: 1px solid var(--fl-border);
     padding: 14px clamp(16px, 4vw, 60px);
-    > div { margin-left: auto; display: flex; gap: 8px; }
+    > .fl-language { margin-left: auto; }
+    > div:not(.fl-language) { display: flex; gap: 8px; }
   }
   > main {
     display: flex;

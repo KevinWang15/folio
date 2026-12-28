@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import {
   cloneElement,
   isValidElement,
@@ -125,7 +126,7 @@ export function SearchField({ value, onChange, placeholder, maxLength = 200 }: {
       <Icon name="search" size={16} />
       <input ref={input} className="fl-input" value={value} onChange={e => onChange(e.target.value)}
         maxLength={maxLength} placeholder={placeholder} aria-label={placeholder} />
-      {value && <IconButton icon="close" size="sm" label="Clear search" onClick={() => { onChange(''); input.current?.focus() }} />}
+      {value && <IconButton icon="close" size="sm" label={msg('Clear search')} onClick={() => { onChange(''); input.current?.focus() }} />}
     </div>
   )
 }
@@ -139,7 +140,7 @@ export function LoadingStatus({ children }: { children: ReactNode }) {
   )
 }
 
-export function CopyButton({ value, label = 'Copy', size = 'sm' }: { value: string; label?: string; size?: 'sm' | 'md' }) {
+export function CopyButton({ value, label = msg('Copy'), size = 'sm' }: { value: string; label?: string; size?: 'sm' | 'md' }) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -158,7 +159,7 @@ export function CopyButton({ value, label = 'Copy', size = 'sm' }: { value: stri
         timerRef.current = setTimeout(() => setState('idle'), ok ? 1600 : 2400)
       }}
     >
-      {state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : label}
+      {state === 'copied' ? msg('Copied') : state === 'failed' ? msg('Copy failed') : label}
     </Button>
   )
 }
@@ -181,7 +182,7 @@ export function Badge({
 
 export function SyncBadge({ state }: { state: 'idle' | 'saving' | 'saved' | 'error' }) {
   if (state === 'idle') return null
-  const label = state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved' : 'Save failed'
+  const label = state === 'saving' ? msg('Saving…') : state === 'saved' ? msg('Saved') : msg('Save failed')
   return (
     <span className={cx('fl-sync-badge', `fl-sync-badge--${state}`)} role="status" aria-live="polite">
       <span className="fl-sync-badge__dot" />

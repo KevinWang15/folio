@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useCallback, useEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { Link, useLinkClickHandler, useLocation, type LinkProps } from 'react-router'
 import type { DocumentTreeNode } from '#shared/documents.ts'
@@ -125,7 +126,7 @@ function DocTreeBranch({
               <button
                 type="button"
                 className="fl-tree__caret"
-                aria-label={hasChildren ? (isOpen ? `Collapse ${node.title}` : `Expand ${node.title}`) : undefined}
+                aria-label={hasChildren ? (isOpen ? msg('Collapse {title}', { title: node.title }) : msg('Expand {title}', { title: node.title })) : undefined}
                 aria-hidden={!hasChildren}
                 tabIndex={hasChildren ? 0 : -1}
                 onClick={e => {
@@ -139,7 +140,7 @@ function DocTreeBranch({
               <TreeLink
                 to={`/docs/${node.id}`}
                 aria-current={active ? 'page' : undefined}
-                title={hasChildren ? `${node.title} · Double-click to ${isOpen ? 'collapse' : 'expand'}` : node.title}
+                title={hasChildren ? treeHint(node.title, isOpen) : node.title}
                 onNavigate={onNavigate}
                 onToggle={hasChildren ? () => onToggle(node.id) : undefined}
               >
@@ -147,7 +148,7 @@ function DocTreeBranch({
               </TreeLink>
               <div className="fl-tree__actions" onClick={e => e.stopPropagation()}>
                 {node.capabilities.canCreateChild && (
-                  <IconButton icon="plus" label="New subpage" showSharedBusy size="sm"
+                  <IconButton icon="plus" label={msg('New subpage')} showSharedBusy size="sm"
                     actionKey={newPageKey(node.spaceId, node.id)}
                     onClick={() => create({ spaceId: node.spaceId, parentId: node.id })} />
                 )}
@@ -378,24 +379,24 @@ export function AppFrame({
   const showAskFloatingButton = Boolean(session?.user && canUseAi && location.pathname !== '/ask')
 
   const defaultNavItems: SidebarNavItem[] = [
-    ...(session?.user ? [{ id: 'home', to: '/', label: 'Home', group: 'main' as const, icon: 'home' as const }] : []),
+    ...(session?.user ? [{ id: 'home', to: '/', label: msg('Home'), group: 'main' as const, icon: 'home' as const }] : []),
     ...(session?.user ? drivePaths.filter(id => id !== 'favorites' || canGlobal('favorite.read')).map(id => ({
       id, to: '/' + id, group: 'main' as const, ...driveViews[id],
     })) : []),
-    ...(session?.user && canUseAi ? [{ id: 'ask', to: '/ask', label: 'Ask AI', group: 'footer' as const, icon: 'sparkles' as const }] : []),
-    { id: 'plugins', to: '/plugins', label: 'Plugins', group: 'admin', icon: 'puzzle' },
-    ...(session?.user ? [{ id: 'settings', to: '/settings', label: 'Settings', group: 'admin' as const, icon: 'settings' as const }] : []),
+    ...(session?.user && canUseAi ? [{ id: 'ask', to: '/ask', label: msg('Ask AI'), group: 'footer' as const, icon: 'sparkles' as const }] : []),
+    { id: 'plugins', to: '/plugins', label: msg('Plugins'), group: 'admin', icon: 'puzzle' },
+    ...(session?.user ? [{ id: 'settings', to: '/settings', label: msg('Settings'), group: 'admin' as const, icon: 'settings' as const }] : []),
     ...(canGlobal('user.read') || canGlobal('role.read')
-      ? [{ id: 'access', to: '/admin/access', label: 'Access & RBAC', group: 'admin' as const, icon: 'shield' as const }]
+      ? [{ id: 'access', to: '/admin/access', label: msg('Access & RBAC'), group: 'admin' as const, icon: 'shield' as const }]
       : []),
     ...(canAnyOrg('org.read')
-      ? [{ id: 'org', to: '/admin/org', label: 'Organizations', group: 'admin' as const, icon: 'org' as const }]
+      ? [{ id: 'org', to: '/admin/org', label: msg('Organizations'), group: 'admin' as const, icon: 'org' as const }]
       : []),
     ...(canGlobal('group.read') || session?.canReadManagedGroups
-      ? [{ id: 'groups', to: '/admin/groups', label: 'Groups', group: 'admin' as const, icon: 'users' as const }]
+      ? [{ id: 'groups', to: '/admin/groups', label: msg('Groups'), group: 'admin' as const, icon: 'users' as const }]
       : []),
     ...(canGlobal('audit.read')
-      ? [{ id: 'audit', to: '/admin/audit', label: 'Audit Log', group: 'admin' as const, icon: 'history' as const }]
+      ? [{ id: 'audit', to: '/admin/audit', label: msg('Audit Log'), group: 'admin' as const, icon: 'history' as const }]
       : []),
   ]
   const navItems = useHookValue('shell.sidebarItems', defaultNavItems, items => items)
@@ -423,7 +424,7 @@ export function AppFrame({
 
   const defaultSidebar = (
     <aside
-      aria-label="Workspace navigation"
+      aria-label={msg('Workspace navigation')}
       className={cx('fl-sidebar', collapsed && 'fl-sidebar--collapsed', mobileNavOpen && 'is-mobile-open')}
       style={!collapsed ? { width: sidebarWidth } : undefined}
     >
@@ -435,7 +436,7 @@ export function AppFrame({
         <IconButton
           icon={mobileNavOpen ? 'close' : 'sidebar'}
           busy={!mobileNavOpen && sidebarToggle.busy}
-          label={mobileNavOpen ? 'Close navigation menu' : collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          label={mobileNavOpen ? msg('Close navigation menu') : collapsed ? msg('Expand sidebar') : msg('Collapse sidebar')}
           size="sm"
           onClick={() => (mobileNavOpen ? setMobileNavOpen(false) : toggleCollapsed())}
         />
@@ -444,26 +445,26 @@ export function AppFrame({
       {session?.user && (
         collapsed ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: '8px 0 2px' }}>
-            <IconButton icon="search" label={`Search docs (${SEARCH_KBD})`} size="sm" onClick={() => setSearchOpen(true)} />
+            <IconButton icon="search" label={msg('Search docs ({SEARCH_KBD})', { SEARCH_KBD })} size="sm" onClick={() => setSearchOpen(true)} />
           </div>
         ) : (
           <button type="button" className="fl-sidebar__search" onClick={() => setSearchOpen(true)}>
             <Icon name="search" size={14} />
-            <span>Search docs…</span>
+            <span>{msg('Search docs…')}</span>
             <span className="fl-kbd">{SEARCH_KBD}</span>
           </button>
         )
       )}
 
       <div className="fl-sidebar__scroll">
-        <nav className="fl-sidebar__nav" aria-label="Primary">
+        <nav className="fl-sidebar__nav" aria-label={msg('Primary')}>
           {sidebarLinks('main')}
         </nav>
 
         {!collapsed && session?.user && (
           <div>
-            {!!pins?.length && <nav aria-label="Pinned documents">
-              <div className="fl-sidebar__group-title"><span>Pinned</span></div>
+            {!!pins?.length && <nav aria-label={msg('Pinned documents')}>
+              <div className="fl-sidebar__group-title"><span>{msg('Pinned')}</span></div>
               {pins.map(pin => (
                 <div key={pin.id} className={cx('fl-tree__row', activeDocId === pin.id && 'is-active')}>
                   <Icon name="pin" size={14} />
@@ -472,30 +473,28 @@ export function AppFrame({
                     {pin.title}
                   </Link>
                   {canGlobal('favorite.write') && <div className="fl-tree__actions">
-                    <IconButton size="sm" icon="close" actionKey={sidebarPinKey(pin.id)} label={'Unpin ' + pin.title}
+                    <IconButton size="sm" icon="close" actionKey={sidebarPinKey(pin.id)} label={msg('Unpin ') + pin.title}
                       onClick={() => setPinned(pin.id, false)} />
                   </div>}
                 </div>
               ))}
             </nav>}
             <div className="fl-sidebar__group-title">
-              <span>Knowledge Spaces</span>
+              <span>{msg('Knowledge Spaces')}</span>
             </div>
             {loadingSpaces && (
               <div className="fl-tree__empty" role="status">
-                <span className="fl-spinner" aria-hidden="true" /> Loading spaces…
-              </div>
+                <span className="fl-spinner" aria-hidden="true" /> {msg('Loading spaces…')}</div>
             )}
             {workspaceError && (
               <div className="fl-tree__empty" role="alert">
-                Couldn’t load spaces
-                <ActionButton onClick={refreshSpaces}>Retry</ActionButton>
+                {msg('Couldn’t load spaces')} <ActionButton onClick={refreshSpaces}>{msg('Retry')}</ActionButton>
               </div>
             )}
             <div
               ref={treeRef}
               role="tree"
-              aria-label="Knowledge Spaces"
+              aria-label={msg('Knowledge Spaces')}
               onKeyDown={onTreeKeyDown}
               style={{ display: 'flex', flexDirection: 'column', gap: 4 }}
             >
@@ -513,7 +512,7 @@ export function AppFrame({
                       <button
                         type="button"
                         className="fl-tree__caret"
-                        aria-label={open ? `Collapse ${sp.name}` : `Expand ${sp.name}`}
+                        aria-label={open ? msg('Collapse {name}', { name: sp.name }) : msg('Expand {name}', { name: sp.name })}
                         onClick={e => {
                           e.stopPropagation()
                           toggleSpace(sp.id, open)
@@ -525,7 +524,7 @@ export function AppFrame({
                       <TreeLink
                         to={`/spaces/${sp.id}`}
                         aria-current={active ? 'page' : undefined}
-                        title={`${sp.name} · Double-click to ${open ? 'collapse' : 'expand'}`}
+                        title={treeHint(sp.name, open)}
                         style={{ fontWeight: 560 }}
                         onNavigate={() => setMobileNavOpen(false)}
                         onToggle={() => toggleSpace(sp.id, open)}
@@ -534,20 +533,18 @@ export function AppFrame({
                       </TreeLink>
                       {sp.canCreateDoc && (
                         <div className="fl-tree__actions" onClick={e => e.stopPropagation()}>
-                          <IconButton icon="plus" label={`New doc in ${sp.name}`} size="sm" actionKey={newPageKey(sp.id)} onClick={() => create({ spaceId: sp.id })} />
+                          <IconButton icon="plus" label={msg('New doc in {name}', { name: sp.name })} size="sm" actionKey={newPageKey(sp.id)} onClick={() => create({ spaceId: sp.id })} />
                         </div>
                       )}
                     </div>
                     {open && treeErrors[sp.id] && (
                       <div className="fl-tree__empty" role="alert">
-                        Couldn’t load pages
-                        <ActionButton onClick={() => loadTree(sp.id)}>Retry</ActionButton>
+                        {msg('Couldn’t load pages')} <ActionButton onClick={() => loadTree(sp.id)}>{msg('Retry')}</ActionButton>
                       </div>
                     )}
                     {open && !treeErrors[sp.id] && treesBySpace[sp.id] === undefined && (
                       <div className="fl-tree__empty" role="status">
-                        <span className="fl-spinner" aria-hidden="true" /> Loading pages…
-                      </div>
+                        <span className="fl-spinner" aria-hidden="true" /> {msg('Loading pages…')}</div>
                     )}
                     {open && !treeErrors[sp.id] && treesBySpace[sp.id] !== undefined && nodes.length === 0 && (
                       <div className="fl-tree__empty" role="none">
@@ -557,9 +554,8 @@ export function AppFrame({
                             actionKey={newPageKey(sp.id)}
                             onClick={() => create({ spaceId: sp.id })}
                           >
-                            New page
-                          </ActionButton>
-                        ) : <span>No pages yet</span>}
+                            {msg('New page')}</ActionButton>
+                        ) : <span>{msg('No pages yet')}</span>}
                       </div>
                     )}
                     {open && nodes.length > 0 && (
@@ -588,8 +584,8 @@ export function AppFrame({
         )}
 
         <div>
-          {!collapsed && <div className="fl-sidebar__group-title"><span>Workspace</span></div>}
-          <nav className="fl-sidebar__nav" aria-label="Workspace administration">
+          {!collapsed && <div className="fl-sidebar__group-title"><span>{msg('Workspace')}</span></div>}
+          <nav className="fl-sidebar__nav" aria-label={msg('Workspace administration')}>
             {sidebarLinks('admin')}
           </nav>
         </div>
@@ -608,7 +604,7 @@ export function AppFrame({
             )}
             <IconButton
               icon="logout"
-              label="Sign out"
+              label={msg('Sign out')}
               size="sm"
               actionKey="sign-out"
               onClick={signOut}
@@ -616,7 +612,7 @@ export function AppFrame({
           </div>
         ) : (
           <Link to="/login" className="fl-btn fl-btn--primary fl-btn--sm fl-btn--block" style={{ textDecoration: 'none' }}>
-            {collapsed ? 'In' : 'Sign in'}
+            {msg('Sign in')}
           </Link>
         )}
       </div>
@@ -628,7 +624,7 @@ export function AppFrame({
       <div className="fl-topbar__left">
         <IconButton
           icon="menu"
-          label="Open navigation menu"
+          label={msg('Open navigation menu')}
           size="sm"
           className="fl-mobile-menu-btn"
           aria-expanded={mobileNavOpen}
@@ -649,11 +645,11 @@ export function AppFrame({
             size="sm"
             variant={askHost.floatingOpen ? 'primary' : 'ghost'}
             icon="sparkles"
-            aria-label="Ask AI"
+            aria-label={msg('Ask AI')}
             aria-expanded={askHost.floatingOpen}
             onClick={() => askHost.toggleFloating()}
           >
-            <span className="fl-hide-mobile">Ask AI</span>
+            <span className="fl-hide-mobile">{msg('Ask AI')}</span>
           </Button>
         )}
         <ThemeToggle persist={Boolean(session?.user)} />
@@ -665,8 +661,8 @@ export function AppFrame({
   const frame = (
     <div className="fl-shell" onDragOver={preventFileNavigation} onDrop={preventFileNavigation}>
       {importing.ui}
-      {importing.busy && <div className="fl-file-hint" role="status"><span className="fl-spinner" /> Importing pages…</div>}
-      <a href="#main" className="fl-skip-link">Skip to content</a>
+      {importing.busy && <div className="fl-file-hint" role="status"><span className="fl-spinner" /> {msg('Importing pages…')}</div>}
+      <a href="#main" className="fl-skip-link">{msg('Skip to content')}</a>
       <ImpersonationBanner />
       <div className="fl-shell__body">
         {mobileNavOpen && (
@@ -684,7 +680,7 @@ export function AppFrame({
             role="separator"
             tabIndex={0}
             aria-orientation="vertical"
-            aria-label="Resize sidebar"
+            aria-label={msg('Resize sidebar')}
             aria-valuenow={sidebarWidth}
             aria-valuemin={200}
             aria-valuemax={420}
@@ -710,15 +706,15 @@ export function AppFrame({
         <GlobalSearchDialog {...props} />
       ))}
 
-      <Modal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} title="Keyboard Shortcuts">
+      <Modal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} title={msg('Keyboard Shortcuts')}>
         <div className="fl-stack" style={{ gap: 8 }}>
           {[
-            [SEARCH_KBD, 'Open global hybrid & semantic search'],
-            [ASK_KBD, 'Toggle floating Ask AI assistant'],
-            [FIND_KBD, 'Find & replace in active document'],
-            ['/', 'Open Markdown slash command menu'],
-            ['/ai', 'Open Inline AI Writing Copilot'],
-            ['?', 'Toggle this shortcuts reference'],
+            [SEARCH_KBD, msg('Open global hybrid & semantic search')],
+            [ASK_KBD, msg('Toggle floating Ask AI assistant')],
+            [FIND_KBD, msg('Find & replace in active document')],
+            ['/', msg('Open Markdown slash command menu')],
+            ['/ai', msg('Open Inline AI Writing Copilot')],
+            ['?', msg('Toggle this shortcuts reference')],
           ].map(([keys, desc]) => (
             <div key={keys} className="fl-between" style={{ padding: '4px 0', borderBottom: '1px solid var(--fl-border)' }}>
               <span className="fl-small">{desc}</span>
@@ -737,4 +733,8 @@ export function AppFrame({
   )
 
   return <DocumentMenuProvider>{renderHook('shell.layout', { children: frame }, () => frame)}</DocumentMenuProvider>
+}
+
+function treeHint(name: string, expanded: boolean) {
+  return expanded ? msg('{name} · Double-click to collapse', { name }) : msg('{name} · Double-click to expand', { name })
 }

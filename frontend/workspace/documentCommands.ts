@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useNavigate } from 'react-router'
 import {
   DOCS_PATH, docPath, FAVORITES_PATH, type CreateDocumentRequest, type DocumentActionTarget as Target,
@@ -15,15 +16,15 @@ export function documentLink(id: string) {
 }
 
 export async function copyDocumentLink(id: string) {
-  if (await copyToClipboard(documentLink(id))) notify.success('Link copied. Access is unchanged.')
-  else notify.error('Could not copy the link.')
+  if (await copyToClipboard(documentLink(id))) notify.success(msg('Link copied. Access is unchanged.'))
+  else notify.error(msg('Could not copy the link.'))
 }
 
 export async function toggleFavorite(doc: Target) {
   const isFavorite = !doc.isFavorite
   await api(FAVORITES_PATH + '/doc/' + doc.id, { method: isFavorite ? 'PUT' : 'DELETE' })
   await documentChanged({ type: 'favorite', id: doc.id, spaceId: doc.spaceId, isFavorite })
-  notify.success(isFavorite ? 'Added to favorites' : 'Removed from favorites')
+  notify.success(isFavorite ? msg('Added to favorites') : msg('Removed from favorites'))
 }
 
 export async function renameDocument(id: string, title: string, shareRef?: string) {
@@ -37,17 +38,17 @@ export async function renameDocument(id: string, title: string, shareRef?: strin
 export async function moveDocument(doc: Target, request: MoveDocumentRequest) {
   const destination = await api<DocumentDetail>(docPath(doc.id) + '/move', { method: 'POST', body: request })
   await documentChanged({ type: 'moved', id: doc.id, spaceId: doc.spaceId, destination })
-  notify.success('Document moved')
+  notify.success(msg('Document moved'))
 }
 
 export async function trashDocument(doc: Target) {
   if (!await confirm({
-    title: 'Move to Trash?', message: `Move “${doc.title}” and all its subpages to Trash? You can restore them from Trash.`,
-    confirmLabel: 'Move to Trash', tone: 'danger',
+    title: msg('Move to Trash?'), message: msg('Move “{title}” and all its subpages to Trash? You can restore them from Trash.', { title: doc.title }),
+    confirmLabel: msg('Move to Trash'), tone: 'danger',
   })) return
   await api(docPath(doc.id), { method: 'DELETE' })
   await documentChanged({ type: 'trashed', id: doc.id, spaceId: doc.spaceId })
-  notify.success('Moved to Trash')
+  notify.success(msg('Moved to Trash'))
 }
 
 export function useCreatePage() {
@@ -62,7 +63,7 @@ export function useCreatePage() {
     },
     async duplicate(id: string) {
       await open(await api<DocumentDetail>(docPath(id) + '/duplicate', { method: 'POST' }))
-      notify.success('Document duplicated')
+      notify.success(msg('Document duplicated'))
     },
   }
 }

@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useEffect, useRef } from 'react'
 import { useAskHost } from '../assistant/askHost.ts'
 import { useSession } from '../session/SessionProvider.tsx'
@@ -10,9 +11,8 @@ export function AskPage() {
   const slotRef = useRef<HTMLDivElement>(null)
   const canUseAi = Boolean(session?.abilities.global.includes('ai.use'))
 
-  useEffect(() => {
-    document.title = 'Ask AI · Folio'
-  }, [])
+  const pageTitle = msg('Ask AI · Folio')
+  useEffect(() => { document.title = pageTitle }, [pageTitle])
 
   useEffect(() => {
     if (!canUseAi || !slotRef.current) return
@@ -24,20 +24,20 @@ export function AskPage() {
       topbarLeft={
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <Icon name="sparkles" size={16} style={{ color: 'var(--fl-accent)' }} />
-          <strong>Ask Folio AI</strong>
+          <strong>{msg('Ask Folio AI')}</strong>
         </div>
       }
     >
       {canUseAi ? (
         <div ref={slotRef} className="fl-ai-slot">
-          <LoadingStatus>Loading Folio AI…</LoadingStatus>
+          <LoadingStatus>{msg('Loading Folio AI…')}</LoadingStatus>
         </div>
       ) : (
         <div className="fl-page">
           <EmptyState
             icon="lock"
-            title="AI assistant is not enabled for your account"
-            description="Ask an administrator to grant the ai.use capability to use Folio AI."
+            title={msg('AI assistant is not enabled for your account')}
+            description={msg('Ask an administrator to grant the ai.use capability to use Folio AI.')}
           />
         </div>
       )}

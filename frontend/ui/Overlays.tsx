@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { autoUpdate } from '@floating-ui/react-dom'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -50,7 +51,7 @@ export function Modal({
     <dialog
       ref={ref}
       aria-labelledby={title ? titleId : undefined}
-      aria-label={!title ? (ariaLabel ?? (variant === 'search' ? 'Global search' : 'Dialog')) : undefined}
+      aria-label={!title ? (ariaLabel ?? (variant === 'search' ? msg('Global search') : msg('Dialog'))) : undefined}
       className={cx(
         'fl-dialog',
         wide && 'fl-dialog--wide',
@@ -76,7 +77,7 @@ export function Modal({
           {title && (
             <header className="fl-dialog__head">
               <h2 id={titleId} className="fl-dialog__title">{title}</h2>
-              <IconButton icon="close" label="Close" size="sm" onClick={onClose} />
+              <IconButton icon="close" label={msg('Close')} size="sm" onClick={onClose} />
             </header>
           )}
           <div className="fl-dialog__body">{children}</div>
@@ -249,7 +250,7 @@ function FloatingMenuBody({
     >
       {heading && <>
         <button type="button" data-back role="menuitem" className="fl-menu__item fl-menu__back"
-          aria-label={'Back from ' + heading} onClick={goBack}>
+          aria-label={msg('Back from ') + heading} onClick={goBack}>
           <Icon name="arrowLeft" size={15} />{heading}
         </button>
         <div role="separator" className="fl-menu__sep" />

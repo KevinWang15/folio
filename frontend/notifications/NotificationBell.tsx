@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
@@ -72,7 +73,7 @@ export function NotificationBell() {
   if (!canRead) return null
 
   const badgeText = unreadCount > 99 ? '99+' : String(unreadCount)
-  const label = unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'
+  const label = unreadCount > 0 ? msg('Notifications ({unreadCount} unread)', { unreadCount }) : msg('Notifications')
 
   return (
     <>
@@ -101,11 +102,10 @@ export function NotificationBell() {
         >
           <div className="fl-notif-popover__head">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <h2 id={titleId}>Notifications</h2>
+              <h2 id={titleId}>{msg('Notifications')}</h2>
               {unreadCount > 0 && (
                 <span className="fl-badge fl-badge--accent" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                  {unreadCount} unread
-                </span>
+                  {unreadCount} {msg('unread')}</span>
               )}
             </div>
             {canWrite && unreadCount > 0 && (
@@ -114,12 +114,11 @@ export function NotificationBell() {
                 className="fl-notif-popover__link-btn"
                 onClick={() => void markAllRead()}
               >
-                Mark all read
-              </button>
+                {msg('Mark all read')}</button>
             )}
           </div>
 
-          <div className="fl-notif-popover__tabs" role="tablist" aria-label="Filter notifications">
+          <div className="fl-notif-popover__tabs" role="tablist" aria-label={msg('Filter notifications')}>
             {INBOX_TABS.map(tab => {
               const active = filter === tab
               return (
@@ -131,7 +130,7 @@ export function NotificationBell() {
                   className={cx('fl-notif-tab', active && 'is-active')}
                   onClick={() => setFilter(tab)}
                 >
-                  <span>{tab === 'all' ? 'All' : 'Unread'}</span>
+                  <span>{tab === 'all' ? msg('All') : msg('Unread')}</span>
                   {tab === 'unread' && unreadCount > 0 && (
                     <span className="fl-notif-tab__count">{unreadCount}</span>
                   )}
@@ -148,17 +147,17 @@ export function NotificationBell() {
             ) : status === 'failed' && notifications.length === 0 ? (
               <div className="fl-notif-popover__empty" role="alert">
                 <Icon name="alert" size={20} className="fl-faint" />
-                <strong>Could not load notifications</strong>
-                <Button size="sm" onClick={refresh}>Try again</Button>
+                <strong>{msg('Could not load notifications')}</strong>
+                <Button size="sm" onClick={refresh}>{msg('Try again')}</Button>
               </div>
             ) : visible.length === 0 ? (
               <div className="fl-notif-popover__empty">
                 <Icon name="bell" size={20} className="fl-faint" />
-                <strong>{filter === 'unread' ? 'No unread notifications' : 'You’re all caught up'}</strong>
+                <strong>{filter === 'unread' ? msg('No unread notifications') : msg('You’re all caught up')}</strong>
                 <span className="fl-muted fl-small">
                   {filter === 'unread'
-                    ? 'Everything in your inbox has been read.'
-                    : 'Mentions, comments, replies, and shared documents will appear here.'}
+                    ? msg('Everything in your inbox has been read.')
+                    : msg('Mentions, comments, replies, and shared documents will appear here.')}
                 </span>
               </div>
             ) : (
@@ -185,7 +184,7 @@ export function NotificationBell() {
               className="fl-notif-popover__view-all"
               onClick={() => setOpen(false)}
             >
-              <span>View all</span>
+              <span>{msg('View all')}</span>
               <Icon name="chevronRight" size={14} />
             </Link>
           </div>

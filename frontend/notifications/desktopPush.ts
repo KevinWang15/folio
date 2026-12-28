@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { PUSH_SUBSCRIPTION_PATH, type DeletePushSubscriptionBody } from '#shared/push.ts'
 import { withBase } from '../lib/base.ts'
 
@@ -31,7 +32,7 @@ export function detectPushService(endpoint: string): string {
     if (host === 'web.push.apple.com' || host.endsWith('.push.apple.com')) return 'Safari (APNs)'
     if (host === 'updates.push.services.mozilla.com' || host.endsWith('.push.services.mozilla.com')) return 'Firefox (Autopush)'
   } catch { /* ignore */ }
-  return 'Browser Push'
+  return msg('Browser Push')
 }
 
 /** Broadcasts local subscription state changes so Bell popover, Settings, and `/notifications` stay in sync. */

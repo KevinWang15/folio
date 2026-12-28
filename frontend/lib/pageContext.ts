@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useEffect } from 'react'
 
 /**
@@ -56,10 +57,10 @@ export function usePageData(key: string, build: PageDataBuild): void {
 /** Built-in `page-data` reader invoked by the assistant when reading a picked region. */
 export async function readPageData(key: unknown): Promise<unknown> {
   const build = typeof key === 'string' ? offered.get(key) : undefined
-  if (!build) throw new Error('This part of the page is no longer visible.')
+  if (!build) throw new Error(msg('This part of the page is no longer visible.'))
   const data = await build()
   if (data === null || data === undefined) {
-    throw new Error('This part of the page has no data yet.')
+    throw new Error(msg('This part of the page has no data yet.'))
   }
   return data
 }

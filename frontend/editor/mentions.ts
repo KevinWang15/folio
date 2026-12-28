@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { pickCollabColor } from 'markora/collab'
 import type { MentionProvider } from 'markora/mentions'
 import { docMentionsPath, type MentionResponse } from '#shared/documents.ts'
@@ -6,10 +7,10 @@ import { notify } from '../lib/notify.ts'
 
 /** Shared by the visual editor, Markdown source, comment composers, edits and replies. */
 export function documentMentions(documentId: string, shareRef?: string): MentionProvider {
-  const errorMessage = 'Could not load collaborators'
+  const errorMessage = msg('Could not load collaborators')
   let reported = false
   return {
-    emptyMessage: 'No matching collaborators',
+    emptyMessage: msg('No matching collaborators'),
     errorMessage,
     async search(query, signal) {
       // Open immediately on @. Coalesce subsequent keystrokes without caching access.

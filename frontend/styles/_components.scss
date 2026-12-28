@@ -209,6 +209,7 @@ button[aria-busy='true']:disabled { cursor: progress; opacity: 0.85; }
 }
 
 .fl-sync-badge {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1401,4 +1402,17 @@ button[aria-busy='true']:disabled { cursor: progress; opacity: 0.85; }
     user-select: none;
     input { accent-color: var(--fl-accent); cursor: pointer; }
   }
+}
+
+.fl-language {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  color: var(--fl-text-muted);
+
+  > svg { position: absolute; left: 10px; pointer-events: none; }
+  select.fl-select { width: auto; max-width: 100%; padding-left: 32px; }
+  select[aria-busy="true"] { cursor: progress; }
 }

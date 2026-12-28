@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from 'react'
 import type { MarkdownEditorCommands, MarkdownEditorHeadingLevel } from 'markora'
 import { useHookValue } from '../plugins/registry.ts'
@@ -84,41 +85,41 @@ export function EditorToolbar({ state, execute, onLink, onUpload, findOpen, onFi
 
   const groups: Tool[][] = [
     [
-      { rank: 2, icon: 'undo', label: 'Undo', shortcut: 'Z', disabled: !state.canUndo, run: command(c => c.undo()) },
-      { rank: 2, icon: 'redo', label: 'Redo', shortcut: 'Shift+Z', disabled: !state.canRedo, run: command(c => c.redo()) },
+      { rank: 2, icon: 'undo', label: msg('Undo'), shortcut: 'Z', disabled: !state.canUndo, run: command(c => c.undo()) },
+      { rank: 2, icon: 'redo', label: msg('Redo'), shortcut: 'Shift+Z', disabled: !state.canRedo, run: command(c => c.redo()) },
     ],
-    [{ rank: 0, wide: true, label: 'Text style', menu: 'style' }],
+    [{ rank: 0, wide: true, label: msg('Text style'), menu: 'style' }],
     [
-      { rank: 1, icon: 'bold', label: 'Bold', shortcut: 'B', pressed: state.bold, run: command(c => c.toggleMark('strong')) },
-      { rank: 1, icon: 'italic', label: 'Italic', shortcut: 'I', pressed: state.italic, run: command(c => c.toggleMark('em')) },
-      { rank: 5, icon: 'strike', label: 'Strikethrough', pressed: state.strike, run: command(c => c.toggleMark('strike')) },
-      { rank: 5, icon: 'code', label: 'Inline code', pressed: state.code, run: command(c => c.toggleMark('code')) },
-      { rank: 3, icon: 'link', label: state.link ? 'Remove link' : 'Insert link', pressed: state.link, run: onLink },
-    ],
-    [
-      { rank: 4, icon: 'list', label: 'Bullet list', pressed: state.bulletList, run: command(c => c.toggleBulletList()) },
-      { rank: 4, icon: 'listOrdered', label: 'Numbered list', pressed: state.orderedList, run: command(c => c.toggleOrderedList()) },
-      { rank: 4, icon: 'listTodo', label: 'Task checklist', pressed: state.taskList, run: command(c => c.toggleTaskList()) },
+      { rank: 1, icon: 'bold', label: msg('Bold'), shortcut: 'B', pressed: state.bold, run: command(c => c.toggleMark('strong')) },
+      { rank: 1, icon: 'italic', label: msg('Italic'), shortcut: 'I', pressed: state.italic, run: command(c => c.toggleMark('em')) },
+      { rank: 5, icon: 'strike', label: msg('Strikethrough'), pressed: state.strike, run: command(c => c.toggleMark('strike')) },
+      { rank: 5, icon: 'code', label: msg('Inline code'), pressed: state.code, run: command(c => c.toggleMark('code')) },
+      { rank: 3, icon: 'link', label: state.link ? msg('Remove link') : msg('Insert link'), pressed: state.link, run: onLink },
     ],
     [
-      { rank: 7, icon: 'quote', label: 'Quote', pressed: state.blockquote, run: command(c => c.toggleBlockquote()) },
-      { rank: 7, icon: 'codeBlock', label: 'Code block', pressed: state.codeBlock, run: command(c => c.setCodeBlock()) },
+      { rank: 4, icon: 'list', label: msg('Bullet list'), pressed: state.bulletList, run: command(c => c.toggleBulletList()) },
+      { rank: 4, icon: 'listOrdered', label: msg('Numbered list'), pressed: state.orderedList, run: command(c => c.toggleOrderedList()) },
+      { rank: 4, icon: 'listTodo', label: msg('Task checklist'), pressed: state.taskList, run: command(c => c.toggleTaskList()) },
+    ],
+    [
+      { rank: 7, icon: 'quote', label: msg('Quote'), pressed: state.blockquote, run: command(c => c.toggleBlockquote()) },
+      { rank: 7, icon: 'codeBlock', label: msg('Code block'), pressed: state.codeBlock, run: command(c => c.setCodeBlock()) },
       state.table
-        ? { rank: 0, icon: 'table', label: 'Table actions', menu: 'table' }
-        : { rank: 7, icon: 'table', label: 'Insert table', run: command(c => c.insertTable({ rows: 3, columns: 3 })) },
+        ? { rank: 0, icon: 'table', label: msg('Table actions'), menu: 'table' }
+        : { rank: 7, icon: 'table', label: msg('Insert table'), run: command(c => c.insertTable({ rows: 3, columns: 3 })) },
     ],
     [
-      { rank: 6, icon: 'image', label: 'Upload image', run: () => onUpload('image') },
-      { rank: 6, icon: 'video', label: 'Upload video', run: () => onUpload('video') },
-      { rank: 6, icon: 'paperclip', label: 'Attach file or HTML', run: () => onUpload('file') },
+      { rank: 6, icon: 'image', label: msg('Upload image'), run: () => onUpload('image') },
+      { rank: 6, icon: 'video', label: msg('Upload video'), run: () => onUpload('video') },
+      { rank: 6, icon: 'paperclip', label: msg('Attach file or HTML'), run: () => onUpload('file') },
     ],
-    [{ rank: 0, icon: 'search', label: 'Find in document (Ctrl/Cmd+F)', pressed: findOpen, run: onFind }],
+    [{ rank: 0, icon: 'search', label: msg('Find in document (Ctrl/Cmd+F)'), pressed: findOpen, run: onFind }],
   ]
   const { visible, hidden, more, button, styleWidth, gap, divider } = layoutToolbar(groups, width, plugins.length > 0)
   const tabKey = (tabStop === 'more' && more) || visible.flat().some(tool => tool.icon === tabStop && !tool.disabled)
     ? tabStop : 'style'
-  const styleName = state.heading ? `Heading ${state.heading}` : 'Paragraph'
-  const styleLabel = styleWidth > 80 ? styleName : state.heading ? `H${state.heading}` : 'Text'
+  const styleName = state.heading ? msg('Heading {heading}', { heading: state.heading }) : msg('Paragraph')
+  const styleLabel = styleWidth > 80 ? styleName : state.heading ? `H${state.heading}` : msg('Text')
   const toggle = (name: NonNullable<typeof menu>['name'], element: HTMLButtonElement) => {
     setMenu(current => current?.name === name ? null : { name, element })
   }
@@ -126,30 +127,30 @@ export function EditorToolbar({ state, execute, onLink, onUpload, findOpen, onFi
   const entries = (): MenuEntry[] => {
     if (menu?.name === 'style') {
       return [
-        { kind: 'item', id: 'p', label: 'Paragraph', radio: true, checked: !state.heading, onSelect: command(c => c.setParagraph()) },
+        { kind: 'item', id: 'p', label: msg('Paragraph'), radio: true, checked: !state.heading, onSelect: command(c => c.setParagraph()) },
         { kind: 'sep', id: 'headings' },
         ...headings.map(level => ({
           kind: 'item' as const, id: `h${level}`, radio: true, checked: state.heading === level,
-          label: <span style={{ fontSize: `${19 - level}px`, fontWeight: 600 }}>Heading {level}</span>,
+          label: <span style={{ fontSize: `${19 - level}px`, fontWeight: 600 }}>{msg('Heading')} {level}</span>,
           onSelect: command(c => c.setHeading(level)),
         })),
       ]
     }
     if (menu?.name === 'table') {
       return [
-        { kind: 'item', id: 'rowBefore', label: 'Insert row above', onSelect: command(c => c.addTableRow('before')) },
-        { kind: 'item', id: 'rowAfter', label: 'Insert row below', onSelect: command(c => c.addTableRow('after')) },
-        { kind: 'item', id: 'deleteRow', label: 'Delete row', onSelect: command(c => c.deleteTableRow()) },
+        { kind: 'item', id: 'rowBefore', label: msg('Insert row above'), onSelect: command(c => c.addTableRow('before')) },
+        { kind: 'item', id: 'rowAfter', label: msg('Insert row below'), onSelect: command(c => c.addTableRow('after')) },
+        { kind: 'item', id: 'deleteRow', label: msg('Delete row'), onSelect: command(c => c.deleteTableRow()) },
         { kind: 'sep', id: 'columns' },
-        { kind: 'item', id: 'colBefore', label: 'Insert column left', onSelect: command(c => c.addTableColumn('before')) },
-        { kind: 'item', id: 'colAfter', label: 'Insert column right', onSelect: command(c => c.addTableColumn('after')) },
-        { kind: 'item', id: 'deleteCol', label: 'Delete column', onSelect: command(c => c.deleteTableColumn()) },
+        { kind: 'item', id: 'colBefore', label: msg('Insert column left'), onSelect: command(c => c.addTableColumn('before')) },
+        { kind: 'item', id: 'colAfter', label: msg('Insert column right'), onSelect: command(c => c.addTableColumn('after')) },
+        { kind: 'item', id: 'deleteCol', label: msg('Delete column'), onSelect: command(c => c.deleteTableColumn()) },
         { kind: 'sep', id: 'align' },
         ...(['left', 'center', 'right'] as const).map(side => ({
-          kind: 'item' as const, id: side, label: `Align column ${side}`, onSelect: command(c => c.setTableColumnAlignment(side)),
+          kind: 'item' as const, id: side, label: { left: msg('Align column left'), center: msg('Align column center'), right: msg('Align column right') }[side], onSelect: command(c => c.setTableColumnAlignment(side)),
         })),
         { kind: 'sep', id: 'delete' },
-        { kind: 'item', id: 'deleteTable', label: 'Delete table', icon: 'trash', danger: true, onSelect: command(c => c.deleteTable()) },
+        { kind: 'item', id: 'deleteTable', label: msg('Delete table'), icon: 'trash', danger: true, onSelect: command(c => c.deleteTable()) },
       ]
     }
     const result: MenuEntry[] = []
@@ -163,7 +164,7 @@ export function EditorToolbar({ state, execute, onLink, onUpload, findOpen, onFi
       }
     }
     if (plugins.length) {
-      result.push({ kind: 'label', id: 'plugins', label: 'Plugins' })
+      result.push({ kind: 'label', id: 'plugins', label: msg('Plugins') })
       for (const action of plugins) {
         result.push({ kind: 'custom', id: `plugin-${action.id}`, content: (
           <ErrorBoundary label={`plugin-toolbar:${action.id}`} fallback={() => null}>
@@ -176,7 +177,7 @@ export function EditorToolbar({ state, execute, onLink, onUpload, findOpen, onFi
   }
 
   return (
-    <div className="fl-editor-toolbar" ref={root} role="toolbar" aria-label="Document formatting" style={{ gap }} onKeyDown={moveFocus}>
+    <div className="fl-editor-toolbar" ref={root} role="toolbar" aria-label={msg('Document formatting')} style={{ gap }} onKeyDown={moveFocus}>
       {visible.map((group, i) => (
         <Fragment key={group[0].label}>
           {i > 0 && <span className="fl-editor-toolbar__sep" style={{ width: divider }} />}
@@ -185,8 +186,8 @@ export function EditorToolbar({ state, execute, onLink, onUpload, findOpen, onFi
               type="button"
               className="fl-editor-tool"
               style={{ flexBasis: button }}
-              title="More formatting"
-              aria-label="More formatting"
+              title={msg('More formatting')}
+              aria-label={msg('More formatting')}
               tabIndex={tabKey === 'more' ? 0 : -1}
               onFocus={() => setTabStop('more')}
               aria-expanded={menu?.name === 'more'}
@@ -203,8 +204,8 @@ export function EditorToolbar({ state, execute, onLink, onUpload, findOpen, onFi
               type="button"
               className={`fl-editor-tool${tool.wide ? ' fl-editor-tool--style' : ''}`}
               style={{ flexBasis: tool.wide ? styleWidth : button }}
-              aria-label={tool.wide ? `Text style, ${styleName}` : tool.label}
-              title={tool.wide ? `Text style · ${styleName}` : tool.shortcut ? `${tool.label} (Ctrl/Cmd+${tool.shortcut})` : tool.label}
+              aria-label={tool.wide ? msg('Text style, {styleName}', { styleName }) : tool.label}
+              title={tool.wide ? msg('Text style · {styleName}', { styleName }) : tool.shortcut ? `${tool.label} (Ctrl/Cmd+${tool.shortcut})` : tool.label}
               tabIndex={tabKey === (tool.icon ?? 'style') ? 0 : -1}
               onFocus={() => setTabStop(tool.icon ?? 'style')}
               disabled={tool.disabled}

@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { defaultProviders, type McpServerConfig, type ProviderPreset, type ProviderValues } from '@kevinwang15/byok-ai'
 import type { AiGatewayPublicConfig } from '#shared/ai.ts'
 import { compatibleModel } from './openai.ts'
@@ -15,20 +16,20 @@ export interface AssistantProvider extends ProviderPreset {
 /** Browser-direct custom OpenAI-compatible BYOK provider (OpenAI, OpenRouter, LiteLLM, Ollama, vLLM, etc.). */
 const compatibleProvider: AssistantProvider = {
   id: 'compatible',
-  name: 'OpenAI & compatible APIs',
-  description: 'OpenAI, OpenRouter, Ollama, or a custom endpoint',
+  get name() { return msg('OpenAI & compatible APIs') },
+  get description() { return msg('OpenAI, OpenRouter, Ollama, or a custom endpoint') },
   defaultValues: { baseURL: 'https://api.openai.com/v1', apiKey: '', model: 'gpt-4o-mini' },
   fields: [
-    { name: 'baseURL', label: 'API Base URL', type: 'url', placeholder: 'https://api.openai.com/v1', required: true },
-    { name: 'apiKey', label: 'API Key', type: 'password', placeholder: 'sk-... (optional for local models)' },
-    { name: 'model', label: 'Model ID', placeholder: 'gpt-4o-mini (leave blank to auto-detect)', required: false },
+    { name: 'baseURL', get label() { return msg('API Base URL') }, type: 'url', placeholder: 'https://api.openai.com/v1', required: true },
+    { name: 'apiKey', get label() { return msg('API Key') }, type: 'password', get placeholder() { return msg('sk-... (optional for local models)') } },
+    { name: 'model', get label() { return msg('Model ID') }, get placeholder() { return msg('gpt-4o-mini (leave blank to auto-detect)') }, required: false },
   ],
   validate: values => validateEndpointUrl(values.baseURL),
   createModel: values =>
     compatibleModel(values.baseURL, values.apiKey || 'local', values.model ?? ''),
   acceptsImages: true,
-  destination: values => endpointOf(values.baseURL)?.host || 'the configured endpoint',
-  model: values => values.model || 'Custom model',
+  destination: values => endpointOf(values.baseURL)?.host || msg('the configured endpoint'),
+  model: values => values.model || msg('Custom model'),
   baseUrlOf: values => (values.baseURL ?? '').trim().replace(/\/+$/, ''),
   supportsOpenAiProbe: true,
 }
@@ -38,7 +39,7 @@ const nativePresets: AssistantProvider[] = defaultProviders
   .map(p => ({
     ...p,
     name: p.id === 'anthropic' ? 'Anthropic Claude' : p.name,
-    description: p.id === 'anthropic' ? 'Use your Anthropic API key' : 'Use your Google AI Studio key',
+    get description() { return p.id === 'anthropic' ? msg('Use your Anthropic API key') : msg('Use your Google AI Studio key') },
     destination: () => (p.id === 'anthropic' ? 'api.anthropic.com' : 'generativelanguage.googleapis.com'),
     model: values => values.model || p.defaultValues?.model || p.name,
     baseUrlOf: () => (p.id === 'anthropic' ? 'https://api.anthropic.com' : 'https://generativelanguage.googleapis.com'),
@@ -51,18 +52,18 @@ function createGatewayProvider(gateway: AiGatewayPublicConfig): AssistantProvide
   return {
     id: 'workspace-gateway',
     name: gateway.name,
-    description: `Workspace gateway at ${host}`,
+    description: msg('Workspace gateway at {host}', { host }),
     defaultValues: { baseURL: gateway.url, apiKey: '', model: gateway.models[0] ?? '' },
     fields: [
-      { name: 'apiKey', label: 'Virtual API Key', type: 'password', placeholder: 'Enter your gateway key', required: true },
-      { name: 'model', label: 'Model ID', placeholder: gateway.models[0] || 'Auto-detect', required: false },
+      { name: 'apiKey', label: msg('Virtual API Key'), type: 'password', placeholder: msg('Enter your gateway key'), required: true },
+      { name: 'model', label: msg('Model ID'), placeholder: gateway.models[0] || msg('Auto-detect'), required: false },
     ],
-    validate: values => (!values.apiKey?.trim() ? 'Enter your gateway API key.' : undefined),
+    validate: values => (!values.apiKey?.trim() ? msg('Enter your gateway API key.') : undefined),
     createModel: values =>
       compatibleModel(gateway.url, values.apiKey ?? '', values.model ?? gateway.models[0] ?? ''),
     acceptsImages: true,
     destination: () => host,
-    model: values => values.model || gateway.models[0] || 'Workspace model',
+    model: values => values.model || gateway.models[0] || msg('Workspace model'),
     baseUrlOf: () => gateway.url.replace(/\/+$/, ''),
     supportsOpenAiProbe: true,
   }

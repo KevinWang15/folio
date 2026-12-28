@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useAskAI, type ProviderValues } from '@kevinwang15/byok-ai'
 import { isAbortError } from '../api.ts'
@@ -108,7 +109,7 @@ export function Setup({ active }: { active: boolean }) {
       const result = await listedModels(baseUrl, values.apiKey ?? '', signal)
       if (abort.signal.aborted) return
       if ('problem' in result) {
-        reportError({ message: formatKeyProblem(result, endpointOf(baseUrl)?.host ?? 'the API'), detail: result.detail })
+        reportError({ message: formatKeyProblem(result, endpointOf(baseUrl)?.host ?? msg('the API')), detail: result.detail })
         return
       }
       setDiscoveredModels(result.models)
@@ -134,7 +135,7 @@ export function Setup({ active }: { active: boolean }) {
       const probed = await findModel({ baseUrl, apiKey, preferredModels: preferred, signal })
       if (abort.signal.aborted) return
       if ('problem' in probed) {
-        const host = endpointOf(baseUrl)?.host ?? 'the API'
+        const host = endpointOf(baseUrl)?.host ?? msg('the API')
         reportError({
           message: formatKeyProblem(probed, host),
           detail: probed.detail,
@@ -144,7 +145,7 @@ export function Setup({ active }: { active: boolean }) {
       }
       resolvedModel = probed.model
     } else if (!resolvedModel) {
-      reportError({ message: 'Enter a model ID.' })
+      reportError({ message: msg('Enter a model ID.') })
       return
     }
 
@@ -159,7 +160,7 @@ export function Setup({ active }: { active: boolean }) {
         await controller.save({ providerId: selected.id, baseUrl, apiKey, model: resolvedModel })
       } catch (error) {
         if (isAbortError(error)) return
-        notify.warning('Connected in this browser, but Folio could not save your AI key to your account. Try saving again in AI settings.')
+        notify.warning(msg('Connected in this browser, but Folio could not save your AI key to your account. Try saving again in AI settings.'))
       }
     }
     setPage('chat')
@@ -169,7 +170,7 @@ export function Setup({ active }: { active: boolean }) {
     const failure = await controller.retry(canPersistKey)
     if (!failure) return
     if (!isAbortError(failure)) {
-      notify.error('Could not load your saved AI key. Try again.')
+      notify.error(msg('Could not load your saved AI key. Try again.'))
     }
   }
 
@@ -180,7 +181,7 @@ export function Setup({ active }: { active: boolean }) {
         await controller.remove()
       } catch (error) {
         if (isAbortError(error)) return
-        notify.error('Could not remove your saved AI key. Try disconnecting again.')
+        notify.error(msg('Could not remove your saved AI key. Try disconnecting again.'))
         return
       }
     }
@@ -191,8 +192,7 @@ export function Setup({ active }: { active: boolean }) {
     <section className="fl-ai-setup" aria-labelledby={`${id}-title`}>
       {selected && providers.length > 1 && (
         <button className="fl-ai-back" type="button" disabled={disabled} onClick={() => choose()}>
-          <Icon name="arrowLeft" size={15} /> All providers
-        </button>
+          <Icon name="arrowLeft" size={15} /> {msg('All providers')}</button>
       )}
       <div className="fl-ai-setup-heading">
         {selected ? (
@@ -201,28 +201,27 @@ export function Setup({ active }: { active: boolean }) {
           <img src={illustration} alt="" width={200} height={108} className="fl-ai-illustration" />
         )}
         <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1}>
-          {selected ? selected.name : 'Choose an AI provider'}
+          {selected ? selected.name : msg('Choose an AI provider')}
         </h2>
         <p>
           {selected
             ? selected.description
-            : 'Connect your own model to search your workspace, summarize documents, and draft new pages.'}
+            : msg('Connect your own model to search your workspace, summarize documents, and draft new pages.')}
         </p>
       </div>
 
       {keyState.status === 'loading' && !connection && (
         <p className="fl-row fl-small fl-muted" role="status">
-          <span className="fl-spinner" aria-hidden="true" /> Loading your saved connection…
-        </p>
+          <span className="fl-spinner" aria-hidden="true" /> {msg('Loading your saved connection…')}</p>
       )}
 
       {keyState.status === 'failed' && !connection && (
         <div className="fl-ai-error" role="alert">
           <div className="fl-between">
             <span>
-              Could not load your saved AI key. {keyState.failure.message}
+              {msg('Could not load your saved AI key.')} {keyState.failure.message}
             </span>
-            <Button size="sm" disabled={disabled} onClick={retrySavedKey}>Retry</Button>
+            <Button size="sm" disabled={disabled} onClick={retrySavedKey}>{msg('Retry')}</Button>
           </div>
         </div>
       )}
@@ -244,7 +243,7 @@ export function Setup({ active }: { active: boolean }) {
                 <div key={field.name} className="fl-field">
                   <label htmlFor={inputId} className="fl-field__label">
                     {field.label}
-                    {!field.required && <span className="fl-muted"> (optional)</span>}
+                    {!field.required && <span className="fl-muted"> {msg('(optional)')}</span>}
                   </label>
                   {isModelField ? (
                     <ModelPicker
@@ -274,7 +273,7 @@ export function Setup({ active }: { active: boolean }) {
                           icon={revealed[field.name] ? 'eyeOff' : 'eye'}
                           size="sm"
                           aria-pressed={Boolean(revealed[field.name])}
-                          label={`${revealed[field.name] ? 'Hide' : 'Show'} ${field.label.toLowerCase()}`}
+                          label={`${revealed[field.name] ? msg('Hide') : msg('Show')} ${field.label.toLowerCase()}`}
                           onClick={() => setRevealed({ ...revealed, [field.name]: !revealed[field.name] })}
                         />
                       )}
@@ -290,8 +289,7 @@ export function Setup({ active }: { active: boolean }) {
               <p>{error.message}</p>
               {error.offerHttps && (
                 <Button size="sm" onClick={() => changeField('baseURL', values.baseURL.trim().replace(/^http:/i, 'https:'))}>
-                  Use HTTPS
-                </Button>
+                  {msg('Use HTTPS')}</Button>
               )}
               {error.detail && <p className="fl-mono fl-small" style={{ marginTop: 4, opacity: 0.85 }}>{error.detail}</p>}
             </div>
@@ -300,24 +298,22 @@ export function Setup({ active }: { active: boolean }) {
           <div className="fl-ai-note">
             <Icon name="lock" size={14} />
             <p>
-              Your browser sends requests directly to <strong>{destination ?? 'the configured endpoint'}</strong>.
-              {canPersistKey ? ' Folio saves your API key to your account.' : ' Your key stays in this browser.'}
+              {msg('Your browser sends requests directly to')} <strong>{destination ?? msg('the configured endpoint')}</strong>.
+              {canPersistKey ? msg(' Folio saves your API key to your account.') : msg(' Your key stays in this browser.')}
             </p>
           </div>
 
           <div className="fl-ai-setup-actions">
             <Button type="submit" size="lg" variant="primary" busy={checking} disabled={busy || discovering || disconnecting}>
-              {checking ? 'Connecting…' : connection ? 'Save changes' : 'Connect'}
+              {checking ? msg('Connecting…') : connection ? msg('Save changes') : msg('Connect')}
             </Button>
             {connection && (
               <Button disabled={busy || disconnecting} onClick={() => { probeAbort.current?.abort(); setPage('chat') }}>
-                Cancel
-              </Button>
+                {msg('Cancel')}</Button>
             )}
             {error?.canSkipProbe && (
               <Button size="sm" disabled={disabled} onClick={() => submit(() => handleSubmit(true))}>
-                Connect without testing
-              </Button>
+                {msg('Connect without testing')}</Button>
             )}
           </div>
         </form>
@@ -339,7 +335,7 @@ export function Setup({ active }: { active: boolean }) {
           </ul>
           <p className="fl-ai-provider-note">
             <Icon name="lock" size={14} />
-            <span>Your browser connects directly to the provider.</span>
+            <span>{msg('Your browser connects directly to the provider.')}</span>
           </p>
         </>
       )}
@@ -347,9 +343,8 @@ export function Setup({ active }: { active: boolean }) {
       {connection && (
         <div className="fl-ai-disconnect">
           <p>
-            <strong>Connected to {connection.provider.name}.</strong> Disconnecting removes the saved key while keeping your conversation history.
-          </p>
-          <Button disabled={disabled} busy={disconnecting} onClick={() => removeKey(handleDisconnect)}>Disconnect</Button>
+            <strong>{msg('Connected to')} {connection.provider.name}.</strong> {msg('Disconnecting removes the saved key while keeping your conversation history.')}</p>
+          <Button disabled={disabled} busy={disconnecting} onClick={() => removeKey(handleDisconnect)}>{msg('Disconnect')}</Button>
         </div>
       )}
     </section>

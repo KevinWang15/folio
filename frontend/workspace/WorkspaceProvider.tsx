@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { DocumentTreeNode } from '#shared/documents.ts'
 import { SPACES_PATH, type SpaceSummary } from '#shared/spaces.ts'
@@ -66,7 +67,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       return res.spaces
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
-        setWorkspaceError(err instanceof Error ? err.message : 'Failed to load workspace spaces.')
+        setWorkspaceError(err instanceof Error ? err.message : msg('Failed to load workspace spaces.'))
       }
       return []
     }
@@ -100,7 +101,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       await loadTree(spaceId, true)
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') throw err
-      notify.warning('The change was saved, but the sidebar could not refresh. Reopen the space to refresh it.')
+      notify.warning(msg('The change was saved, but the sidebar could not refresh. Reopen the space to refresh it.'))
     }
   }, [loadTree])
 

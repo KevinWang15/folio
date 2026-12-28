@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { ComposerPrimitive, groupPartByType, MessagePrimitive, ThreadPrimitive, useAuiState, type ToolCallMessagePartProps } from '@assistant-ui/react'
 import {
   AskAIAddFromPage,
@@ -51,10 +52,10 @@ function resultText(result: unknown): string {
 }
 
 const STATES: Record<CallState, { label: string; icon: IconName | null }> = {
-  running: { label: 'Running', icon: null },
-  done: { label: 'Done', icon: 'check' },
-  failed: { label: 'Failed', icon: 'alert' },
-  stopped: { label: 'Stopped', icon: 'stop' },
+  running: { get label() { return msg('Running') }, icon: null },
+  done: { get label() { return msg('Done') }, icon: 'check' },
+  failed: { get label() { return msg('Failed') }, icon: 'alert' },
+  stopped: { get label() { return msg('Stopped') }, icon: 'stop' },
 }
 
 function PatchPreview({ patch }: { patch: string }) {
@@ -100,10 +101,10 @@ function ToolCall({ toolName, args, argsText, result, isError, status }: ToolCal
         <Icon name="chevronRight" size={14} className="fl-ai-chevron" />
       </summary>
       <div className="fl-ai-tool-detail">
-        <span>{patchArg ? 'Patch' : 'Input'}</span>
+        <span>{patchArg ? msg('Patch') : msg('Input')}</span>
         {patchArg ? <PatchPreview patch={patchArg} /> : <pre>{argsText || '{}'}</pre>}
-        <span>Result</span>
-        <pre>{result === undefined ? 'No result yet.' : resultText(result)}</pre>
+        <span>{msg('Result')}</span>
+        <pre>{result === undefined ? msg('No result yet.') : resultText(result)}</pre>
       </div>
     </details>
   )
@@ -192,7 +193,7 @@ export function AssistantMessage() {
               return (
                 <div className="fl-ai-working" role="status">
                   <span className="fl-spinner" aria-hidden="true" />
-                  <span>Thinking…</span>
+                  <span>{msg('Thinking…')}</span>
                 </div>
               )
             default:
@@ -204,10 +205,10 @@ export function AssistantMessage() {
       <div className="fl-ai-message-footer">
         <Versions />
         <AskAIMessageActions className="fl-ai-message-actions">
-          <AskAICopy copied={<Icon name="check" size={14} />} title="Copy answer">
+          <AskAICopy copied={<Icon name="check" size={14} />} title={msg('Copy answer')}>
             <Icon name="copy" size={14} />
           </AskAICopy>
-          <AskAIRegenerate title="Regenerate answer">
+          <AskAIRegenerate title={msg('Regenerate answer')}>
             <Icon name="undo" size={14} />
           </AskAIRegenerate>
         </AskAIMessageActions>
@@ -224,7 +225,7 @@ export function UserMessage() {
       <div className="fl-ai-question">
         <div className="fl-ai-question-tools">
           <AskAIMessageActions className="fl-ai-message-actions">
-            <AskAIEdit title="Edit message">
+            <AskAIEdit title={msg('Edit message')}>
               <Icon name="edit" size={14} />
             </AskAIEdit>
           </AskAIMessageActions>
@@ -244,11 +245,11 @@ export function EditComposer() {
       <ComposerPrimitive.Root className="fl-ai-edit">
         <AskAIComposerElements />
         <AskAIComposerImages />
-        <ComposerPrimitive.Input className="fl-ai-composer-input" aria-label="Edit message" autoFocus addAttachmentOnPaste={false} />
+        <ComposerPrimitive.Input className="fl-ai-composer-input" aria-label={msg('Edit message')} autoFocus addAttachmentOnPaste={false} />
         <div className="fl-ai-edit-actions">
-          <ComposerPrimitive.Cancel className="fl-btn fl-btn--sm">Cancel</ComposerPrimitive.Cancel>
+          <ComposerPrimitive.Cancel className="fl-btn fl-btn--sm">{msg('Cancel')}</ComposerPrimitive.Cancel>
           <ThreadPrimitive.If running={false}>
-            <ComposerPrimitive.Send className="fl-btn fl-btn--sm fl-btn--primary">Send</ComposerPrimitive.Send>
+            <ComposerPrimitive.Send className="fl-btn fl-btn--sm fl-btn--primary">{msg('Send')}</ComposerPrimitive.Send>
           </ThreadPrimitive.If>
         </div>
       </ComposerPrimitive.Root>
@@ -292,23 +293,23 @@ export function Composer() {
         <ComposerPrimitive.Input
           className="fl-ai-composer-input"
           placeholder={config.copy.placeholder}
-          aria-label="Message"
+          aria-label={msg('Message')}
           autoFocus
         />
       </ComposerPrimitive.AttachmentDropzone>
-      <AskAIAddImage className="fl-btn fl-btn--icon fl-btn--ghost fl-btn--sm" aria-label="Attach image" title="Attach image (or paste / drop)">
+      <AskAIAddImage className="fl-btn fl-btn--icon fl-btn--ghost fl-btn--sm" aria-label={msg('Attach image')} title={msg('Attach image (or paste / drop)')}>
         <Icon name="image" size={15} />
       </AskAIAddImage>
-      <AskAIAddFromPage className="fl-btn fl-btn--icon fl-btn--ghost fl-btn--sm" aria-label="Add from page" title="Pick a part of the page to attach">
+      <AskAIAddFromPage className="fl-btn fl-btn--icon fl-btn--ghost fl-btn--sm" aria-label={msg('Add from page')} title={msg('Pick a part of the page to attach')}>
         <Icon name="select" size={15} />
       </AskAIAddFromPage>
       <ThreadPrimitive.If running={false}>
-        <ComposerPrimitive.Send className="fl-ai-send" aria-label="Send message" title="Send (Enter)">
+        <ComposerPrimitive.Send className="fl-ai-send" aria-label={msg('Send message')} title={msg('Send (Enter)')}>
           <Icon name="arrowUp" size={16} />
         </ComposerPrimitive.Send>
       </ThreadPrimitive.If>
       <ThreadPrimitive.If running>
-        <ComposerPrimitive.Cancel className="fl-ai-send" aria-label="Stop generating" title="Stop">
+        <ComposerPrimitive.Cancel className="fl-ai-send" aria-label={msg('Stop generating')} title={msg('Stop')}>
           <Icon name="stop" size={14} />
         </ComposerPrimitive.Cancel>
       </ThreadPrimitive.If>

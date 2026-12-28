@@ -1,12 +1,13 @@
+import { msg } from '../i18n/messages.ts'
 import type { SharedPage } from '#shared/documents.ts'
 import type { DocumentScope } from '#shared/capabilities.ts'
 
 export function coverageLabel({ reach = 'self', excludedIds = [] }: DocumentScope) {
   const label = {
-    self: 'This page only', children: 'Direct subpages only', descendants: 'All subpages only',
-    subtree: 'This page and all subpages',
+    self: msg('This page only'), children: msg('Direct subpages only'), descendants: msg('All subpages only'),
+    subtree: msg('This page and all subpages'),
   }[reach]
-  return excludedIds.length ? label + ' · ' + excludedIds.length + ' excluded' : label
+  return excludedIds.length ? label + ' · ' + excludedIds.length + msg(' excluded') : label
 }
 
 // The server has already filtered inaccessible pages. Preserve sibling order.

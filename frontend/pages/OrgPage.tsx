@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { notify } from '../lib/notify.ts'
@@ -52,9 +53,8 @@ export function OrgPage() {
 
   const canWriteAny = canAnyOrg('org.write')
 
-  useEffect(() => {
-    document.title = 'Organizations — Folio'
-  }, [])
+  const pageTitle = msg('Organizations — Folio')
+  useEffect(() => { document.title = pageTitle }, [pageTitle])
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -65,7 +65,7 @@ export function OrgPage() {
       }
     } catch (err) {
       if (!signal?.aborted) {
-        setError(err instanceof Error ? err.message : 'Failed to load organization tree')
+        setError(err instanceof Error ? err.message : msg('Failed to load organization tree'))
       }
     }
   }, [])
@@ -117,8 +117,8 @@ export function OrgPage() {
                 {branch.node.path.join(' / ')}
               </div>
             </div>
-            <Badge>{branch.node.memberCount} member(s)</Badge>
-            <Badge tone="accent">{branch.node.spaceCount} space(s)</Badge>
+            <Badge>{branch.node.memberCount} {msg('member(s)')}</Badge>
+            <Badge tone="accent">{branch.node.spaceCount} {msg('space(s)')}</Badge>
           </div>
           {canEditNode && (
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -131,8 +131,7 @@ export function OrgPage() {
                   setCreateError(null)
                 }}
               >
-                Add Child
-              </Button>
+                {msg('Add Child')}</Button>
               <Button
                 size="sm"
                 variant="ghost"
@@ -142,8 +141,7 @@ export function OrgPage() {
                   setRenameError(null)
                 }}
               >
-                Rename
-              </Button>
+                {msg('Rename')}</Button>
               {branch.node.parentId && (
                 <Button
                   size="sm"
@@ -157,8 +155,7 @@ export function OrgPage() {
                     setMoveError(null)
                   }}
                 >
-                  Move
-                </Button>
+                  {msg('Move')}</Button>
               )}
               {branch.node.parentId && branch.children.length === 0 && (
                 <Button
@@ -166,23 +163,22 @@ export function OrgPage() {
                   variant="danger"
                   onClick={async () => {
                     const ok = await confirm({
-                      title: 'Delete department',
-                      message: `Delete organization node "${branch.node.name}"? Nodes with members or spaces must be reassigned first.`,
-                      confirmLabel: 'Delete',
+                      title: msg('Delete department'),
+                      message: msg('Delete organization node "{name}"? Nodes with members or spaces must be reassigned first.', { name: branch.node.name }),
+                      confirmLabel: msg('Delete'),
                       tone: 'danger',
                     })
                     if (!ok) return
                     try {
                       await api(`${ORG_PATH}/nodes/${branch.node.id}`, { method: 'DELETE' })
-                      notify.success(`Deleted ${branch.node.name}`)
+                      notify.success(msg('Deleted {name}', { name: branch.node.name }))
                       await load()
                     } catch (err) {
-                      notify.error(err instanceof Error ? err.message : 'Cannot delete org node')
+                      notify.error(err instanceof Error ? err.message : msg('Cannot delete org node'))
                     }
                   }}
                 >
-                  Delete
-                </Button>
+                  {msg('Delete')}</Button>
               )}
             </div>
           )}
@@ -197,27 +193,27 @@ export function OrgPage() {
   }
 
   return (
-    <AppFrame topbarLeft={<strong>Organization Hierarchy</strong>}>
+    <AppFrame topbarLeft={<strong>{msg('Organization Hierarchy')}</strong>}>
       <div className="fl-page">
         <div className="fl-page__inner" style={{ maxWidth: 920 }}>
           <div>
-            <h1>Organization Tree</h1>
+            <h1>{msg('Organization Tree')}</h1>
             <p className="fl-muted fl-small">
-              Users and Wiki spaces belong to organization nodes. Bindings with <code>self</code>, <code>descendants</code>, or <code>ancestors</code> reach cascade automatically along this tree.
+              {msg('Users and spaces belong to departments. Role bindings can apply to a department, its descendants or its ancestors.')}
             </p>
           </div>
           {error && <Alert tone="danger">{error}</Alert>}
-          {!tree && !error ? <LoadingStatus>Loading departments…</LoadingStatus> : <div>{branches.map(b => renderBranch(b))}</div>}
+          {!tree && !error ? <LoadingStatus>{msg('Loading departments…')}</LoadingStatus> : <div>{branches.map(b => renderBranch(b))}</div>}
         </div>
       </div>
 
       <Modal
         open={Boolean(createParent)}
         onClose={() => setCreateParent(null)}
-        title={createParent ? `Add Sub-Department under ${createParent.name}` : 'Add Department'}
+        title={createParent ? msg('Add Sub-Department under {name}', { name: createParent.name }) : msg('Add Department')}
         footer={
           <>
-            <Button onClick={() => setCreateParent(null)}>Cancel</Button>
+            <Button onClick={() => setCreateParent(null)}>{msg('Cancel')}</Button>
             <Button
               variant="primary"
               disabled={!newName.trim()}
@@ -231,31 +227,30 @@ export function OrgPage() {
                     body: { parentId: createParent.id, name: newName.trim() },
                   })
                   setCreateParent(null)
-                  notify.success('Department created')
+                  notify.success(msg('Department created'))
                   await load()
                 } catch (err) {
-                  setCreateError(err instanceof ApiError ? err.message : 'Failed to create department.')
+                  setCreateError(err instanceof ApiError ? err.message : msg('Failed to create department.'))
                 }
               }}
             >
-              Create
-            </Button>
+              {msg('Create')}</Button>
           </>
         }
       >
         {createError && <Alert tone="danger">{createError}</Alert>}
-        <Field label="Department Name">
-          <input className="fl-input" value={newName} onChange={e => setNewName(e.target.value)} placeholder="e.g. AI Research" autoFocus />
+        <Field label={msg('Department Name')}>
+          <input className="fl-input" value={newName} onChange={e => setNewName(e.target.value)} placeholder={msg('e.g. AI Research')} autoFocus />
         </Field>
       </Modal>
 
       <Modal
         open={Boolean(renameNode)}
         onClose={() => setRenameNode(null)}
-        title="Rename Department"
+        title={msg('Rename Department')}
         footer={
           <>
-            <Button onClick={() => setRenameNode(null)}>Cancel</Button>
+            <Button onClick={() => setRenameNode(null)}>{msg('Cancel')}</Button>
             <Button
               variant="primary"
               disabled={!renameVal.trim()}
@@ -269,20 +264,19 @@ export function OrgPage() {
                     body: { name: renameVal.trim() },
                   })
                   setRenameNode(null)
-                  notify.success('Department renamed')
+                  notify.success(msg('Department renamed'))
                   await load()
                 } catch (err) {
-                  setRenameError(err instanceof ApiError ? err.message : 'Rename failed.')
+                  setRenameError(err instanceof ApiError ? err.message : msg('Rename failed.'))
                 }
               }}
             >
-              Save
-            </Button>
+              {msg('Save')}</Button>
           </>
         }
       >
         {renameError && <Alert tone="danger">{renameError}</Alert>}
-        <Field label="Name">
+        <Field label={msg('Name')}>
           <input className="fl-input" value={renameVal} onChange={e => setRenameVal(e.target.value)} autoFocus />
         </Field>
       </Modal>
@@ -290,10 +284,10 @@ export function OrgPage() {
       <Modal
         open={Boolean(moveBranch)}
         onClose={() => setMoveBranch(null)}
-        title={moveBranch ? `Move "${moveBranch.node.name}"` : 'Move Department'}
+        title={moveBranch ? msg('Move "{name}"', { name: moveBranch.node.name }) : msg('Move Department')}
         footer={
           <>
-            <Button onClick={() => setMoveBranch(null)}>Cancel</Button>
+            <Button onClick={() => setMoveBranch(null)}>{msg('Cancel')}</Button>
             <Button
               variant="primary"
               disabled={!moveTargetId}
@@ -307,23 +301,22 @@ export function OrgPage() {
                     body: { parentId: moveTargetId },
                   })
                   setMoveBranch(null)
-                  notify.success('Department moved')
+                  notify.success(msg('Department moved'))
                   await load()
                 } catch (err) {
-                  setMoveError(err instanceof ApiError ? err.message : 'Move failed.')
+                  setMoveError(err instanceof ApiError ? err.message : msg('Move failed.'))
                 }
               }}
             >
-              Move Department
-            </Button>
+              {msg('Move Department')}</Button>
           </>
         }
       >
         {moveError && <Alert tone="danger">{moveError}</Alert>}
         {validMoveParents.length === 0 ? (
-          <p className="fl-muted fl-small">No other valid parent nodes available.</p>
+          <p className="fl-muted fl-small">{msg('No other valid parent nodes available.')}</p>
         ) : (
-          <Field label="New Parent Organization Node">
+          <Field label={msg('New Parent Organization Node')}>
             <select className="fl-select" value={moveTargetId} onChange={e => setMoveTargetId(e.target.value)}>
               {validMoveParents.map(n => (
                 <option key={n.id} value={n.id}>{n.path.join(' / ')}</option>

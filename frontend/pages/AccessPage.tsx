@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { notify } from '../lib/notify.ts'
@@ -42,16 +43,16 @@ type TabKey = 'users' | 'roles' | 'bindings' | 'explain'
 const VALID_TABS = new Set<TabKey>(['users', 'roles', 'bindings', 'explain'])
 
 const SCOPE_LABELS: Record<CapabilityScope, string> = {
-  global: 'Global',
-  organization: 'Organization',
-  space: 'Space',
-  document: 'Document',
+  get global() { return msg('Global') },
+  get organization() { return msg('Organization') },
+  get space() { return msg('Space') },
+  get document() { return msg('Document') },
 }
 
 function DocumentPicker({
   value,
   onChange,
-  label = 'Document',
+  label = msg('Document'),
 }: {
   value: string
   onChange: (docId: string) => void
@@ -80,10 +81,10 @@ function DocumentPicker({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <Field label={label} hint="Search by title or paste a document UUID.">
+      <Field label={label} hint={msg('Search by title or paste a document UUID.')}>
         <input
           className="fl-input"
-          placeholder="Search document title or paste UUID…"
+          placeholder={msg('Search document title or paste UUID…')}
           value={selectedTitle ?? (query || value)}
           onChange={e => {
             const next = e.target.value
@@ -212,16 +213,16 @@ export function AccessPage() {
   }, [bindings, bindingSearch])
 
   const describeScope = useCallback((scope: BindingScope): string => {
-    if (scope.kind === 'global') return 'Global'
+    if (scope.kind === 'global') return msg('Global')
     if (scope.kind === 'organization') {
       const node = orgTree?.nodes.find(n => n.id === scope.nodeId)
-      return `Org: ${node ? node.path.join(' / ') : scope.nodeId} (${scope.reach})`
+      return `${msg('Organization')}: ${node ? node.path.join(' / ') : scope.nodeId} (${scope.reach})`
     }
     if (scope.kind === 'space') {
       const sp = spaces.find(s => s.id === scope.spaceId)
-      return `Space: ${sp ? sp.name : scope.spaceId}`
+      return `${msg('Space')}: ${sp ? sp.name : scope.spaceId}`
     }
-    return `Document: ${scope.documentId.slice(0, 8)}… (${scope.reach ?? 'self'})`
+    return `${msg('Document')}: ${scope.documentId.slice(0, 8)}… (${scope.reach ?? 'self'})`
   }, [orgTree, spaces])
 
   const canImpersonate = canGlobal('user.impersonate') && !session?.impersonator
@@ -229,9 +230,8 @@ export function AccessPage() {
   const canWriteRoles = canGlobal('role.write')
   const canReindex = canGlobal('search.reindex')
 
-  useEffect(() => {
-    document.title = 'Access & RBAC — Folio'
-  }, [])
+  const pageTitle = msg('Access & RBAC — Folio')
+  useEffect(() => { document.title = pageTitle }, [pageTitle])
 
   const loadAbortRef = useRef<AbortController | null>(null)
 
@@ -279,7 +279,7 @@ export function AccessPage() {
       }
     } catch (err) {
       if (!abort.signal.aborted) {
-        setError(err instanceof Error ? err.message : 'Failed to load access control data')
+        setError(err instanceof Error ? err.message : msg('Failed to load access control data'))
       }
     } finally {
       if (!abort.signal.aborted) setLoading(false)
@@ -306,41 +306,41 @@ export function AccessPage() {
 
   const handleImpersonate = async (user: ManagedUserView) => {
     const ok = await confirm({
-      title: `Impersonate ${user.name}?`,
-      message: `Your session will reload acting as @${user.username}. All actions are audited under your real identity.`,
-      confirmLabel: 'Impersonate',
+      title: msg('Impersonate {name}?', { name: user.name }),
+      message: msg('Your session will reload acting as @{username}. All actions are audited under your real identity.', { username: user.username }),
+      confirmLabel: msg('Impersonate'),
     })
     if (!ok) return
     try {
       await impersonate(user.id)
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : 'Could not impersonate user')
+      notify.error(err instanceof Error ? err.message : msg('Could not impersonate user'))
     }
   }
 
   const handleToggleAdmin = async (user: ManagedUserView) => {
     const ok = await confirm({
-      title: user.isFullAdmin ? `Demote ${user.name}?` : `Promote ${user.name} to Full Admin?`,
+      title: user.isFullAdmin ? msg('Demote {name}?', { name: user.name }) : msg('Promote {name} to Full Admin?', { name: user.name }),
       message: user.isFullAdmin
-        ? `Revoke Full Admin privileges from @${user.username}? Their Personal Space ownership will be preserved.`
-        : `Grant Full Admin capabilities across global and root organization scopes to @${user.username}?`,
-      confirmLabel: user.isFullAdmin ? 'Demote' : 'Make Admin',
+        ? msg('Revoke Full Admin privileges from @{username}? Their Personal Space ownership will be preserved.', { username: user.username })
+        : msg('Grant Full Admin capabilities across global and root organization scopes to @{username}?', { username: user.username }),
+      confirmLabel: user.isFullAdmin ? msg('Demote') : msg('Make Admin'),
       tone: user.isFullAdmin ? 'danger' : 'default',
     })
     if (!ok) return
     try {
       await api(`${USERS_PATH}/${user.id}/admin`, { method: 'PUT', body: { admin: !user.isFullAdmin } })
-      notify.success(user.isFullAdmin ? `Revoked admin from ${user.name}` : `Promoted ${user.name} to Full Admin`)
+      notify.success(user.isFullAdmin ? msg('Revoked admin from {name}', { name: user.name }) : msg('Promoted {name} to Full Admin', { name: user.name }))
       await loadAll()
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : 'Failed to update admin status')
+      notify.error(err instanceof Error ? err.message : msg('Failed to update admin status'))
     }
   }
 
   const handleCreateUser = async () => {
     setUserModalError(null)
     if (newUserPassword && newUserPassword.length < 8) {
-      setUserModalError('Initial password must be at least 8 characters.')
+      setUserModalError(msg('Initial password must be at least 8 characters.'))
       return
     }
     try {
@@ -359,10 +359,10 @@ export function AccessPage() {
       setNewUsername('')
       setNewUserEmail('')
       setNewUserPassword('')
-      notify.success('User account created')
+      notify.success(msg('User account created'))
       await loadAll()
     } catch (err) {
-      setUserModalError(err instanceof ApiError ? err.message : 'Could not create user.')
+      setUserModalError(err instanceof ApiError ? err.message : msg('Could not create user.'))
     }
   }
 
@@ -379,7 +379,7 @@ export function AccessPage() {
     if (!editingUser || !editUserName.trim()) return
     setEditUserError(null)
     if (editUserPassword && editUserPassword.length < 8) {
-      setEditUserError('Replacement password must be at least 8 characters.')
+      setEditUserError(msg('Replacement password must be at least 8 characters.'))
       return
     }
     try {
@@ -393,10 +393,10 @@ export function AccessPage() {
         },
       })
       setEditingUser(null)
-      notify.success('User account updated')
+      notify.success(msg('User account updated'))
       await loadAll()
     } catch (err) {
-      setEditUserError(err instanceof ApiError ? err.message : 'Could not update user.')
+      setEditUserError(err instanceof ApiError ? err.message : msg('Could not update user.'))
     }
   }
 
@@ -431,7 +431,7 @@ export function AccessPage() {
       conditions: conditions.map(type => ({ type })),
     }))
     if (!roleName.trim() || permissions.length === 0) {
-      setRoleModalError('Enter a role name and select at least one capability.')
+      setRoleModalError(msg('Enter a role name and select at least one capability.'))
       return
     }
     try {
@@ -440,18 +440,18 @@ export function AccessPage() {
           method: 'PATCH',
           body: { name: roleName.trim(), description: roleDesc.trim(), permissions },
         })
-        notify.success('Custom role updated')
+        notify.success(msg('Custom role updated'))
       } else {
         await api(ROLES_PATH, {
           method: 'POST',
           body: { name: roleName.trim(), description: roleDesc.trim(), permissions },
         })
-        notify.success('Custom role created')
+        notify.success(msg('Custom role created'))
       }
       setRoleModal(false)
       await loadAll()
     } catch (err) {
-      setRoleModalError(err instanceof ApiError ? err.message : 'Could not save role.')
+      setRoleModalError(err instanceof ApiError ? err.message : msg('Could not save role.'))
     }
   }
 
@@ -463,7 +463,7 @@ export function AccessPage() {
     else if (effectiveBindScopeKind === 'space') scope = { kind: 'space', spaceId: bindSpaceId }
     else {
       if (!bindDocId.trim()) {
-        setBindingModalError('Select a target document.')
+        setBindingModalError(msg('Select a target document.'))
         return
       }
       scope = { kind: 'document', documentId: bindDocId.trim(), reach: bindDocReach }
@@ -475,10 +475,10 @@ export function AccessPage() {
     try {
       await api(BINDINGS_PATH, { method: 'POST', body: { subject, roleId: bindRoleId, scope } })
       setBindingModal(false)
-      notify.success('Role binding created')
+      notify.success(msg('Role binding created'))
       await loadAll()
     } catch (err) {
-      setBindingModalError(err instanceof ApiError ? err.message : 'Could not create binding.')
+      setBindingModalError(err instanceof ApiError ? err.message : msg('Could not create binding.'))
     }
   }
 
@@ -493,7 +493,7 @@ export function AccessPage() {
       setExpResult(res)
     } catch (err) {
       setExpResult(null)
-      setExpError(err instanceof ApiError ? err.message : 'Explain failed.')
+      setExpError(err instanceof ApiError ? err.message : msg('Explain failed.'))
     } finally {
       setExplaining(false)
     }
@@ -504,9 +504,9 @@ export function AccessPage() {
     try {
       const res = await api<{ ok: boolean; semanticEnabled: boolean }>(`${SEARCH_PATH}/reindex`, { method: 'POST' })
       setSearchStatus(prev => ({ configured: prev?.configured ?? true, semanticEnabled: res.semanticEnabled }))
-      notify.success('Search index rebuilt')
+      notify.success(msg('Search index rebuilt'))
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : 'Reindex failed')
+      notify.error(err instanceof Error ? err.message : msg('Reindex failed'))
     } finally {
       setReindexing(false)
     }
@@ -514,17 +514,17 @@ export function AccessPage() {
 
   return (
     <AppFrame
-      topbarLeft={<strong>Access Control &amp; RBAC</strong>}
+      topbarLeft={<strong>{msg('Access Control & RBAC')}</strong>}
       topbarRight={
         <div style={{ display: 'flex', gap: 6 }}>
           {tab === 'users' && canWriteUsers && (
-            <Button size="sm" variant="primary" icon="plus" onClick={() => { setUserModalError(null); setUserModal(true) }}>New User</Button>
+            <Button size="sm" variant="primary" icon="plus" onClick={() => { setUserModalError(null); setUserModal(true) }}>{msg('New User')}</Button>
           )}
           {tab === 'roles' && canWriteRoles && (
-            <Button size="sm" variant="primary" icon="plus" onClick={openNewRole}>New Role</Button>
+            <Button size="sm" variant="primary" icon="plus" onClick={openNewRole}>{msg('New Role')}</Button>
           )}
           {tab === 'bindings' && (
-            <Button size="sm" variant="primary" icon="plus" onClick={() => { setBindingModalError(null); setBindingModal(true) }}>Add Binding</Button>
+            <Button size="sm" variant="primary" icon="plus" onClick={() => { setBindingModalError(null); setBindingModal(true) }}>{msg('Add Binding')}</Button>
           )}
         </div>
       }
@@ -533,23 +533,21 @@ export function AccessPage() {
         <div className="fl-page__inner">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
             <div>
-              <h1>Principled 4-Scope RBAC</h1>
+              <h1>{msg('Principled 4-Scope RBAC')}</h1>
               <p className="fl-muted fl-small">
-                Manage users, sessions, impersonation, system and custom roles, multi-scope bindings, and inspect effective policy decisions.
-              </p>
+                {msg('Manage users, sessions, impersonation, system and custom roles, multi-scope bindings, and inspect effective policy decisions.')}</p>
             </div>
             {canReindex && searchStatus && (
               <div className="fl-card" style={{ padding: '8px 12px', display: 'flex', alignItems: 'center', gap: 10 }}>
                 <div className="fl-small">
-                  <strong>Search:</strong>{' '}
+                  <strong>{msg('Search:')}</strong>{' '}
                   <Badge tone={searchStatus.configured ? 'success' : 'warning'}>
-                    {searchStatus.configured ? 'Meilisearch' : 'PostgreSQL Fallback'}
+                    {searchStatus.configured ? 'Meilisearch' : msg('PostgreSQL Fallback')}
                   </Badge>{' '}
-                  {searchStatus.semanticEnabled && <Badge tone="accent">Semantic</Badge>}
+                  {searchStatus.semanticEnabled && <Badge tone="accent">{msg('Semantic')}</Badge>}
                 </div>
                 <Button size="sm" icon="refresh" busy={reindexing} onClick={() => handleReindex()}>
-                  Reindex
-                </Button>
+                  {msg('Reindex')}</Button>
               </div>
             )}
           </div>
@@ -559,40 +557,40 @@ export function AccessPage() {
           <Tabs<TabKey>
             value={tab}
             onChange={setTab}
-            ariaLabel="Access control sections"
+            ariaLabel={msg('Access control sections')}
             items={[
-              { value: 'users', label: 'Users', count: users.length },
-              { value: 'roles', label: 'Roles', count: roles.length },
-              { value: 'bindings', label: 'Bindings', count: bindings.length },
-              { value: 'explain', label: 'Policy Explainer' },
+              { value: 'users', label: msg('Users'), count: users.length },
+              { value: 'roles', label: msg('Roles'), count: roles.length },
+              { value: 'bindings', label: msg('Bindings'), count: bindings.length },
+              { value: 'explain', label: msg('Policy Explainer') },
             ]}
           />
 
           {loading ? (
-            <div style={{ padding: 24 }} className="fl-muted">Loading access control state…</div>
+            <div style={{ padding: 24 }} className="fl-muted">{msg('Loading access control state…')}</div>
           ) : tab === 'users' ? (
             <div className="fl-stack">
               <div className="fl-between">
                 <input
                   className="fl-input"
                   style={{ maxWidth: 320 }}
-                  aria-label="Filter users"
-                  placeholder="Filter users by name, @username, email, or org…"
+                  aria-label={msg('Filter users')}
+                  placeholder={msg('Filter users by name, @username, email, or org…')}
                   value={userSearch}
                   onChange={e => setUserSearch(e.target.value)}
                 />
-                <span className="fl-faint fl-small">{filteredUsers.length} of {users.length} users</span>
+                <span className="fl-faint fl-small">{filteredUsers.length} {msg('of')} {users.length} {msg('users')}</span>
               </div>
               <div className="fl-table-wrap">
                 <table className="fl-table">
                   <thead>
                     <tr>
-                      <th>User</th>
-                      <th>Organization</th>
-                      <th>Auth &amp; Sessions</th>
-                      <th>Status &amp; Role</th>
-                      <th>Last Active</th>
-                      <th className="fl-table__actions" style={{ width: 280 }}>Actions</th>
+                      <th>{msg('User')}</th>
+                      <th>{msg('Organization')}</th>
+                      <th>{msg('Auth & Sessions')}</th>
+                      <th>{msg('Status & Role')}</th>
+                      <th>{msg('Last Active')}</th>
+                      <th className="fl-table__actions" style={{ width: 280 }}>{msg('Actions')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -605,7 +603,7 @@ export function AccessPage() {
                               <div style={{ fontWeight: 560 }}>{user.name}</div>
                               <div className="fl-faint" style={{ fontSize: '0.76rem' }}>
                                 @{user.username}{user.email ? ` · ${user.email}` : ''}
-                                {typeof user.ownedDocCount === 'number' && user.ownedDocCount > 0 ? ` · ${user.ownedDocCount} docs` : ''}
+                                {typeof user.ownedDocCount === 'number' && user.ownedDocCount > 0 ? msg(' · {ownedDocCount} docs', { ownedDocCount: user.ownedDocCount }) : ''}
                               </div>
                             </div>
                           </div>
@@ -613,37 +611,35 @@ export function AccessPage() {
                         <td className="fl-small">{user.orgPath.join(' / ')}</td>
                         <td>
                           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                            {user.hasPassword && <Badge>Password</Badge>}
+                            {user.hasPassword && <Badge>{msg('Password')}</Badge>}
                             {user.hasOidc && <Badge tone="accent">SSO</Badge>}
                             {typeof user.activeSessions === 'number' && user.activeSessions > 0 && (
-                              <Badge tone="success">{user.activeSessions} active</Badge>
+                              <Badge tone="success">{user.activeSessions} {msg('active')}</Badge>
                             )}
                           </div>
                         </td>
                         <td>
                           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                            {user.disabledAt && <Badge tone="danger">Disabled</Badge>}
-                            {user.isFullAdmin ? <Badge tone="warning">Full Admin</Badge> : <Badge>Member</Badge>}
+                            {user.disabledAt && <Badge tone="danger">{msg('Disabled')}</Badge>}
+                            {user.isFullAdmin ? <Badge tone="warning">{msg('Full Admin')}</Badge> : <Badge>{msg('Member')}</Badge>}
                           </div>
                         </td>
                         <td className="fl-small fl-muted">
-                          {user.lastActiveAt ? formatRelativeTime(user.lastActiveAt) : 'Never'}
+                          {user.lastActiveAt ? formatRelativeTime(user.lastActiveAt) : msg('Never')}
                         </td>
                         <td className="fl-table__actions">
                           <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                             {canWriteUsers && (
                               <Button size="sm" variant="ghost" onClick={() => { setTransferTargetId(''); openEditUser(user) }}>
-                                Edit
-                              </Button>
+                                {msg('Edit')}</Button>
                             )}
                             {canImpersonate && !user.disabledAt && user.id !== session?.user?.id && (
                               <Button size="sm" icon="eye" actionKey="impersonate" onClick={() => handleImpersonate(user)}>
-                                Impersonate
-                              </Button>
+                                {msg('Impersonate')}</Button>
                             )}
                             {canWriteUsers && user.id !== session?.user?.id && (
                               <Button size="sm" variant="ghost" actionKey={`user:${user.id}`} onClick={() => handleToggleAdmin(user)}>
-                                {user.isFullAdmin ? 'Demote' : 'Make Admin'}
+                                {user.isFullAdmin ? msg('Demote') : msg('Make Admin')}
                               </Button>
                             )}
                           </div>
@@ -663,35 +659,34 @@ export function AccessPage() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <strong>{role.name}</strong>
                         <Badge tone="accent">{SCOPE_LABELS[role.scope]}</Badge>
-                        {role.system && <Badge>System</Badge>}
+                        {role.system && <Badge>{msg('System')}</Badge>}
                       </div>
                       <p className="fl-muted fl-small" style={{ marginTop: 4 }}>{role.description}</p>
                     </div>
                     {!role.system && canWriteRoles && (
                       <div style={{ display: 'flex', gap: 4 }}>
-                        <Button size="sm" variant="ghost" onClick={() => openEditRole(role)}>Edit</Button>
+                        <Button size="sm" variant="ghost" onClick={() => openEditRole(role)}>{msg('Edit')}</Button>
                         <Button
                           size="sm"
                           variant="danger"
                           onClick={async () => {
                             const ok = await confirm({
-                              title: 'Delete custom role',
-                              message: `Delete role "${role.name}"? Roles with active bindings cannot be deleted.`,
-                              confirmLabel: 'Delete',
+                              title: msg('Delete custom role'),
+                              message: msg('Delete role "{name}"? Roles with active bindings cannot be deleted.', { name: role.name }),
+                              confirmLabel: msg('Delete'),
                               tone: 'danger',
                             })
                             if (!ok) return
                             try {
                               await api(`${ROLES_PATH}/${role.id}`, { method: 'DELETE' })
-                              notify.success(`Deleted role ${role.name}`)
+                              notify.success(msg('Deleted role {name}', { name: role.name }))
                               await loadAll()
                             } catch (err) {
-                              notify.error(err instanceof Error ? err.message : 'Cannot delete role')
+                              notify.error(err instanceof Error ? err.message : msg('Cannot delete role'))
                             }
                           }}
                         >
-                          Delete
-                        </Button>
+                          {msg('Delete')}</Button>
                       </div>
                     )}
                   </div>
@@ -704,35 +699,34 @@ export function AccessPage() {
                     ))}
                   </div>
                   <div className="fl-faint" style={{ fontSize: '0.76rem', marginTop: 'auto', paddingTop: 8, borderTop: '1px solid var(--fl-border)' }}>
-                    {role.bindingCount} active binding(s)
-                  </div>
+                    {role.bindingCount} {msg('active binding(s)')}</div>
                 </div>
               ))}
             </div>
           ) : tab === 'bindings' ? (
             bindings.length === 0 ? (
-              <EmptyState icon="shield" title="No bindings visible" description="Add role bindings to grant access across global, org, space, or document scopes." />
+              <EmptyState icon="shield" title={msg('No bindings visible')} description={msg('Add role bindings to grant access across global, org, space, or document scopes.')} />
             ) : (
               <div className="fl-stack">
                 <div className="fl-between">
                   <input
                     className="fl-input"
                     style={{ maxWidth: 320 }}
-                    aria-label="Filter bindings"
-                    placeholder="Filter bindings by user, group, role, or scope…"
+                    aria-label={msg('Filter bindings')}
+                    placeholder={msg('Filter bindings by user, group, role, or scope…')}
                     value={bindingSearch}
                     onChange={e => setBindingSearch(e.target.value)}
                   />
-                  <span className="fl-faint fl-small">{filteredBindings.length} of {bindings.length} bindings</span>
+                  <span className="fl-faint fl-small">{filteredBindings.length} {msg('of')} {bindings.length} {msg('bindings')}</span>
                 </div>
                 <div className="fl-table-wrap">
                   <table className="fl-table">
                     <thead>
                       <tr>
-                        <th>Subject</th>
-                        <th>Role</th>
-                        <th>Scope</th>
-                        <th className="fl-table__actions" style={{ width: 90 }}>Action</th>
+                        <th>{msg('Subject')}</th>
+                        <th>{msg('Role')}</th>
+                        <th>{msg('Scope')}</th>
+                        <th className="fl-table__actions" style={{ width: 90 }}>{msg('Action')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -742,9 +736,9 @@ export function AccessPage() {
                             {b.subject.type === 'user' ? (
                               <span><strong>{b.subject.name}</strong> <span className="fl-faint">@{b.subject.username}</span></span>
                             ) : b.subject.type === 'group' ? (
-                              <span><Badge tone="accent">Group</Badge> <strong>{b.subject.name}</strong></span>
+                              <span><Badge tone="accent">{msg('Group')}</Badge> <strong>{b.subject.name}</strong></span>
                             ) : (
-                              <Badge tone="warning">Anyone (incl. public)</Badge>
+                              <Badge tone="warning">{msg('Anyone (incl. public)')}</Badge>
                             )}
                           </td>
                           <td>
@@ -753,7 +747,7 @@ export function AccessPage() {
                           </td>
                           <td className="fl-small">
                             {b.scopeLabel}{b.scope.kind === 'document' && ' · ' + (b.scope.reach ?? 'self')}
-                            {b.inherited && <> <Badge>Inherited</Badge></>}
+                            {b.inherited && <> <Badge>{msg('Inherited')}</Badge></>}
                           </td>
                           <td className="fl-table__actions">
                             {b.removable !== false && (
@@ -762,23 +756,22 @@ export function AccessPage() {
                                 variant="danger"
                                 onClick={async () => {
                                   const ok = await confirm({
-                                    title: 'Remove role binding',
-                                    message: `Remove ${b.role.name} binding on ${b.scopeLabel}?`,
-                                    confirmLabel: 'Remove',
+                                    title: msg('Remove role binding'),
+                                    message: msg('Remove {name} binding on {scopeLabel}?', { name: b.role.name, scopeLabel: b.scopeLabel }),
+                                    confirmLabel: msg('Remove'),
                                     tone: 'danger',
                                   })
                                   if (!ok) return
                                   try {
                                     await api(`${BINDINGS_PATH}/${b.id}`, { method: 'DELETE' })
-                                    notify.success('Binding removed')
+                                    notify.success(msg('Binding removed'))
                                     await loadAll()
                                   } catch (err) {
-                                    notify.error(err instanceof Error ? err.message : 'Could not delete binding')
+                                    notify.error(err instanceof Error ? err.message : msg('Could not delete binding'))
                                   }
                                 }}
                               >
-                                Remove
-                              </Button>
+                                {msg('Remove')}</Button>
                             )}
                           </td>
                         </tr>
@@ -791,29 +784,28 @@ export function AccessPage() {
           ) : (
             <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 740 }}>
               <div>
-                <h2>Access Policy Debugger</h2>
+                <h2>{msg('Access Policy Debugger')}</h2>
                 <p className="fl-muted fl-small">
-                  Test whether a principal holds a specific capability on a target and inspect the exact binding chain.
-                </p>
+                  {msg('Test whether a principal holds a specific capability on a target and inspect the exact binding chain.')}</p>
               </div>
               {expError && <Alert tone="danger">{expError}</Alert>}
               <div className="fl-grid-2">
-                <Field label="Principal">
+                <Field label={msg('Principal')}>
                   <select className="fl-select" value={expUserId} onChange={e => setExpUserId(e.target.value)}>
-                    <option value="">Anonymous (Unauthenticated)</option>
+                    <option value="">{msg('Anonymous (Unauthenticated)')}</option>
                     {users.map(u => (
                       <option key={u.id} value={u.id}>{u.name} (@{u.username})</option>
                     ))}
                   </select>
                 </Field>
-                <Field label="Capability">
+                <Field label={msg('Capability')}>
                   <select className="fl-select" value={expCap} onChange={e => setExpCap(e.target.value as Capability)}>
                     {ALL_CAPABILITIES.map(cap => (
                       <option key={cap} value={cap}>{cap}</option>
                     ))}
                   </select>
                 </Field>
-                <Field label="Target Kind">
+                <Field label={msg('Target Kind')}>
                   <select
                     className="fl-select"
                     value={expKind}
@@ -825,14 +817,14 @@ export function AccessPage() {
                       else setExpTargetId('')
                     }}
                   >
-                    <option value="global">Global</option>
-                    <option value="organization">Organization Node</option>
-                    <option value="space">Space</option>
-                    <option value="document">Document</option>
+                    <option value="global">{msg('Global')}</option>
+                    <option value="organization">{msg('Organization Node')}</option>
+                    <option value="space">{msg('Space')}</option>
+                    <option value="document">{msg('Document')}</option>
                   </select>
                 </Field>
                 {expKind === 'organization' && orgTree && (
-                  <Field label="Org Node">
+                  <Field label={msg('Org Node')}>
                     <select className="fl-select" value={expTargetId} onChange={e => setExpTargetId(e.target.value)}>
                       {orgTree.nodes.map(n => (
                         <option key={n.id} value={n.id}>{n.path.join(' / ')}</option>
@@ -841,7 +833,7 @@ export function AccessPage() {
                   </Field>
                 )}
                 {expKind === 'space' && (
-                  <Field label="Space">
+                  <Field label={msg('Space')}>
                     <select className="fl-select" value={expTargetId} onChange={e => setExpTargetId(e.target.value)}>
                       {spaces.map(s => (
                         <option key={s.id} value={s.id}>{s.name}</option>
@@ -851,12 +843,11 @@ export function AccessPage() {
                 )}
               </div>
               {expKind === 'document' && (
-                <DocumentPicker value={expTargetId} onChange={setExpTargetId} label="Target Document" />
+                <DocumentPicker value={expTargetId} onChange={setExpTargetId} label={msg('Target Document')} />
               )}
               <div>
                 <Button variant="primary" icon="shield" busy={explaining} onClick={() => runExplain()}>
-                  Explain Decision
-                </Button>
+                  {msg('Explain Decision')}</Button>
               </div>
               {expResult && (
                 <div className="fl-card" style={{ background: 'var(--fl-bg-subtle)', display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -864,18 +855,18 @@ export function AccessPage() {
                     <Badge tone={expResult.allowed ? 'success' : 'danger'}>
                       {expResult.allowed ? 'ALLOWED' : 'DENIED'}
                     </Badge>
-                    {expResult.conditional && <Badge tone="warning">Requires a matching owner or manager</Badge>}
+                    {expResult.conditional && <Badge tone="warning">{msg('Requires a matching owner or manager')}</Badge>}
                     <code>{expResult.capability}</code>
                   </div>
                   {expResult.grants.length === 0 ? (
-                    <p className="fl-muted fl-small">No matching role bindings grant this capability on the target.</p>
+                    <p className="fl-muted fl-small">{msg('No matching role bindings grant this capability on the target.')}</p>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       {expResult.grants.map(g => (
                         <div key={g.bindingId} className="fl-small">
-                          <strong>{g.roleName}</strong> via{' '}
+                          <strong>{g.roleName}</strong> {msg('via')}{' '}
                           <code>{g.via.type === 'group' ? `group:${g.via.name}` : g.via.type}</code>{' '}
-                          on <Badge>{describeScope(g.scope)}</Badge>
+                          · <Badge>{describeScope(g.scope)}</Badge>
                           {g.conditions.length > 0 && ` [conditions: ${g.conditions.map(c => c.type).join(', ')}]`}
                         </div>
                       ))}
@@ -892,31 +883,30 @@ export function AccessPage() {
       <Modal
         open={userModal}
         onClose={() => setUserModal(false)}
-        title="Create User Account"
+        title={msg('Create User Account')}
         footer={
           <>
-            <Button onClick={() => setUserModal(false)}>Cancel</Button>
+            <Button onClick={() => setUserModal(false)}>{msg('Cancel')}</Button>
             <Button variant="primary" disabled={!newUserName.trim() || !newUsername.trim()} actionKey="new-user" onClick={handleCreateUser}>
-              Create User
-            </Button>
+              {msg('Create User')}</Button>
           </>
         }
       >
         {userModalError && <Alert tone="danger">{userModalError}</Alert>}
-        <Field label="Full Name">
+        <Field label={msg('Full Name')}>
           <input className="fl-input" value={newUserName} onChange={e => setNewUserName(e.target.value)} placeholder="Lin Mei" />
         </Field>
-        <Field label="Username">
+        <Field label={msg('Username')}>
           <input className="fl-input" value={newUsername} onChange={e => setNewUsername(e.target.value)} placeholder="linmei" />
         </Field>
-        <Field label="Email (optional)">
+        <Field label={msg('Email (optional)')}>
           <input className="fl-input" type="email" value={newUserEmail} onChange={e => setNewUserEmail(e.target.value)} placeholder="linmei@company.local" />
         </Field>
-        <Field label="Initial Password (min 8 chars, leave empty for SSO-only)">
+        <Field label={msg('Initial Password (min 8 chars, leave empty for SSO-only)')}>
           <input className="fl-input" type="password" value={newUserPassword} onChange={e => setNewUserPassword(e.target.value)} placeholder="••••••••" />
         </Field>
         {orgTree && (
-          <Field label="Department / Org Node">
+          <Field label={msg('Department / Org Node')}>
             <select className="fl-select" value={newUserOrg} onChange={e => setNewUserOrg(e.target.value)}>
               {orgTree.nodes.map(n => (
                 <option key={n.id} value={n.id}>{n.path.join(' / ')}</option>
@@ -930,25 +920,24 @@ export function AccessPage() {
       <Modal
         open={Boolean(editingUser)}
         onClose={() => setEditingUser(null)}
-        title={editingUser ? `Edit User: @${editingUser.username}` : 'Edit User'}
+        title={editingUser ? msg('Edit User: @{username}', { username: editingUser.username }) : msg('Edit User')}
         footer={
           <>
-            <Button onClick={() => setEditingUser(null)}>Cancel</Button>
+            <Button onClick={() => setEditingUser(null)}>{msg('Cancel')}</Button>
             <Button variant="primary" disabled={!editUserName.trim()} actionKey={`user:${editingUser?.id}`} onClick={handleSaveUserEdit}>
-              Save Changes
-            </Button>
+              {msg('Save Changes')}</Button>
           </>
         }
       >
         {editUserError && <Alert tone="danger">{editUserError}</Alert>}
-        <Field label="Full Name">
+        <Field label={msg('Full Name')}>
           <input className="fl-input" value={editUserName} onChange={e => setEditUserName(e.target.value)} />
         </Field>
-        <Field label="Email">
+        <Field label={msg('Email')}>
           <input className="fl-input" type="email" value={editUserEmail} onChange={e => setEditUserEmail(e.target.value)} placeholder="user@company.local" />
         </Field>
         {orgTree && (
-          <Field label="Department / Org Node">
+          <Field label={msg('Department / Org Node')}>
             <select className="fl-select" value={editUserOrg} onChange={e => setEditUserOrg(e.target.value)}>
               {orgTree.nodes.map(n => (
                 <option key={n.id} value={n.id}>{n.path.join(' / ')}</option>
@@ -956,8 +945,8 @@ export function AccessPage() {
             </select>
           </Field>
         )}
-        <Field label="Set / Reset Password (optional)" hint="Leave empty to keep current password. Minimum 8 characters.">
-          <input className="fl-input" type="password" value={editUserPassword} onChange={e => setEditUserPassword(e.target.value)} placeholder="New password…" />
+        <Field label={msg('Set / Reset Password (optional)')} hint={msg('Leave empty to keep current password. Minimum 8 characters.')}>
+          <input className="fl-input" type="password" value={editUserPassword} onChange={e => setEditUserPassword(e.target.value)} placeholder={msg('New password…')} />
         </Field>
 
         {editingUser && (
@@ -965,16 +954,16 @@ export function AccessPage() {
             {editingUser.id !== session?.user?.id && (editingUser.ownedDocCount ?? 0) > 0 && (
               <div className="fl-card" style={{ padding: 10, background: 'var(--fl-bg-subtle)' }}>
                 <div className="fl-field__label" style={{ marginBottom: 6 }}>
-                  Transfer Owned Documents ({editingUser.ownedDocCount})
+                  {msg('Transfer Owned Documents (')}{editingUser.ownedDocCount})
                 </div>
                 <div className="fl-row">
                   <select
-                    aria-label="New document owner"
+                    aria-label={msg('New document owner')}
                     className="fl-select fl-select--sm"
                     value={transferTargetId}
                     onChange={e => setTransferTargetId(e.target.value)}
                   >
-                    <option value="">Select new owner…</option>
+                    <option value="">{msg('Select new owner…')}</option>
                     {users
                       .filter(u => u.id !== editingUser.id && !u.disabledAt)
                       .map(u => (
@@ -988,9 +977,11 @@ export function AccessPage() {
                     onClick={async () => {
                       const target = users.find(u => u.id === transferTargetId)
                       const ok = await confirm({
-                        title: 'Transfer document ownership',
-                        message: `Transfer all ${editingUser.ownedDocCount} document(s) owned by @${editingUser.username} to @${target?.username ?? 'selected user'}?`,
-                        confirmLabel: 'Transfer Ownership',
+                        title: msg('Transfer document ownership'),
+                        message: msg('Transfer all {ownedDocCount} document(s) owned by @{username} to @{value}?', {
+                          ownedDocCount: editingUser.ownedDocCount!, username: editingUser.username, value: target?.username ?? msg('selected user'),
+                        }),
+                        confirmLabel: msg('Transfer Ownership'),
                       })
                       if (!ok) return
                       try {
@@ -998,17 +989,16 @@ export function AccessPage() {
                           `${USERS_PATH}/${editingUser.id}/transfer-ownership`,
                           { method: 'POST', body: { toUserId: transferTargetId } },
                         )
-                        notify.success(`Transferred ${res.transferredDocuments} document(s)`)
+                        notify.success(msg('Transferred {transferredDocuments} document(s)', { transferredDocuments: res.transferredDocuments }))
                         setTransferTargetId('')
                         setEditingUser(null)
                         await loadAll()
                       } catch (err) {
-                        setEditUserError(err instanceof ApiError ? err.message : 'Ownership transfer failed.')
+                        setEditUserError(err instanceof ApiError ? err.message : msg('Ownership transfer failed.'))
                       }
                     }}
                   >
-                    Transfer
-                  </Button>
+                    {msg('Transfer')}</Button>
                 </div>
               </div>
             )}
@@ -1021,46 +1011,45 @@ export function AccessPage() {
                   actionKey={`user:${editingUser?.id}`}
                   onClick={async () => {
                     const ok = await confirm({
-                      title: 'Remove local password',
-                      message: `Disable password login for @${editingUser.username}? They will still be able to sign in via SSO.`,
-                      confirmLabel: 'Remove Password',
+                      title: msg('Remove local password'),
+                      message: msg('Disable password login for @{username}? They will still be able to sign in via SSO.', { username: editingUser.username }),
+                      confirmLabel: msg('Remove Password'),
                       tone: 'danger',
                     })
                     if (!ok) return
                     try {
                       await api(`${USERS_PATH}/${editingUser.id}/password`, { method: 'DELETE' })
-                      notify.success('Local password removed')
+                      notify.success(msg('Local password removed'))
                       setEditingUser(null)
                       await loadAll()
                     } catch (err) {
-                      setEditUserError(err instanceof ApiError ? err.message : 'Failed to remove password.')
+                      setEditUserError(err instanceof ApiError ? err.message : msg('Failed to remove password.'))
                     }
                   }}
                 >
-                  Remove Password
-                </Button>
+                  {msg('Remove Password')}</Button>
               )}
               <Button
                 size="sm"
                 actionKey={`user:${editingUser?.id}`}
                 onClick={async () => {
                   const ok = await confirm({
-                    title: 'Revoke all sessions',
-                    message: `Sign out all active browser sessions and WebSockets for @${editingUser.username}?`,
-                    confirmLabel: 'Revoke Sessions',
+                    title: msg('Revoke all sessions'),
+                    message: msg('Sign out all active browser sessions and WebSockets for @{username}?', { username: editingUser.username }),
+                    confirmLabel: msg('Revoke Sessions'),
                     tone: 'danger',
                   })
                   if (!ok) return
                   try {
                     await api(`${USERS_PATH}/${editingUser.id}/revoke-sessions`, { method: 'POST' })
-                    notify.success('Active sessions revoked')
+                    notify.success(msg('Active sessions revoked'))
                     await loadAll()
                   } catch (err) {
-                    setEditUserError(err instanceof ApiError ? err.message : 'Failed to revoke sessions.')
+                    setEditUserError(err instanceof ApiError ? err.message : msg('Failed to revoke sessions.'))
                   }
                 }}
               >
-                Revoke Sessions ({editingUser.activeSessions ?? 0})
+                {msg('Revoke Sessions (')}{editingUser.activeSessions ?? 0})
               </Button>
               {editingUser.id !== session?.user?.id && (
                 <Button
@@ -1070,11 +1059,11 @@ export function AccessPage() {
                   onClick={async () => {
                     const nextDisabled = !editingUser.disabledAt
                     const ok = await confirm({
-                      title: nextDisabled ? 'Disable user account' : 'Re-enable user account',
+                      title: nextDisabled ? msg('Disable user account') : msg('Re-enable user account'),
                       message: nextDisabled
-                        ? `Disable @${editingUser.username}? This immediately revokes all sessions, PATs, and sign-in access while preserving authored documents.`
-                        : `Re-enable @${editingUser.username} so they can sign in again?`,
-                      confirmLabel: nextDisabled ? 'Disable Account' : 'Re-enable Account',
+                        ? msg('Disable @{username}? This immediately revokes all sessions, PATs, and sign-in access while preserving authored documents.', { username: editingUser.username })
+                        : msg('Re-enable @{username} so they can sign in again?', { username: editingUser.username }),
+                      confirmLabel: nextDisabled ? msg('Disable Account') : msg('Re-enable Account'),
                       tone: nextDisabled ? 'danger' : undefined,
                     })
                     if (!ok) return
@@ -1083,15 +1072,15 @@ export function AccessPage() {
                         method: 'PATCH',
                         body: { disabled: nextDisabled },
                       })
-                      notify.success(nextDisabled ? `Disabled @${editingUser.username}` : `Re-enabled @${editingUser.username}`)
+                      notify.success(nextDisabled ? msg('Disabled @{username}', { username: editingUser.username }) : msg('Re-enabled @{username}', { username: editingUser.username }))
                       setEditingUser(null)
                       await loadAll()
                     } catch (err) {
-                      setEditUserError(err instanceof ApiError ? err.message : 'Could not update account status.')
+                      setEditUserError(err instanceof ApiError ? err.message : msg('Could not update account status.'))
                     }
                   }}
                 >
-                  {editingUser.disabledAt ? 'Re-enable Account' : 'Disable Account'}
+                  {editingUser.disabledAt ? msg('Re-enable Account') : msg('Disable Account')}
                 </Button>
               )}
               {editingUser.id !== session?.user?.id && (
@@ -1101,24 +1090,23 @@ export function AccessPage() {
                   actionKey={`user:${editingUser?.id}`}
                   onClick={async () => {
                     const ok = await confirm({
-                      title: 'Delete user account',
-                      message: `Permanently delete user @${editingUser.username}? This cannot be undone.`,
-                      confirmLabel: 'Delete User',
+                      title: msg('Delete user account'),
+                      message: msg('Permanently delete user @{username}? This cannot be undone.', { username: editingUser.username }),
+                      confirmLabel: msg('Delete User'),
                       tone: 'danger',
                     })
                     if (!ok) return
                     try {
                       await api(`${USERS_PATH}/${editingUser.id}`, { method: 'DELETE' })
-                      notify.success(`Deleted @${editingUser.username}`)
+                      notify.success(msg('Deleted @{username}', { username: editingUser.username }))
                       setEditingUser(null)
                       await loadAll()
                     } catch (err) {
-                      setEditUserError(err instanceof ApiError ? err.message : 'Could not delete user.')
+                      setEditUserError(err instanceof ApiError ? err.message : msg('Could not delete user.'))
                     }
                   }}
                 >
-                  Delete User
-                </Button>
+                  {msg('Delete User')}</Button>
               )}
             </div>
           </div>
@@ -1129,23 +1117,23 @@ export function AccessPage() {
       <Modal
         open={roleModal}
         onClose={() => setRoleModal(false)}
-        title={editingRoleId ? 'Edit Custom Role' : 'Create Custom Role'}
+        title={editingRoleId ? msg('Edit Custom Role') : msg('Create Custom Role')}
         wide
         footer={
           <>
-            <Button onClick={() => setRoleModal(false)}>Cancel</Button>
+            <Button onClick={() => setRoleModal(false)}>{msg('Cancel')}</Button>
             <Button variant="primary" actionKey={`save-role:${editingRoleId}`} onClick={handleSaveRole}>
-              {editingRoleId ? 'Save Role' : 'Create Role'}
+              {editingRoleId ? msg('Save Role') : msg('Create Role')}
             </Button>
           </>
         }
       >
         {roleModalError && <Alert tone="danger">{roleModalError}</Alert>}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <Field label="Role Name">
-            <input className="fl-input" value={roleName} onChange={e => setRoleName(e.target.value)} placeholder="Editorial team" />
+          <Field label={msg('Role Name')}>
+            <input className="fl-input" value={roleName} onChange={e => setRoleName(e.target.value)} placeholder={msg('Editorial team')} />
           </Field>
-          <Field label="Capability Scope">
+          <Field label={msg('Capability Scope')}>
             <select
               className="fl-select"
               value={roleScopeChoice}
@@ -1161,11 +1149,11 @@ export function AccessPage() {
             </select>
           </Field>
         </div>
-        <Field label="Description">
-          <input className="fl-input" value={roleDesc} onChange={e => setRoleDesc(e.target.value)} placeholder="What this role grants" />
+        <Field label={msg('Description')}>
+          <input className="fl-input" value={roleDesc} onChange={e => setRoleDesc(e.target.value)} placeholder={msg('What this role grants')} />
         </Field>
         <div>
-          <div className="fl-field__label" style={{ marginBottom: 8 }}>Capabilities ({SCOPE_LABELS[roleScopeChoice]} scope)</div>
+          <div className="fl-field__label" style={{ marginBottom: 8 }}>{msg('Capabilities (')}{SCOPE_LABELS[roleScopeChoice]} {msg('scope)')}</div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
             {ofScope(roleScopeChoice).map(cap => {
               const checked = Object.hasOwn(selectedCaps, cap)
@@ -1220,19 +1208,18 @@ export function AccessPage() {
       <Modal
         open={bindingModal}
         onClose={() => setBindingModal(false)}
-        title="Add Role Binding"
+        title={msg('Add Role Binding')}
         footer={
           <>
-            <Button onClick={() => setBindingModal(false)}>Cancel</Button>
+            <Button onClick={() => setBindingModal(false)}>{msg('Cancel')}</Button>
             <Button variant="primary" disabled={subType !== 'anyone' && !subId} actionKey="new-binding" onClick={handleCreateBinding}>
-              Create Binding
-            </Button>
+              {msg('Create Binding')}</Button>
           </>
         }
       >
         {bindingModalError && <Alert tone="danger">{bindingModalError}</Alert>}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <Field label="Subject Kind">
+          <Field label={msg('Subject Kind')}>
             <select
               className="fl-select"
               value={subType}
@@ -1243,9 +1230,9 @@ export function AccessPage() {
                 if (next === 'group') setSubId(groups[0]?.id ?? '')
               }}
             >
-              <option value="user">User</option>
-              <option value="group">Group</option>
-              <option value="anyone">Anyone</option>
+              <option value="user">{msg('User')}</option>
+              <option value="group">{msg('Group')}</option>
+              <option value="anyone">{msg('Anyone')}</option>
             </select>
           </Field>
           {subType !== 'anyone' && (
@@ -1258,14 +1245,14 @@ export function AccessPage() {
             </Field>
           )}
         </div>
-        <Field label="Role">
+        <Field label={msg('Role')}>
           <select className="fl-select" value={bindRoleId} onChange={e => setBindRoleId(e.target.value)}>
             {roles.map(r => (
               <option key={r.id} value={r.id}>{r.name} ({SCOPE_LABELS[r.scope]})</option>
             ))}
           </select>
         </Field>
-        <Field label="Bind At Scope">
+        <Field label={msg('Bind At Scope')}>
           <select className="fl-select" value={effectiveBindScopeKind} onChange={e => setBindScopeKind(e.target.value as BindingScope['kind'])}>
             {allowedScopeKinds.map(kind => (
               <option key={kind} value={kind}>{kind}</option>
@@ -1274,12 +1261,12 @@ export function AccessPage() {
         </Field>
         {effectiveBindScopeKind === 'organization' && orgTree && (
           <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10 }}>
-            <Field label="Organization Node">
+            <Field label={msg('Organization Node')}>
               <select className="fl-select" value={bindOrgId} onChange={e => setBindOrgId(e.target.value)}>
                 {orgTree.nodes.map(n => <option key={n.id} value={n.id}>{n.path.join(' / ')}</option>)}
               </select>
             </Field>
-            <Field label="Reach">
+            <Field label={msg('Reach')}>
               <select className="fl-select" value={bindReach} onChange={e => setBindReach(e.target.value as OrgReach)}>
                 {ORG_REACHES.map(r => <option key={r} value={r}>{r}</option>)}
               </select>
@@ -1287,7 +1274,7 @@ export function AccessPage() {
           </div>
         )}
         {effectiveBindScopeKind === 'space' && (
-          <Field label="Space">
+          <Field label={msg('Space')}>
             <select className="fl-select" value={bindSpaceId} onChange={e => setBindSpaceId(e.target.value)}>
               {spaces.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
@@ -1295,12 +1282,12 @@ export function AccessPage() {
         )}
         {effectiveBindScopeKind === 'document' && (
           <>
-            <DocumentPicker value={bindDocId} onChange={id => { setBindDocId(id); setBindDocReach('self') }} label="Target Document" />
-            <Field label="Pages covered">
+            <DocumentPicker value={bindDocId} onChange={id => { setBindDocId(id); setBindDocReach('self') }} label={msg('Target Document')} />
+            <Field label={msg('Pages covered')}>
               <select className="fl-select" value={bindDocReach} onChange={e => setBindDocReach(e.target.value as DocumentReach)}>
                 {DOCUMENT_REACHES.map(reach => <option key={reach} value={reach}>{{
-                  self: 'This page only', children: 'Direct subpages only', descendants: 'All subpages only',
-                  subtree: 'This page and all subpages',
+                  self: msg('This page only'), children: msg('Direct subpages only'), descendants: msg('All subpages only'),
+                  subtree: msg('This page and all subpages'),
                 }[reach]}</option>)}
               </select>
             </Field>

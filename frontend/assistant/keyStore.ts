@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useSyncExternalStore } from 'react'
 import { defaultConnectionKey, loadConnection, saveConnection } from '@kevinwang15/byok-ai/connection'
 import {
@@ -38,7 +39,7 @@ const GUEST_CONTROLLER: KeyController = {
   subscribe: () => () => undefined,
   start: () => undefined,
   retry: async () => undefined,
-  save: () => Promise.reject(new Error('Sign in required')),
+  save: () => Promise.reject(new Error(msg('Sign in required'))),
   remove: () => Promise.resolve(),
 }
 

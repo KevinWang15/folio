@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import {
@@ -15,10 +16,10 @@ import { AppFrame } from '../workspace/AppFrame.tsx'
 
 const STATUS_TABS = ['all', 'unread'] as const
 const CATEGORY_TABS: readonly { id: NotificationCategory; label: string }[] = [
-  { id: 'all', label: 'All types' },
-  { id: 'mentions', label: 'Mentions' },
-  { id: 'comments', label: 'Comments & Replies' },
-  { id: 'shares', label: 'Shares' },
+  { id: 'all', get label() { return msg('All types') } },
+  { id: 'mentions', get label() { return msg('Mentions') } },
+  { id: 'comments', get label() { return msg('Comments & Replies') } },
+  { id: 'shares', get label() { return msg('Shares') } },
 ]
 
 export function NotificationsPage() {
@@ -30,9 +31,8 @@ export function NotificationsPage() {
   const [deletingBatch, setDeletingBatch] = useState(false)
   const lastClickedIdRef = useRef<string | null>(null)
 
-  useEffect(() => {
-    document.title = 'Notifications · Folio'
-  }, [])
+  const pageTitle = msg('Notifications · Folio')
+  useEffect(() => { document.title = pageTitle }, [pageTitle])
 
   const filtered = useMemo(() => {
     return notifications.filter(item => {
@@ -100,14 +100,13 @@ export function NotificationsPage() {
 
   return (
     <AppFrame
-      topbarLeft={<strong>Notifications</strong>}
+      topbarLeft={<strong>{msg('Notifications')}</strong>}
       topbarRight={
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <Button size="sm" icon="settings" onClick={() => void navigate('/settings')}>Settings</Button>
+          <Button size="sm" icon="settings" onClick={() => void navigate('/settings')}>{msg('Settings')}</Button>
           {canWrite && unreadCount > 0 && (
             <Button size="sm" variant="primary" icon="check" onClick={() => void markAllRead()}>
-              Mark all read
-            </Button>
+              {msg('Mark all read')}</Button>
           )}
         </div>
       }
@@ -116,28 +115,27 @@ export function NotificationsPage() {
         <div className="fl-page__inner" style={{ maxWidth: 860 }}>
           <div className="fl-page-head">
             <div>
-              <h1>Notifications</h1>
+              <h1>{msg('Notifications')}</h1>
               <p className="fl-muted fl-small" style={{ marginTop: 4 }}>
-                Mentions, comment threads, replies, and shared documents across your workspace.
-              </p>
+                {msg('Mentions, comment threads, replies, and shared documents across your workspace.')}</p>
             </div>
           </div>
 
           {status === 'loading' ? (
             <div style={{ padding: '40px 0', display: 'flex', justifyContent: 'center' }}>
-              <LoadingStatus>Loading notifications…</LoadingStatus>
+              <LoadingStatus>{msg('Loading notifications…')}</LoadingStatus>
             </div>
           ) : status === 'unavailable' ? (
             <EmptyState
               icon="bell"
-              title="Notifications unavailable"
-              description="Your current role does not include notification access."
+              title={msg('Notifications unavailable')}
+              description={msg('Your current role does not include notification access.')}
             />
           ) : status === 'failed' && error ? (
             <Alert tone="danger">
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                 <span>{error.message}</span>
-                <Button size="sm" onClick={refresh}>Retry</Button>
+                <Button size="sm" onClick={refresh}>{msg('Retry')}</Button>
               </div>
             </Alert>
           ) : (
@@ -145,7 +143,7 @@ export function NotificationsPage() {
               <DesktopPushControl variant="card" />
 
               <div className="fl-notif-bar">
-                <div className="fl-notif-bar__group" role="tablist" aria-label="Read state">
+                <div className="fl-notif-bar__group" role="tablist" aria-label={msg('Read state')}>
                   {STATUS_TABS.map(item => {
                     const active = tab === item
                     return (
@@ -157,7 +155,7 @@ export function NotificationsPage() {
                         className={cx('fl-notif-tab', active && 'is-active')}
                         onClick={() => setTab(item)}
                       >
-                        <span>{item === 'all' ? 'All' : 'Unread'}</span>
+                        <span>{item === 'all' ? msg('All') : msg('Unread')}</span>
                         {item === 'unread' && unreadCount > 0 && (
                           <span className="fl-notif-tab__count">{unreadCount}</span>
                         )}
@@ -166,7 +164,7 @@ export function NotificationsPage() {
                   })}
                 </div>
 
-                <div className="fl-notif-bar__group" role="group" aria-label="Category filter">
+                <div className="fl-notif-bar__group" role="group" aria-label={msg('Category filter')}>
                   {CATEGORY_TABS.map(cat => {
                     const active = category === cat.id
                     return (
@@ -195,8 +193,8 @@ export function NotificationsPage() {
                     />
                     <span>
                       {selectedIds.length > 0
-                        ? `${selectedIds.length} selected`
-                        : `Select all (${filtered.length})`}
+                        ? msg('{length} selected', { length: selectedIds.length })
+                        : msg('Select all ({length})', { length: filtered.length })}
                     </span>
                   </label>
                   {selectedIds.length > 0 && (
@@ -207,8 +205,7 @@ export function NotificationsPage() {
                       busy={deletingBatch}
                       onClick={() => void handleBatchDelete()}
                     >
-                      Delete selected
-                    </Button>
+                      {msg('Delete selected')}</Button>
                   )}
                 </div>
               )}
@@ -217,10 +214,10 @@ export function NotificationsPage() {
                 <section className="fl-card">
                   <EmptyState
                     icon="bell"
-                    title={tab === 'unread' ? 'No unread notifications' : 'No notifications here'}
+                    title={tab === 'unread' ? msg('No unread notifications') : msg('No notifications here')}
                     description={tab === 'unread'
-                      ? 'You’ve read everything in this view.'
-                      : 'Mentions, comments, replies, and shared documents will show up here.'}
+                      ? msg('You’ve read everything in this view.')
+                      : msg('Mentions, comments, replies, and shared documents will show up here.')}
                   />
                 </section>
               ) : (

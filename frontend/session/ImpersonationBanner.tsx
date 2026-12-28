@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useState } from 'react'
 import { notify } from '../lib/notify.ts'
 import { Icon } from '../ui/index.ts'
@@ -14,9 +15,9 @@ export function ImpersonationBanner() {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <Icon name="eye" size={16} />
         <span>
-          Viewing Folio as <strong>{session.user.name}</strong> (@{session.user.username})
+          {msg('Viewing Folio as')} <strong>{session.user.name}</strong> (@{session.user.username})
           {' · '}
-          <span style={{ opacity: 0.85 }}>Signed in as {session.impersonator.name}</span>
+          <span style={{ opacity: 0.85 }}>{msg('Signed in as')} {session.impersonator.name}</span>
         </span>
       </div>
       <button
@@ -25,14 +26,14 @@ export function ImpersonationBanner() {
         onClick={() => {
           setStopping(true)
           void stopImpersonating()
-            .then(() => notify.success('Stopped impersonating'))
+            .then(() => notify.success(msg('Stopped impersonating')))
             .catch(() => {
               setStopping(false)
-              notify.error('Failed to stop impersonation')
+              notify.error(msg('Failed to stop impersonation'))
             })
         }}
       >
-        {stopping ? 'Stopping…' : 'Stop impersonating'}
+        {stopping ? msg('Stopping…') : msg('Stop impersonating')}
       </button>
     </div>
   )

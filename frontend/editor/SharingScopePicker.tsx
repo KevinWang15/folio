@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import type { SharedPage, SharingScope } from '#shared/documents.ts'
 import { pageRows } from '../lib/sharedPages.ts'
 import { Field } from '../ui/index.ts'
@@ -11,16 +12,16 @@ export function SharingScopePicker({ pages, value, onChange }: {
   const rows = pageRows(pages, excludedIds)
   return (
     <div className="fl-share__stack">
-      <Field label="Pages to share">
+      <Field label={msg('Pages to share')}>
         <select className="fl-select" value={reach}
           onChange={e => onChange({ reach: e.target.value === 'subtree' ? 'subtree' : 'self', excludedIds: [] })}>
-          <option value="self">This page only</option>
-          <option value="subtree">This page and its subpages</option>
+          <option value="self">{msg('This page only')}</option>
+          <option value="subtree">{msg('This page and its subpages')}</option>
         </select>
       </Field>
       {reach === 'subtree' && rows.length > 1 && (
         <details className="fl-share__branches">
-          <summary>{rows.filter(row => row.included).length} of {rows.length} pages selected · Choose branches</summary>
+          <summary>{msg('{count} of {total} pages selected · Choose branches', { count: rows.filter(row => row.included).length, total: rows.length })}</summary>
           <div>
             {rows.map(page => (
               <label key={page.id} style={{ paddingLeft: Math.min(page.depth, 8) * 14 }}>
@@ -34,8 +35,7 @@ export function SharingScopePicker({ pages, value, onChange }: {
         </details>
       )}
       <span className="fl-small fl-muted">
-        Includes all attached files, even files outside the text.
-        {reach === 'subtree' && ' New subpages are included automatically. Unchecking a page excludes its whole branch.'}
+        {msg('Includes all attached files, even files outside the text.')} {reach === 'subtree' && msg(' New subpages are included automatically. Unchecking a page excludes its whole branch.')}
       </span>
     </div>
   )

@@ -1,3 +1,4 @@
+import type { Locale } from '#shared/locale.ts'
 import { createTransport } from 'nodemailer'
 import { z } from 'zod'
 
@@ -12,18 +13,34 @@ export type SignupMailer = (message: SignupMessage) => Promise<void>
 
 export const emailAddress = z.email().max(200)
 
-export function signupMessage(to: string, site: string, token: string): SignupMessage {
+const verificationCopy = {
+  en: {
+    subject: 'Verify your email to join Folio', welcome: 'Welcome to Folio', action: 'Verify email',
+    info: 'Choose a username and password to create your private Markdown workspace.',
+    note: 'This link works once and expires in 24 hours. If you didn’t request it, you can ignore this email.',
+  },
+  'zh-CN': {
+    subject: '验证邮箱，加入 Folio', welcome: '欢迎使用 Folio', action: '验证邮箱',
+    info: '设置用户名和密码，创建你的私人 Markdown 工作区。',
+    note: '此链接仅可使用一次，24 小时后失效。如果你没有申请注册，请忽略此邮件。',
+  },
+  ja: {
+    subject: 'Folio のメールアドレス確認', welcome: 'Folio へようこそ', action: 'メールアドレスを確認',
+    info: 'ユーザー名とパスワードを設定して、自分専用の Markdown ワークスペースを作成しましょう。',
+    note: 'リンクは 1 回のみ使用でき、24 時間後に無効になります。心当たりがない場合は、このメールを無視してください。',
+  },
+} satisfies Record<Locale, Record<string, string>>
+
+export function signupMessage(to: string, site: string, token: string, locale: Locale = 'en'): SignupMessage {
   // Fragments stay out of proxy logs. Fetching the page cannot consume a link.
   const link = `${site}/signup#${token}`
-  const subject = 'Verify your email to join Folio'
-  const info = 'Choose a username and password to create your private Markdown workspace.'
-  const note = 'This link works once and expires in 24 hours. If you didn’t request it, you can ignore this email.'
+  const { subject, welcome, action, info, note } = verificationCopy[locale]
   return {
     to, subject,
-    text: `${info}\n\nVerify email: ${link}\n\n${note}`,
-    html: `<div style="font:16px/1.6 system-ui,sans-serif;color:#17253b;max-width:520px;margin:auto">
-      <h1 style="font-size:24px">Welcome to Folio</h1><p>${info}</p>
-      <p><a href="${link}" style="display:inline-block;background:#2563eb;color:white;padding:10px 18px;border-radius:8px;text-decoration:none">Verify email</a></p>
+    text: `${info}\n\n${action}: ${link}\n\n${note}`,
+    html: `<div lang="${locale}" style="font:16px/1.6 system-ui,sans-serif;color:#17253b;max-width:520px;margin:auto">
+      <h1 style="font-size:24px">${welcome}</h1><p>${info}</p>
+      <p><a href="${link}" style="display:inline-block;background:#2563eb;color:white;padding:10px 18px;border-radius:8px;text-decoration:none">${action}</a></p>
       <p>${note}</p><p style="font-size:13px;word-break:break-all">${link}</p></div>`,
   }
 }

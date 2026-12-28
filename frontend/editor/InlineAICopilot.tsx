@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { InlineAiAction } from '#shared/ai.ts'
 import type { AiRun } from '../ai/run.ts'
@@ -8,16 +9,16 @@ import { useSession } from '../session/SessionProvider.tsx'
 import { Alert, Button, CopyButton, MarkdownText, Modal } from '../ui/index.ts'
 
 const QUICK_ACTIONS: readonly { id: InlineAiAction; label: string; instruction: string }[] = [
-  { id: 'polish', label: 'Polish & clarify', instruction: 'Rewrite the selected text so it is clearer, more concise, and better structured while preserving all facts. Return only the improved Markdown.' },
-  { id: 'summarize', label: 'Summarize', instruction: 'Produce a concise, structured summary in Markdown highlighting key points and conclusions. Match the document language.' },
-  { id: 'action-items', label: 'Extract action items', instruction: 'Extract every concrete action item, owner (if mentioned), and next step as a Markdown task checklist (`- [ ] ...`). Match the document language.' },
-  { id: 'fix-grammar', label: 'Fix grammar', instruction: 'Fix grammar, spelling, punctuation, and awkward phrasing while preserving meaning and Markdown formatting. Return only the corrected Markdown.' },
-  { id: 'shorter', label: 'Make shorter', instruction: 'Make the selected text noticeably more concise without losing essential facts. Return only the shortened Markdown.' },
-  { id: 'longer', label: 'Expand detail', instruction: 'Expand the selected text with helpful detail and clear structure. Return only the expanded Markdown.' },
-  { id: 'translate-zh', label: 'Translate → 中文', instruction: 'Translate into natural, idiomatic Simplified Chinese (简体中文) while preserving all Markdown formatting, links, and code blocks. Return only the translated Markdown.' },
-  { id: 'translate-en', label: 'Translate → English', instruction: 'Translate into natural, idiomatic English while preserving all Markdown formatting, links, and code blocks. Return only the translated Markdown.' },
-  { id: 'continue', label: 'Continue writing', instruction: 'Continue writing seamlessly from where the text ends, matching tone, structure, and language. Return only the new continuation in Markdown.' },
-  { id: 'outline', label: 'Generate outline', instruction: 'Generate a clean, well-structured Markdown outline with headings and brief bullet points. Match the document language.' },
+  { id: 'polish', get label() { return msg('Polish & clarify') }, instruction: 'Rewrite the selected text so it is clearer, more concise, and better structured while preserving all facts. Return only the improved Markdown.' },
+  { id: 'summarize', get label() { return msg('Summarize') }, instruction: 'Produce a concise, structured summary in Markdown highlighting key points and conclusions. Match the document language.' },
+  { id: 'action-items', get label() { return msg('Extract action items') }, instruction: 'Extract every concrete action item, owner (if mentioned), and next step as a Markdown task checklist (`- [ ] ...`). Match the document language.' },
+  { id: 'fix-grammar', get label() { return msg('Fix grammar') }, instruction: 'Fix grammar, spelling, punctuation, and awkward phrasing while preserving meaning and Markdown formatting. Return only the corrected Markdown.' },
+  { id: 'shorter', get label() { return msg('Make shorter') }, instruction: 'Make the selected text noticeably more concise without losing essential facts. Return only the shortened Markdown.' },
+  { id: 'longer', get label() { return msg('Expand detail') }, instruction: 'Expand the selected text with helpful detail and clear structure. Return only the expanded Markdown.' },
+  { id: 'translate-zh', get label() { return msg('Translate → 中文') }, instruction: 'Translate into natural, idiomatic Simplified Chinese (简体中文) while preserving all Markdown formatting, links, and code blocks. Return only the translated Markdown.' },
+  { id: 'translate-en', get label() { return msg('Translate → English') }, instruction: 'Translate into natural, idiomatic English while preserving all Markdown formatting, links, and code blocks. Return only the translated Markdown.' },
+  { id: 'continue', get label() { return msg('Continue writing') }, instruction: 'Continue writing seamlessly from where the text ends, matching tone, structure, and language. Return only the new continuation in Markdown.' },
+  { id: 'outline', get label() { return msg('Generate outline') }, instruction: 'Generate a clean, well-structured Markdown outline with headings and brief bullet points. Match the document language.' },
 ]
 
 interface CopilotBodyProps {
@@ -119,21 +120,21 @@ function InlineAICopilotBody({
       if (final.status === 'unavailable') {
         setError(
           final.reason === 'noKey'
-            ? 'Connect a model in Ask AI Setup first to use Inline Copilot.'
+            ? msg('Connect a model in Ask AI Setup first to use Inline Copilot.')
             : final.reason === 'notAllowed'
-              ? 'Your account does not have the ai.use capability.'
-              : 'Please sign in to use Inline Copilot.',
+              ? msg('Your account does not have the ai.use capability.')
+              : msg('Please sign in to use Inline Copilot.'),
         )
       } else if (final.status === 'failed') {
-        setError(final.error ?? 'Inline AI request failed.')
-        notify.error('Inline AI request failed. See Copilot for details.')
+        setError(final.error ?? msg('Inline AI request failed.'))
+        notify.error(msg('Inline AI request failed. See Copilot for details.'))
       } else if (final.text && !acc) {
         setOutput(final.text)
       }
     } catch (err) {
       if (!controller.signal.aborted) {
-        setError(err instanceof Error ? err.message : 'Inline AI request failed.')
-        notify.error('Inline AI request failed. See Copilot for details.')
+        setError(err instanceof Error ? err.message : msg('Inline AI request failed.'))
+        notify.error(msg('Inline AI request failed. See Copilot for details.'))
       }
     } finally {
       if (abortRef.current === controller) {
@@ -148,7 +149,7 @@ function InlineAICopilotBody({
       {!keysLoading && !hasSavedModel && (
         <Alert tone="info">
           <div className="fl-between">
-            <span>Connect a model once in Folio AI Setup to power Ask AI, Inline Copilot, and plugins directly from your browser.</span>
+            <span>{msg('Connect a model once in Folio AI Setup to power Ask AI, Inline Copilot, and plugins directly from your browser.')}</span>
             <Button
               size="sm"
               variant="primary"
@@ -157,15 +158,14 @@ function InlineAICopilotBody({
                 openFloating({ page: 'settings' })
               }}
             >
-              Connect Model
-            </Button>
+              {msg('Connect Model')}</Button>
           </div>
         </Alert>
       )}
 
       {selectedText && (
         <div className="fl-card" style={{ padding: 10, background: 'var(--fl-bg-subtle)' }}>
-          <div className="fl-faint" style={{ fontSize: '0.74rem', marginBottom: 4 }}>Selected context</div>
+          <div className="fl-faint" style={{ fontSize: '0.74rem', marginBottom: 4 }}>{msg('Selected context')}</div>
           <div style={{ fontSize: '0.84rem', maxHeight: 80, overflowY: 'auto' }}>{selectedText}</div>
         </div>
       )}
@@ -186,7 +186,7 @@ function InlineAICopilotBody({
       <div className="fl-row">
         <input
           className="fl-input"
-          placeholder="Or describe what to write, rewrite, or translate…"
+          placeholder={msg('Or describe what to write, rewrite, or translate…')}
           value={customPrompt}
           onChange={e => setCustomPrompt(e.target.value)}
           onKeyDown={e => {
@@ -197,8 +197,7 @@ function InlineAICopilotBody({
         />
         {streaming ? (
           <Button variant="danger" icon="close" onClick={stopGeneration}>
-            Stop
-          </Button>
+            {msg('Stop')}</Button>
         ) : (
           <Button
             variant="primary"
@@ -206,8 +205,7 @@ function InlineAICopilotBody({
             disabled={!customPrompt.trim()}
             onClick={() => runAction('custom', customPrompt.trim())}
           >
-            Generate
-          </Button>
+            {msg('Generate')}</Button>
         )}
       </div>
 
@@ -217,8 +215,7 @@ function InlineAICopilotBody({
             <span>{error}</span>
             {lastRun && (
               <Button size="sm" onClick={() => runAction(lastRun.action, lastRun.prompt)}>
-                Retry
-              </Button>
+                {msg('Retry')}</Button>
             )}
           </div>
         </Alert>
@@ -227,7 +224,7 @@ function InlineAICopilotBody({
       {(streaming || output) && (
         <div className="fl-card" style={{ maxHeight: 320, overflowY: 'auto' }}>
           {streaming && !output ? (
-            <span className="fl-shimmer">Generating response…</span>
+            <span className="fl-shimmer">{msg('Generating response…')}</span>
           ) : (
             <MarkdownText content={output} />
           )}
@@ -238,8 +235,7 @@ function InlineAICopilotBody({
         <div className="fl-btn-row">
           {lastRun && (
             <Button size="sm" variant="ghost" icon="refresh" onClick={() => runAction(lastRun.action, lastRun.prompt)}>
-              Regenerate
-            </Button>
+              {msg('Regenerate')}</Button>
           )}
           <CopyButton value={output} />
           {canSuggest && (
@@ -248,37 +244,34 @@ function InlineAICopilotBody({
               icon="suggest"
               onClick={() => {
                 if (onApply(output, 'suggest') !== false) {
-                  notify.success('Applied as Tracked Suggestion')
+                  notify.success(msg('Applied as Tracked Suggestion'))
                   onClose()
                 }
               }}
             >
-              Apply as Tracked Suggestion
-            </Button>
+              {msg('Apply as Tracked Suggestion')}</Button>
           )}
           {canWrite && selectedText && (
             <Button
               onClick={() => {
                 if (onApply(output, 'replace') !== false) {
-                  notify.success('Replaced selection')
+                  notify.success(msg('Replaced selection'))
                   onClose()
                 }
               }}
             >
-              Replace selection
-            </Button>
+              {msg('Replace selection')}</Button>
           )}
           {canWrite && (
             <Button
               onClick={() => {
                 if (onApply(output, 'insert') !== false) {
-                  notify.success('Inserted into document')
+                  notify.success(msg('Inserted into document'))
                   onClose()
                 }
               }}
             >
-              Insert below
-            </Button>
+              {msg('Insert below')}</Button>
           )}
         </div>
       )}
@@ -290,7 +283,7 @@ export function InlineAICopilot(props: CopilotBodyProps & { open: boolean }) {
   const { open, onClose, ...rest } = props
   // Mounting the inner body only while open guarantees fresh output/error/prompt state on every open.
   return (
-    <Modal open={open} onClose={onClose} title="Inline AI Writing Copilot" wide>
+    <Modal open={open} onClose={onClose} title={msg('Inline AI Writing Copilot')} wide>
       {open && <InlineAICopilotBody onClose={onClose} {...rest} />}
     </Modal>
   )

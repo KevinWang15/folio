@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { showModalWithToasts } from '../ui/floatingHost.ts'
 import { IconButton } from '../ui/index.ts'
@@ -170,9 +171,8 @@ export function ImageLightbox({ images, index, onIndexChange }: ImageLightboxPro
                 className="fl-btn fl-btn--sm fl-btn--ghost"
                 style={{ color: '#e2e8f0' }}
               >
-                Open original
-              </a>
-              <IconButton icon="close" label="Close image viewer" onClick={close} />
+                {msg('Open original')}</a>
+              <IconButton icon="close" label={msg('Close image viewer')} onClick={close} />
             </div>
           </header>
 
@@ -181,7 +181,7 @@ export function ImageLightbox({ images, index, onIndexChange }: ImageLightboxPro
               <IconButton
                 className="fl-lightbox__nav"
                 icon="chevronLeft"
-                label="Previous image"
+                label={msg('Previous image')}
                 onClick={() => step(-1)}
               />
             )}
@@ -195,7 +195,7 @@ export function ImageLightbox({ images, index, onIndexChange }: ImageLightboxPro
               onPointerCancel={endDrag}
             >
               {failed ? (
-                <p style={{ color: '#cbd5e1' }}>Could not load this image.</p>
+                <p style={{ color: '#cbd5e1' }}>{msg('Could not load this image.')}</p>
               ) : (
                 <img
                   key={`${index}:${image.src}`}
@@ -219,21 +219,21 @@ export function ImageLightbox({ images, index, onIndexChange }: ImageLightboxPro
               <IconButton
                 className="fl-lightbox__nav"
                 icon="chevronRight"
-                label="Next image"
+                label={msg('Next image')}
                 onClick={() => step(1)}
               />
             )}
           </div>
 
-          <div className="fl-lightbox__tools" role="group" aria-label="Zoom and rotate">
-            <IconButton icon="zoomOut" label="Zoom out" size="sm" disabled={zoom <= MIN_ZOOM} onClick={() => zoomBy(1 / ZOOM_STEP)} />
-            <button type="button" className="fl-lightbox__zoom-btn" onClick={resetView} title="Reset zoom (0)">
+          <div className="fl-lightbox__tools" role="group" aria-label={msg('Zoom and rotate')}>
+            <IconButton icon="zoomOut" label={msg('Zoom out')} size="sm" disabled={zoom <= MIN_ZOOM} onClick={() => zoomBy(1 / ZOOM_STEP)} />
+            <button type="button" className="fl-lightbox__zoom-btn" onClick={resetView} title={msg('Reset zoom (0)')}>
               {Math.round(zoom * 100)}%
             </button>
-            <IconButton icon="zoomIn" label="Zoom in" size="sm" disabled={zoom >= MAX_ZOOM} onClick={() => zoomBy(ZOOM_STEP)} />
+            <IconButton icon="zoomIn" label={msg('Zoom in')} size="sm" disabled={zoom >= MAX_ZOOM} onClick={() => zoomBy(ZOOM_STEP)} />
             <span className="fl-lightbox__sep" aria-hidden="true" />
-            <IconButton icon="rotateCcw" label="Rotate left (Shift+R)" size="sm" onClick={() => setAngle(a => a - 90)} />
-            <IconButton icon="rotateCw" label="Rotate right (R)" size="sm" onClick={() => setAngle(a => a + 90)} />
+            <IconButton icon="rotateCcw" label={msg('Rotate left (Shift+R)')} size="sm" onClick={() => setAngle(a => a - 90)} />
+            <IconButton icon="rotateCw" label={msg('Rotate right (R)')} size="sm" onClick={() => setAngle(a => a + 90)} />
           </div>
         </>
       )}

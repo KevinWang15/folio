@@ -1,3 +1,5 @@
+import { msg } from '../i18n/messages.ts'
+import { LanguageSelect } from '../i18n/LanguageSelect.tsx'
 import { useEffect, useState } from 'react'
 import { usePendingForm } from '../ui/usePendingAction.ts'
 import { useNavigate, useSearchParams } from 'react-router'
@@ -20,9 +22,8 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    document.title = 'Sign in — Folio'
-  }, [])
+  const pageTitle = msg('Sign in — Folio')
+  useEffect(() => { document.title = pageTitle }, [pageTitle])
 
   const { busy, onSubmit: submit } = usePendingForm(async () => {
     setError(null)
@@ -30,13 +31,14 @@ export function LoginPage() {
       await signInPassword(username, password)
       navigate(returnTo, { replace: true })
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Sign-in failed.')
+      setError(err instanceof ApiError ? err.message : msg('Sign-in failed.'))
     }
   })
 
   return (
     <main className="fl-auth-page">
       <div className="fl-auth-page__theme">
+        <LanguageSelect />
         <ThemeToggle size="md" />
       </div>
 
@@ -44,14 +46,14 @@ export function LoginPage() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
           <FolioMark size={34} />
           <div>
-            <h1 style={{ fontSize: '1.35rem', fontWeight: 720 }}>Sign in to Folio</h1>
-            <p className="fl-muted fl-small">Collaborative Markdown Docs &amp; Knowledge Base</p>
+            <h1 style={{ fontSize: '1.35rem', fontWeight: 720 }}>{msg('Sign in to Folio')}</h1>
+            <p className="fl-muted fl-small">{msg('Collaborative Markdown Docs & Knowledge Base')}</p>
           </div>
         </div>
 
         {problem && (
           <Alert tone="warning">
-            {problem === 'cancelled' ? 'Single Sign-On was cancelled.' : 'Single Sign-On failed. You can retry or use local credentials.'}
+            {problem === 'cancelled' ? msg('Single Sign-On was cancelled.') : msg('Single Sign-On failed. You can retry or use local credentials.')}
           </Alert>
         )}
 
@@ -62,11 +64,10 @@ export function LoginPage() {
               className="fl-btn fl-btn--primary fl-btn--lg fl-btn--block"
               style={{ textDecoration: 'none' }}
             >
-              Continue with Single Sign-On (OIDC)
-            </a>
+              {msg('Continue with Single Sign-On (OIDC)')}</a>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--fl-text-faint)', fontSize: '0.78rem' }}>
               <span style={{ flex: 1, height: 1, background: 'var(--fl-border)' }} />
-              <span>or sign in with username &amp; password</span>
+              <span>{msg('or sign in with username & password')}</span>
               <span style={{ flex: 1, height: 1, background: 'var(--fl-border)' }} />
             </div>
           </>
@@ -74,17 +75,17 @@ export function LoginPage() {
 
         <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {error && <Alert tone="danger">{error}</Alert>}
-          <Field label="Username or verified email">
+          <Field label={msg('Username or verified email')}>
             <input
               className="fl-input"
               autoComplete="username"
-              placeholder="Username or email"
+              placeholder={msg('Username or email')}
               value={username}
               onChange={e => setUsername(e.target.value)}
               required
             />
           </Field>
-          <Field label="Password">
+          <Field label={msg('Password')}>
             <input
               className="fl-input"
               type="password"
@@ -96,19 +97,18 @@ export function LoginPage() {
             />
           </Field>
           <Button type="submit" variant={session?.oidcEnabled ? 'default' : 'primary'} size="lg" block busy={busy}>
-            Sign in with password
-          </Button>
+            {msg('Sign in with password')}</Button>
         </form>
 
         {session?.signupEnabled && (
           <p className="fl-auth-page__footer">
-            New to Folio? <a href={withBase('/signup')}>Create an account</a>
+            {msg('New to Folio?')} <a href={withBase('/signup')}>{msg('Create an account')}</a>
           </p>
         )}
 
         {import.meta.env.DEV && (
           <p className="fl-faint" style={{ fontSize: '0.76rem', textAlign: 'center' }}>
-            Seeded dev accounts: <code>ada</code> (Admin), <code>linus</code>, <code>mei</code>, <code>sam</code> · password <code>Password123!</code>
+            {msg('Seeded dev accounts:')} <code>ada</code> {msg('(Admin),')} <code>linus</code>, <code>mei</code>, <code>sam</code> {msg('· password')} <code>Password123!</code>
           </p>
         )}
       </div>

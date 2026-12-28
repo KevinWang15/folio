@@ -1,3 +1,5 @@
+import { msg } from '../i18n/messages.ts'
+import { LanguageSelect } from '../i18n/LanguageSelect.tsx'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { formatAttachmentSize, isPlayableVideoAttachment, type AttachmentMetadata } from '#shared/attachments.ts'
@@ -57,11 +59,11 @@ function SharedDocView({ token, root, path, pageId }: {
       if (abort.signal.aborted) return
       if (err instanceof ApiError && (err.code === 'sharePasswordRequired' || err.code === 'sharePasswordInvalid')) {
         setNeedsPassword(true)
-        if (err.code === 'sharePasswordInvalid') setError('Incorrect password.')
+        if (err.code === 'sharePasswordInvalid') setError(msg('Incorrect password.'))
       } else {
         setNeedsPassword(false)
         setNeedsLogin(err instanceof ApiError && err.code === 'signInRequired')
-        setError(err instanceof Error ? err.message : 'This page is unavailable.')
+        setError(err instanceof Error ? err.message : msg('This page is unavailable.'))
       }
     } finally {
       if (!abort.signal.aborted) setLoading(false)
@@ -80,8 +82,8 @@ function SharedDocView({ token, root, path, pageId }: {
   const { onSubmit, busy } = usePendingForm(() => resolve(password))
   if (view) {
     if (view.grant && view.grant.role !== 'viewer') {
-      const navigation = view.pages.length === 1 ? <span>Shared / </span> :
-        <select aria-label="Shared pages" className="fl-select fl-reader__select" value={view.document.id}
+      const navigation = view.pages.length === 1 ? <span>{msg('Shared /')}</span> :
+        <select aria-label={msg('Shared pages')} className="fl-select fl-reader__select" value={view.document.id}
           onChange={e => navigate(path + '/' + e.target.value)}>
           {pageRows(view.pages).map(p => <option key={p.id} value={p.id}>{'— '.repeat(p.depth)}{p.title}</option>)}
         </select>
@@ -91,20 +93,20 @@ function SharedDocView({ token, root, path, pageId }: {
     return <Reader view={view} path={path} />
   }
   return <div className="fl-auth-page">
+    <div className="fl-auth-page__theme"><LanguageSelect /></div>
     <div className="fl-auth-page__card">
       <FolioMark size={30} />
-      <h1>Shared page</h1>
-      {loading ? <LoadingStatus>Opening page…</LoadingStatus> : needsPassword ? (
+      <h1>{msg('Shared page')}</h1>
+      {loading ? <LoadingStatus>{msg('Opening page…')}</LoadingStatus> : needsPassword ? (
         <form onSubmit={onSubmit} className="fl-share__stack">
           {error && <Alert tone="danger">{error}</Alert>}
-          <Field label="Enter link password">
+          <Field label={msg('Enter link password')}>
             <input className="fl-input" type="password" value={password} onChange={e => setPassword(e.target.value)} required />
           </Field>
-          <Button type="submit" busy={busy} variant="primary" block>Unlock Document</Button>
+          <Button type="submit" busy={busy} variant="primary" block>{msg('Unlock Document')}</Button>
         </form>
       ) : needsLogin ? <Link className="fl-btn fl-btn--primary" to={'/login?returnTo=' + encodeURIComponent(location.pathname)}>
-        Sign in to open this link
-      </Link> : <Alert tone="danger">{error ?? 'This page is unavailable.'}</Alert>}
+        {msg('Sign in to open this link')}</Link> : <Alert tone="danger">{error ?? msg('This page is unavailable.')}</Alert>}
     </div>
   </div>
 }
@@ -133,15 +135,16 @@ function Reader({ view, path }: { view: SharedView; path: string }) {
   return <div className="fl-reader">
     <header>
       <FolioMark size={24} /><strong>Folio</strong>
-      <span className="fl-muted fl-small">{shareRef ? 'Shared page' : 'Published page'}</span>
+      <span className="fl-muted fl-small">{shareRef ? msg('Shared page') : msg('Published page')}</span>
+      <LanguageSelect />
       {grant?.allowExport && <div>
         <Button size="sm" icon="download" onClick={() => exportDocument(doc, 'md', shareRef)}>Markdown</Button>
         <Button size="sm" icon="download" onClick={() => exportDocument(doc, 'html', shareRef)}>HTML</Button>
       </div>}
     </header>
     <main>
-      {pages.length > 1 && <nav aria-label="Shared pages">
-        {pages.length > 8 && <input className="fl-input" type="search" aria-label="Filter pages" placeholder="Filter pages…"
+      {pages.length > 1 && <nav aria-label={msg('Shared pages')}>
+        {pages.length > 8 && <input className="fl-input" type="search" aria-label={msg('Filter pages')} placeholder={msg('Filter pages…')}
           value={query} onChange={e => setQuery(e.target.value)} />}
         {pageRows(pages).filter(p => p.title.toLowerCase().includes(query.toLowerCase())).map(page => (
           <Link key={page.id} to={pagePath(page.id)} aria-current={doc.id === page.id ? 'page' : undefined}
@@ -151,11 +154,11 @@ function Reader({ view, path }: { view: SharedView; path: string }) {
       <article className="fl-reader__article">
         {doc.coverUrl && <img className="fl-reader__cover" src={resolveUrl(doc.coverUrl)} alt="" />}
         <h1>{doc.title}</h1>
-        <p className="fl-muted fl-small">Updated {formatDateTime(doc.updatedAt)}</p>
+        <p className="fl-muted fl-small">{msg('Updated')} {formatDateTime(doc.updatedAt)}</p>
         <MarkdownText content={doc.markdown} resolveUrl={resolveUrl} />
         {fileError && <Alert tone="danger">{fileError}</Alert>}
         {files.length > 0 && <section>
-          <h2>Attachments</h2>
+          <h2>{msg('Attachments')}</h2>
           {files.map(file => <div key={file.id}>
             {isPlayableVideoAttachment(file.mimeType, file.filename) &&
               <video aria-label={file.filename} controls preload="metadata" src={resolveUrl(file.url)} />}

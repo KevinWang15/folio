@@ -1,3 +1,4 @@
+import { getLocale, msg } from '../i18n/messages.ts'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAskHost } from '../assistant/askHost.ts'
 import { downloadFile } from '../lib/exportDocument.ts'
@@ -6,9 +7,13 @@ import { usePendingAction } from '../ui/usePendingAction.ts'
 import { translationParts } from './documentTools.ts'
 import type { DocumentSnapshot } from './DocumentOutput.tsx'
 
-const languages = ['English', 'Simplified Chinese', 'Traditional Chinese', 'French', 'German', 'Italian', 'Japanese', 'Korean', 'Portuguese', 'Spanish']
+const languages = {
+  English: 'en', 'Simplified Chinese': 'zh-Hans', 'Traditional Chinese': 'zh-Hant', French: 'fr',
+  German: 'de', Italian: 'it', Japanese: 'ja', Korean: 'ko', Portuguese: 'pt', Spanish: 'es',
+}
 
 export function TranslateDocument({ page, close }: { page: DocumentSnapshot; close: () => void }) {
+  const names = new Intl.DisplayNames(getLocale(), { type: 'language' })
   const { openFloating } = useAskHost()
   const [language, setLanguage] = useState('English')
   const [output, setOutput] = useState('')
@@ -42,43 +47,44 @@ export function TranslateDocument({ page, close }: { page: DocumentSnapshot; clo
           setNeedsModel(true)
           return
         }
-        if (result.status === 'limit') throw new Error('The model stopped before finishing. Try translating a shorter section with Inline AI.')
-        if (result.status !== 'done' || !result.text.trim()) throw new Error(result.error || 'Could not translate this document.')
+        if (result.status === 'limit') throw new Error(msg('The model stopped before finishing. Try translating a shorter section with Inline AI.'))
+        if (result.status !== 'done' || !result.text.trim()) throw new Error(result.error || msg('Could not translate this document.'))
         translated.push(result.text.trim())
       }
       setOutput(translated.join('\n\n'))
     } catch (err) {
-      if (!signal.aborted) setError(err instanceof Error ? err.message : 'Translation failed.')
+      if (!signal.aborted) setError(err instanceof Error ? err.message : msg('Translation failed.'))
     }
   })
   return (
-    <Modal open title="Translate document" onClose={close} wide={!!output}>
+    <Modal open title={msg('Translate document')} onClose={close} wide={!!output}>
       <div className="fl-stack">
-        <Field label="Translate into">
+        <Field label={msg('Translate into')}>
           <select className="fl-select" value={language} disabled={busy}
             onChange={e => { setLanguage(e.target.value); setOutput(''); setError('') }}>
-            {languages.map(name => <option key={name}>{name}</option>)}
+            {Object.entries(languages).map(([name, tag]) => (
+              <option value={name} key={tag}>{getLocale() === 'en' ? name : names.of(tag)}</option>
+            ))}
           </select>
         </Field>
-        <p className="fl-small fl-muted">Translate sends this document’s Markdown, including links, to your connected AI provider
-          {parts.length > 1 ? ' in ' + parts.length + ' requests' : ''}. The original stays unchanged.</p>
+        <p className="fl-small fl-muted">{msg('Translation sends Markdown and links to your connected AI provider in {count, plural, one {# request} other {# requests}}. The original stays unchanged.', { count: parts.length })}</p>
         {needsModel && <Alert tone="info">
-          <Button size="sm" icon="sparkles" onClick={() => { close(); openFloating({ page: 'settings' }) }}>Connect a model</Button>
+          <Button size="sm" icon="sparkles" onClick={() => { close(); openFloating({ page: 'settings' }) }}>{msg('Connect a model')}</Button>
         </Alert>}
         {error && <Alert tone="danger">{error}</Alert>}
-        {output && <textarea className="fl-input fl-translation" aria-label="Translated Markdown" readOnly value={output} />}
+        {output && <textarea className="fl-input fl-translation" aria-label={msg('Translated Markdown')} readOnly value={output} />}
         <div className="fl-btn-row">
           {busy && <>
-            <span className="fl-small fl-muted" role="status">Translating {part} of {parts.length}…</span>
-            <Button onClick={() => controller.current?.abort()}>Stop</Button>
+            <span className="fl-small fl-muted" role="status">{msg('Translating')} {part} {msg('of')} {parts.length}…</span>
+            <Button onClick={() => controller.current?.abort()}>{msg('Stop')}</Button>
           </>}
           {output && <>
             <CopyButton value={output} />
             <Button variant="primary" icon="download" onClick={() => downloadFile(
               new Blob([output], { type: 'text/markdown' }), page.title + ' - ' + language, 'md',
-            )}>Download Markdown</Button>
+            )}>{msg('Download Markdown')}</Button>
           </>}
-          {!busy && !output && !needsModel && <Button variant="primary" icon="translate" onClick={translate}>Translate</Button>}
+          {!busy && !output && !needsModel && <Button variant="primary" icon="translate" onClick={translate}>{msg('Translate')}</Button>}
         </div>
       </div>
     </Modal>

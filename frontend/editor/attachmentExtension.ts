@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import {
   closeHistory,
   createAtomView,
@@ -212,7 +213,7 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
     ...attachmentNodeSpec,
     toDOM: node => {
       const url = String(node.attrs.url ?? '')
-      const name = String(node.attrs.name ?? 'Attachment')
+      const name = String(node.attrs.name ?? msg('Attachment'))
       return [
         'a',
         {
@@ -501,7 +502,7 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
           input.className = 'fl-attachment-rename-input'
           input.value = name
           input.maxLength = ATTACHMENT_FILENAME_MAX
-          input.setAttribute('aria-label', 'Rename attachment')
+          input.setAttribute('aria-label', msg('Rename attachment'))
           input.addEventListener('keydown', event => {
             if (event.key === 'Enter' && !event.isComposing) {
               event.preventDefault()
@@ -608,14 +609,14 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
           }
 
           ctx.controls.append(
-            makeAction('external', 'Open in new tab', 'open', () => {
+            makeAction('external', msg('Open in new tab'), 'open', () => {
               openInNewTab(ctx)
             }),
-            makeAction('rename', 'Rename attachment', 'rename', () => {
+            makeAction('rename', msg('Rename attachment'), 'rename', () => {
               renaming = true
               atomRef?.refresh()
             }),
-            makeAction('remove', 'Remove attachment', 'remove', () => {
+            makeAction('remove', msg('Remove attachment'), 'remove', () => {
               const pos = ctx.getPos()
               if (pos === undefined || !ctx.view.editable) return
               const current = ctx.view.state.doc.nodeAt(pos)
@@ -658,7 +659,7 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
         const renderAttachment = (ctx: AtomViewContext) => {
           const doc = ctx.view.dom.ownerDocument
           const url = String(ctx.node.attrs.url ?? '')
-          const name = String(ctx.node.attrs.name ?? 'Attachment')
+          const name = String(ctx.node.attrs.name ?? msg('Attachment'))
           const id = extractAttachmentId(url)
           if (id) {
             if (cachedMeta?.id !== id) cachedMeta = null
@@ -694,16 +695,16 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
               const fallback = doc.createElement('span')
               fallback.className = 'fl-video-fallback'
               fallback.append(createSvgIcon(doc, 'media', 18, 'fl-attachment-icon'))
-              const msg = doc.createElement('span')
-              msg.className = 'fl-video-fallback-text'
-              msg.textContent = 'Inline video playback is unavailable in this browser.'
-              fallback.append(msg)
+              const fallbackText = doc.createElement('span')
+              fallbackText.className = 'fl-video-fallback-text'
+              fallbackText.textContent = msg('Inline video playback is unavailable in this browser.')
+              fallback.append(fallbackText)
               const openLink = doc.createElement('a')
               openLink.className = 'fl-video-fallback-link'
               openLink.href = href
               openLink.target = '_blank'
               openLink.rel = 'noopener noreferrer'
-              openLink.textContent = 'Open video'
+              openLink.textContent = msg('Open video')
               fallback.append(openLink)
               stage.replaceChildren(fallback)
               videoEl = null
@@ -742,8 +743,8 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
               downloadLink.className = 'fl-attachment-control'
               downloadLink.href = downloadHrefOf(url)
               downloadLink.download = resolvedFilename
-              downloadLink.setAttribute('aria-label', 'Download video')
-              downloadLink.title = 'Download video'
+              downloadLink.setAttribute('aria-label', msg('Download video'))
+              downloadLink.title = msg('Download video')
               downloadLink.append(createSvgIcon(doc, 'download', 13, 'fl-attachment-control-icon'))
 
               const openLink = doc.createElement('a')
@@ -751,8 +752,8 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
               openLink.href = href
               openLink.target = '_blank'
               openLink.rel = 'noopener noreferrer'
-              openLink.setAttribute('aria-label', 'Open in new tab')
-              openLink.title = 'Open in new tab'
+              openLink.setAttribute('aria-label', msg('Open in new tab'))
+              openLink.title = msg('Open in new tab')
               openLink.append(createSvgIcon(doc, 'external', 13, 'fl-attachment-control-icon'))
 
               actions.append(downloadLink, openLink)
@@ -789,7 +790,7 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
           tagName: 'span',
           header: false,
           className: 'fl-attachment',
-          label: node => `Attachment: ${String(node.attrs.name ?? 'Attachment')}`,
+          label: node => msg('Attachment: {name}', { name: String(node.attrs.name ?? msg('Attachment')) }),
           ownsEvents: (target, ctx, event) => {
             if (renameInput && (target === renameInput || renameInput.contains(target))) {
               return true

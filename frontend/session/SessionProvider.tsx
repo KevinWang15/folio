@@ -1,3 +1,5 @@
+import { msg } from '../i18n/messages.ts'
+import { applyLanguage } from '../i18n/language.ts'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   IMPERSONATION_PATH,
@@ -32,6 +34,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [session, setSession] = useState<Session | null>(null)
+  const [readyUser, setReadyUser] = useState<string | null>(null)
   const refreshSeqRef = useRef(0)
   const lastUsernameRef = useRef<string | null>(null)
 
@@ -48,12 +51,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const data = await api<Session>(SESSION_PATH)
       if (refreshSeqRef.current !== seq) return
       syncUsernameChange(data.user?.username ?? null)
+      if (!data.user) setReadyUser(null)
       setSession(data)
       setLoading(false)
     } catch (err) {
       if (refreshSeqRef.current !== seq) return
       if (err instanceof DOMException && err.name === 'AbortError') return
-      setLoadError(err instanceof Error ? err.message : 'Unable to reach Folio server.')
+      setLoadError(err instanceof Error ? err.message : msg('Unable to reach Folio server.'))
       setLoading(false)
     }
   }, [syncUsernameChange])
@@ -72,16 +76,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     })
   }, [refresh, syncUsernameChange])
 
-  // Hydrate server-persisted settings once per signed-in user when the browser has no explicit local override.
+  // Resolve the account language before mounting editors with imperative menus.
   const signedInUserId = session?.user?.id ?? null
+  const waiting = !!signedInUserId && readyUser !== signedInUserId
   useEffect(() => {
-    if (!signedInUserId) return
+    if (!signedInUserId) {
+      void applyLanguage(null)
+      return
+    }
     const abort = new AbortController()
     void api<UserSettings>(
       '/api/settings',
       { signal: abort.signal },
     )
-      .then(s => {
+      .then(async s => {
+        if (abort.signal.aborted) return
+        await applyLanguage(s.language)
         if (abort.signal.aborted) return
         try {
           if (!localStorage.getItem('folio.theme') && (s.theme === 'light' || s.theme === 'dark')) {
@@ -97,7 +107,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           }
         } catch { /* ignore */ }
       })
-      .catch(() => undefined)
+      .catch(() => { if (!abort.signal.aborted) return applyLanguage(null) })
+      .finally(() => { if (!abort.signal.aborted) setReadyUser(signedInUserId) })
     return () => abort.abort()
   }, [signedInUserId])
 
@@ -152,8 +163,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   )
 
   const value = useMemo(
-    () => ({ loading, loadError, session, refresh, signInPassword, signOut, impersonate, stopImpersonating, canGlobal, canAnyOrg }),
-    [loading, loadError, session, refresh, signInPassword, signOut, impersonate, stopImpersonating, canGlobal, canAnyOrg],
+    () => ({ loading: loading || waiting, loadError, session, refresh, signInPassword, signOut, impersonate, stopImpersonating, canGlobal, canAnyOrg }),
+    [loading, waiting, loadError, session, refresh, signInPassword, signOut, impersonate, stopImpersonating, canGlobal, canAnyOrg],
   )
 
   return <SessionContext value={value}>{children}</SessionContext>

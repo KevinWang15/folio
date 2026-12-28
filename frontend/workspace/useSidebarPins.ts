@@ -1,3 +1,4 @@
+import { msg } from '../i18n/messages.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SIDEBAR_PINS_PATH, type SidebarPin } from '#shared/documents.ts'
 import { api } from '../api.ts'
@@ -23,7 +24,7 @@ export function useSidebarPins(userId: string | null) {
     } catch {
       if (controller.signal.aborted) return
       setList(undefined)
-      notify.error('Could not refresh sidebar pins.')
+      notify.error(msg('Could not refresh sidebar pins.'))
     }
   }, [userId])
 
@@ -46,7 +47,7 @@ export function useSidebarPins(userId: string | null) {
   const setPinned = useCallback(async (id: string, pinned: boolean) => {
     await api(SIDEBAR_PINS_PATH + '/' + encodeURIComponent(id), { method: pinned ? 'PUT' : 'DELETE' })
     await refresh()
-    notify.success(pinned ? 'Pinned to your sidebar' : 'Removed from your sidebar')
+    notify.success(pinned ? msg('Pinned to your sidebar') : msg('Removed from your sidebar'))
   }, [refresh])
 
   return { pins: list?.userId === userId ? list.pins : undefined, setPinned }
