@@ -202,12 +202,12 @@
     position: absolute;
     z-index: 1;
     top: 50%;
-    right: 4px;
+    right: 5px;
     transform: translateY(-50%);
     display: flex;
     align-items: center;
-    gap: 2px;
-    padding-left: 10px;
+    gap: 0;
+    padding-left: 12px;
     border-radius: var(--fl-radius-xs);
     background: linear-gradient(to right, transparent, var(--_row-bg) 10px);
     opacity: 0;
@@ -221,6 +221,15 @@
     opacity: 1;
     // Keep the gradient and gaps clickable as part of the row.
     > button { pointer-events: auto; }
+  }
+  // Compact inline buttons sized to the 32px row (the default small button is too wide for a tree row).
+  &__actions .fl-btn--icon.fl-btn--sm {
+    width: 22px;
+    height: 22px;
+    border-radius: var(--fl-radius-xs);
+    &:not([aria-busy='true']) { color: var(--fl-text-faint); }
+    .fl-icon { width: 13px; height: 13px; }
+    &:hover:not(:disabled, [aria-busy='true']) { color: var(--fl-text); }
   }
 
   &__empty {
