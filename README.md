@@ -19,6 +19,20 @@ Read [Authorization and sharing](docs/rbac.md) for the RBAC model, document hier
 - **Browser-Direct Ask AI, Inline Copilot & MCP Server:** Zero-proxy browser-direct `@kevinwang15/byok-ai` assistant with per-user saved credentials (`/api/ai/keys`), live model probing, workspace search/read/edit tools, inline selection copilot outputting directly to Tracked Suggestions, and an authenticated stateless Streamable HTTP MCP endpoint (`/mcp`).
 - **Client-Side ZIP Plugin System:** Extensible browser-local plugin runtime (IndexedDB storage, CRC-32 + streaming ZIP-bomb-safe extraction, ES module URL rewriting, middleware hook chains, `ctx.ai` browser runs, cross-tab sync, and safe mode via `/plugins?safeMode=1`).
 
+## Inserting and moving blocks
+
+Block handles start off. Choose **Settings → Appearance → Block handles** or
+**More options → Show block handles** in an editable document. Folio saves
+the preference to your account.
+
+In visual Edit mode, hover over a block. Select **+** for the same commands
+as `/`. The command inserts below the block or uses the current empty line.
+Drag the six-dot grip to the blue line to move a whole paragraph, list, table
+or other top-level block. Hold near the viewport edge to scroll. Escape
+cancels a drag or dismisses the menu. For keyboard access, press Alt+F10,
+then Tab to the grip and use ↑ or ↓. The controls stay hidden in Suggest,
+View, Markdown source and comments.
+
 ## Finding documents and reviewing access
 
 **Home** lists documents across spaces. Switch between **Recent**, **Owned by me**,

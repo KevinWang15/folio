@@ -1,5 +1,7 @@
 import { connectRoom, type CollabWsStatus, type SaveState } from './roomSync.ts'
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ChangeEvent, type Ref } from 'react'
+import { createBlockHandlesExtension } from 'markora/block-handles'
+import 'markora/block-handles.css'
 import { diffLines } from 'diff'
 import {
   createEditor,
@@ -241,6 +243,7 @@ export function FolioEditor({
   canComment,
   canSuggest,
   ready,
+  blockHandlesEnabled,
   onReadyChange,
   onMarkdownChange,
   onSaveState,
@@ -269,6 +272,7 @@ export function FolioEditor({
   canComment: boolean
   canSuggest: boolean
   ready: boolean
+  blockHandlesEnabled: boolean
   onReadyChange: (ready: boolean) => void
   onMarkdownChange: (markdown: string) => void
   onSaveState: (state: SaveState) => void
@@ -281,6 +285,7 @@ export function FolioEditor({
   onRequestOpenComments?: () => void
   onAttachmentUploaded?: () => void
 }) {
+  const blockHandles = useMemo(() => createBlockHandlesExtension({ enabled: false }), [])
   const frameRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   const sourceAreaRef = useRef<HTMLTextAreaElement>(null)
@@ -569,7 +574,7 @@ export function FolioEditor({
             : []),
         ],
       },
-      extensions: [collab, comments, suggestions, mentions, attachments, findHighlight],
+      extensions: [collab, comments, suggestions, mentions, attachments, findHighlight, blockHandles],
       resources: editorResources('document'),
       onChange: (md, context) => {
         const isRemoteCollab = context.origin.startsWith('extension:markora-collab')
@@ -711,7 +716,7 @@ export function FolioEditor({
     }
     // Rebuild the editor when the document, snapshot or effective permissions change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [documentId, yjsEpoch, shareRef, canReview, canWrite, canComment, canSuggest, mentions, createAttachments, editorResources, onReadyChange, onSaveState])
+  }, [documentId, yjsEpoch, shareRef, canReview, canWrite, canComment, canSuggest, mentions, createAttachments, editorResources, onReadyChange, onSaveState, blockHandles])
 
   // Switch Editing / Suggesting / Viewing mode in-place
   useEffect(() => {
@@ -726,6 +731,15 @@ export function FolioEditor({
     })
     editor.extensions.get(sug).commands.setMode(mode === 'suggesting' ? 'suggesting' : 'editing')
   }, [mode, canWrite, canSuggest, documentTitle])
+
+  // Toggle the gutter in place without rebuilding the collaborative editor.
+  useEffect(() => {
+    const editor = editorRef.current
+    if (!editor || editor.isDestroyed || !editor.extensions.has(blockHandles)) return
+    editor.extensions.get(blockHandles).commands.setEnabled(
+      blockHandlesEnabled && ready && canWrite && mode === 'editing' && !sourceMode,
+    )
+  }, [blockHandles, blockHandlesEnabled, ready, canWrite, mode, sourceMode, documentId, yjsEpoch])
 
   // Update active collab user identity cleanly
   useEffect(() => {

@@ -464,6 +464,13 @@
     gap: 20px;
   }
 
+  // Use the canvas margin on desktop. Compact layouts reserve space inside.
+  @media (min-width: 821px) {
+    &:not([data-compact]) &__editor-host[data-mdw-block-handles] {
+      margin-inline-start: calc(-1 * var(--mdw-block-gutter));
+    }
+  }
+
   &__editor-host {
     @include markora.markora-theme;
     min-height: 460px;

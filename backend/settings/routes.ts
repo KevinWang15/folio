@@ -5,17 +5,13 @@ import type { Access } from '../access/access.ts'
 import { authorize } from '../access/authorize.ts'
 import type { Authentication } from '../auth/authentication.ts'
 import { routeAccess } from '../auth/routeAuthz.ts'
-
-export interface UserSettings {
-  theme: 'system' | 'light' | 'dark'
-  sidebarCollapsed: boolean
-  editorWidth: 'normal' | 'wide'
-}
+import type { UserSettings } from '#shared/settings.ts'
 
 const DEFAULT_SETTINGS: UserSettings = {
   theme: 'system',
   sidebarCollapsed: false,
   editorWidth: 'normal',
+  blockHandles: false,
 }
 
 export function settingsRoutes(
@@ -28,7 +24,7 @@ export function settingsRoutes(
     authorize(await access.reader(user.id), 'setting.read')
     const { rows: [row] } = await db.query<UserSettings>(
       `SELECT theme, sidebar_collapsed AS "sidebarCollapsed",
-              editor_width AS "editorWidth"
+              editor_width AS "editorWidth", block_handles AS "blockHandles"
          FROM user_settings WHERE user_id = $1`,
       [user.id],
     )
@@ -46,6 +42,7 @@ export function settingsRoutes(
           additionalProperties: false,
           properties: {
             theme: { type: 'string', enum: ['system', 'light', 'dark'] },
+            blockHandles: { type: 'boolean' },
             sidebarCollapsed: { type: 'boolean' },
             editorWidth: { type: 'string', enum: ['normal', 'wide'] },
           },
@@ -62,18 +59,20 @@ export function settingsRoutes(
 
       await transaction(db, async client => {
         await client.query(
-          `INSERT INTO user_settings (user_id, theme, sidebar_collapsed, editor_width, updated_at)
-           VALUES ($1, COALESCE($2, 'system'), COALESCE($3, false), COALESCE($4, 'normal'), now())
+          `INSERT INTO user_settings (user_id, theme, sidebar_collapsed, editor_width, block_handles, updated_at)
+           VALUES ($1, COALESCE($2, 'system'), COALESCE($3, false), COALESCE($4, 'normal'), COALESCE($5, false), now())
            ON CONFLICT (user_id) DO UPDATE
              SET theme = COALESCE($2, user_settings.theme),
                  sidebar_collapsed = COALESCE($3, user_settings.sidebar_collapsed),
                  editor_width = COALESCE($4, user_settings.editor_width),
+                 block_handles = COALESCE($5, user_settings.block_handles),
                  updated_at = now()`,
           [
             user.id,
             b.theme ?? null,
             b.sidebarCollapsed ?? null,
             b.editorWidth ?? null,
+            b.blockHandles ?? null,
           ],
         )
         await writeAudit(client, actorFromRequest(request, user.id, impId), {

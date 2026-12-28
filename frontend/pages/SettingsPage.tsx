@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { usePendingForm } from '../ui/usePendingAction.ts'
+import { usePendingAction, usePendingForm } from '../ui/usePendingAction.ts'
 import { CHANGE_PASSWORD_PATH, PASSWORD_LOGIN_LIMITS } from '#shared/session.ts'
 import {
   TOKEN_RESOURCES,
@@ -21,11 +21,12 @@ import { withBase } from '../lib/base.ts'
 import { notify } from '../lib/notify.ts'
 import { formatDateTime, formatRelativeTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { ActionButton, Alert, Avatar, Badge, Button, confirm, CopyButton, Field, LoadingStatus, Modal } from '../ui/index.ts'
+import { ActionButton, Alert, Avatar, Badge, Button, confirm, CopyButton, Field, LoadingStatus, Modal, Switch } from '../ui/index.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
 export function SettingsPage() {
-  const { session, refresh, canGlobal } = useSession()
+  const { session, refresh, canGlobal, blockHandlesEnabled, setBlockHandlesEnabled } = useSession()
+  const handles = usePendingAction('block-handles')
   const askHost = useAskHost()
   const { controller: aiKeyController, state: aiKeyState } = useAiKeyStore()
 
@@ -211,6 +212,14 @@ export function SettingsPage() {
           {/* Appearance */}
           <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <h2>Appearance</h2>
+            <div className="fl-appearance__group">
+              <div className="fl-appearance__head">
+                <span className="fl-appearance__label">Block handles</span>
+                <Switch label="Block handles" checked={blockHandlesEnabled} disabled={handles.busy}
+                  onChange={enabled => handles.run(() => setBlockHandlesEnabled(enabled))} />
+              </div>
+              <span className="fl-small">Hover over a block in Edit mode to insert a block or drag it to a new position. Press Alt+F10 to focus the controls.</span>
+            </div>
             <div className="fl-appearance__group" style={{ maxWidth: 320 }}>
               <div className="fl-appearance__head">
                 <span className="fl-appearance__label">Document Canvas Width</span>

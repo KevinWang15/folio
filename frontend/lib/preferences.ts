@@ -1,9 +1,9 @@
 import { api, isAbortError } from '../api.ts'
 import { notify } from './notify.ts'
-import type { ThemeMode } from './theme.ts'
+import type { UserSettings } from '#shared/settings.ts'
 
 /** The interface has already applied the change locally when we sync it. */
-export async function syncPreferences(body: { theme?: ThemeMode; editorWidth?: 'normal' | 'wide'; sidebarCollapsed?: boolean }) {
+export async function syncPreferences(body: Partial<UserSettings>) {
   try {
     await api('/api/settings', { method: 'PATCH', body })
   } catch (error) {
