@@ -1,7 +1,9 @@
+import { autoUpdate } from '@floating-ui/react-dom'
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cx } from '../lib/utils.ts'
 import { floatingHost, showModalWithToasts } from './floatingHost.ts'
+import { menuPosition, type MenuPlacement } from './menuPosition.ts'
 import { Icon, type IconName } from './Icon.tsx'
 import { ActionButton, IconButton } from './Primitives.tsx'
 
@@ -102,12 +104,9 @@ export type MenuEntry =
   | { kind: 'label'; id: string; label: string }
   | { kind: 'custom'; id: string; content: ReactNode }
 
-export interface MenuAnchor {
-  x: number
-  y: number
-  element?: Element | null
-  align?: 'start' | 'end'
-}
+export type MenuAnchor =
+  | { element: Element; placement: MenuPlacement }
+  | { x: number; y: number; element?: never }
 
 function FloatingMenuBody({
   anchor,
@@ -124,7 +123,7 @@ function FloatingMenuBody({
   const triggerRef = useRef<HTMLElement | null>(null)
 
   useLayoutEffect(() => {
-    const fallbackEl = anchor.element instanceof HTMLElement
+    const fallbackEl = anchor.element instanceof HTMLElement && anchor.element.matches('[aria-haspopup="menu"]')
       ? anchor.element
       : document.activeElement instanceof HTMLElement
         ? document.activeElement
@@ -133,36 +132,20 @@ function FloatingMenuBody({
   }, [returnFocusTo, anchor.element])
 
   useLayoutEffect(() => {
+    const el = menuRef.current
+    if (!el) return
     const position = () => {
-      const el = menuRef.current
-      if (!el) return
-      const width = el.offsetWidth || 220
-      const pad = 8
-      let baseX = anchor.x
-      let baseY = anchor.y
-      let above = anchor.y
-      if (anchor.element?.isConnected) {
-        const rect = anchor.element.getBoundingClientRect()
-        baseX = anchor.align === 'end' ? rect.right - width : rect.left
-        baseY = rect.bottom + 6
-        above = rect.top - 6
-      }
-      const left = Math.max(pad, Math.min(baseX, window.innerWidth - width - pad))
-      const below = window.innerHeight - pad - baseY
-      const room = Math.max(below, above - pad)
-      el.style.maxHeight = `${Math.min(window.innerHeight - 2 * pad, Math.max(140, room))}px`
-      const height = el.offsetHeight
-      const top = height > below && above - pad > below ? above - height : baseY
-      el.style.left = `${left}px`
-      el.style.top = `${Math.max(pad, Math.min(top, window.innerHeight - height - pad))}px`
+      const { left, top, maxHeight } = menuPosition(
+        { width: window.innerWidth, height: window.innerHeight },
+        { width: el.offsetWidth, height: el.scrollHeight + el.offsetHeight - el.clientHeight },
+        anchor.element ? { bounds: anchor.element.getBoundingClientRect(), placement: anchor.placement } : anchor,
+      )
+      Object.assign(el.style, { left: `${left}px`, top: `${top}px`, maxHeight: `${maxHeight}px` })
     }
+    if (anchor.element) return autoUpdate(anchor.element, el, position)
     position()
     window.addEventListener('resize', position)
-    window.addEventListener('scroll', position, true)
-    return () => {
-      window.removeEventListener('resize', position)
-      window.removeEventListener('scroll', position, true)
-    }
+    return () => window.removeEventListener('resize', position)
   }, [anchor, entries.length])
 
   const onCloseRef = useRef(onClose)
@@ -230,7 +213,6 @@ function FloatingMenuBody({
       ref={menuRef}
       role="menu"
       className="fl-menu"
-      style={{ left: Math.max(8, Math.min(anchor.x, window.innerWidth - 230)), top: Math.max(8, anchor.y) }}
     >
       {entries.map(entry => {
         if (entry.kind === 'custom') return <div key={entry.id} className="fl-menu__custom">{entry.content}</div>

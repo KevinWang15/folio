@@ -183,7 +183,7 @@
     font-size: 0.87rem;
     cursor: pointer;
     user-select: none;
-    &:hover { --_row-bg: var(--fl-bg-hover); color: var(--fl-text); }
+    &:hover, &:has([aria-haspopup="menu"][aria-expanded="true"]) { --_row-bg: var(--fl-bg-hover); color: var(--fl-text); }
     &.is-active { --_row-bg: var(--fl-accent-soft); color: var(--fl-accent-text); font-weight: 540; }
   }
 
@@ -240,7 +240,7 @@
     transition: opacity 0.12s;
   }
   &__actions [aria-busy='true'] { color: var(--fl-accent-text); }
-  &__actions:has([aria-busy='true']),
+  &__actions:has([aria-busy='true'], [aria-expanded='true']),
   &__row:hover &__actions,
   &__row:has(:focus-visible) &__actions {
     opacity: 1;

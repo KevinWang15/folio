@@ -6,6 +6,7 @@ import { exportDocument } from '../lib/exportDocument.ts'
 import { cx } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { Button, FloatingMenu, IconButton, type MenuAnchor, type MenuEntry } from '../ui/index.ts'
+import type { MenuPlacement } from '../ui/menuPosition.ts'
 import { documentChanged, documentMenuKey, favoriteKey, newPageKey } from './documentActions.ts'
 import { copyDocumentLink, documentLink, toggleFavorite, trashDocument, useCreatePage } from './documentCommands.ts'
 import { MoveDocument, RenameDocument } from './DocumentDialogs.tsx'
@@ -37,13 +38,13 @@ export function ShareDocumentButton({ doc }: { doc: Target }) {
   </>
 }
 
-export function DocumentMenuButton({ label, ...options }: MenuOptions & { label?: string }) {
+export function DocumentMenuButton({ label, placement = 'bottom-end', ...options }: MenuOptions & { label?: string; placement?: MenuPlacement }) {
   const { trigger, open } = useDocumentActions()
   const id = useId()
   return <IconButton icon="more" label={label ?? 'Actions for ' + options.doc.title} size="sm"
     aria-haspopup="menu" aria-expanded={id === trigger} actionKey={documentMenuKey(options.doc.id)} showSharedBusy
     onClick={event => open({ kind: 'menu', ...options, trigger: id,
-      anchor: { element: event.currentTarget, x: 0, y: 0, align: 'end' } })} />
+      anchor: { element: event.currentTarget, placement } })} />
 }
 
 // One menu and at most one dialog per frame, independent of list and tree size.

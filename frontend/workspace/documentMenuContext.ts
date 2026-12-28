@@ -1,5 +1,6 @@
 import { createContext, useContext, type MouseEvent } from 'react'
 import type { DocumentActionTarget } from '#shared/documents.ts'
+import type { MenuPlacement } from '../ui/menuPosition.ts'
 import type { MenuAnchor, MenuEntry } from '../ui/Overlays.tsx'
 
 export interface MenuOptions {
@@ -30,10 +31,11 @@ export function useDocumentActions() {
   return actions
 }
 
-export function useDocumentContextMenu() {
+export function useDocumentContextMenu(placement?: MenuPlacement) {
   const { open } = useDocumentActions()
   return (event: MouseEvent, doc: DocumentActionTarget) => {
     event.preventDefault()
-    open({ kind: 'menu', doc, anchor: { x: event.clientX, y: event.clientY } })
+    const anchor = placement ? { element: event.currentTarget, placement } : { x: event.clientX, y: event.clientY }
+    open({ kind: 'menu', doc, anchor })
   }
 }

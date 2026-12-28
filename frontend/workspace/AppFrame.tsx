@@ -105,7 +105,7 @@ function DocTreeBranch({
   bindImport: (node: DocumentTreeNode) => HTMLAttributes<HTMLDivElement>
   onNavigate?: () => void
 }) {
-  const onContextMenu = useDocumentContextMenu()
+  const onContextMenu = useDocumentContextMenu('right-start')
   const { create } = useCreatePage()
   return (
     <div className="fl-tree" role="group">
@@ -150,7 +150,7 @@ function DocTreeBranch({
                     actionKey={newPageKey(node.spaceId, node.id)}
                     onClick={() => create({ spaceId: node.spaceId, parentId: node.id })} />
                 )}
-                <DocumentMenuButton doc={node} />
+                <DocumentMenuButton doc={node} placement="right-start" />
               </div>
             </div>
             {hasChildren && isOpen && (

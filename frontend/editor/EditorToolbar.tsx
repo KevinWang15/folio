@@ -223,7 +223,7 @@ export function EditorToolbar({ state, execute, onLink, onUpload, findOpen, onFi
       {menu && (menu.name !== 'more' || more) && (menu.name !== 'table' || state.table) && (
         <FloatingMenu
           key={menu.name}
-          anchor={{ x: 0, y: 0, element: menu.element, align: menu.name === 'style' ? 'start' : 'end' }}
+          anchor={{ element: menu.element, placement: menu.name === 'style' ? 'bottom-start' : 'bottom-end' }}
           entries={entries()}
           onClose={() => setMenu(null)}
         />
