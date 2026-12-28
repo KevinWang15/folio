@@ -1585,4 +1585,5 @@ export default {
   "Changed settings": "設定を変更",
   "Saved AI key": "AI キーを保存",
   "Removed AI key": "AI キーを削除",
+  "Account menu for {name}": "{name} のアカウントメニュー",
 } as const

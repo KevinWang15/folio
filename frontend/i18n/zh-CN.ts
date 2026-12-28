@@ -1585,4 +1585,5 @@ export default {
   "Changed settings": "更改设置",
   "Saved AI key": "保存 AI 密钥",
   "Removed AI key": "移除 AI 密钥",
+  "Account menu for {name}": "{name} 的账号菜单",
 } as const

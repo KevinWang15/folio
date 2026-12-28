@@ -139,14 +139,32 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 0 2px 0 4px;
+    width: 100%;
+    padding: 6px 8px 6px 4px;
+    border: 0;
+    border-radius: var(--fl-radius-sm);
+    background: transparent;
+    color: var(--fl-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    > svg { color: var(--fl-text-faint); flex: none; }
+    &:hover, &[aria-expanded='true'] { background: var(--fl-bg-hover); }
+  }
+  &__account-name {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    strong { font-size: 0.84rem; font-weight: 600; @include mixins.truncate; }
+    span { font-size: 0.73rem; color: var(--fl-text-faint); @include mixins.truncate; }
   }
 
   &--collapsed {
     .fl-sidebar__head { padding: 0; justify-content: center; }
     .fl-sidebar__brand { display: none; }
     .fl-sidebar__link { padding: 0; justify-content: center; }
-    .fl-sidebar__account { padding: 0; flex-direction: column; gap: 6px; }
+    .fl-sidebar__account { padding: 4px; justify-content: center; }
   }
 }
 

@@ -1,7 +1,7 @@
 import { msg } from '../i18n/messages.ts'
 import { useCallback, useEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Link, useLinkClickHandler, useLocation, type LinkProps } from 'react-router'
+import { Link, useLinkClickHandler, useLocation, useNavigate, type LinkProps } from 'react-router'
 import type { DocumentTreeNode } from '#shared/documents.ts'
 import { preventFileNavigation } from '../components/useFileDrop.tsx'
 import { useAskHost } from '../assistant/askHost.ts'
@@ -13,7 +13,7 @@ import { GlobalSearchDialog } from '../search/GlobalSearchDialog.tsx'
 import { ImpersonationBanner } from '../session/ImpersonationBanner.tsx'
 import { useSession } from '../session/SessionProvider.tsx'
 import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
-import { ActionButton, Avatar, FolioMark, Icon, IconButton, Modal } from '../ui/index.ts'
+import { ActionButton, Avatar, FloatingMenu, FolioMark, Icon, IconButton, Modal } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
 import { drivePaths, driveViews } from './driveViews.ts'
 import { documentPath, newPageKey } from './documentActions.ts'
@@ -213,6 +213,8 @@ export function AppFrame({
   const [dragging, setDragging] = useState(false)
   const { create } = useCreatePage()
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [accountMenu, setAccountMenu] = useState<HTMLButtonElement | null>(null)
+  const navigate = useNavigate()
   const treeRef = useRef<HTMLDivElement>(null)
 
   // Global `?` shortcut for Keyboard Shortcuts cheatsheet (when not editing text).
@@ -373,8 +375,6 @@ export function AppFrame({
     ...(session?.user ? [{ id: 'home', to: '/', label: msg('Home'), group: 'main' as const, icon: 'home' as const }] : []),
     ...(session?.user ? drivePaths.map(id => ({ id, to: '/' + id, group: 'main' as const, ...driveViews[id] })) : []),
     ...(session?.user && canUseAi ? [{ id: 'ask', to: '/ask', label: msg('Ask AI'), group: 'footer' as const, icon: 'sparkles' as const }] : []),
-    { id: 'plugins', to: '/plugins', label: msg('Plugins'), group: 'admin', icon: 'puzzle' },
-    ...(session?.user ? [{ id: 'settings', to: '/settings', label: msg('Settings'), group: 'admin' as const, icon: 'settings' as const }] : []),
     ...(adminSections.length
       ? [{ id: 'admin', to: '/admin', label: msg('Admin'), group: 'admin' as const, icon: 'shield' as const }]
       : []),
@@ -582,33 +582,44 @@ export function AppFrame({
           </div>
         )}
 
-        <div>
+        {navItems.some(item => item.group === 'admin') && <div>
           {!collapsed && <div className="fl-sidebar__group-title"><span>{msg('Workspace')}</span></div>}
           <nav className="fl-sidebar__nav" aria-label={msg('Workspace administration')}>
             {sidebarLinks('admin')}
           </nav>
-        </div>
+        </div>}
       </div>
 
       <div className="fl-sidebar__foot">
         {sidebarLinks('footer')}
         {session?.user ? (
-          <div className="fl-sidebar__account">
-            <Avatar name={session.user.name} src={session.user.avatar} size={28} />
-            {!collapsed && (
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div className="fl-truncate" style={{ fontSize: '0.84rem', fontWeight: 600 }}>{session.user.name}</div>
-                <div className="fl-truncate fl-faint" style={{ fontSize: '0.73rem' }}>@{session.user.username}</div>
-              </div>
-            )}
-            <IconButton
-              icon="logout"
-              label={msg('Sign out')}
-              size="sm"
-              actionKey="sign-out"
-              onClick={signOut}
-            />
-          </div>
+          <>
+            <button
+              type="button"
+              className="fl-sidebar__account"
+              aria-haspopup="menu"
+              aria-expanded={!!accountMenu}
+              aria-label={msg('Account menu for {name}', { name: session.user.name })}
+              title={collapsed ? session.user.name : undefined}
+              onClick={event => setAccountMenu(accountMenu ? null : event.currentTarget)}
+            >
+              <Avatar name={session.user.name} src={session.user.avatar} size={28} />
+              {!collapsed && <>
+                <span className="fl-sidebar__account-name">
+                  <strong>{session.user.name}</strong>
+                  <span>@{session.user.username}</span>
+                </span>
+                <Icon name="more" size={16} />
+              </>}
+            </button>
+            <FloatingMenu anchor={accountMenu && { element: accountMenu, placement: 'bottom-start' }} onClose={() => setAccountMenu(null)} entries={[
+              { kind: 'item', id: 'settings', icon: 'settings', label: msg('Settings'), onSelect: () => { setMobileNavOpen(false); navigate('/settings') } },
+              { kind: 'item', id: 'plugins', icon: 'puzzle', label: msg('Plugins'), onSelect: () => { setMobileNavOpen(false); navigate('/plugins') } },
+              { kind: 'item', id: 'shortcuts', icon: 'info', label: msg('Keyboard Shortcuts'), onSelect: () => setShortcutsOpen(true) },
+              { kind: 'sep', id: 'sep' },
+              { kind: 'item', id: 'sign-out', icon: 'logout', label: msg('Sign out'), actionKey: 'sign-out', onSelect: signOut },
+            ]} />
+          </>
         ) : (
           <Link to="/login" className="fl-btn fl-btn--primary fl-btn--sm fl-btn--block" style={{ textDecoration: 'none' }}>
             {msg('Sign in')}

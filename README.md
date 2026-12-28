@@ -21,7 +21,7 @@ Read [Authorization and sharing](docs/rbac.md) for the RBAC model, document hier
 
 ## Interface language
 
-Choose **Settings → Appearance → Language** to use English, 简体中文
+Choose **Settings → Preferences → Language** to use English, 简体中文
 (Simplified Chinese) or 日本語 (Japanese). **Browser language** follows the
 first supported language in the browser list. Chinese variants use Simplified
 Chinese. The fallback is English.
@@ -100,6 +100,9 @@ the confirmation for effects on subpages. See the
 [access rules](docs/rbac.md#drive-and-permissions) for details.
 
 ## Administration
+
+Select your name at the bottom of the sidebar for Settings, Plugins,
+keyboard shortcuts and Sign out.
 
 **Admin** in the sidebar opens one area for Users, Groups, Organizations,
 Roles, Role bindings, the Policy explainer, the Audit log and the Search
