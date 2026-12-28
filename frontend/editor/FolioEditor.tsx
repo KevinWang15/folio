@@ -8,7 +8,6 @@ import {
   type CreateEditorOptions,
   type MarkdownEditor,
   type MarkdownEditorCommands,
-  type MarkdownEditorAssetUploadSnapshot,
 } from 'markora'
 import {
   Awareness,
@@ -49,9 +48,12 @@ import {
   ATTACHMENT_VIDEO_ACCEPT,
   type AttachmentKind,
 } from '#shared/attachments.ts'
-import { COMMENT_MAX_LENGTH } from '#shared/documents.ts'
+import { COMMENT_MAX_LENGTH, type CommentThreadView } from '#shared/documents.ts'
 import { applyPatch } from '#shared/textPatch.ts'
 import { createCommentSession } from './commentSession.ts'
+import { DocumentComments, type DocumentCommentsHandle } from './DocumentComments.tsx'
+import type { DiscussionEditors } from './DiscussionMarkdown.tsx'
+import { useEditorUploads } from './useEditorUploads.tsx'
 import { ImageLightbox, type LightboxImage } from '../components/ImageLightbox.tsx'
 import {
   attachmentHref,
@@ -139,7 +141,7 @@ export interface FolioEditorHandle {
   getMarkdown(): string
   setMarkdown(markdown: string): void
   jumpToHeading(pos: number): void
-  focusComment(threadId: string): void
+  focusComment(thread?: CommentThreadView): void
   applyAiPatch(patch: string, asSuggestion: boolean): boolean
   acceptAllSuggestions(): void
   rejectAllSuggestions(): void
@@ -250,7 +252,9 @@ export function FolioEditor({
   onPeersChange,
   onWsStatusChange,
   onHeadingsChange,
-  onCountsChange,
+  documentThreads,
+  onThreadsChange,
+  onSuggestionsChange,
   onEpochResync,
   onRequestOpenComments,
   onAttachmentUploaded,
@@ -278,7 +282,9 @@ export function FolioEditor({
   onPeersChange: (peers: readonly CollabPeer[]) => void
   onWsStatusChange?: (status: CollabWsStatus) => void
   onHeadingsChange: (headings: OutlineHeading[]) => void
-  onCountsChange: (counts: { openComments: number; suggestions: number }) => void
+  documentThreads?: CommentThreadView[]
+  onThreadsChange: (threads: CommentThreadView[]) => void
+  onSuggestionsChange: (count: number) => void
   onEpochResync: () => void
   onRequestOpenComments?: () => void
   onAttachmentUploaded?: () => void
@@ -306,7 +312,7 @@ export function FolioEditor({
   const onPeersRef = useRef(onPeersChange)
   const onWsStatusRef = useRef(onWsStatusChange)
   const onHeadingsRef = useRef(onHeadingsChange)
-  const onCountsRef = useRef(onCountsChange)
+  const documentComments = useRef<DocumentCommentsHandle>(null)
   const onEpochResyncRef = useRef(onEpochResync)
   const onOpenCommentsRef = useRef(onRequestOpenComments)
   const onAttachmentUploadedRef = useRef(onAttachmentUploaded)
@@ -320,7 +326,6 @@ export function FolioEditor({
     onPeersRef.current = onPeersChange
     onWsStatusRef.current = onWsStatusChange
     onHeadingsRef.current = onHeadingsChange
-    onCountsRef.current = onCountsChange
     onEpochResyncRef.current = onEpochResync
     onOpenCommentsRef.current = onRequestOpenComments
     onAttachmentUploadedRef.current = onAttachmentUploaded
@@ -334,8 +339,7 @@ export function FolioEditor({
   const [floatingRect, setFloatingRect] = useState<{ top: number; left: number; text: string; from: number; to: number } | null>(null)
   const [aiOpen, setAiOpen] = useState(false)
   const [aiSelection, setAiSelection] = useState<{ text: string; from: number; to: number }>({ text: '', from: 0, to: 0 })
-  const [activeUploads, setActiveUploads] = useState<readonly MarkdownEditorAssetUploadSnapshot[]>([])
-  const [uploadAlert, setUploadAlert] = useState<string | null>(null)
+  const { watchUploads, uploadStatus } = useEditorUploads(editorRef)
   const [lightbox, setLightbox] = useState<{ images: LightboxImage[]; index: number | null }>({ images: [], index: null })
   const tableButton = useRef<HTMLButtonElement>(null)
   const [findOpen, setFindOpen] = useState(false)
@@ -476,11 +480,6 @@ export function FolioEditor({
         onOpenCommentsRef.current?.()
         requestAnimationFrame(() => commentsPanelRef.current?.openComposer(selection))
       },
-      onThreadsChange: threads => {
-        const openCount = threads.filter(t => t.status === 'open').length
-        const sugCount = editorRef.current?.extensions.get(suggestions).state.getSuggestions().length ?? 0
-        onCountsRef.current({ openComments: openCount, suggestions: sugCount })
-      },
     })
 
     const suggestions = createSuggestionsExtension({
@@ -489,10 +488,7 @@ export function FolioEditor({
       markdownMode: 'original',
       // Only document editors (`canWrite`) get Accept/Reject popovers on suggestions.
       popover: canWrite,
-      onSuggestionsChange: list => {
-        const openCount = editorRef.current?.extensions.get(comments).state.getThreads({ status: 'open' }).length ?? 0
-        onCountsRef.current({ openComments: openCount, suggestions: list.length })
-      },
+      onSuggestionsChange: list => onSuggestionsChange(list.length),
     })
 
     const attachments = createAttachments()
@@ -589,7 +585,7 @@ export function FolioEditor({
     const editor = createEditor(finalOptions)
     editorRef.current = editor
 
-    const discussion = createCommentSession(editor, comments, doc, documentId, yjsEpoch, shareRef)
+    const discussion = createCommentSession(editor, comments, doc, documentId, yjsEpoch, onThreadsChange, shareRef)
     sessionRef.current = discussion
 
     // Connect authenticated Yjs WebSocket with epoch verification and terminal handling for 4001/4003.
@@ -659,26 +655,7 @@ export function FolioEditor({
       blurTimer = setTimeout(() => setFloatingRect(null), 160)
     })
 
-    const unsubAsset = editor.subscribe('asset', event => {
-      const uploads = editor.assets.getUploads().filter(item => item.status === 'uploading' || item.status === 'failed')
-      setActiveUploads(uploads)
-      if (event.reason === 'started' || event.reason === 'retried' || event.reason === 'completed') {
-        setUploadAlert(null)
-      } else if (event.reason === 'rejected' && event.upload.error) {
-        const name = event.upload.file.name || 'file'
-        switch (event.upload.error.code) {
-          case 'too-many-files':
-            setUploadAlert(`You can upload at most ${ATTACHMENT_MAX_FILES} files at once.`)
-            break
-          case 'file-too-large':
-            setUploadAlert(`"${name}" exceeds the inline upload size limit (${Math.round(ATTACHMENT_FILE_MAX_BYTES / (1024 * 1024))} MB). Use the Attachments panel for files up to 500 MB.`)
-            break
-          default:
-            setUploadAlert(event.upload.error.message || `Could not upload "${name}".`)
-            break
-        }
-      }
-    })
+    const unsubAsset = watchUploads(editor)
 
     const unsubError = editor.subscribe('error', err => {
       const detail = err.error instanceof Error ? err.error.message : err.code
@@ -714,7 +691,7 @@ export function FolioEditor({
     }
     // Rebuild the editor when the document, snapshot or effective permissions change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [documentId, yjsEpoch, shareRef, canReview, canWrite, canComment, canSuggest, mentions, createAttachments, editorResources, onReadyChange, onSaveState, blockHandles])
+  }, [documentId, yjsEpoch, shareRef, canReview, canWrite, canComment, canSuggest, mentions, createAttachments, editorResources, onReadyChange, onSaveState, blockHandles, onThreadsChange, onSuggestionsChange, watchUploads])
 
   // Switch Editing / Suggesting / Viewing mode in-place
   useEffect(() => {
@@ -752,6 +729,23 @@ export function FolioEditor({
     })
   }, [currentUser.id, currentUser.name, currentUser.username, currentUser.avatar])
 
+  // Create independent Markora instances with the same document-scoped resources on both surfaces.
+  const discussionEditors = useMemo<DiscussionEditors>(() => ({
+    fields: new WeakMap(),
+    canUpload: canWrite,
+    mentions: canComment ? directory : undefined,
+    markdown: {
+      createEditor,
+      maxLength: COMMENT_MAX_LENGTH,
+      configure: ({ editable }) => ({
+        extensions: [createAttachments()],
+        ui: editable ? createFolioMarkoraUi('inline').ui : undefined,
+        resources: editorResources(editable ? 'comment' : 'reader'),
+        callouts: true,
+      }),
+    },
+  }), [canComment, canWrite, directory, createAttachments, editorResources])
+
   // Keep Markora's Comments panel persistently mounted inside the rail container (toggled via hidden)
   useEffect(() => {
     const editor = editorRef.current
@@ -763,24 +757,14 @@ export function FolioEditor({
       ...sessionRef.current.panel,
       container: commentsContainer,
       currentUser: { id: currentUser.id, name: currentUser.name, color: pickCollabColor(currentUser.username) },
-      mentions: canComment ? directory : undefined,
-      markdown: {
-        createEditor,
-        maxLength: COMMENT_MAX_LENGTH,
-        configure: ({ editable }) => ({
-          extensions: [createAttachments()],
-          ui: editable ? createFolioMarkoraUi('inline').ui : undefined,
-          resources: editorResources(editable ? 'comment' : 'reader'),
-          callouts: true,
-        }),
-      },
+      ...discussionEditors,
     })
     commentsPanelRef.current = panel
     return () => {
       commentsPanelRef.current = null
       panel.destroy()
     }
-  }, [commentsContainer, documentId, yjsEpoch, shareRef, canReview, canWrite, canSuggest, mentions, onReadyChange, onSaveState, currentUser.id, currentUser.name, currentUser.username, canComment, directory, createAttachments, editorResources])
+  }, [commentsContainer, documentId, yjsEpoch, shareRef, canReview, canWrite, canSuggest, mentions, onReadyChange, onSaveState, currentUser.id, currentUser.name, currentUser.username, canComment, discussionEditors])
 
   // Keep Markora's Suggestions panel persistently mounted inside the rail container
   useEffect(() => {
@@ -1023,7 +1007,13 @@ export function FolioEditor({
         revealChanged([dom], { overlayIn: frameRef.current ?? undefined })
       }
     },
-    focusComment(threadId: string) {
+    focusComment(thread?: CommentThreadView) {
+      if (!thread || thread.target === 'document') {
+        documentComments.current?.focus(thread)
+        return
+      }
+      const threadId = thread.id
+      commentsPanelRef.current?.setFilter(thread.status)
       const editor = editorRef.current
       const com = commentsExtRef.current
       if (!editor || !com || editor.isDestroyed) return
@@ -1139,7 +1129,9 @@ export function FolioEditor({
       requestAnimationFrame(() => findInputRef.current?.focus())
     },
     prepareFileDrop(point, commentTarget) {
-      const resolveEditor = () => commentTarget ? commentsPanelRef.current?.editorAt(commentTarget) : editorRef.current
+      const resolveEditor = () => commentTarget
+        ? documentComments.current?.editorAt(commentTarget) ?? commentsPanelRef.current?.editorAt(commentTarget)
+        : editorRef.current
       const editor = resolveEditor()
       if (!editor || editor.isDestroyed || !canWrite || !editor.view.editable) return null
       // Resolve the drop point before the dialog covers the editor. A drop in
@@ -1268,6 +1260,7 @@ export function FolioEditor({
   }
 
   return (
+    <>
     <div ref={frameRef} className="fl-studio__editor-frame" data-editor-mode={mode} inert={!ready} aria-busy={!ready}>
       {canWrite && (
         <>
@@ -1393,36 +1386,7 @@ export function FolioEditor({
         </div>
       )}
 
-      {uploadAlert && (
-        <div className="fl-upload-status fl-upload-status--failed" role="alert">
-          <Icon name="alert" size={14} />
-          <span>{uploadAlert}</span>
-          <Button size="sm" variant="ghost" onClick={() => setUploadAlert(null)}>Dismiss</Button>
-        </div>
-      )}
-
-      {activeUploads.map(item => (
-        <div
-          key={item.id}
-          className={cx('fl-upload-status', item.status === 'failed' && 'fl-upload-status--failed')}
-          role={item.status === 'failed' ? 'alert' : 'status'}
-        >
-          {item.status === 'uploading' ? <span className="fl-spinner" aria-hidden="true" /> : <Icon name="alert" size={14} />}
-          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {item.status === 'uploading'
-              ? `Uploading ${item.file.name || 'file'}${typeof item.progress === 'number' ? ` (${Math.round(item.progress * 100)}%)` : '…'}`
-              : `Upload failed: ${item.file.name || 'file'}${item.error?.message ? ` — ${item.error.message}` : ''}`}
-          </span>
-          {item.status === 'uploading' ? (
-            <Button size="sm" variant="ghost" onClick={() => editorRef.current?.assets.cancel(item.id)}>Cancel</Button>
-          ) : (
-            <>
-              <Button size="sm" onClick={() => editorRef.current?.assets.retry(item.id)}>Retry</Button>
-              <Button size="sm" variant="ghost" onClick={() => editorRef.current?.assets.cancel(item.id)}>Dismiss</Button>
-            </>
-          )}
-        </div>
-      ))}
+      {uploadStatus}
 
       <div style={{ display: sourceMode ? 'none' : 'block' }}>
         <div ref={hostRef} className="fl-studio__editor-host" />
@@ -1508,6 +1472,11 @@ export function FolioEditor({
         onIndexChange={next => setLightbox(prev => ({ ...prev, index: next }))}
       />
     </div>
+    {ready && canReview && (
+      <DocumentComments ref={documentComments} threads={documentThreads} canComment={canComment}
+        editors={discussionEditors} post={action => sessionRef.current?.post(action) ?? Promise.resolve(false)} />
+    )}
+    </>
   )
 }
 

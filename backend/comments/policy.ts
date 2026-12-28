@@ -1,6 +1,12 @@
+import type { CommentTarget } from '#shared/documents.ts'
 import { authorizeReview } from '../access/authorize.ts'
 import type { Reader } from '../access/load.ts'
 import { can, onDocument } from '../access/policy.ts'
+
+/** A quote remains a passage target even if the text can no longer be located. */
+export function commentTarget(quoteText: string | undefined): CommentTarget {
+  return quoteText?.trim() ? 'passage' : 'document'
+}
 
 /** The same decisions guard writes and describe available controls to the caller. */
 export function commentPolicy(reader: Reader, doc: Parameters<typeof onDocument>[0] & { ownerId: string }) {
@@ -14,9 +20,10 @@ export function commentPolicy(reader: Reader, doc: Parameters<typeof onDocument>
   const canRemove = (id: string | null) => canComment && (owns(id) || canModerate)
   return {
     canComment,
-    thread: (creator: string | null, status: 'open' | 'resolved') => ({
+    thread: (creator: string | null, status: 'open' | 'resolved', target: CommentTarget) => ({
+      target,
       canDelete: canRemove(creator),
-      canChangeColor: status === 'open' && canRemove(creator),
+      canChangeColor: target === 'passage' && status === 'open' && canRemove(creator),
     }),
     message: (author: string | null, status: 'open' | 'resolved') => ({
       canEdit: status === 'open' && canComment && owns(author),

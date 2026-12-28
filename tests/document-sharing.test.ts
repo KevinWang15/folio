@@ -768,12 +768,12 @@ test('highlight merge and replacement require permission on every thread and pre
   const { owner, reader, root, doc, bind, read, send } = await fixture(t)
   await bind('self', [], 'DocCommenter')
   const path = doc(root) + '/comments'
-  const post = async (body: string, cookie: string) => (await send(path, { body }, cookie)).json()
+  const post = async (body: string, cookie: string) => (await send(path, { body, quoteText: 'Fieldwork' }, cookie)).json()
   const one = await post('First', reader.cookie)
   const two = await post('Second', owner.cookie)
   const snapshot = ({ id, updatedAt }: { id: string; updatedAt: string }) => ({ id, updatedAt })
   const combine = (mode: string, cookie: string, threads = [one, two]) =>
-    send(path, { body: 'Combined', overlap: { mode, threads: threads.map(snapshot) } }, cookie)
+    send(path, { body: 'Combined', quoteText: 'Fieldwork', overlap: { mode, threads: threads.map(snapshot) } }, cookie)
   for (const mode of ['merge', 'replace']) {
     assert.equal((await combine(mode, reader.cookie)).statusCode, 403)
   }
@@ -961,4 +961,40 @@ test('tree, drive and editor agree on document actions, hidden parents and perso
   assert.equal((await remove(BINDINGS_PATH + '/' + binding)).statusCode, 204)
   assert.deepEqual(await tree(), [])
   assert.equal((await read('/api/docs?view=favorites', reader.cookie)).json().documents.length, 0)
+})
+
+test('whole-document discussions share review policy and counts but never take part in highlighting', async t => {
+  const { app, root, doc, bind, send, read, remove, owner, reader } = await fixture(t)
+  const path = doc(root) + '/comments'
+  const list = async () => (await read(path, reader.cookie)).json().threads
+  const count = async () => (await read(doc(root), reader.cookie)).json().openCommentCount
+  const comment = (await send(path, { body: 'A **document** note' })).json()
+  assert.equal(comment.target, 'document')
+  assert.equal(comment.canChangeColor, false)
+  assert.equal(comment.anchor, null)
+  const thread = path + '/' + comment.id
+  const patch = (payload: object) => app.inject({ method: 'PATCH', url: thread, headers: { cookie: owner.cookie }, payload })
+  assert.equal((await patch({ color: 'green' })).statusCode, 403)
+  assert.equal((await send(path, { quoteText: '  ', color: 'blue', body: 'Invalid' })).statusCode, 400)
+  const overlap = { mode: 'replace', threads: [{ id: comment.id, updatedAt: comment.updatedAt }] }
+  for (const input of [{}, { quoteText: 'Fieldwork' }]) {
+    assert.equal((await send(path, { ...input, body: 'Invalid', overlap })).statusCode, 400)
+  }
+  const passage = (await send(path, { quoteText: 'Old text', body: 'An orphaned passage' })).json()
+  assert.equal(passage.target, 'passage')
+  assert.equal(passage.canChangeColor, true)
+  await bind('self')
+  assert.equal((await list()).length, 2)
+  assert.equal(await count(), 2)
+  assert.equal((await send(path, { body: 'Cannot post' }, reader.cookie)).statusCode, 403)
+  assert.equal((await patch({ status: 'resolved' })).statusCode, 204)
+  assert.equal(await count(), 1)
+  assert.equal((await send(thread + '/replies', { body: 'Closed' })).statusCode, 409)
+  assert.equal((await patch({ status: 'open' })).statusCode, 204)
+  const reply = (await send(thread + '/replies', { body: 'Following up' })).json()
+  assert.equal(await count(), 2)
+  assert.equal((await remove(thread + '/messages/' + reply.id)).statusCode, 204)
+  assert.equal((await remove(thread + '/messages/' + comment.messages[0].id)).statusCode, 204)
+  assert.equal(await count(), 1)
+  assert.equal((await list())[0].id, passage.id)
 })

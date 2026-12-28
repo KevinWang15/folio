@@ -9,7 +9,7 @@ import {
   type AttachmentMetadata,
 } from '#shared/attachments.ts'
 import { countWords } from '#shared/markdown.ts'
-import { docPath, type DocumentDetail } from '#shared/documents.ts'
+import { docPath, type CommentThreadView, type DocumentDetail } from '#shared/documents.ts'
 import { api, ApiError, isAbortError } from '../api.ts'
 import { MarkdownText } from '../ui/MarkdownText.tsx'
 import { syncPreferences } from '../lib/preferences.ts'
@@ -124,7 +124,7 @@ export function DocumentPage({
   const canvasScrollRef = useRef<HTMLDivElement>(null)
   const titleInputRef = useRef<HTMLTextAreaElement>(null)
   const [rail, setRail] = useState<RightRail>(() =>
-    targetCommentId ? 'comments' : (typeof window !== 'undefined' && window.innerWidth <= 1024 ? null : 'outline'),
+    typeof window !== 'undefined' && window.innerWidth <= 1024 ? null : 'outline',
   )
   const [commentsEl, setCommentsEl] = useState<HTMLDivElement | null>(null)
   const [suggestionsEl, setSuggestionsEl] = useState<HTMLDivElement | null>(null)
@@ -132,7 +132,11 @@ export function DocumentPage({
 
   const [peers, setPeers] = useState<readonly CollabPeer[]>([])
   const [headings, setHeadings] = useState<OutlineHeading[]>([])
-  const [counts, setCounts] = useState({ openComments: 0, suggestions: 0 })
+  const [suggestions, setSuggestions] = useState(0)
+  const [threads, setThreads] = useState<CommentThreadView[] | null>(null)
+  const documentThreads = threads?.filter(t => t.target === 'document')
+  const documentCount = documentThreads?.filter(t => t.status === 'open').length ?? 0
+  const openComments = threads?.filter(t => t.status === 'open').length ?? doc?.openCommentCount ?? 0
 
   const [historyOpen, setHistoryOpen] = useState(false)
   const [coverOpen, setCoverOpen] = useState(false)
@@ -224,7 +228,9 @@ export function DocumentPage({
     setError(null)
     setPeers([])
     setHeadings([])
-    setCounts({ openComments: 0, suggestions: 0 })
+    setThreads(null)
+    setSuggestions(0)
+    handledCommentDeepLinkRef.current = null
     setTitleSync('idle')
     setBodySync('idle')
     editingTitle.current = false
@@ -237,7 +243,6 @@ export function DocumentPage({
       setDoc(data)
       setTitle(data.title)
       setLiveMarkdown(data.markdown)
-      setCounts({ openComments: data.openCommentCount, suggestions: 0 })
       setMode(data.capabilities.canWrite && data.capabilities.canReview ? 'editing' : data.capabilities.canSuggest ? 'suggesting' : 'viewing')
     } catch (err) {
       if (!abort.signal.aborted) {
@@ -259,19 +264,24 @@ export function DocumentPage({
     document.title = `${doc ? title || doc.title : 'Document'} · Folio`
   }, [title, doc])
 
-  // Honor `?comment=<id>` search deep link once per navigation (never re-trigger on autosave).
-  const loadedDocId = doc?.id ?? null
+  // Wait for the authorized snapshot before deciding which surface owns a deep link.
+  const loadedDocId = doc?.id
   useEffect(() => {
-    if (!targetCommentId || !editorReady || !loadedDocId) return
+    if (!targetCommentId) {
+      handledCommentDeepLinkRef.current = null
+      return
+    }
+    if (!threads || !editorReady || !loadedDocId) return
+    const thread = threads.find(t => t.id === targetCommentId)
     const key = `${loadedDocId}:${targetCommentId}`
-    if (handledCommentDeepLinkRef.current === key) return
-    const timer = setTimeout(() => {
+    if (!thread || handledCommentDeepLinkRef.current === key) return
+    const frame = requestAnimationFrame(() => {
       handledCommentDeepLinkRef.current = key
-      setRail('comments')
-      editorRef.current?.focusComment(targetCommentId)
-    }, 350)
-    return () => clearTimeout(timer)
-  }, [targetCommentId, editorReady, loadedDocId])
+      setRail(thread.target === 'passage' ? 'comments' : null)
+      requestAnimationFrame(() => editorRef.current?.focusComment(thread))
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [targetCommentId, editorReady, loadedDocId, threads])
 
   // Register live Markora document bridge for Ask AI / Build with AI client tools
   useEffect(() => {
@@ -512,22 +522,22 @@ export function DocumentPage({
         <span className="fl-icon-badge">
           <IconButton
             icon="comment"
-            label={`Comments (${counts.openComments})`}
+            label={`Comments (${openComments})`}
             size="sm"
             aria-pressed={rail === 'comments'}
             onClick={() => setRail(r => (r === 'comments' ? null : 'comments'))}
           />
-          {counts.openComments > 0 && <span className="fl-icon-badge__count">{counts.openComments}</span>}
+          {openComments > 0 && <span className="fl-icon-badge__count">{openComments}</span>}
         </span>
         <span className="fl-icon-badge fl-hide-mobile">
           <IconButton
             icon="suggest"
-            label={`Tracked changes (${counts.suggestions})`}
+            label={`Tracked changes (${suggestions})`}
             size="sm"
             aria-pressed={rail === 'suggestions'}
             onClick={() => setRail(r => (r === 'suggestions' ? null : 'suggestions'))}
           />
-          {counts.suggestions > 0 && <span className="fl-icon-badge__count">{counts.suggestions}</span>}
+          {suggestions > 0 && <span className="fl-icon-badge__count">{suggestions}</span>}
         </span>
       </>}
       <IconButton
@@ -542,6 +552,27 @@ export function DocumentPage({
       <span className="fl-topbar__sep" />
     </>
   ) : null
+
+  // A file dropped over a discussion must never fall through to the document body.
+  function fileTarget(target: EventTarget) {
+    if (!(target instanceof Element)) return null
+    if (target.closest('.fl-discussion, .fl-studio__rail')) {
+      return acceptsCommentFiles ? commentDropTarget(target) : null
+    }
+    return acceptsFiles ? target.closest<HTMLElement>('.fl-studio__canvas-scroll') : null
+  }
+  const fileDropProps = {
+    ...drop.dragProps(acceptsCommentFiles || acceptsFiles, fileTarget),
+    onDropCapture(event: React.DragEvent<HTMLElement>) {
+      const target = fileTarget(event.target)
+      drop.receive(event, target ? point => {
+        const comment = target !== canvasScrollRef.current
+        const accept = editorRef.current?.prepareFileDrop(point, comment ? target : undefined)
+        const label = comment ? `a comment on ${uploadDestination}` : uploadDestination
+        return accept ? { label, accept } : null
+      } : null)
+    },
+  }
 
   if (doc && !doc.capabilities.canReview
     && !doc.capabilities.canWrite && !doc.capabilities.canShare && !doc.capabilities.canManageAccess && !doc.capabilities.canDelete) {
@@ -581,11 +612,7 @@ export function DocumentPage({
           <div
             ref={canvasScrollRef}
             className="fl-studio__canvas-scroll"
-            {...drop.dragProps(acceptsFiles)}
-            onDropCapture={event => drop.receive(event, acceptsFiles ? point => {
-              const accept = editorRef.current?.prepareFileDrop(point)
-              return accept ? { label: uploadDestination, accept } : null
-            } : null)}
+            {...fileDropProps}
           >
             <div
               className={`fl-studio__doc ${wideCanvas ? 'fl-studio__doc--wide' : ''}`}
@@ -690,7 +717,9 @@ export function DocumentPage({
                   onPeersChange={setPeers}
                   onWsStatusChange={setWsStatus}
                   onHeadingsChange={setHeadings}
-                  onCountsChange={setCounts}
+                  documentThreads={documentThreads}
+                  onThreadsChange={setThreads}
+                  onSuggestionsChange={setSuggestions}
                   onEpochResync={() => void loadDocument()}
                   onRequestOpenComments={() => setRail('comments')}
                   onAttachmentUploaded={reloadAttachments}
@@ -710,10 +739,10 @@ export function DocumentPage({
                 {rail === 'outline'
                   ? 'Outline'
                   : rail === 'comments'
-                    ? `Comments (${counts.openComments})`
+                    ? `Inline comments (${openComments - documentCount})`
                     : rail === 'files'
                       ? attachmentsLabel
-                      : `Tracked Changes (${counts.suggestions})`}
+                      : `Tracked Changes (${suggestions})`}
               </span>
               <IconButton icon="close" label="Close panel" size="sm" onClick={() => setRail(null)} />
             </div>
@@ -839,6 +868,12 @@ export function DocumentPage({
               </div>
 
               <div hidden={rail !== 'comments'} style={{ display: rail === 'comments' ? 'flex' : 'none', flexDirection: 'column', gap: 10 }}>
+                {(doc.capabilities.canComment || !!documentThreads?.length) && (
+                  <Button icon="comment" disabled={!threads} onClick={() => {
+                    setRail(null)
+                    requestAnimationFrame(() => editorRef.current?.focusComment())
+                  }}>Document comments ({documentCount})</Button>
+                )}
                 {doc.capabilities.canComment && <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span className="fl-faint" style={{ fontSize: '0.76rem' }}>Overlap:</span>
                   <select
@@ -857,17 +892,7 @@ export function DocumentPage({
                     <option value="dontCreateNewHighlight">Block overlap</option>
                   </select>
                 </div>}
-                <div
-                  ref={setCommentsEl}
-                  {...drop.dragProps(acceptsCommentFiles, commentDropTarget)}
-                  onDropCapture={event => {
-                    const target = acceptsCommentFiles && commentDropTarget(event.target)
-                    drop.receive(event, target ? point => {
-                      const accept = editorRef.current?.prepareFileDrop(point, target)
-                      return accept ? { label: `a comment on ${uploadDestination}`, accept } : null
-                    } : null)
-                  }}
-                />
+                <div ref={setCommentsEl} {...fileDropProps} />
               </div>
 
               <div
@@ -875,7 +900,7 @@ export function DocumentPage({
                 data-readonly-suggestions={!doc.capabilities.canWrite || undefined}
                 style={{ display: rail === 'suggestions' ? 'flex' : 'none', flexDirection: 'column', gap: 10 }}
               >
-                {doc.capabilities.canWrite && counts.suggestions > 0 && (
+                {doc.capabilities.canWrite && suggestions > 0 && (
                   <div style={{ display: 'flex', gap: 6 }}>
                     <Button size="sm" variant="primary" icon="check" onClick={() => editorRef.current?.acceptAllSuggestions()}>
                       Accept all

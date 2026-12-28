@@ -189,6 +189,7 @@ export function createFolioReadTools(
             threads: res.threads.map(t => ({
               id: t.id,
               status: t.status,
+              target: t.target,
               quoteText: t.quoteText,
               createdByName: t.createdByName,
               createdAt: t.createdAt,

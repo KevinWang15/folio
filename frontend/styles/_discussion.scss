@@ -1,0 +1,90 @@
+.fl-discussion {
+  border-top: 1px solid var(--fl-border);
+  margin-top: 40px;
+  padding-top: 24px;
+  container-type: inline-size;
+
+  &__heading, &__heading h2, &__prompt, &__tools, &__actions, &__byline {
+    display: flex;
+    align-items: center;
+  }
+  &__heading, &__byline, &__tools { flex-wrap: wrap; }
+  &__heading { justify-content: space-between; gap: 8px; }
+  &__heading h2 { font-size: 1.08rem; gap: 9px; }
+  &__thread {
+    padding: 20px 0 14px;
+    border-bottom: 1px solid var(--fl-border);
+    scroll-margin-block: 80px;
+    &:focus { outline: 2px solid var(--fl-focus); outline-offset: 5px; border-radius: var(--fl-radius-sm); }
+  }
+  &__message {
+    display: grid;
+    align-items: center;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 5px 10px;
+    & + & { margin: 14px 0 0 40px; }
+  }
+  &__byline {
+    gap: 3px 9px;
+    font-size: .8rem;
+    color: var(--fl-text-muted);
+    strong { font-size: .9rem; font-weight: 600; color: var(--fl-text); overflow-wrap: anywhere; }
+  }
+  &__body {
+    grid-column: 2 / -1;
+    min-width: 0;
+    .mdw-comment-markdown-body { min-height: 22px; }
+  }
+  .mdw-comment-markdown-body, .mdw-comment-markdown {
+    --mdw-document-font-size: 14px;
+    --mdw-document-line-height: 1.6;
+    font-size: 14px;
+  }
+  &__reply.fl-btn { margin: 5px 0 0 30px; color: var(--fl-accent-text); }
+  &__prompt {
+    width: 100%;
+    margin-top: 18px;
+    padding: 13px 15px;
+    border: 1px solid var(--fl-border-strong);
+    border-radius: var(--fl-radius);
+    background: transparent;
+    gap: 10px;
+    color: var(--fl-text-muted);
+    font: inherit;
+    font-size: .88rem;
+    text-align: left;
+    cursor: text;
+    &:hover { border-color: var(--fl-accent); }
+  }
+  &__compose {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: minmax(0, 1fr);
+    .fl-row { justify-content: flex-end; }
+    .mdw-comment-markdown { border-radius: var(--fl-radius); background: transparent; }
+    .mdw-comment-markdown__canvas, .mdw-comment-markdown__source { padding: 12px 14px; min-height: 76px; }
+    .mdw-comment-markdown__canvas .ProseMirror { min-height: 50px; }
+  }
+  > .fl-discussion__compose { margin-top: 18px; }
+  &__thread > .fl-discussion__compose { margin: 12px 0 4px 40px; }
+  &__tools {
+    padding: 6px 8px;
+    gap: 2px;
+    border-top: 1px solid var(--fl-border);
+    button:last-child { margin-inline-start: auto; }
+  }
+}
+
+@container (max-width: 480px) {
+  .fl-discussion {
+    &__message + &__message { margin-left: 16px; }
+    &__thread > .fl-discussion__compose { margin-left: 0; }
+    &__body { grid-column: 1 / -1; }
+    &__reply.fl-btn { margin-left: -9px; }
+    &__tools { padding-inline: 4px; gap: 0; }
+  }
+}
+
+@media print {
+  .fl-discussion { display: none; }
+}

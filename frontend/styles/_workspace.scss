@@ -480,9 +480,11 @@
     }
   }
 
+  &__doc:has(.fl-discussion) { --fl-body-min-height: clamp(150px, 23dvh, 265px); }
+
   &__editor-host {
     @include markora.markora-theme;
-    min-height: 460px;
+    min-height: var(--fl-body-min-height, 460px);
 
     &.mdw-host .ProseMirror,
     &.mdw-host .ProseMirror:not([aria-readonly='true'][tabindex='-1']):focus-visible {
@@ -491,7 +493,7 @@
       box-shadow: none;
       outline: none;
       padding: 0;
-      min-height: 460px;
+      min-height: var(--fl-body-min-height, 460px);
     }
   }
 

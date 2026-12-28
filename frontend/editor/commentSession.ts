@@ -9,10 +9,13 @@ import { api, ApiError } from '../api.ts'
 import { confirm } from '../ui/index.ts'
 import { notify } from '../lib/notify.ts'
 
-/** Only explicit panel intents are writes. Neither remote changes nor re-anchoring can write comments. */
+export type DiscussionAction = Exclude<CommentPanelMutation, { type: 'createThread' | 'setColor' }>
+  | { type: 'createDiscussion'; body: string }
+
+/** Only explicit user intents are writes. Neither remote changes nor re-anchoring can write comments. */
 export function createCommentSession(
   editor: MarkdownEditor, comments: CommentsPanelOptions['comments'], doc: Y.Doc,
-  documentId: string, epoch: number, shareRef?: string,
+  documentId: string, epoch: number, onThreads: (threads: CommentThreadView[]) => void, shareRef?: string,
 ) {
   const path = docCommentsPath(documentId)
   const { state, commands } = editor.extensions.get(comments)
@@ -30,9 +33,11 @@ export function createCommentSession(
   function apply(rows: CommentThreadView[]) {
     threads.clear()
     messages.clear()
+    // Only passage threads participate in text anchoring, overlap and highlight controls.
+    const passages = rows.filter(t => t.target === 'passage')
     const pmDoc = editor.view.state.doc
-    const index = rows.length ? buildDocTextIndex(pmDoc) : undefined
-    commands.replaceThreads(rows.map((t): CommentThread => {
+    const index = passages.length ? buildDocTextIndex(pmDoc) : undefined
+    commands.replaceThreads(passages.map((t): CommentThread => {
       threads.set(t.id, t)
       const a = t.anchor
       const quote = { text: t.quoteText, textBefore: a?.textBefore ?? '', textAfter: a?.textAfter ?? '' }
@@ -60,6 +65,7 @@ export function createCommentSession(
     }))
     if (activate && threads.has(activate)) commands.setActiveThread(activate)
     activate = undefined
+    onThreads(rows)
   }
 
   // Coalesce bursts. Never let an older GET overwrite a newer committed action.
@@ -94,9 +100,11 @@ export function createCommentSession(
     return pending
   }
 
-  async function submit(action: CommentPanelMutation) {
+  async function submit(action: CommentPanelMutation | DiscussionAction) {
     if (signal.aborted) return false
-    if (action.type === 'createThread') {
+    if (action.type === 'createDiscussion') {
+      await api(path, { method: 'POST', shareRef, body: { body: action.body } })
+    } else if (action.type === 'createThread') {
       const { selection, body, color } = action
       const pmDoc = editor.view.state.doc
       const match = selection.to <= pmDoc.content.size
@@ -147,7 +155,7 @@ export function createCommentSession(
           break
         case 'deleteThread':
           if (!await confirm({
-            title: 'Delete thread?', message: 'Permanently remove this highlight and all its replies?',
+            title: 'Delete thread?', message: 'Permanently delete this discussion and all its replies?',
             confirmLabel: 'Delete', tone: 'danger',
           }) || signal.aborted) return false
           await api(thread, { method: 'DELETE', shareRef })
@@ -180,6 +188,14 @@ export function createCommentSession(
 
   return {
     panel, refresh,
+    async post(action: DiscussionAction) {
+      try {
+        return await submit(action)
+      } catch (error) {
+        panel.onMutationError(error)
+        return false
+      }
+    },
     changed() {
       // The initiating browser also gets the broadcast, often just before its HTTP response.
       broadcast ??= setTimeout(() => {

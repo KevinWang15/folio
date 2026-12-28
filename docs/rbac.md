@@ -157,6 +157,13 @@ Other explicit grants can still grant review or editing.
 and RBAC evaluator as the rest of Folio. A thread belongs to one document.
 A message belongs to one thread. Neither has its own role bindings.
 
+A thread with a quoted passage appears in the inline comments panel. If
+the passage disappears, the thread stays there as an unanchored discussion.
+A thread created without a quote appears under **Document comments** below
+the document. Only passage threads support anchors, color and highlight
+overlap operations. Removing the last message of a document discussion
+removes the empty thread. Both kinds share these permissions.
+
 | Action | Required access |
 | --- | --- |
 | Read discussions or join the room | `doc.read` and `doc.review` |

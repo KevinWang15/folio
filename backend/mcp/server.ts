@@ -349,7 +349,7 @@ export function createMcpServer({ api, site, version }: { api: ApiCaller; site: 
 
   server.registerTool('add_document_comment', {
     title: 'Add a document comment',
-    description: 'Adds a review comment thread to a document (supports @username mentions).',
+    description: 'Start a discussion at the end of the document or supply quoteText to comment on a passage. Supports @username mentions.',
     inputSchema: {
       id: z.string().uuid(),
       quoteText: z.string().max(2000).optional(),

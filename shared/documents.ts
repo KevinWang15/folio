@@ -177,7 +177,10 @@ export interface CommentMessageView {
   updatedAt: string
 }
 
+export type CommentTarget = 'document' | 'passage'
+
 export interface CommentThreadView {
+  target: CommentTarget
   canChangeColor: boolean
   canDelete: boolean
   id: string

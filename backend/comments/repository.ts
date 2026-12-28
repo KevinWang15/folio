@@ -10,7 +10,7 @@ import { mentionRecipients } from '../access/mentions.ts'
 import { can, onDocument } from '../access/policy.ts'
 import type { NotificationRepository } from '../notifications/repository.ts'
 import type { ResolvedShareGrant } from '../shares/repository.ts'
-import { commentPolicy } from './policy.ts'
+import { commentPolicy, commentTarget } from './policy.ts'
 
 type Actor = { id: string | null; name: string }
 type Policy = ReturnType<typeof commentPolicy>
@@ -50,14 +50,15 @@ export interface CommentRepository {
 /** Replacing and merging highlights both remove threads. Check every source before changing any. */
 async function combineThreads(client: Client, documentId: string, target: string, overlap: CommentOverlap, policy: Policy) {
   const ids = overlap.threads.map(t => t.id)
-  const { rows } = await client.query<{ id: string; createdBy: string | null; updatedAt: Date; status: 'open' | 'resolved' }>(
-    `SELECT id, created_by AS "createdBy", updated_at AS "updatedAt", status FROM document_comments
+  const { rows } = await client.query<{ id: string; quoteText: string; createdBy: string | null; updatedAt: Date; status: 'open' | 'resolved' }>(
+    `SELECT id, quote_text AS "quoteText", created_by AS "createdBy", updated_at AS "updatedAt", status FROM document_comments
       WHERE document_id = $1 AND id = ANY($2::text[]) ORDER BY id FOR UPDATE`,
     [documentId, ids],
   )
   if (rows.length !== ids.length) throw new ApiProblem('conflict', { detail: 'An overlapping thread changed.' })
   for (const row of rows) {
-    if (!policy.thread(row.createdBy, row.status).canDelete) throw new ApiProblem('forbidden')
+    if (commentTarget(row.quoteText) !== 'passage') throw new ApiProblem('invalidInput', { detail: 'Only passage comments can overlap.' })
+    if (!policy.thread(row.createdBy, row.status, 'passage').canDelete) throw new ApiProblem('forbidden')
     if (row.status !== 'open' || row.updatedAt.toISOString() !== overlap.threads.find(t => t.id === row.id)?.updatedAt) {
       throw new ApiProblem('conflict', { detail: 'An overlapping thread changed. Review the latest replies and try again.' })
     }
@@ -154,7 +155,7 @@ export function createCommentRepository(
     }
 
     return threadsRes.rows.map(t => ({
-      ...policy.thread(t.createdBy, t.status),
+      ...policy.thread(t.createdBy, t.status, commentTarget(t.quoteText)),
       id: t.id,
       documentId: t.documentId,
       quoteText: t.quoteText,
@@ -247,21 +248,27 @@ export function createCommentRepository(
         if (!policy.canComment) throw new ApiProblem('forbidden')
 
         const threadId = action.type === 'create' ? 't_' + randomUUID() : action.threadId
+        let removeEmptyDiscussion = false
         if (action.type === 'create') {
+          const documentWide = commentTarget(action.quoteText) === 'document'
+          if (documentWide && (action.anchor || action.overlap || action.color)) {
+            throw new ApiProblem('invalidInput', { detail: 'Highlights require a quoted passage.' })
+          }
           await client.query(
             `INSERT INTO document_comments (id, document_id, quote_text, anchor, color, created_by)
              VALUES ($1, $2, $3, $4, $5, $6)`,
-            [threadId, documentId, action.quoteText ?? '', action.anchor, action.color ?? 'yellow', actor.id],
+            [threadId, documentId, documentWide ? '' : action.quoteText, action.anchor, action.color ?? 'yellow', actor.id],
           )
           if (action.overlap) await combineThreads(client, documentId, threadId, action.overlap, policy)
         } else {
           // Serialize individual operations on this thread, including replies and moderation.
-          const { rows: [thread] } = await client.query<{ createdBy: string | null; status: 'open' | 'resolved' }>(
-            'SELECT status, created_by AS "createdBy" FROM document_comments WHERE id = $1 AND document_id = $2 FOR UPDATE',
+          const { rows: [thread] } = await client.query<{ createdBy: string | null; status: 'open' | 'resolved'; quoteText: string }>(
+            'SELECT status, quote_text AS "quoteText", created_by AS "createdBy" FROM document_comments WHERE id = $1 AND document_id = $2 FOR UPDATE',
             [threadId, documentId],
           )
           if (!thread) throw new ApiProblem('notFound', { detail: 'Comment thread not found.' })
-          const controls = policy.thread(thread.createdBy, thread.status)
+          const controls = policy.thread(thread.createdBy, thread.status, commentTarget(thread.quoteText))
+          removeEmptyDiscussion = action.type === 'deleteMessage' && controls.target === 'document'
           if (thread.status === 'resolved' && action.type !== 'status' && action.type !== 'deleteThread') {
             throw new ApiProblem('conflict', { detail: 'Reopen this discussion before changing it.' })
           }
@@ -320,6 +327,13 @@ export function createCommentRepository(
           if (action.type === 'deleteMessage') {
             if (!controls.canDelete) throw new ApiProblem('forbidden')
             await client.query('DELETE FROM document_comment_messages WHERE thread_id = $1 AND id = $2', ids)
+            // An empty passage still has a highlight. An empty document discussion has no content.
+            if (removeEmptyDiscussion) {
+              await client.query(
+                'DELETE FROM document_comments WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM document_comment_messages WHERE thread_id = $1)',
+                [threadId],
+              )
+            }
           } else {
             if (!controls.canEdit) throw new ApiProblem('forbidden')
             const handles = commentMentionHandles(action.body)
