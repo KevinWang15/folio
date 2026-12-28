@@ -20,6 +20,7 @@ import { documentPath, newPageKey } from './documentActions.ts'
 import { useCreatePage } from './documentCommands.ts'
 import { DocumentMenuButton, DocumentMenuProvider } from './DocumentMenu.tsx'
 import { useDocumentContextMenu } from './documentMenuContext.ts'
+import { NewSpaceDialog } from './NewSpaceDialog.tsx'
 import { ThemeToggle } from './ThemeToggle.tsx'
 import { usePageImport } from './usePageImport.ts'
 import { sidebarPinKey } from './useSidebarPins.ts'
@@ -176,7 +177,7 @@ export function AppFrame({
   activeDocId?: string
   children: ReactNode
 }) {
-  const { session, signOut, canGlobal, settings, updateSettings } = useSession()
+  const { session, signOut, canGlobal, canAnyOrg, settings, updateSettings } = useSession()
   const {
     pins, setPinned,
     spaces,
@@ -213,6 +214,7 @@ export function AppFrame({
   const [dragging, setDragging] = useState(false)
   const { create } = useCreatePage()
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [newSpaceOpen, setNewSpaceOpen] = useState(false)
   const [accountMenu, setAccountMenu] = useState<HTMLButtonElement | null>(null)
   const navigate = useNavigate()
   const treeRef = useRef<HTMLDivElement>(null)
@@ -480,6 +482,9 @@ export function AppFrame({
             </nav>}
             <div className="fl-sidebar__group-title">
               <span>{msg('Spaces')}</span>
+              {canAnyOrg('space.create') && (
+                <IconButton size="sm" variant="ghost" icon="plus" label={msg('New space')} onClick={() => setNewSpaceOpen(true)} />
+              )}
             </div>
             {loadingSpaces && (
               <div className="fl-tree__empty" role="status">
@@ -717,6 +722,7 @@ export function AppFrame({
         <GlobalSearchDialog {...props} />
       ))}
 
+      {newSpaceOpen && <NewSpaceDialog onClose={() => setNewSpaceOpen(false)} />}
       <Modal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} title={msg('Keyboard shortcuts')}>
         <div className="fl-stack" style={{ gap: 8 }}>
           {[

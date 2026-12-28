@@ -10,6 +10,7 @@ import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
 import { Alert, LoadingStatus, Badge, Button, confirm, EmptyState, Field, Icon, MenuButton, Modal } from '../ui/index.ts'
 import { usePageImport } from '../workspace/usePageImport.ts'
+import { NewPageButton } from '../workspace/NewPageButton.tsx'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 import { DocumentMenuButton } from '../workspace/DocumentMenu.tsx'
 import { useDocumentContextMenu } from '../workspace/documentMenuContext.ts'
@@ -122,10 +123,7 @@ export function SpacePage() {
     <AppFrame
       topbarLeft={<span className="fl-topbar__title">{spaceTitle}</span>}
       topbarRight={
-        space?.canCreateDoc ? (
-          <Button size="sm" variant="primary" icon="plus" actionKey={newPageKey(space.id)} onClick={() => create({ spaceId: space.id })}>
-            {msg('New page')}</Button>
-        ) : null
+        space?.canCreateDoc ? <NewPageButton space={space} importing={importing} /> : null
       }
     >
       {importing.ui}

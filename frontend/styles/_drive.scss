@@ -8,9 +8,9 @@
   align-items: center;
   gap: 8px;
 }
-.fl-topbar:has(.fl-home-title) { container-type: inline-size; }
+.fl-topbar:has(.fl-new-page__label) { container-type: inline-size; }
 @container (max-width: 340px) {
-  .fl-home-create-label { display: none; }
+  .fl-new-page__label { display: none; }
 }
 .fl-split {
   display: inline-flex;
@@ -18,7 +18,7 @@
   > .fl-btn:first-of-type { border-start-end-radius: 0; border-end-end-radius: 0; }
   > .fl-btn:last-of-type { border-start-start-radius: 0; border-end-start-radius: 0; }
 }
-.fl-home-templates {
+.fl-templates {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
   gap: 12px;

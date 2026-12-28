@@ -288,7 +288,6 @@ export default {
   "Create link": "リンクを作成",
   "Create your account": "アカウントを作成",
   "Created": "作成日",
-  "Created Wiki space": "ナレッジスペースを作成しました",
   "Crop avatar — {name}": "画像を切り抜く — {name}",
   "Crop profile avatar": "プロフィール画像を切り抜く",
   "Current location": "現在の場所",
@@ -1417,7 +1416,6 @@ export default {
   "More ways to create": "その他の作成方法",
   "Start from a template…": "テンプレートから作成…",
   "Import Markdown…": "Markdown をインポート…",
-  "New space…": "新規スペース…",
   "Could not load this page.": "このページを読み込めませんでした。",
   "Admin": "管理",
   "No admin access": "管理権限がありません",
@@ -1577,4 +1575,7 @@ export default {
   "Warning": "警告",
   "Caution": "注意",
   "or use your password": "またはパスワードを使用",
+  "New space": "新しいスペース",
+  "The new page goes in {space}.": "新しいページは {space} に作成されます。",
+  "Created space “{name}”": "スペース「{name}」を作成しました",
 } as const

@@ -288,7 +288,6 @@ export default {
   "Create link": "创建链接",
   "Create your account": "创建你的账号",
   "Created": "创建时间",
-  "Created Wiki space": "已创建知识空间",
   "Crop avatar — {name}": "裁剪头像 — {name}",
   "Crop profile avatar": "裁剪个人头像",
   "Current location": "当前位置",
@@ -1417,7 +1416,6 @@ export default {
   "More ways to create": "更多新建方式",
   "Start from a template…": "从模板开始…",
   "Import Markdown…": "导入 Markdown…",
-  "New space…": "新建空间…",
   "Could not load this page.": "无法加载此页面。",
   "Admin": "管理",
   "No admin access": "无管理权限",
@@ -1577,4 +1575,7 @@ export default {
   "Warning": "警告",
   "Caution": "注意",
   "or use your password": "或使用密码",
+  "New space": "新建空间",
+  "The new page goes in {space}.": "新页面将创建在 {space} 中。",
+  "Created space “{name}”": "已创建空间“{name}”",
 } as const
