@@ -1,10 +1,10 @@
-import { msg } from '../i18n/messages.ts'
+import { msg } from '../../i18n/messages.ts'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { GROUPS_PATH, PEOPLE_PATH, type GroupView, type PersonLookupItem } from '#shared/access.ts'
-import { api } from '../api.ts'
-import { notify } from '../lib/notify.ts'
-import { Alert, Avatar, Button, Field, Icon, LoadingStatus, Modal, SearchField } from '../ui/index.ts'
-import { usePendingForm } from '../ui/usePendingAction.ts'
+import { api } from '../../api.ts'
+import { notify } from '../../lib/notify.ts'
+import { Alert, Avatar, Button, Field, Icon, LoadingStatus, Modal, SearchField } from '../../ui/index.ts'
+import { usePendingForm } from '../../ui/usePendingAction.ts'
 
 interface DialogProps {
   onClose: () => void

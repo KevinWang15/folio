@@ -476,7 +476,7 @@ function hitToSearchHit(hit: Hit<SearchRecord>): SearchHit {
         ? `/spaces/${hit.entityId}`
         : hit.docType === 'comment'
           ? `/docs/${hit.docId ?? ''}?comment=${encodeURIComponent(hit.entityId)}`
-          : `/admin/org?node=${encodeURIComponent(hit.entityId)}`
+          : `/admin/organizations?node=${encodeURIComponent(hit.entityId)}`
 
   return {
     kind: hit.docType,
@@ -857,7 +857,7 @@ export function createFallbackSearch(db?: Database): FolioSearch {
             titleHighlight: highlightPlain(r.name, text),
             snippet: [{ text: r.name, match: false }],
             semanticMatch: false,
-            url: `/admin/org?node=${encodeURIComponent(r.id)}`,
+            url: `/admin/organizations?node=${encodeURIComponent(r.id)}`,
           })
         }
       }

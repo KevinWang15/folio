@@ -1,12 +1,11 @@
-import { usePageTitle } from '../lib/usePageTitle.ts'
-import { msg } from '../i18n/messages.ts'
+import { msg } from '../../i18n/messages.ts'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { AUDIT_PATH, type AuditCategory, type AuditEntryView, type AuditLogResponse } from '#shared/audit.ts'
-import { api, ApiError } from '../api.ts'
-import { formatDateTime, formatRelativeTime } from '../lib/utils.ts'
-import { useSession } from '../session/SessionProvider.tsx'
-import { Alert, LoadingStatus, Badge, Button, EmptyState } from '../ui/index.ts'
-import { AppFrame } from '../workspace/AppFrame.tsx'
+import { api, ApiError } from '../../api.ts'
+import { formatDateTime, formatRelativeTime } from '../../lib/utils.ts'
+import { useSession } from '../../session/SessionProvider.tsx'
+import { Alert, LoadingStatus, Badge, Button, EmptyState } from '../../ui/index.ts'
+import { AdminSection } from './AdminSection.tsx'
 
 function categoryLabels(): Record<AuditCategory, string> {
   return {
@@ -29,7 +28,7 @@ function actionTone(action: string): 'neutral' | 'accent' | 'success' | 'warning
   return 'accent'
 }
 
-export default function AuditPage() {
+export function AuditSection() {
   const { canGlobal } = useSession()
   const [entries, setEntries] = useState<AuditEntryView[]>([])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
@@ -44,7 +43,6 @@ export default function AuditPage() {
   const canReadAudit = canGlobal('audit.read')
   const loadAbortRef = useRef<AbortController | null>(null)
 
-  usePageTitle(msg('Audit Log'))
 
   const loadEntries = useCallback(async (cursor?: string | null) => {
     loadAbortRef.current?.abort()
@@ -89,18 +87,12 @@ export default function AuditPage() {
   }, [loadEntries])
 
   return (
-    <AppFrame
-      topbarLeft={<h1 className="fl-topbar__title">{msg('Audit Log')}</h1>}
-      topbarRight={
-        <Button size="sm" icon="refresh" busy={loading} disabled={loadingMore || !canReadAudit} onClick={() => loadEntries(null)}>
-          {msg('Refresh')}</Button>
-      }
+    <AdminSection
+      title={msg('Audit log')}
+      description={msg('Append-only record of authentication, impersonation, RBAC mutations, token lifecycle, share links, and destructive document actions.')}
+      actions={<Button size="sm" icon="refresh" busy={loading} disabled={loadingMore || !canReadAudit} onClick={() => loadEntries(null)}>{msg('Refresh')}</Button>}
     >
-      <div className="fl-page">
-        <div className="fl-page__inner">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
-            <p className="fl-muted fl-small">
-              {msg('Append-only record of authentication, impersonation, RBAC mutations, token lifecycle, share links, and destructive document actions.')}</p>
+          <div className="fl-admin__toolbar">
             <div className="fl-row" style={{ flexWrap: 'wrap' }}>
               <select
                 aria-label={msg('Filter by event category')}
@@ -255,8 +247,6 @@ export default function AuditPage() {
               )}
             </>
           )}
-        </div>
-      </div>
-    </AppFrame>
+    </AdminSection>
   )
 }

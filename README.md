@@ -99,6 +99,14 @@ pages to remove their direct publications and share links in bulk. Review
 the confirmation for effects on subpages. See the
 [access rules](docs/rbac.md#drive-and-permissions) for details.
 
+## Administration
+
+**Admin** in the sidebar opens one area for Users, Groups, Organizations,
+Roles, Role bindings, the Policy explainer, the Audit log and the Search
+index. Each section appears only for people who can manage it: a group
+manager sees Groups alone, and members without admin roles see no Admin
+link. Links take the form `/admin/<section>`.
+
 ## How collaborative saves work
 
 A document has one live Yjs room per editing epoch. Run one Folio server instance. Independent in-memory hubs do not exchange updates. Anyone with `doc.read` can read the committed Markdown. Joining the live editor also requires `doc.review`, and changing the body requires `doc.write`. Reviewers and commenters retain their existing restrictions.

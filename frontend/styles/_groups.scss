@@ -1,16 +1,8 @@
 .fl-groups {
-  max-width: 880px;
+  display: flex;
+  flex-direction: column;
   gap: 24px;
   container-type: inline-size;
-
-  &__intro {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    p { margin-top: 5px; font-size: .9rem; }
-    .fl-search-field { width: 268px; }
-  }
 }
 
 .fl-group {
@@ -108,7 +100,6 @@
 }
 
 @container (max-width: 680px) {
-  .fl-groups__intro { flex-direction: column; align-items: stretch; .fl-search-field { width: 100%; } }
   .fl-group {
     --inset: 16px;
     &__head { padding-block: 18px; }

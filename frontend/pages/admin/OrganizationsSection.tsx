@@ -1,13 +1,12 @@
-import { usePageTitle } from '../lib/usePageTitle.ts'
-import { msg } from '../i18n/messages.ts'
+import { msg } from '../../i18n/messages.ts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { notify } from '../lib/notify.ts'
+import { notify } from '../../lib/notify.ts'
 import { ORG_PATH, type OrgNodeView, type OrgTreeView } from '#shared/access.ts'
-import { api, ApiError } from '../api.ts'
-import { useSession } from '../session/SessionProvider.tsx'
-import { Alert, Badge, Button, confirm, Field, Icon, IconButton, LoadingStatus, MenuButton, Modal } from '../ui/index.ts'
-import { AppFrame } from '../workspace/AppFrame.tsx'
+import { api, ApiError } from '../../api.ts'
+import { useSession } from '../../session/SessionProvider.tsx'
+import { Alert, Badge, Button, confirm, Field, Icon, IconButton, LoadingStatus, MenuButton, Modal } from '../../ui/index.ts'
+import { AdminSection } from './AdminSection.tsx'
 
 interface OrgBranch {
   node: OrgNodeView
@@ -32,7 +31,7 @@ function collectDescendantIds(branch: OrgBranch, out = new Set<string>()): Set<s
   return out
 }
 
-export default function OrgPage() {
+export function OrganizationsSection() {
   const { canAnyOrg } = useSession()
   const [searchParams] = useSearchParams()
   const highlightNodeId = searchParams.get('node')
@@ -54,7 +53,6 @@ export default function OrgPage() {
 
   const canWriteAny = canAnyOrg('org.write')
 
-  usePageTitle(msg('Organizations'))
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -179,16 +177,10 @@ export default function OrgPage() {
   }
 
   return (
-    <AppFrame topbarLeft={<h1 className="fl-topbar__title">{msg('Organizations')}</h1>}>
-      <div className="fl-page">
-        <div className="fl-page__inner" style={{ maxWidth: 920 }}>
-          <p className="fl-muted fl-small">
-            {msg('Users and spaces belong to departments. Role bindings can apply to a department, its descendants or its ancestors.')}
-          </p>
-          {error && <Alert tone="danger">{error}</Alert>}
-          {!tree && !error ? <LoadingStatus>{msg('Loading departments…')}</LoadingStatus> : <div>{branches.map(b => renderBranch(b))}</div>}
-        </div>
-      </div>
+    <AdminSection title={msg('Organizations')}
+      description={msg('Users and spaces belong to departments. Role bindings can apply to a department, its descendants or its ancestors.')}>
+      {error && <Alert tone="danger">{error}</Alert>}
+      {!tree && !error ? <LoadingStatus>{msg('Loading departments…')}</LoadingStatus> : <div>{branches.map(b => renderBranch(b))}</div>}
 
       <Modal
         open={Boolean(createParent)}
@@ -308,6 +300,6 @@ export default function OrgPage() {
           </Field>
         )}
       </Modal>
-    </AppFrame>
+    </AdminSection>
   )
 }

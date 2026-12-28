@@ -24,6 +24,7 @@ import { ThemeToggle } from './ThemeToggle.tsx'
 import { usePageImport } from './usePageImport.ts'
 import { sidebarPinKey } from './useSidebarPins.ts'
 import { useWorkspace } from './WorkspaceProvider.tsx'
+import { useAdminSections } from '../pages/admin/sections.ts'
 
 const IS_APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
 const SEARCH_KBD = IS_APPLE ? '⌘K' : 'Ctrl K'
@@ -175,7 +176,7 @@ export function AppFrame({
   activeDocId?: string
   children: ReactNode
 }) {
-  const { session, signOut, canGlobal, canAnyOrg, settings, updateSettings } = useSession()
+  const { session, signOut, canGlobal, settings, updateSettings } = useSession()
   const {
     pins, setPinned,
     spaces,
@@ -365,6 +366,7 @@ export function AppFrame({
   }, [loadTree, setSpaceOpenOverrides])
 
   const canUseAi = canGlobal('ai.use')
+  const adminSections = useAdminSections()
   const showAskFloatingButton = Boolean(session?.user && canUseAi && location.pathname !== '/ask')
 
   const defaultNavItems: SidebarNavItem[] = [
@@ -373,17 +375,8 @@ export function AppFrame({
     ...(session?.user && canUseAi ? [{ id: 'ask', to: '/ask', label: msg('Ask AI'), group: 'footer' as const, icon: 'sparkles' as const }] : []),
     { id: 'plugins', to: '/plugins', label: msg('Plugins'), group: 'admin', icon: 'puzzle' },
     ...(session?.user ? [{ id: 'settings', to: '/settings', label: msg('Settings'), group: 'admin' as const, icon: 'settings' as const }] : []),
-    ...(canGlobal('user.read') || canGlobal('role.read')
-      ? [{ id: 'access', to: '/admin/access', label: msg('Access & RBAC'), group: 'admin' as const, icon: 'shield' as const }]
-      : []),
-    ...(canAnyOrg('org.read')
-      ? [{ id: 'org', to: '/admin/org', label: msg('Organizations'), group: 'admin' as const, icon: 'org' as const }]
-      : []),
-    ...(canGlobal('group.read') || session?.canReadManagedGroups
-      ? [{ id: 'groups', to: '/admin/groups', label: msg('Groups'), group: 'admin' as const, icon: 'users' as const }]
-      : []),
-    ...(canGlobal('audit.read')
-      ? [{ id: 'audit', to: '/admin/audit', label: msg('Audit Log'), group: 'admin' as const, icon: 'history' as const }]
+    ...(adminSections.length
+      ? [{ id: 'admin', to: '/admin', label: msg('Admin'), group: 'admin' as const, icon: 'shield' as const }]
       : []),
   ]
   const navItems = useHookValue('shell.sidebarItems', defaultNavItems, items => items)
@@ -392,7 +385,7 @@ export function AppFrame({
 
   const sidebarLinks = (group: SidebarNavItem['group']) =>
     navItems.filter(item => item.group === group).map(item => {
-      const active = location.pathname === item.to
+      const active = location.pathname === item.to || (item.to !== '/' && location.pathname.startsWith(item.to + '/'))
       // Ask AI opens the floating assistant over the current page. /ask stays available as a full page.
       if (item.id === 'ask' && showAskFloatingButton) return (
         <button

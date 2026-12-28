@@ -1,22 +1,21 @@
-import { usePageTitle } from '../lib/usePageTitle.ts'
-import { msg } from '../i18n/messages.ts'
+import { msg } from '../../i18n/messages.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { GROUPS_PATH, type GroupMemberView, type GroupView } from '#shared/access.ts'
-import { api } from '../api.ts'
-import { AvatarUploadDialog } from '../components/AvatarUploadDialog.tsx'
-import { notify } from '../lib/notify.ts'
-import { useSession } from '../session/SessionProvider.tsx'
+import { api } from '../../api.ts'
+import { AvatarUploadDialog } from '../../components/AvatarUploadDialog.tsx'
+import { notify } from '../../lib/notify.ts'
+import { useSession } from '../../session/SessionProvider.tsx'
 import {
   Alert, Avatar, Badge, Button, confirm, EmptyState, Icon,
   LoadingStatus, MenuButton, SearchField, type MenuEntry,
-} from '../ui/index.ts'
-import { AppFrame } from '../workspace/AppFrame.tsx'
+} from '../../ui/index.ts'
+import { AdminSection } from './AdminSection.tsx'
 import { AddMemberDialog, GroupDetailsDialog } from './GroupDialogs.tsx'
 import { groupDirectory } from './groupDirectory.ts'
 
 type Dialog = { kind: 'details'; group?: GroupView } | { kind: 'avatar' | 'add'; group: GroupView }
 
-export default function GroupsPage() {
+export function GroupsSection() {
   const { canGlobal } = useSession()
   const canWrite = canGlobal('group.write')
   const [groups, setGroups] = useState<GroupView[] | null>(null)
@@ -40,7 +39,6 @@ export default function GroupsPage() {
     }
   }, [])
 
-  usePageTitle(msg('Groups'))
   useEffect(() => {
     const timer = setTimeout(load, 0)
     return () => { clearTimeout(timer); request.current?.abort() }
@@ -54,20 +52,15 @@ export default function GroupsPage() {
   }
   const results = groupDirectory(groups ?? [], search)
   return (
-    <AppFrame
-      topbarLeft={<h1 className="fl-topbar__title">{msg('Groups')}</h1>}
-      topbarRight={canWrite && (
-        <Button size="sm" icon="plus" onClick={() => setDialog({ kind: 'details' })}>{msg('New group')}</Button>
-      )}
+    <AdminSection
+      title={msg('Groups')}
+      description={msg('Share spaces and documents with everyone in a group.')}
+      actions={canWrite && <Button size="sm" variant="primary" icon="plus" onClick={() => setDialog({ kind: 'details' })}>{msg('New group')}</Button>}
     >
-      <div className="fl-page">
-        <div className="fl-page__inner fl-groups">
-          <header className="fl-groups__intro">
-            <p className="fl-muted">{msg('Share spaces and documents with everyone in a group.')}</p>
-            {!!groups?.length && (
-              <SearchField value={search} onChange={setSearch} placeholder={msg('Search groups or members')} />
-            )}
-          </header>
+        <div className="fl-groups">
+          {!!groups?.length && <div className="fl-admin__toolbar">
+            <SearchField value={search} onChange={setSearch} placeholder={msg('Search groups or members')} />
+          </div>}
 
           {error && <Alert tone="danger">
             {error} <Button icon="refresh" size="sm" onClick={load}>{msg('Retry')}</Button>
@@ -85,14 +78,13 @@ export default function GroupsPage() {
             <GroupCard key={group.id} group={group} members={members} canWrite={canWrite} open={setDialog} reload={load} />
           ))}
         </div>
-      </div>
 
       {dialog?.kind === 'details' && <GroupDetailsDialog group={dialog.group} onClose={close} onSaved={saved} />}
       {dialog?.kind === 'add' && <AddMemberDialog group={dialog.group} onClose={close} onSaved={saved} />}
       {dialog?.kind === 'avatar' && (
         <AvatarUploadDialog open onClose={close} currentAvatar={dialog.group.avatar} group={dialog.group} onSaved={load} />
       )}
-    </AppFrame>
+    </AdminSection>
   )
 }
 
