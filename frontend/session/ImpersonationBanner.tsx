@@ -12,12 +12,12 @@ export function ImpersonationBanner() {
 
   return (
     <div className="fl-impersonation-banner" role="status">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div className="fl-row">
         <Icon name="eye" size={16} />
         <span>
           {msg('Viewing Folio as')} <strong>{session.user.name}</strong> (@{session.user.username})
           {' · '}
-          <span style={{ opacity: 0.85 }}>{msg('Signed in as')} {session.impersonator.name}</span>
+          <span className="fl-impersonation-banner__by">{msg('Signed in as')} {session.impersonator.name}</span>
         </span>
       </div>
       <button

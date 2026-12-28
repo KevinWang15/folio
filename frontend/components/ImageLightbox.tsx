@@ -163,13 +163,12 @@ export function ImageLightbox({ images, index, onIndexChange }: ImageLightboxPro
               <h2 id={titleId}>{image.name}</h2>
               {natural && <span className="fl-lightbox__meta">{natural.w} × {natural.h}</span>}
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div className="fl-lightbox__actions">
               <a
                 href={image.src}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="fl-btn fl-btn--sm fl-btn--ghost"
-                style={{ color: '#e2e8f0' }}
+                className="fl-btn fl-btn--sm fl-btn--ghost fl-lightbox__original"
               >
                 {msg('Open original')}</a>
               <IconButton icon="close" label={msg('Close image viewer')} onClick={close} />
@@ -195,7 +194,7 @@ export function ImageLightbox({ images, index, onIndexChange }: ImageLightboxPro
               onPointerCancel={endDrag}
             >
               {failed ? (
-                <p style={{ color: '#cbd5e1' }}>{msg('Could not load this image.')}</p>
+                <p className="fl-lightbox__error">{msg('Could not load this image.')}</p>
               ) : (
                 <img
                   key={`${index}:${image.src}`}

@@ -292,7 +292,7 @@ export function Setup({ active }: { active: boolean }) {
                 <Button size="sm" onClick={() => changeField('baseURL', values.baseURL.trim().replace(/^http:/i, 'https:'))}>
                   {msg('Use HTTPS')}</Button>
               )}
-              {error.detail && <p className="fl-mono fl-small" style={{ marginTop: 4, opacity: 0.85 }}>{error.detail}</p>}
+              {error.detail && <p className="fl-mono fl-small fl-setup__detail">{error.detail}</p>}
             </div>
           )}
 

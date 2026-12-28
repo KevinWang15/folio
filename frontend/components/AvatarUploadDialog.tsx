@@ -184,7 +184,7 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
               disabled={busy}
               busy={removing}
               onClick={() => handleRemove()}
-              style={{ marginRight: 'auto' }}
+              className="fl-push-start"
             >
               {msg('Remove')}</Button>
           )}
@@ -267,7 +267,7 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
                 disabled={busy}
                 onChange={event => setZoom(Number(event.target.value))}
                 aria-label={msg('Zoom avatar')}
-                style={{ flex: 1 }}
+                className="fl-grow"
               />
               <Icon name="zoomIn" size={15} />
             </div>

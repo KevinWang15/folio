@@ -18,7 +18,7 @@ export function QRCode({ value, size = 144 }: { value: string; size?: number }) 
       viewBox={`-2 -2 ${count + 4} ${count + 4}`}
       role="img"
       aria-label={msg('QR code for {value}', { value })}
-      style={{ background: '#ffffff', borderRadius: 8, border: '1px solid var(--fl-border)' }}
+      className="fl-qr"
     >
       <path d={cells.join('')} fill="#111827" />
     </svg>

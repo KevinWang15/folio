@@ -444,10 +444,10 @@ export default function DocumentPage({
 
   const topbarLeft = doc ? (
     <div className="fl-breadcrumbs">
-      {sharedNavigation ?? <span className="fl-breadcrumbs__ancestors" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+      {sharedNavigation ?? <span className="fl-breadcrumbs__ancestors">
         <Link to={`/spaces/${doc.spaceId}`}>{doc.spaceName}</Link>
         {doc.breadcrumbs.map(b => (
-          <span key={b.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <span key={b.id} className="fl-breadcrumbs__crumb">
             <span>/</span>
             <Link to={`/docs/${b.id}`}>{b.title}</Link>
           </span>
@@ -649,8 +649,7 @@ export default function DocumentPage({
                 {doc.capabilities.canReview && wsStatus === 'connected' && peers.length > 0 && <Badge tone="success">{peers.length + 1} {msg('live')}</Badge>}
                 <button
                   type="button"
-                  className="fl-btn fl-btn--sm fl-btn--ghost"
-                  style={{ marginLeft: 'auto' }}
+                  className="fl-btn fl-btn--sm fl-btn--ghost fl-push-end"
                   disabled={!editorReady}
                   onClick={() => setSourceMode(s => !s)}
                 >
@@ -756,7 +755,7 @@ export default function DocumentPage({
                 )}
 
                 {!docAttachments ? attachmentsStatus : docAttachments.length === 0 ? (
-                  <p className="fl-muted fl-small" style={{ textAlign: 'center', padding: '16px 8px' }}>
+                  <p className="fl-muted fl-small fl-rail-empty">
                     {msg('No attachments on this document yet.')}</p>
                 ) : (
                   <ul className="fl-attachments-list">
@@ -846,7 +845,7 @@ export default function DocumentPage({
                 )}
               </div>
 
-              <div hidden={rail !== 'comments'} style={{ display: rail === 'comments' ? 'flex' : 'none', flexDirection: 'column', gap: 10 }}>
+              <div hidden={rail !== 'comments'} className="fl-rail-panel">
                 {(doc.capabilities.canComment || !!documentThreads?.length) && (
                   <button type="button" className="fl-rail-link" disabled={!threads} onClick={() => {
                     setRail(null)
@@ -863,10 +862,10 @@ export default function DocumentPage({
               <div
                 hidden={rail !== 'suggestions'}
                 data-readonly-suggestions={!doc.capabilities.canWrite || undefined}
-                style={{ display: rail === 'suggestions' ? 'flex' : 'none', flexDirection: 'column', gap: 10 }}
+                className="fl-rail-panel"
               >
                 {doc.capabilities.canWrite && suggestions > 0 && (
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div className="fl-row">
                     <Button size="sm" variant="primary" icon="check" onClick={() => editorRef.current?.acceptAllSuggestions()}>
                       {msg('Accept all')}</Button>
                     <Button size="sm" variant="danger" icon="close" onClick={() => editorRef.current?.rejectAllSuggestions()}>
@@ -910,7 +909,7 @@ export default function DocumentPage({
                     variant="danger"
                     icon="trash"
                     actionKey={coverKey} onClick={() => updateCover(null)}
-                    style={{ marginRight: 'auto' }}
+                    className="fl-push-start"
                   >
                     {msg('Remove cover')}</Button>
                 )}

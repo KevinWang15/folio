@@ -1,5 +1,5 @@
 import { msg } from '../i18n/messages.ts'
-import { useCallback, useEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { Link, useLinkClickHandler, useLocation, useNavigate, type LinkProps } from 'react-router'
 import type { DocumentTreeNode } from '#shared/documents.ts'
@@ -111,8 +111,8 @@ function DocTreeBranch({
         return (
           <div key={node.id} role="treeitem" aria-expanded={hasChildren ? isOpen : undefined} aria-selected={active}>
             <div
-              className={cx('fl-tree__row', active && 'is-active')}
-              style={{ paddingLeft: 6 + depth * 14 }}
+              className={cx('fl-tree__row fl-tree__row--doc', active && 'is-active')}
+              style={{ '--depth': depth } as CSSProperties}
               {...bindImport(node)}
               onContextMenu={e => onContextMenu(e, node)}
             >
@@ -445,7 +445,7 @@ export function AppFrame({
 
       {session?.user && (
         collapsed ? (
-          <div style={{ display: 'flex', justifyContent: 'center', padding: '8px 0 2px' }}>
+          <div className="fl-sidebar__search-icon">
             <IconButton icon="search" label={msg('Search docs ({SEARCH_KBD})', { SEARCH_KBD })} size="sm" onClick={() => setSearchOpen(true)} />
           </div>
         ) : (
@@ -500,7 +500,7 @@ export function AppFrame({
               role="tree"
               aria-label={msg('Spaces')}
               onKeyDown={onTreeKeyDown}
-              style={{ display: 'flex', flexDirection: 'column', gap: 4 }}
+              className="fl-space-tree"
             >
               {spaces.map(sp => {
                 const open = isSpaceOpen(sp.id, sp.kind)
@@ -509,8 +509,7 @@ export function AppFrame({
                 return (
                   <div key={sp.id} role="treeitem" aria-expanded={open} aria-selected={active}>
                     <div
-                      className={cx('fl-tree__row', active && 'is-active')}
-                      style={{ paddingLeft: 6 }}
+                      className={cx('fl-tree__row fl-tree__row--space', active && 'is-active')}
                       {...importing.bind(sp)}
                     >
                       <button
@@ -529,7 +528,6 @@ export function AppFrame({
                         to={`/spaces/${sp.id}`}
                         aria-current={active ? 'page' : undefined}
                         title={treeHint(sp.name, open)}
-                        style={{ fontWeight: 560 }}
                         onNavigate={() => setMobileNavOpen(false)}
                         onToggle={() => toggleSpace(sp.id, open)}
                       >
@@ -563,7 +561,7 @@ export function AppFrame({
                       </div>
                     )}
                     {open && nodes.length > 0 && (
-                      <div style={{ marginLeft: 8 }}>
+                      <div className="fl-tree__children">
                         <DocTreeBranch
                           nodes={nodes}
                           depth={1}
@@ -626,7 +624,7 @@ export function AppFrame({
             ]} />
           </>
         ) : (
-          <Link to="/login" className="fl-btn fl-btn--primary fl-btn--sm fl-btn--block" style={{ textDecoration: 'none' }}>
+          <Link to="/login" className="fl-btn fl-btn--primary fl-btn--sm fl-btn--block">
             {msg('Sign in')}
           </Link>
         )}
@@ -724,7 +722,7 @@ export function AppFrame({
 
       {newSpaceOpen && <NewSpaceDialog onClose={() => setNewSpaceOpen(false)} />}
       <Modal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} title={msg('Keyboard shortcuts')}>
-        <div className="fl-stack" style={{ gap: 8 }}>
+        <div className="fl-shortcuts">
           {[
             [SEARCH_KBD, msg('Open global hybrid & semantic search')],
             [ASK_KBD, msg('Toggle floating Ask AI assistant')],
@@ -733,7 +731,7 @@ export function AppFrame({
             ['/ai', msg('Open inline AI writing copilot')],
             ['?', msg('Toggle this shortcuts reference')],
           ].map(([keys, desc]) => (
-            <div key={keys} className="fl-between" style={{ padding: '4px 0', borderBottom: '1px solid var(--fl-border)' }}>
+            <div key={keys} className="fl-between">
               <span className="fl-small">{desc}</span>
               <kbd className="fl-kbd">{keys}</kbd>
             </div>

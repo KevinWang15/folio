@@ -275,12 +275,32 @@
   .fl-permissions-table td:last-child { grid-area: auto / 2 / auto / -1; text-align: left; }
 }
 
+.fl-space-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  &__main { min-width: 0; display: grid; gap: 6px; }
+  &__title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    > .fl-icon { color: var(--fl-accent); }
+    h1 { font-size: 1.5rem; }
+  }
+  &__main > .fl-faint { margin-top: 2px; }
+}
+.fl-space-pages { padding: 10px; }
+
 .fl-space-page-row {
   display: flex;
   align-items: center;
   gap: 4px;
   padding-right: 6px;
   .fl-menu__item {
+    --depth: 0;
+    padding-left: calc(12px + var(--depth) * 16px);
     min-width: 0;
     text-decoration: none;
     > strong { @include clipped; }

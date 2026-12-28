@@ -101,10 +101,10 @@ export function NotificationBell() {
           className="fl-notif-popover"
         >
           <div className="fl-notif-popover__head">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div className="fl-row">
               <h2 id={titleId}>{msg('Notifications')}</h2>
               {unreadCount > 0 && (
-                <span className="fl-badge fl-badge--accent" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                <span className="fl-badge fl-badge--accent fl-tabular">
                   {unreadCount} {msg('unread')}</span>
               )}
             </div>
@@ -141,7 +141,7 @@ export function NotificationBell() {
 
           <div className="fl-notif-popover__list">
             {status === 'loading' && notifications.length === 0 ? (
-              <div style={{ display: 'grid', placeItems: 'center', padding: '32px 0' }}>
+              <div className="fl-notif-popover__loading">
                 <span className="fl-spinner" />
               </div>
             ) : status === 'failed' && notifications.length === 0 ? (

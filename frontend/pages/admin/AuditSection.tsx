@@ -103,11 +103,10 @@ export function AuditSection() {
       actions={<Button size="sm" icon="refresh" busy={loading} disabled={loadingMore || !canReadAudit} onClick={() => loadEntries(null)}>{msg('Refresh')}</Button>}
     >
           <div className="fl-sections__toolbar">
-            <div className="fl-row" style={{ flexWrap: 'wrap' }}>
+            <div className="fl-row fl-audit-filters">
               <select
                 aria-label={msg('Filter by event category')}
-                className="fl-select"
-                style={{ width: 220 }}
+                className="fl-select fl-audit-filters__category"
                 value={actionFilter}
                 onChange={e => setActionFilter(e.target.value)}
               >
@@ -118,8 +117,7 @@ export function AuditSection() {
               </select>
               <select
                 aria-label={msg('Filter by target type')}
-                className="fl-select"
-                style={{ width: 155 }}
+                className="fl-select fl-audit-filters__type"
                 value={targetTypeFilter}
                 onChange={e => setTargetTypeFilter(e.target.value)}
               >
@@ -136,8 +134,7 @@ export function AuditSection() {
               </select>
               <input
                 aria-label={msg('Filter by target ID')}
-                className="fl-input"
-                style={{ width: 190 }}
+                className="fl-input fl-audit-filters__target"
                 placeholder={msg('Target ID…')}
                 value={targetIdFilter}
                 onChange={e => setTargetIdFilter(e.target.value)}
@@ -166,7 +163,7 @@ export function AuditSection() {
                           <th>{msg('Actor')}</th>
                           <th>{msg('Target')}</th>
                           <th>IP</th>
-                          <th className="fl-table__actions" style={{ width: 90 }}>{msg('Details')}</th>
+                          <th className="fl-table__actions fl-audit__details-col">{msg('Details')}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -192,7 +189,7 @@ export function AuditSection() {
                                     <span className="fl-faint">{entry.actorType}</span>
                                   )}
                                   {entry.impersonator && (
-                                    <div className="fl-faint" style={{ fontSize: '0.73rem' }}>
+                                    <div className="fl-faint fl-audit__note">
                                       {msg('impersonated by @')}{entry.impersonator.username}
                                     </div>
                                   )}
@@ -200,7 +197,7 @@ export function AuditSection() {
                                 <td className="fl-small">
                                   <span>{targetLabel(entry.targetType)}</span>
                                   {entry.targetId && (
-                                    <> <code style={{ fontSize: '0.74rem' }}>{entry.targetId.slice(0, 12)}</code></>
+                                    <> <code className="fl-audit__id">{entry.targetId.slice(0, 12)}</code></>
                                   )}
                                 </td>
                                 <td className="fl-small fl-faint">{entry.ip ?? '—'}</td>
@@ -218,20 +215,20 @@ export function AuditSection() {
                               </tr>
                               {expanded && hasPayload && (
                                 <tr key={`${entry.id}-detail`}>
-                                  <td colSpan={6} style={{ background: 'var(--fl-bg-subtle)' }}>
-                                    <div style={{ display: 'grid', gridTemplateColumns: entry.before !== null && entry.after !== null ? '1fr 1fr' : '1fr', gap: 12 }}>
+                                  <td colSpan={6} className="fl-audit__detail">
+                                    <div className="fl-audit__states">
                                       {entry.before !== null && (
                                         <div>
-                                          <div className="fl-faint" style={{ fontSize: '0.74rem', marginBottom: 4 }}>{msg('BEFORE')}</div>
-                                          <pre style={{ margin: 0, fontSize: '0.76rem', overflowX: 'auto' }}>
+                                          <div className="fl-audit__state-label">{msg('Before')}</div>
+                                          <pre>
                                             {JSON.stringify(entry.before, null, 2)}
                                           </pre>
                                         </div>
                                       )}
                                       {entry.after !== null && (
                                         <div>
-                                          <div className="fl-faint" style={{ fontSize: '0.74rem', marginBottom: 4 }}>{msg('AFTER')}</div>
-                                          <pre style={{ margin: 0, fontSize: '0.76rem', overflowX: 'auto' }}>
+                                          <div className="fl-audit__state-label">{msg('After')}</div>
+                                          <pre>
                                             {JSON.stringify(entry.after, null, 2)}
                                           </pre>
                                         </div>
@@ -248,7 +245,7 @@ export function AuditSection() {
                   </div>
 
                   {nextCursor && (
-                    <div style={{ display: 'flex', justifyContent: 'center' }}>
+                    <div className="fl-audit__more">
                       <Button busy={loadingMore} onClick={() => loadEntries(nextCursor)}>
                         {msg('Load older events')}</Button>
                     </div>

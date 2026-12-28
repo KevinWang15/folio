@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type ComponentPropsWithRef,
+  type CSSProperties,
   type KeyboardEvent,
   type ReactElement,
   type ReactNode,
@@ -133,7 +134,7 @@ export function SearchField({ value, onChange, placeholder, maxLength = 200 }: {
 
 export function LoadingStatus({ children }: { children: ReactNode }) {
   return (
-    <div className="fl-row fl-muted" role="status" style={{ padding: 32, justifyContent: 'center' }}>
+    <div className="fl-row fl-muted fl-loading" role="status">
       <span className="fl-spinner fl-spinner--lg" aria-hidden="true" />
       {children}
     </div>
@@ -214,15 +215,9 @@ export function Avatar({
   const showImage = Boolean(resolvedSrc) && failedSrc !== resolvedSrc
   return (
     <span
-      className={cx('fl-avatar', shape === 'square' && 'fl-avatar--square')}
+      className={cx('fl-avatar', shape === 'square' && 'fl-avatar--square', soft && 'fl-avatar--soft', showImage && 'fl-avatar--image')}
       title={title ?? name}
-      style={{
-        width: size,
-        height: size,
-        fontSize: Math.max(10, Math.round(size * 0.4)),
-        background: showImage ? 'var(--fl-bg-subtle)' : soft ? `color-mix(in srgb, ${tint} 17%, var(--fl-bg-elevated))` : tint,
-        color: soft ? `color-mix(in srgb, ${tint} 38%, var(--fl-text))` : undefined,
-      }}
+      style={{ '--size': `${size}px`, '--tint': tint } as CSSProperties}
     >
       {showImage && resolvedSrc
         ? <img src={resolvedSrc} alt={name} draggable={false} onError={() => setFailedSrc(resolvedSrc)} />
@@ -249,8 +244,8 @@ export function AvatarGroup({
       ))}
       {extra > 0 && (
         <span
-          className="fl-avatar"
-          style={{ width: size, height: size, fontSize: 10, background: 'var(--fl-bg-subtle)', color: 'var(--fl-text-muted)' }}
+          className="fl-avatar fl-avatar--more"
+          style={{ '--size': `${size}px` } as CSSProperties}
           title={people.slice(max).map(p => p.name).join(', ')}
         >
           +{extra}
@@ -399,7 +394,7 @@ export function EmptyState({
       <Icon name={icon} size={28} />
       <div className="fl-empty__title">{title}</div>
       {description && <div className="fl-empty__desc">{description}</div>}
-      {action && <div style={{ marginTop: 6 }}>{action}</div>}
+      {action && <div className="fl-empty__action">{action}</div>}
     </div>
   )
 }
@@ -415,7 +410,7 @@ export function Alert({
   return (
     <div role={isError ? 'alert' : 'status'} className={cx('fl-alert', `fl-alert--${tone}`)}>
       <Icon name={tone === 'info' ? 'info' : 'alert'} size={16} />
-      <div style={{ flex: 1 }}>{children}</div>
+      <div className="fl-alert__body">{children}</div>
     </div>
   )
 }

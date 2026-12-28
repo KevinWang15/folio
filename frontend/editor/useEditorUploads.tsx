@@ -47,7 +47,7 @@ export function useEditorUploads(editorRef: RefObject<MarkdownEditor | null>) {
           role={item.status === 'failed' ? 'alert' : 'status'}
         >
           {item.status === 'uploading' ? <span className="fl-spinner" aria-hidden="true" /> : <Icon name="alert" size={14} />}
-          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <span className="fl-grow fl-truncate">
             {item.status === 'uploading'
               ? msg('Uploading {value}{value2}', { value: item.file.name || 'file', value2: typeof item.progress === 'number' ? ` (${Math.round(item.progress * 100)}%)` : '…' })
               : msg('Upload failed: {value}{value2}', { value: item.file.name || 'file', value2: item.error?.message ? ` — ${item.error.message}` : '' })}

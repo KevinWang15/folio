@@ -1,5 +1,5 @@
 import { msg } from '../i18n/messages.ts'
-import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type Ref } from 'react'
 import type { MarkdownEditorCommands, MarkdownEditorHeadingLevel } from 'markora'
 import { useHookValue } from '../plugins/registry.ts'
 import type { RenderItem } from '../plugins/types.ts'
@@ -131,7 +131,7 @@ export function EditorToolbar({ state, execute, onLink, onUpload, findOpen, onFi
         { kind: 'sep', id: 'headings' },
         ...headings.map(level => ({
           kind: 'item' as const, id: `h${level}`, radio: true, checked: state.heading === level,
-          label: <span style={{ fontSize: `${19 - level}px`, fontWeight: 600 }}>{msg('Heading')} {level}</span>,
+          label: <span className="fl-heading-option" style={{ '--level': level } as CSSProperties}>{msg('Heading')} {level}</span>,
           onSelect: command(c => c.setHeading(level)),
         })),
       ]
@@ -177,15 +177,15 @@ export function EditorToolbar({ state, execute, onLink, onUpload, findOpen, onFi
   }
 
   return (
-    <div className="fl-editor-toolbar" ref={root} role="toolbar" aria-label={msg('Document formatting')} style={{ gap }} onKeyDown={moveFocus}>
+    <div className="fl-editor-toolbar" ref={root} role="toolbar" aria-label={msg('Document formatting')} onKeyDown={moveFocus}
+      style={{ '--gap': `${gap}px`, '--divider': `${divider}px`, '--button': `${button}px`, '--style-width': `${styleWidth}px` } as CSSProperties}>
       {visible.map((group, i) => (
         <Fragment key={group[0].label}>
-          {i > 0 && <span className="fl-editor-toolbar__sep" style={{ width: divider }} />}
+          {i > 0 && <span className="fl-editor-toolbar__sep" />}
           {i === visible.length - 1 && more && (
             <button
               type="button"
               className="fl-editor-tool"
-              style={{ flexBasis: button }}
               title={msg('More formatting')}
               aria-label={msg('More formatting')}
               tabIndex={tabKey === 'more' ? 0 : -1}
@@ -203,7 +203,6 @@ export function EditorToolbar({ state, execute, onLink, onUpload, findOpen, onFi
               ref={tool.menu === 'table' ? tableButton : undefined}
               type="button"
               className={`fl-editor-tool${tool.wide ? ' fl-editor-tool--style' : ''}`}
-              style={{ flexBasis: tool.wide ? styleWidth : button }}
               aria-label={tool.wide ? msg('Text style, {styleName}', { styleName }) : tool.label}
               title={tool.wide ? msg('Text style · {styleName}', { styleName }) : tool.shortcut ? `${tool.label} (Ctrl/Cmd+${tool.shortcut})` : tool.label}
               tabIndex={tabKey === (tool.icon ?? 'style') ? 0 : -1}

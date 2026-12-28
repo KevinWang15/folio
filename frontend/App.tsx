@@ -44,7 +44,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
     return (
       <main className="fl-auth-page">
         <div className="fl-auth-page__card">
-          <h1 style={{ fontSize: '1.2rem' }}>{msg('Could not reach Folio')}</h1>
+          <h1 className="fl-auth-page__title">{msg('Could not reach Folio')}</h1>
           <Alert tone="danger">{loadError}</Alert>
           <Button variant="primary" icon="refresh" onClick={() => refresh()}>
             {msg('Retry connection')}</Button>

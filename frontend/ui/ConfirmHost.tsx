@@ -28,7 +28,7 @@ export function ConfirmHost() {
         </>
       }
     >
-      <div className="fl-small" style={{ color: 'var(--fl-text)', lineHeight: 1.55 }}>
+      <div className="fl-small fl-confirm__message">
         {opts?.message}
       </div>
     </Modal>

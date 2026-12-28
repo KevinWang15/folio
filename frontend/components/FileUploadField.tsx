@@ -182,7 +182,7 @@ export function FileUploadField({
           <div className="fl-upload-field__progress-box">
             <div className="fl-upload-field__progress-head">
               <span className="fl-spinner" aria-hidden="true" />
-              <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="fl-grow">
                 <div className="fl-upload-field__name" title={transfer.filename}>
                   {transfer.phase === 'finishing' ? msg('Saving {filename}…', { filename: transfer.filename }) : transfer.filename}
                 </div>

@@ -83,7 +83,7 @@ export default function PluginsPage() {
       }
     >
       <div className="fl-page" data-plugins-page="true">
-        <div className="fl-page__inner" style={{ maxWidth: 920 }}>
+        <div className="fl-page__inner fl-page__inner--narrow">
           <p className="fl-muted fl-small">
             {msg('Extend Folio\'s shell, Markora editor, search dialog, and Ask AI prompt using browser-local')} <code>.zip</code> {msg('plugin packages stored in IndexedDB. Safe mode is always available at')} <code>/plugins?safeMode=1</code>.
           </p>

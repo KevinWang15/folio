@@ -1,4 +1,5 @@
 import { msg } from '../../i18n/messages.ts'
+import { cx } from '../../lib/utils.ts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { notify } from '../../lib/notify.ts'
@@ -94,27 +95,16 @@ export function OrganizationsSection() {
     const canEditNode = canWriteAny && branch.node.writable !== false
     const isHighlighted = highlightNodeId === branch.node.id
     return (
-      <div key={branch.node.id} id={`org-node-${branch.node.id}`} style={{ marginTop: depth === 0 ? 0 : 8 }}>
-        <div
-          className={`fl-card${isHighlighted ? ' fl-revealed' : ''}`}
-          style={{
-            padding: '10px 14px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            flexWrap: 'wrap',
-            borderColor: isHighlighted ? 'var(--fl-accent)' : undefined,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
-            <Icon name="org" size={16} style={{ color: 'var(--fl-accent)' }} />
+      <div key={branch.node.id} id={`org-node-${branch.node.id}`} className="fl-org-branch" data-root={depth === 0 || undefined}>
+        <div className={cx('fl-card fl-org-node', isHighlighted && 'fl-revealed is-highlighted')}>
+          <div className="fl-org-node__name">
+            <Icon name="org" size={16} />
             <strong>{branch.node.name}</strong>
             <Badge>{msg('{count, plural, one {# member} other {# members}}', { count: branch.node.memberCount })}</Badge>
             <Badge tone="accent">{msg('{count, plural, one {# space} other {# spaces}}', { count: branch.node.spaceCount })}</Badge>
           </div>
           {canEditNode && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <div className="fl-org-node__actions">
               <IconButton
                 size="sm"
                 icon="plus"

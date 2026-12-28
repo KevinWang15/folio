@@ -206,3 +206,26 @@
   &[open] summary { margin-bottom: 4px; }
   h3 { font-size: 0.82rem; font-weight: 600; }
 }
+
+// Audit log
+.fl-audit-filters {
+  flex-wrap: wrap;
+  &__category { width: 220px; }
+  &__type { width: 155px; }
+  &__target { width: 190px; }
+}
+.fl-audit {
+  &__details-col { width: 90px; }
+  &__note { font-size: 0.73rem; }
+  &__id { font-size: 0.74rem; }
+  &__detail { background: var(--fl-bg-subtle); }
+  &__states {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 12px;
+    pre { margin: 0; font-size: 0.76rem; overflow-x: auto; }
+  }
+  &__state-label { margin-bottom: 4px; color: var(--fl-text-faint); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  &__more { display: flex; justify-content: center; }
+}

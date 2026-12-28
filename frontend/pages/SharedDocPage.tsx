@@ -1,7 +1,7 @@
 import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
 import { LanguageSelect } from '../i18n/LanguageSelect.tsx'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { formatAttachmentSize, isPlayableVideoAttachment, type AttachmentMetadata } from '#shared/attachments.ts'
 import { SHARES_RESOLVE_PATH, type DocumentDetail, type SharingRole, type SharedPage } from '#shared/documents.ts'
@@ -151,7 +151,7 @@ function Reader({ view, path }: { view: SharedView; path: string }) {
           value={query} onChange={e => setQuery(e.target.value)} />}
         {pageRows(pages).filter(p => p.title.toLowerCase().includes(query.toLowerCase())).map(page => (
           <Link key={page.id} to={pagePath(page.id)} aria-current={doc.id === page.id ? 'page' : undefined}
-            style={{ paddingLeft: 10 + (query ? 0 : Math.min(page.depth, 7) * 14) }}>{page.title}</Link>
+            style={{ '--depth': query ? 0 : Math.min(page.depth, 7) } as CSSProperties}>{page.title}</Link>
         ))}
       </nav>}
       <article className="fl-reader__article">

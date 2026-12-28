@@ -164,13 +164,13 @@ function InlineAICopilotBody({
       )}
 
       {selectedText && (
-        <div className="fl-card" style={{ padding: 10, background: 'var(--fl-bg-subtle)' }}>
-          <div className="fl-faint" style={{ fontSize: '0.74rem', marginBottom: 4 }}>{msg('Selected context')}</div>
-          <div style={{ fontSize: '0.84rem', maxHeight: 80, overflowY: 'auto' }}>{selectedText}</div>
+        <div className="fl-card fl-copilot__context">
+          <div className="fl-copilot__label">{msg('Selected context')}</div>
+          <div className="fl-copilot__selection">{selectedText}</div>
         </div>
       )}
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+      <div className="fl-copilot__actions">
         {QUICK_ACTIONS.map(item => (
           <Button
             key={item.id}
@@ -222,7 +222,7 @@ function InlineAICopilotBody({
       )}
 
       {(streaming || output) && (
-        <div className="fl-card" style={{ maxHeight: 320, overflowY: 'auto' }}>
+        <div className="fl-card fl-copilot__output">
           {streaming && !output ? (
             <span className="fl-shimmer">{msg('Generating response…')}</span>
           ) : (

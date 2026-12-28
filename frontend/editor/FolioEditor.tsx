@@ -1,7 +1,7 @@
 import { editorMessages, slashCommands } from '../i18n/markora.ts'
 import { msg } from '../i18n/messages.ts'
 import { connectRoom, type CollabWsStatus, type SaveState } from './roomSync.ts'
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ChangeEvent, type Ref } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type Ref } from 'react'
 import { createBlockHandlesExtension } from 'markora/block-handles'
 import 'markora/block-handles.css'
 import { diffLines } from 'diff'
@@ -1353,7 +1353,7 @@ export function FolioEditor({
               >
                 Aa
               </button>
-              <span className="fl-muted fl-small" role="status" aria-live="polite" style={{ minWidth: 56, textAlign: 'center' }}>
+              <span className="fl-muted fl-small fl-find-bar__count" role="status" aria-live="polite">
                 {findMatches.length > 0 ? `${findIdx + 1} / ${findMatches.length}` : findQuery ? msg('0 matches') : ''}
               </span>
               <IconButton icon="chevronLeft" label={msg('Previous match')} size="sm" disabled={findMatches.length === 0} onClick={() => jumpFind(-1)} />
@@ -1398,7 +1398,7 @@ export function FolioEditor({
 
       {uploadStatus}
 
-      <div style={{ display: sourceMode ? 'none' : 'block' }}>
+      <div hidden={sourceMode}>
         <div ref={hostRef} className="fl-studio__editor-host" />
       </div>
 
@@ -1500,21 +1500,21 @@ export function OutlineList({
 }) {
   if (headings.length === 0) {
     return (
-      <div className="fl-muted fl-small" style={{ padding: '12px 4px', display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div className="fl-muted fl-small fl-outline-empty">
         <Icon name="outline" size={16} />
         <span>{msg('Add headings (# H1, ## H2…) to build an interactive outline.')}</span>
       </div>
     )
   }
   return (
-    <nav aria-label={msg('Document outline')} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+    <nav aria-label={msg('Document outline')} className="fl-outline">
       {headings.map((h, i) => (
         <button
           key={`${h.pos}-${i}`}
           type="button"
           className={cx('fl-outline-item', activePos === h.pos && 'is-active')}
           aria-current={activePos === h.pos ? 'location' : undefined}
-          style={{ paddingLeft: 8 + (h.level - 1) * 12 }}
+          style={{ '--level': h.level } as CSSProperties}
           onClick={() => onJump(h.pos)}
         >
           {h.text}

@@ -41,7 +41,7 @@
     border-radius: 8px;
     max-height: 164px;
     overflow-y: auto;
-    label { min-height: 28px; overflow-wrap: anywhere; }
+    label { min-height: 28px; overflow-wrap: anywhere; padding-left: calc(var(--depth, 0) * 14px); }
   }
   &__row {
     display: flex;
@@ -113,7 +113,7 @@
     font-size: 0.875rem;
     a {
       display: block;
-      padding: 8px 10px;
+      padding: 8px 10px 8px calc(10px + var(--depth, 0) * 14px);
       border-radius: 8px;
       color: var(--fl-text-muted);
       overflow-wrap: anywhere;

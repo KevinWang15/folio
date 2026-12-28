@@ -1,6 +1,6 @@
 import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { notify } from '../lib/notify.ts'
 import type { DocumentTreeNode } from '#shared/documents.ts'
@@ -25,7 +25,7 @@ function FlatTreeList({ nodes, depth = 0 }: { nodes: readonly DocumentTreeNode[]
       {nodes.map(node => (
         <div key={node.id}>
           <div className="fl-space-page-row" onContextMenu={e => contextMenu(e, node)}>
-            <Link to={`/docs/${node.id}`} className="fl-menu__item" style={{ paddingLeft: 12 + Math.min(depth, 5) * 16 }}>
+            <Link to={`/docs/${node.id}`} className="fl-menu__item" style={{ '--depth': Math.min(depth, 5) } as CSSProperties}>
               <Icon name={node.docType === 'folder' ? 'folder' : 'file'} size={15} />
               <strong title={node.title}>{node.title}</strong>
               {node.isPinned && <Badge tone="accent">{msg('Pinned')}</Badge>}
@@ -135,15 +135,15 @@ export function SpacePage() {
             <EmptyState icon="alert" title={error ?? msg('Space not found or access denied')} action={<Button icon="refresh" onClick={load}>{msg('Retry')}</Button>} />
           ) : (
             <>
-              <div className="fl-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16 }}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <Icon name={space.kind === 'personal' ? 'folder' : 'book'} size={22} style={{ color: 'var(--fl-accent)' }} />
-                    <h1 style={{ fontSize: '1.5rem' }}>{space.name}</h1>
+              <div className="fl-card fl-space-head">
+                <div className="fl-space-head__main">
+                  <div className="fl-space-head__title">
+                    <Icon name={space.kind === 'personal' ? 'folder' : 'book'} size={22} />
+                    <h1>{space.name}</h1>
                     <Badge tone="accent">{space.orgPath.join(' / ')}</Badge>
                   </div>
-                  {space.description && <p className="fl-muted" style={{ marginTop: 6 }}>{space.description}</p>}
-                  <div className="fl-faint fl-small" style={{ marginTop: 8 }}>
+                  {space.description && <p className="fl-muted">{space.description}</p>}
+                  <div className="fl-faint fl-small">
                     {msg('{count, plural, one {# document} other {# documents}}', { count: docCount })}
                     {space.canCreateDoc && ' · ' + msg('Drop Markdown or text files here to import')}
                   </div>
@@ -178,7 +178,7 @@ export function SpacePage() {
                 )}
               </div>
 
-              <div className="fl-card" style={{ padding: 10 }}>
+              <div className="fl-card fl-space-pages">
                 {tree.length === 0 ? (
                   <EmptyState
                     icon="file"

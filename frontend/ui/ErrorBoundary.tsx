@@ -39,11 +39,11 @@ export class ErrorBoundary extends Component<Props, State> {
     return (
       <main className="fl-auth-page" role="alert">
         <div className="fl-auth-page__card">
-          <h1 style={{ fontSize: '1.2rem', fontWeight: 680 }}>{msg('Something went wrong')}</h1>
+          <h1 className="fl-auth-page__title">{msg('Something went wrong')}</h1>
           <p className="fl-muted fl-small">
             {error.message || msg('An unexpected rendering error occurred.')}
           </p>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div className="fl-row fl-row--wrap">
             <button type="button" className="fl-btn fl-btn--primary" onClick={this.reset}>
               {msg('Try again')}</button>
             <button type="button" className="fl-btn" onClick={() => window.location.reload()}>

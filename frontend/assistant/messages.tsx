@@ -61,7 +61,7 @@ const STATES: Record<CallState, { label: string; icon: IconName | null }> = {
 function PatchPreview({ patch }: { patch: string }) {
   const lines = patch.split('\n')
   return (
-    <div className="fl-diff" style={{ maxHeight: 220 }}>
+    <div className="fl-diff fl-diff--short">
       {lines.map((line, i) => {
         const kind = line.startsWith('+') && !line.startsWith('+++')
           ? 'added'

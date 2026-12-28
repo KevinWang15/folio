@@ -1,4 +1,5 @@
 import { msg } from '../i18n/messages.ts'
+import type { CSSProperties } from 'react'
 import type { SharedPage, SharingScope } from '#shared/documents.ts'
 import { pageRows } from '../lib/sharedPages.ts'
 import { Field } from '../ui/index.ts'
@@ -24,7 +25,7 @@ export function SharingScopePicker({ pages, value, onChange }: {
           <summary>{msg('{count} of {total} pages selected · Choose branches', { count: rows.filter(row => row.included).length, total: rows.length })}</summary>
           <div>
             {rows.map(page => (
-              <label key={page.id} style={{ paddingLeft: Math.min(page.depth, 8) * 14 }}>
+              <label key={page.id} style={{ '--depth': Math.min(page.depth, 8) } as CSSProperties}>
                 <input type="checkbox" checked={page.included} disabled={page.blocked || !page.depth}
                   onChange={e => onChange({ reach, excludedIds: e.target.checked
                     ? excludedIds.filter(id => id !== page.id) : [...excludedIds, page.id] })} />

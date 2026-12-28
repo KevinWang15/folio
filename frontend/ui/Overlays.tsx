@@ -283,7 +283,7 @@ function FloatingMenuBody({
           >
             {entry.icon && <Icon name={entry.icon} size={15} />}
             <span>{entry.label}</span>
-            {entry.checked && <Icon name="check" size={15} style={{ marginLeft: 'auto' }} />}
+            {entry.checked && <Icon name="check" size={15} className="fl-push-end" />}
           </ActionButton>
         )
       })}

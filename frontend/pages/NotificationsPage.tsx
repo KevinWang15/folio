@@ -101,7 +101,7 @@ export function NotificationsPage() {
     <AppFrame
       topbarLeft={<h1 className="fl-topbar__title">{msg('Notifications')}</h1>}
       topbarRight={
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div className="fl-row">
           <Button size="sm" icon="settings" onClick={() => void navigate('/settings/notifications')}>{msg('Settings')}</Button>
           {canWrite && unreadCount > 0 && (
             <Button size="sm" variant="primary" icon="check" onClick={() => void markAllRead()}>
@@ -111,11 +111,9 @@ export function NotificationsPage() {
       }
     >
       <div className="fl-page">
-        <div className="fl-page__inner" style={{ maxWidth: 860 }}>
+        <div className="fl-page__inner fl-page__inner--narrow">
           {status === 'loading' ? (
-            <div style={{ padding: '40px 0', display: 'flex', justifyContent: 'center' }}>
-              <LoadingStatus>{msg('Loading notifications…')}</LoadingStatus>
-            </div>
+            <LoadingStatus>{msg('Loading notifications…')}</LoadingStatus>
           ) : status === 'unavailable' ? (
             <EmptyState
               icon="bell"
@@ -124,7 +122,7 @@ export function NotificationsPage() {
             />
           ) : status === 'failed' && error ? (
             <Alert tone="danger">
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              <div className="fl-between">
                 <span>{error.message}</span>
                 <Button size="sm" onClick={refresh}>{msg('Retry')}</Button>
               </div>
@@ -210,7 +208,7 @@ export function NotificationsPage() {
                   />
                 </section>
               ) : (
-                <section className="fl-card" style={{ padding: 8 }}>
+                <section className="fl-card fl-card--list">
                   <ul className="fl-notif-list">
                     {filtered.map(item => (
                       <NotificationRow

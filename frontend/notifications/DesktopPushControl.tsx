@@ -62,9 +62,9 @@ export function DesktopPushControl({ variant }: DesktopPushControlProps) {
           <div className={`fl-push-card__icon ${push.subscribed ? 'is-active' : ''}`}>
             <Icon name="bell" size={17} />
           </div>
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <strong style={{ fontSize: '0.92rem' }}>{msg('Desktop notifications')}</strong>
+          <div className="fl-grow">
+            <div className="fl-row fl-row--wrap">
+              <strong className="fl-push-card__title">{msg('Desktop notifications')}</strong>
               {push.subscribed && push.pushService && (
                 <Badge tone="success">{msg('On via')} {push.pushService}</Badge>
               )}
@@ -72,7 +72,7 @@ export function DesktopPushControl({ variant }: DesktopPushControlProps) {
                 <Badge tone="warning">{msg('Blocked in browser')}</Badge>
               )}
             </div>
-            <p className="fl-muted fl-small" style={{ marginTop: 3 }}>
+            <p className="fl-muted fl-small fl-push-card__desc">
               {push.permission === 'denied'
                 ? msg('Notifications are blocked for this site. Allow them in your browser address bar or site settings, then reload.')
                 : msg('Get OS notifications in Edge, Chrome, Safari, or Firefox even when this tab is closed. External push relays only receive an empty wake-up ping; document titles never leave Folio.')}
