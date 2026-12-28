@@ -22,7 +22,6 @@ import {
   createCommentsExtension,
   createCommentsPanel,
   type CommentsPanelHandle,
-  type OverlappingHighlightPolicy,
 } from 'markora/comments'
 import {
   Decoration,
@@ -148,7 +147,6 @@ export interface FolioEditorHandle {
   applyAiPatch(patch: string, asSuggestion: boolean): boolean
   acceptAllSuggestions(): void
   rejectAllSuggestions(): void
-  setOverlapPolicy(policy: OverlappingHighlightPolicy): void
   openInlineAi(): void
   openFindBar(replace?: boolean): void
   mentionedHandles(): string[]
@@ -1121,11 +1119,6 @@ export function FolioEditor({
       const editor = editorRef.current
       const sug = suggestionsExtRef.current
       if (editor && sug && !editor.isDestroyed && canWrite) editor.extensions.get(sug).commands.rejectAll()
-    },
-    setOverlapPolicy(policy: OverlappingHighlightPolicy) {
-      const editor = editorRef.current
-      const com = commentsExtRef.current
-      if (editor && com && !editor.isDestroyed) editor.extensions.get(com).commands.setOverlappingPolicy(policy)
     },
     openInlineAi() {
       const editor = editorRef.current

@@ -4,7 +4,6 @@ import type { CollabWsStatus, SaveState } from '../editor/roomSync.ts'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import type { CollabPeer } from 'markora/collab'
-import type { OverlappingHighlightPolicy } from 'markora/comments'
 import {
   ATTACHMENT_IMAGE_ACCEPT,
   formatAttachmentSize,
@@ -122,7 +121,6 @@ export default function DocumentPage({
   )
   const [commentsEl, setCommentsEl] = useState<HTMLDivElement | null>(null)
   const [suggestionsEl, setSuggestionsEl] = useState<HTMLDivElement | null>(null)
-  const [overlapPolicy, setOverlapPolicy] = useState<OverlappingHighlightPolicy>('allow')
 
   const [peers, setPeers] = useState<readonly CollabPeer[]>([])
   const [headings, setHeadings] = useState<OutlineHeading[]>([])
@@ -721,7 +719,7 @@ export default function DocumentPage({
                 {rail === 'outline'
                   ? msg('Outline')
                   : rail === 'comments'
-                    ? msg('Inline comments ({value})', { value: openComments - documentCount })
+                    ? msg('Comments')
                     : rail === 'files'
                       ? attachmentsLabel
                       : msg('Tracked Changes ({suggestions})', { suggestions })}
@@ -850,29 +848,15 @@ export default function DocumentPage({
 
               <div hidden={rail !== 'comments'} style={{ display: rail === 'comments' ? 'flex' : 'none', flexDirection: 'column', gap: 10 }}>
                 {(doc.capabilities.canComment || !!documentThreads?.length) && (
-                  <Button icon="comment" disabled={!threads} onClick={() => {
+                  <button type="button" className="fl-rail-link" disabled={!threads} onClick={() => {
                     setRail(null)
                     requestAnimationFrame(() => editorRef.current?.focusComment())
-                  }}>{msg('Document comments ({count})', { count: documentCount })}</Button>
+                  }}>
+                    <Icon name="comment" size={15} />
+                    <span>{documentCount ? msg('{count, plural, one {# comment on the whole page} other {# comments on the whole page}}', { count: documentCount }) : msg('Comment on the whole page')}</span>
+                    <Icon name="chevronRight" size={14} />
+                  </button>
                 )}
-                {doc.capabilities.canComment && <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span className="fl-faint" style={{ fontSize: '0.76rem' }}>{msg('Overlap:')}</span>
-                  <select
-                    aria-label={msg('Highlight overlap policy')}
-                    className="fl-select fl-select--sm"
-                    value={overlapPolicy}
-                    onChange={e => {
-                      const p = e.target.value as OverlappingHighlightPolicy
-                      setOverlapPolicy(p)
-                      editorRef.current?.setOverlapPolicy(p)
-                    }}
-                  >
-                    <option value="allow">{msg('Allow overlapping')}</option>
-                    <option value="merge">{msg('Merge overlapping')}</option>
-                    <option value="deleteOverlappedHighlight">{msg('Replace existing')}</option>
-                    <option value="dontCreateNewHighlight">{msg('Block overlap')}</option>
-                  </select>
-                </div>}
                 <div ref={setCommentsEl} {...fileDropProps} />
               </div>
 

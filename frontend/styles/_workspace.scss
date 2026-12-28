@@ -373,7 +373,7 @@
     @include mixins.truncate;
     &:hover { background: var(--fl-bg-hover); color: var(--fl-text); text-decoration: none; }
   }
-  &__current { color: var(--fl-text); font-weight: 540; padding-left: 2px; @include mixins.truncate; max-width: 260px; min-width: min(7em, 100%); }
+  &__current { color: var(--fl-text); font-weight: 540; padding-left: 2px; @include mixins.truncate; max-width: 260px; }
   // The page title stays readable. Its location gives way first.
   &__ancestors { min-width: 0; overflow: hidden; flex-shrink: 100; }
 }
@@ -1454,4 +1454,72 @@
       }
     }
   }
+}
+
+// Version history drawer
+.fl-versions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 240px;
+  overflow-y: auto;
+  &__item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid transparent;
+    border-radius: var(--fl-radius-sm);
+    background: transparent;
+    color: var(--fl-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    strong { font-size: 0.85rem; font-weight: 580; @include mixins.truncate; }
+    small { font-size: 0.74rem; color: var(--fl-text-faint); }
+    &:hover { background: var(--fl-bg-hover); }
+    &.is-selected { border-color: color-mix(in srgb, var(--fl-accent) 45%, transparent); background: var(--fl-accent-soft); }
+  }
+}
+.fl-version-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--fl-border);
+  &__to { width: auto; max-width: 260px; }
+  &__same { padding: 18px; border-radius: var(--fl-radius); background: var(--fl-bg-subtle); color: var(--fl-text-muted); font-size: 0.86rem; text-align: center; }
+  &__preview { max-height: 420px; overflow-y: auto; }
+  .fl-diff { max-height: 420px; }
+}
+.fl-diff__gap {
+  padding: 3px 10px;
+  color: var(--fl-text-faint);
+  background: var(--fl-bg-subtle);
+  font-family: var(--fl-font);
+  font-size: 0.74rem;
+  text-align: center;
+}
+
+// A row in a side panel that leads somewhere else.
+.fl-rail-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-sm);
+  background: var(--fl-bg-elevated);
+  color: var(--fl-text);
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+  span { flex: 1; min-width: 0; }
+  svg { color: var(--fl-text-muted); flex: none; }
+  &:hover:not(:disabled) { background: var(--fl-bg-hover); }
+  &:disabled { opacity: 0.6; cursor: default; }
 }
