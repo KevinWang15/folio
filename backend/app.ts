@@ -92,7 +92,7 @@ Folio is a private collaborative Markdown workspace with RBAC, real-time editing
 - Spaces: \`GET /api/spaces\`, \`GET /api/spaces/:id/tree\`, \`POST /api/spaces\`
 - Documents: \`GET ${DOCS_PATH}\`, \`GET ${DOCS_PATH}/:id\`, \`POST ${DOCS_PATH}\`, \`PUT ${DOCS_PATH}/:id/content\`, \`PATCH ${DOCS_PATH}/:id\`, \`POST ${DOCS_PATH}/:id/move\`, \`DELETE ${DOCS_PATH}/:id\`
 - Versions: \`GET ${DOCS_PATH}/:id/versions\`, \`GET ${DOCS_PATH}/:id/versions/:versionId\`, \`GET ${DOCS_PATH}/:id/versions/diff\`, \`POST ${DOCS_PATH}/:id/versions/:versionId/restore\`
-- Comments: \`GET ${DOCS_PATH}/:id/comments\`, \`POST ${DOCS_PATH}/:id/comments\`, \`POST ${DOCS_PATH}/:id/comments/:threadId/replies\`, \`PATCH ${DOCS_PATH}/:id/comments/:threadId\`
+- Comments: \`GET ${DOCS_PATH}/:id/comments\`, \`POST ${DOCS_PATH}/:id/comments\`, \`POST ${DOCS_PATH}/:id/comments/:threadId/replies\`, \`PATCH or DELETE ${DOCS_PATH}/:id/comments/:threadId\`, \`PATCH or DELETE ${DOCS_PATH}/:id/comments/:threadId/messages/:messageId\`
 - Sharing uses \`POST ${DOCS_PATH}/:id/shares\` for links and \`POST ${SHARES_RESOLVE_PATH}\` for a link session. Only open trusted links. Never echo link credentials.
 - Current pages and files require \`doc.read\`. History, comments and live collaboration also require \`doc.review\`. Files always use their owning document for authorization.
 - Search: \`GET /api/search?q=...&type=document|space|comment|org&limit=24\`
@@ -271,6 +271,7 @@ export async function createApp(options: {
 
   const comments = createCommentRepository(db, notifications, {
     onCommentsChanged: docId => {
+      collab.commentsChanged(docId)
       void syncRef?.syncComments(docId)
     },
   })

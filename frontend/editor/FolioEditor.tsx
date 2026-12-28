@@ -11,7 +11,6 @@ import {
 import {
   Awareness,
   createCollabExtension,
-  createYjsCommentsSync,
   pickCollabColor,
   Y,
   type CollabPeer,
@@ -21,7 +20,6 @@ import {
   createCommentsPanel,
   type CommentsPanelHandle,
   type OverlappingHighlightPolicy,
-  type SerializedCommentThread,
 } from 'markora/comments'
 import {
   Decoration,
@@ -49,9 +47,9 @@ import {
   ATTACHMENT_VIDEO_ACCEPT,
   type AttachmentKind,
 } from '#shared/attachments.ts'
-import { COMMENT_MAX_LENGTH, docCommentsPath, type CommentThreadView } from '#shared/documents.ts'
+import { COMMENT_MAX_LENGTH } from '#shared/documents.ts'
 import { applyPatch } from '#shared/textPatch.ts'
-import { api } from '../api.ts'
+import { createCommentSession } from './commentSession.ts'
 import { ImageLightbox, type LightboxImage } from '../components/ImageLightbox.tsx'
 import {
   attachmentHref,
@@ -294,6 +292,7 @@ export function FolioEditor({
   const editorRef = useRef<MarkdownEditor | null>(null)
   const openLinkFnRef = useRef<((view: MarkdownEditor['view']) => void) | null>(null)
   const commentsExtRef = useRef<ReturnType<typeof createCommentsExtension> | null>(null)
+  const sessionRef = useRef<ReturnType<typeof createCommentSession> | null>(null)
   const commentsPanelRef = useRef<CommentsPanelHandle | null>(null)
   const suggestionsExtRef = useRef<ReturnType<typeof createSuggestionsExtension> | null>(null)
   const attachmentsExtRef = useRef<ReturnType<typeof createFolioAttachmentExtension> | null>(null)
@@ -461,36 +460,9 @@ export function FolioEditor({
       onPeersChange: peers => onPeersRef.current(peers),
     })
 
-    let commentSyncTimer: ReturnType<typeof setTimeout> | null = null
-    let pendingCommentPayload: Array<{
-      id: string
-      quoteText: string
-      anchor: Record<string, unknown>
-      color: string
-      status: 'open' | 'resolved'
-      messages: Array<{ id: string; authorName: string; authorColor?: string; body: string }>
-    }> | null = null
-    let commentsHydrated = false
-
-    const flushCommentSync = () => {
-      if (commentSyncTimer) {
-        clearTimeout(commentSyncTimer)
-        commentSyncTimer = null
-      }
-      const payload = pendingCommentPayload
-      if (!payload) return
-      pendingCommentPayload = null
-      void api(`${docCommentsPath(documentId)}/sync`, {
-        method: 'PUT', shareRef,
-        body: { threads: payload },
-      }).catch(err => {
-        notify.error(err instanceof Error ? err.message : 'Failed to sync comments.')
-      })
-    }
-
     const comments = createCommentsExtension({
       currentUser: () => ({ id: userRef.current.id, name: userRef.current.name, color: userColor }),
-      allowInReadOnly: canComment,
+      canAnnotate: () => canComment,
       // Disable Markora's duplicate floating selection pill so Folio's unified toolbar never collides.
       selectionAction: false,
       mentions: canComment ? directory : undefined,
@@ -505,23 +477,6 @@ export function FolioEditor({
         const openCount = threads.filter(t => t.status === 'open').length
         const sugCount = editorRef.current?.extensions.get(suggestions).state.getSuggestions().length ?? 0
         onCountsRef.current({ openComments: openCount, suggestions: sugCount })
-
-        if (!canComment || !commentsHydrated) return
-        pendingCommentPayload = threads.map(t => ({
-          id: t.id,
-          quoteText: t.quote.text,
-          anchor: { from: t.from, to: t.to, quote: t.quote } as Record<string, unknown>,
-          color: t.color,
-          status: t.status,
-          messages: t.comments.map(c => ({
-            id: c.id,
-            authorName: c.author.name,
-            authorColor: c.author.color,
-            body: c.body,
-          })),
-        }))
-        if (commentSyncTimer) clearTimeout(commentSyncTimer)
-        commentSyncTimer = setTimeout(flushCommentSync, 900)
       },
     })
 
@@ -631,52 +586,8 @@ export function FolioEditor({
     const editor = createEditor(finalOptions)
     editorRef.current = editor
 
-    const commentsSync = createYjsCommentsSync(doc, editor, comments)
-
-    // Hydrate persisted PostgreSQL comments once after initial Yjs sync so REST/MCP/post-restore comments aren't lost.
-    async function hydratePersistedComments() {
-      if (commentsHydrated || editor.isDestroyed) return
-      try {
-        const res = await api<{ threads: CommentThreadView[] }>(docCommentsPath(documentId), { shareRef })
-        if (editor.isDestroyed) return
-        const existingIds = new Set(editor.extensions.get(comments).state.getThreads({ status: 'all' }).map(t => t.id))
-        const missing: SerializedCommentThread[] = res.threads
-          .filter(t => !existingIds.has(t.id))
-          .map(t => {
-            const anchorObj = (t.anchor ?? {}) as { from?: number; to?: number; quote?: { text?: string; textBefore?: string; textAfter?: string } }
-            return {
-              id: t.id,
-              quote: {
-                text: anchorObj.quote?.text ?? t.quoteText,
-                textBefore: anchorObj.quote?.textBefore ?? '',
-                textAfter: anchorObj.quote?.textAfter ?? '',
-              },
-              from: typeof anchorObj.from === 'number' ? anchorObj.from : undefined,
-              to: typeof anchorObj.to === 'number' ? anchorObj.to : undefined,
-              color: t.color,
-              status: t.status,
-              comments: t.messages.map(m => ({
-                id: m.id,
-                author: { id: m.authorId ?? undefined, name: m.authorName, color: m.authorColor },
-                body: m.body,
-                createdAt: Date.parse(m.createdAt) || Date.now(),
-              })),
-              createdAt: Date.parse(t.createdAt) || Date.now(),
-              updatedAt: Date.parse(t.updatedAt) || Date.now(),
-            }
-          })
-        if (missing.length > 0) {
-          editor.extensions.get(comments).commands.loadThreads([
-            ...editor.extensions.get(comments).state.serializeThreads(),
-            ...missing,
-          ])
-        }
-      } catch {
-        // Non-fatal: Yjs room comments remain live
-      } finally {
-        commentsHydrated = true
-      }
-    }
+    const discussion = createCommentSession(editor, comments, doc, documentId, yjsEpoch, shareRef)
+    sessionRef.current = discussion
 
     // Connect authenticated Yjs WebSocket with epoch verification and terminal handling for 4001/4003.
     // Select the matching HttpOnly session without putting a credential in the socket URL.
@@ -693,12 +604,15 @@ export function FolioEditor({
       setToolbar(readToolbarState(editor))
       initialized = true
       onReadyChange(true)
-      if (canReview) void hydratePersistedComments()
     }
 
     // Never infer an empty document from a timeout or failed first connection.
     const wsHandle = canReview ? connectRoom(doc, awareness, wsUrl.href, {
-      ready: finishInitialLoad,
+      ready() {
+        finishInitialLoad()
+        void discussion.refresh()
+      },
+      commentsChanged() { if (initialized) discussion.changed() },
       status: status => onWsStatusRef.current?.(status),
       save: onSaveState,
       title: title => remoteTitleRef.current(title),
@@ -777,7 +691,6 @@ export function FolioEditor({
     return () => {
       disposed = true
       onReadyChange(false)
-      flushCommentSync()
       if (blurTimer) clearTimeout(blurTimer)
       el.removeEventListener('focusout', onFocusOut)
       window.removeEventListener('scroll', onScrollOrResize, true)
@@ -788,7 +701,8 @@ export function FolioEditor({
       unsubBlur()
       unsubAsset()
       unsubError()
-      commentsSync.destroy()
+      discussion.destroy()
+      sessionRef.current = null
       wsHandle?.destroy()
       editor.destroy()
       awareness.destroy()
@@ -830,10 +744,11 @@ export function FolioEditor({
   useEffect(() => {
     const editor = editorRef.current
     const com = commentsExtRef.current
-    if (!editor || !com || !commentsContainer || editor.isDestroyed) return
+    if (!editor || !com || !commentsContainer || !sessionRef.current || editor.isDestroyed) return
     const panel = createCommentsPanel({
       editor,
       comments: com,
+      ...sessionRef.current.panel,
       container: commentsContainer,
       currentUser: { id: currentUser.id, name: currentUser.name, color: pickCollabColor(currentUser.username) },
       mentions: canComment ? directory : undefined,
@@ -853,7 +768,7 @@ export function FolioEditor({
       commentsPanelRef.current = null
       panel.destroy()
     }
-  }, [commentsContainer, documentId, yjsEpoch, currentUser.id, currentUser.name, currentUser.username, canComment, directory, createAttachments, editorResources])
+  }, [commentsContainer, documentId, yjsEpoch, shareRef, canReview, canWrite, canSuggest, mentions, onReadyChange, onSaveState, currentUser.id, currentUser.name, currentUser.username, canComment, directory, createAttachments, editorResources])
 
   // Keep Markora's Suggestions panel persistently mounted inside the rail container
   useEffect(() => {
@@ -1325,7 +1240,7 @@ export function FolioEditor({
     if (sel) {
       requestAnimationFrame(() => commentsPanelRef.current?.openComposer(sel))
     } else {
-      editor.extensions.get(com).commands.createThread({ activate: true })
+      notify.info('Select a passage to comment on it.')
     }
   }
 

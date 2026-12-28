@@ -340,43 +340,13 @@ test('security hardening: CSRF, headers, delegated admin guard, groupInUse, shar
   })
   assert.equal(crossReply.statusCode, 404)
 
-  // Cross-doc syncFromEditor attempting to overwrite doc2's threadId on aliceDoc must fail 403
-  const crossSync = await app.inject({
-    method: 'PUT',
-    url: `${docCommentsPath(aliceDoc.id)}/sync`,
-    headers: { cookie: bobCookie },
-    payload: {
-      threads: [{
-        id: doc2Thread.id,
-        quoteText: 'hijack',
-        status: 'open',
-        messages: [{ id: 'm_hijack', authorName: 'Bob', body: 'hijacked' }],
-      }],
-    },
-  })
-  assert.equal(crossSync.statusCode, 403)
-
-  // REST non-anchored comment on aliceDoc survives empty editor sync
-  const restComment = (await app.inject({
-    method: 'POST',
-    url: docCommentsPath(aliceDoc.id),
-    headers: { cookie: aliceCookie },
-    payload: { quoteText: 'Safe text', body: 'Created via REST API' },
-  })).json<{ id: string }>()
-
-  const emptyEditorSync = await app.inject({
-    method: 'PUT',
-    url: `${docCommentsPath(aliceDoc.id)}/sync`,
-    headers: { cookie: aliceCookie },
-    payload: { threads: [] },
-  })
-  assert.equal(emptyEditorSync.statusCode, 204)
-  const remaining = (await app.inject({
-    method: 'GET',
-    url: docCommentsPath(aliceDoc.id),
-    headers: { cookie: aliceCookie },
-  })).json<{ threads: Array<{ id: string }> }>().threads
-  assert.ok(remaining.some(th => th.id === restComment.id))
+  const crossThread = docCommentsPath(aliceDoc.id) + '/' + doc2Thread.id
+  assert.equal((await app.inject({
+    method: 'PATCH', url: crossThread, headers: { cookie: bobCookie }, payload: { color: 'pink' },
+  })).statusCode, 404)
+  assert.equal((await app.inject({
+    method: 'DELETE', url: crossThread, headers: { cookie: aliceCookie },
+  })).statusCode, 404)
 
   // 10. Collab WS: bad Origin rejected (403) & commenter cannot mutate CRDT document
   folio.collab.attach(app.server)

@@ -277,33 +277,21 @@ test('audit hardening: delegated privilege guards, credential isolation, share s
     403,
   )
 
-  // Bob syncing empty threads cannot wipe admin's thread, and cannot tamper with admin's message body or spoof authorName
-  assert.equal(
-    (await app.inject({
-      method: 'PUT',
-      url: `${docCommentsPath(childDoc.id)}/sync`,
-      headers: { cookie: bobCookie },
-      payload: {
-        threads: [
-          {
-            id: adminThread.id,
-            quoteText: 'hello',
-            status: 'open',
-            messages: [
-              { id: adminThread.messages[0]!.id, authorName: 'Admin', body: 'TAMPERED BY BOB' },
-              { id: 'bob-msg-1', authorName: 'Spoofed CEO', body: 'Bob reply' },
-            ],
-          },
-        ],
-      },
-    })).statusCode,
-    204,
-  )
-  const afterSync = (await app.inject({ method: 'GET', url: docCommentsPath(childDoc.id), headers: { cookie: adminCookie } }))
-    .json<{ threads: Array<{ id: string; messages: Array<{ id: string; authorName: string; body: string }> }> }>()
-  const t0 = afterSync.threads.find(x => x.id === adminThread.id)!
-  assert.equal(t0.messages.find(m => m.id === adminThread.messages[0]!.id)?.body, 'Admin review note')
-  assert.equal(t0.messages.find(m => m.id === 'bob-msg-1')?.authorName, 'Bob')
+  const threadPath = docCommentsPath(childDoc.id) + '/' + adminThread.id
+  const messagePath = threadPath + '/messages/' + adminThread.messages[0]!.id
+  const bobHeaders = { cookie: bobCookie }
+  assert.equal((await app.inject({
+    method: 'PATCH', url: messagePath, headers: bobHeaders, payload: { body: 'Changed by Bob' },
+  })).statusCode, 403)
+  assert.equal((await app.inject({ method: 'DELETE', url: messagePath, headers: bobHeaders })).statusCode, 403)
+  assert.equal((await app.inject({
+    method: 'POST', url: threadPath + '/replies', headers: bobHeaders, payload: { authorName: 'Admin', body: 'Hi' },
+  })).statusCode, 400)
+  const posted = await app.inject({
+    method: 'POST', url: threadPath + '/replies', headers: bobHeaders, payload: { body: 'Bob reply' },
+  })
+  assert.equal(posted.statusCode, 201)
+  assert.equal(posted.json().authorName, 'Bob')
 
   // 6. Share link whitespace password rejected + HttpOnly share-session cookie works for export & Range attachments
   assert.equal(

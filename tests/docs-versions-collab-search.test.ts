@@ -46,20 +46,27 @@ function connectYjs(url: string, cookie: string): Promise<{ ws: WebSocket; doc: 
     const waitClosed = new Promise<number>(res => { closedResolve = res })
     ws.on('close', code => closedResolve(code))
     ws.on('error', reject)
-    ws.on('message', raw => {
+    ws.on('message', (raw, binary) => {
+      if (!binary) return
       const data = new Uint8Array(raw as ArrayBuffer)
       const dec = decoding.createDecoder(data)
       const msgType = decoding.readVarUint(dec)
       if (msgType === 0) {
         const enc = encoding.createEncoder()
         encoding.writeVarUint(enc, 0)
-        syncProtocol.readSyncMessage(dec, enc, doc, ws)
+        const kind = syncProtocol.readSyncMessage(dec, enc, doc, ws)
+        if (kind === syncProtocol.messageYjsSyncStep2) resolve({ ws, doc, waitClosed })
         if (encoding.length(enc) > 1 && ws.readyState === WebSocket.OPEN) {
           ws.send(encoding.toUint8Array(enc))
         }
       }
     })
-    ws.on('open', () => resolve({ ws, doc, waitClosed }))
+    ws.on('open', () => {
+      const frame = encoding.createEncoder()
+      encoding.writeVarUint(frame, 0)
+      syncProtocol.writeSyncStep1(frame, doc)
+      ws.send(encoding.toUint8Array(frame))
+    })
   })
 }
 
@@ -271,18 +278,26 @@ test('spaces, documents, shares, versions, comments, Yjs collab, Meilisearch RBA
   const c2 = await connectYjs(wsUrl, samCookie)
 
   // Linus (editor) mutates Yjs doc -> Sam (viewer) receives update
-  c1.doc.getText('body').insert(0, 'Hello live CRDT')
+  const paragraph = new Y.XmlElement('paragraph')
+  const text = new Y.XmlText()
+  text.insert(0, 'Hello live CRDT')
+  paragraph.insert(0, [text])
+  c1.doc.getXmlFragment('prosemirror').insert(0, [paragraph])
   c1.ws.send(encodeSyncUpdate(Y.encodeStateAsUpdate(c1.doc)))
   await new Promise(r => setTimeout(r, 150))
-  assert.equal(c2.doc.getText('body').toString(), 'Hello live CRDT')
+  const committed = c1.doc.getXmlFragment('prosemirror').toString()
+  assert.match(committed, /Hello live CRDT/)
+  assert.equal(c2.doc.getXmlFragment('prosemirror').toString(), committed)
 
   // Sam (read-only viewer) attempts unauthorized CRDT mutation -> server drops it, Linus does NOT see it
   const rogue = new Y.Doc()
   Y.applyUpdate(rogue, Y.encodeStateAsUpdate(c2.doc))
-  rogue.getText('body').insert(0, 'HACKED ')
+  const first = rogue.getXmlFragment('prosemirror').get(0) as Y.XmlElement
+  const changed = first.get(0) as Y.XmlText
+  changed.insert(0, 'Unauthorized ')
   c2.ws.send(encodeSyncUpdate(Y.encodeStateAsUpdate(rogue, Y.encodeStateVector(c2.doc))))
   await new Promise(r => setTimeout(r, 150))
-  assert.equal(c1.doc.getText('body').toString(), 'Hello live CRDT')
+  assert.equal(c1.doc.getXmlFragment('prosemirror').toString(), committed)
 
   // Restoring a historical version bumps yjs_epoch and evicts active WS room with code 4001!
   const restoreRes = await app.inject({

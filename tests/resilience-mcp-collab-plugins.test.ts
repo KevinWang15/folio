@@ -5,7 +5,7 @@ import { Y } from 'markora/collab'
 import { ADMINISTRATOR, bindSystemRole } from '../backend/access/roles.ts'
 import { renderIndexHtml } from '../backend/app.ts'
 import { createAccounts } from '../backend/auth/accounts.ts'
-import { isAllowedNonWriterUpdate } from '../backend/collab/server.ts'
+import { isAllowedRoomUpdate } from '../backend/collab/server.ts'
 import { transaction } from '../backend/db.ts'
 import { SearchUnavailableError, type FolioSearch } from '../backend/search/index.ts'
 import { dedupeListResult } from '../shared/plugins.ts'
@@ -248,7 +248,7 @@ test('MCP Origin enforcement on Bearer requests, missing-scope detail, and expan
   assert.equal(resolveRes.json<{ result: { isError?: boolean } }>().result.isError, undefined)
 })
 
-test('DocCommenter Yjs server validation allows tracked suggestions & comments while blocking canonical edits', () => {
+test('Yjs validation permits suggestions only for suggesters and forbids comment maps for everyone', () => {
   const base = new Y.Doc()
   const frag = base.getXmlFragment('prosemirror')
   const para = new Y.XmlElement('paragraph')
@@ -270,8 +270,8 @@ test('DocCommenter Yjs server validation allows tracked suggestions & comments w
   const t1 = p1.get(0) as Y.XmlText
   t1.insert(6, 'brave ', { suggestion_insert: { id: 's1', authorName: 'Reviewer' } })
   const u1 = Y.encodeStateAsUpdate(d1, sv1)
-  assert.equal(isAllowedNonWriterUpdate(base, u1, { canSuggest: true, canComment: true }), true)
-  assert.equal(isAllowedNonWriterUpdate(base, u1, { canSuggest: false, canComment: true }), false)
+  assert.equal(isAllowedRoomUpdate(base, u1, { canSuggest: true, canWrite: false }), true)
+  assert.equal(isAllowedRoomUpdate(base, u1, { canSuggest: false, canWrite: false }), false)
 
   // 2. Marking existing text with suggestion_delete is ALLOWED for canSuggest
   const d2 = cloneFromBase()
@@ -280,7 +280,7 @@ test('DocCommenter Yjs server validation allows tracked suggestions & comments w
   const t2 = p2.get(0) as Y.XmlText
   t2.format(6, 5, { suggestion_delete: { id: 's2', authorName: 'Reviewer' } })
   const u2 = Y.encodeStateAsUpdate(d2, sv2)
-  assert.equal(isAllowedNonWriterUpdate(base, u2, { canSuggest: true, canComment: true }), true)
+  assert.equal(isAllowedRoomUpdate(base, u2, { canSuggest: true, canWrite: false }), true)
 
   // Overlapping marks from the real y-prosemirror binding include hashes.
   // A prefix that would not decode as the corresponding mark is insufficient.
@@ -291,18 +291,18 @@ test('DocCommenter Yjs server validation allows tracked suggestions & comments w
     text.insert(6, 'new ', { [mark]: { id: 'insert' } })
     text.format(0, 5, { 'suggestion_delete--Zx31/ab=': { id: 'delete' } })
     const update = Y.encodeStateAsUpdate(draft, Y.encodeStateVector(base))
-    assert.equal(isAllowedNonWriterUpdate(base, update, { canSuggest: true, canComment: true }), allowed)
-    assert.equal(isAllowedNonWriterUpdate(base, update, { canSuggest: false, canComment: true }), false)
+    assert.equal(isAllowedRoomUpdate(base, update, { canSuggest: true, canWrite: false }), allowed)
+    assert.equal(isAllowedRoomUpdate(base, update, { canSuggest: false, canWrite: false }), false)
     draft.destroy()
   }
 
-  // 3. Updating markora-comments Y.Map is ALLOWED for canComment
+  // 3. Comments can never be written through a shared Yjs map.
   const d3 = cloneFromBase()
   const sv3 = Y.encodeStateVector(d3)
   d3.getMap('markora-comments').set('t_1', { id: 't_1', status: 'open' })
   const u3 = Y.encodeStateAsUpdate(d3, sv3)
-  assert.equal(isAllowedNonWriterUpdate(base, u3, { canSuggest: false, canComment: true }), true)
-  assert.equal(isAllowedNonWriterUpdate(base, u3, { canSuggest: false, canComment: false }), false)
+  assert.equal(isAllowedRoomUpdate(base, u3, { canSuggest: true, canWrite: false }), false)
+  assert.equal(isAllowedRoomUpdate(base, u3, { canSuggest: true, canWrite: true }), false)
 
   // 4. Editing canonical text without suggestion_insert mark is REJECTED
   const d4 = cloneFromBase()
@@ -311,7 +311,7 @@ test('DocCommenter Yjs server validation allows tracked suggestions & comments w
   const t4 = p4.get(0) as Y.XmlText
   t4.insert(0, 'HACKED ')
   const u4 = Y.encodeStateAsUpdate(d4, sv4)
-  assert.equal(isAllowedNonWriterUpdate(base, u4, { canSuggest: true, canComment: true }), false)
+  assert.equal(isAllowedRoomUpdate(base, u4, { canSuggest: true, canWrite: false }), false)
 
   // 5. Attempting to accept an existing suggestion (stripping suggestion_insert mark) is REJECTED
   Y.applyUpdate(base, u1) // base now has 'brave ' as a pending suggestion_insert
@@ -321,7 +321,7 @@ test('DocCommenter Yjs server validation allows tracked suggestions & comments w
   const t5 = p5.get(0) as Y.XmlText
   t5.format(6, 6, { suggestion_insert: null })
   const u5 = Y.encodeStateAsUpdate(d5, sv5)
-  assert.equal(isAllowedNonWriterUpdate(base, u5, { canSuggest: true, canComment: true }), false)
+  assert.equal(isAllowedRoomUpdate(base, u5, { canSuggest: true, canWrite: false }), false)
 
   base.destroy(); d1.destroy(); d2.destroy(); d3.destroy(); d4.destroy(); d5.destroy()
 })

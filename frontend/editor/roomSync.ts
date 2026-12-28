@@ -11,6 +11,7 @@ export type CollabWsStatus = 'connecting' | 'connected' | 'disconnected'
  */
 export function connectRoom(doc: Y.Doc, awareness: Awareness, url: string, events: {
   ready(): void
+  commentsChanged(): void
   status(status: CollabWsStatus): void
   save(state: SaveState): void
   title(title: string): void
@@ -39,7 +40,9 @@ export function connectRoom(doc: Y.Doc, awareness: Awareness, url: string, event
       this.addEventListener('message', event => {
         if (stopped || this !== RoomSocket.current || typeof event.data !== 'string') return
         const message = JSON.parse(event.data) as RoomEvent
-        if (message.type === 'title') {
+        if (message.type === 'comments-changed') {
+          events.commentsChanged()
+        } else if (message.type === 'title') {
           events.title(message.title)
         } else if (pending && message.id === pending) {
           if (message.type === 'saved') {

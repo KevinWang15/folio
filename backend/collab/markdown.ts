@@ -5,6 +5,11 @@ export function loadRoomDocument(state: Buffer | null, markdown: string): Y.Doc 
   const doc = new Y.Doc()
   if (state?.length) {
     Y.applyUpdate(doc, state)
+    // The room owns only the editor fragment. Discard out-of-band maps before
+    // sending a snapshot so a deleted discussion cannot resurface on reconnect.
+    for (const key of doc.share.keys()) {
+      if (key !== 'prosemirror') doc.getMap(key).clear()
+    }
   } else if (markdown) {
     // Seed once per epoch with stable IDs, even if a read-only room disappears
     // before an offline peer sends its first change.

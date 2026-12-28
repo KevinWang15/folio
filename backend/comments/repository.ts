@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { commentMentionHandles } from '../markdown.ts'
-import type { CommentMessageView, CommentThreadView, MentionCandidate } from '#shared/documents.ts'
-import type { Database } from '../db.ts'
+import type { CommentAnchor, CommentOverlap, CommentMessageView, CommentThreadView, MentionCandidate } from '#shared/documents.ts'
+import type { Client, Database } from '../db.ts'
 import { transaction } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import { authorize, authorizeReview } from '../access/authorize.ts'
@@ -10,21 +10,19 @@ import { mentionRecipients } from '../access/mentions.ts'
 import { can, onDocument } from '../access/policy.ts'
 import type { NotificationRepository } from '../notifications/repository.ts'
 import type { ResolvedShareGrant } from '../shares/repository.ts'
+import { commentPolicy } from './policy.ts'
 
-export interface SyncedThreadPayload {
-  id: string
-  quoteText?: string
-  anchor?: Record<string, unknown> | null
-  color?: string
-  status?: 'open' | 'resolved'
-  messages: Array<{
-    id: string
-    authorName: string
-    authorColor?: string
-    body: string
-    createdAt?: string
-  }>
-}
+type Actor = { id: string | null; name: string }
+type Policy = ReturnType<typeof commentPolicy>
+
+export type CommentMutation =
+  | { type: 'create'; quoteText?: string; anchor?: CommentAnchor; overlap?: CommentOverlap; color?: string; body: string }
+  | { type: 'reply'; threadId: string; body: string }
+  | { type: 'status'; threadId: string; status: 'open' | 'resolved' }
+  | { type: 'color'; threadId: string; color: string }
+  | { type: 'deleteThread'; threadId: string }
+  | { type: 'editMessage'; threadId: string; messageId: string; body: string }
+  | { type: 'deleteMessage'; threadId: string; messageId: string }
 
 export interface IndexedCommentRecord {
   id: string
@@ -44,13 +42,30 @@ export interface IndexedCommentRecord {
 export interface CommentRepository {
   mentions(userId: string, documentId: string, query: string, share: ResolvedShareGrant | null): Promise<MentionCandidate[]>
   list(userId: string | null, documentId: string, share?: ResolvedShareGrant | null): Promise<CommentThreadView[]>
-  syncFromEditor(userId: string | null, actorName: string, documentId: string, threads: readonly SyncedThreadPayload[], share?: ResolvedShareGrant | null): Promise<void>
-  createThread(userId: string | null, actorName: string, documentId: string, input: { quoteText?: string; color?: string; body: string }, share?: ResolvedShareGrant | null): Promise<CommentThreadView>
-  addReply(userId: string | null, actorName: string, documentId: string, threadId: string, body: string, share?: ResolvedShareGrant | null): Promise<CommentMessageView>
-  setStatus(userId: string | null, documentId: string, threadId: string, status: 'open' | 'resolved', share?: ResolvedShareGrant | null): Promise<void>
-  deleteThread(userId: string | null, documentId: string, threadId: string, share?: ResolvedShareGrant | null): Promise<void>
+  mutate(actor: Actor, documentId: string, action: CommentMutation, share: ResolvedShareGrant | null): Promise<CommentThreadView | CommentMessageView | void>
   listAllForIndex(): Promise<IndexedCommentRecord[]>
   listForDocumentIndex(documentId: string): Promise<IndexedCommentRecord[]>
+}
+
+/** Replacing and merging highlights both remove threads. Check every source before changing any. */
+async function combineThreads(client: Client, documentId: string, target: string, overlap: CommentOverlap, policy: Policy) {
+  const ids = overlap.threads.map(t => t.id)
+  const { rows } = await client.query<{ id: string; createdBy: string | null; updatedAt: Date; status: 'open' | 'resolved' }>(
+    `SELECT id, created_by AS "createdBy", updated_at AS "updatedAt", status FROM document_comments
+      WHERE document_id = $1 AND id = ANY($2::text[]) ORDER BY id FOR UPDATE`,
+    [documentId, ids],
+  )
+  if (rows.length !== ids.length) throw new ApiProblem('conflict', { detail: 'An overlapping thread changed.' })
+  for (const row of rows) {
+    if (!policy.thread(row.createdBy, row.status).canDelete) throw new ApiProblem('forbidden')
+    if (row.status !== 'open' || row.updatedAt.toISOString() !== overlap.threads.find(t => t.id === row.id)?.updatedAt) {
+      throw new ApiProblem('conflict', { detail: 'An overlapping thread changed. Review the latest replies and try again.' })
+    }
+  }
+  if (overlap.mode === 'merge') {
+    await client.query('UPDATE document_comment_messages SET thread_id = $1 WHERE thread_id = ANY($2::text[])', [target, ids])
+  }
+  await client.query('DELETE FROM document_comments WHERE document_id = $1 AND id = ANY($2::text[])', [documentId, ids])
 }
 
 export function createCommentRepository(
@@ -58,8 +73,8 @@ export function createCommentRepository(
   notifications: NotificationRepository,
   hooks: { onCommentsChanged?: (documentId: string) => void } = {},
 ): CommentRepository {
-  async function loadDoc(documentId: string) {
-    const { rows: [doc] } = await db.query<{
+  async function loadDoc(documentId: string, client: Client = db) {
+    const { rows: [doc] } = await client.query<{
       id: string
       title: string
       spaceId: string
@@ -76,55 +91,55 @@ export function createCommentRepository(
     return doc
   }
 
-  async function queryThreads(documentId: string): Promise<CommentThreadView[]> {
-    const [threadsRes, msgsRes] = await Promise.all([
-      db.query<{
-        id: string
-        documentId: string
-        quoteText: string
-        anchor: Record<string, unknown> | null
-        color: string
-        status: 'open' | 'resolved'
-        createdBy: string | null
-        createdByName: string | null
-        createdAt: Date
-        updatedAt: Date
-      }>(
-        `SELECT c.id, c.document_id AS "documentId", c.quote_text AS "quoteText", c.anchor,
-                c.color, c.status, c.created_by AS "createdBy", u.name AS "createdByName",
-                c.created_at AS "createdAt", c.updated_at AS "updatedAt"
-           FROM document_comments c
-           LEFT JOIN users u ON u.id = c.created_by
-          WHERE c.document_id = $1
-          ORDER BY c.created_at ASC`,
-        [documentId],
-      ),
-      db.query<{
-        id: string
-        threadId: string
-        authorId: string | null
-        authorName: string
-        authorColor: string | null
-        body: string
-        mentions: string[]
-        createdAt: Date
-        updatedAt: Date
-      }>(
-        `SELECT m.id, m.thread_id AS "threadId", m.author_id AS "authorId",
-                m.author_name AS "authorName", m.author_color AS "authorColor",
-                m.body, m.mentions, m.created_at AS "createdAt", m.updated_at AS "updatedAt"
-           FROM document_comment_messages m
-           JOIN document_comments c ON c.id = m.thread_id
-          WHERE c.document_id = $1
-          ORDER BY m.created_at ASC`,
-        [documentId],
-      ),
-    ])
+  async function queryThreads(client: Client, documentId: string, policy: Policy, threadId?: string): Promise<CommentThreadView[]> {
+    const threadsRes = await client.query<{
+      id: string
+      documentId: string
+      quoteText: string
+      anchor: CommentAnchor | null
+      color: string
+      status: 'open' | 'resolved'
+      createdBy: string | null
+      createdByName: string | null
+      createdAt: Date
+      updatedAt: Date
+    }>(
+      `SELECT c.id, c.document_id AS "documentId", c.quote_text AS "quoteText", c.anchor,
+              c.color, c.status, c.created_by AS "createdBy", u.name AS "createdByName",
+              c.created_at AS "createdAt", c.updated_at AS "updatedAt"
+         FROM document_comments c
+         LEFT JOIN users u ON u.id = c.created_by
+        WHERE c.document_id = $1 AND ($2::text IS NULL OR c.id = $2)
+        ORDER BY c.created_at ASC, c.id`,
+      [documentId, threadId],
+    )
+    const msgsRes = await client.query<{
+      id: string
+      threadId: string
+      status: 'open' | 'resolved'
+      authorId: string | null
+      authorName: string
+      authorColor: string | null
+      body: string
+      mentions: string[]
+      createdAt: Date
+      updatedAt: Date
+    }>(
+      `SELECT m.id, m.thread_id AS "threadId", c.status, m.author_id AS "authorId",
+              m.author_name AS "authorName", m.author_color AS "authorColor",
+              m.body, m.mentions, m.created_at AS "createdAt", m.updated_at AS "updatedAt"
+         FROM document_comment_messages m
+         JOIN document_comments c ON c.id = m.thread_id
+        WHERE c.document_id = $1 AND ($2::text IS NULL OR c.id = $2)
+        ORDER BY m.created_at ASC, m.id`,
+      [documentId, threadId],
+    )
 
     const byThread = new Map<string, CommentMessageView[]>()
     for (const m of msgsRes.rows) {
       const list = byThread.get(m.threadId) ?? []
       list.push({
+        ...policy.message(m.authorId, m.status),
         id: m.id,
         threadId: m.threadId,
         authorId: m.authorId,
@@ -139,6 +154,7 @@ export function createCommentRepository(
     }
 
     return threadsRes.rows.map(t => ({
+      ...policy.thread(t.createdBy, t.status),
       id: t.id,
       documentId: t.documentId,
       quoteText: t.quoteText,
@@ -146,7 +162,7 @@ export function createCommentRepository(
       color: t.color,
       status: t.status,
       createdBy: t.createdBy,
-      createdByName: t.createdByName ?? byThread.get(t.id)?.[0]?.authorName ?? 'Anonymous',
+      createdByName: t.createdByName ?? 'Guest',
       createdAt: t.createdAt.toISOString(),
       updatedAt: t.updatedAt.toISOString(),
       messages: byThread.get(t.id) ?? [],
@@ -214,274 +230,108 @@ export function createCommentRepository(
     },
 
     async list(userId, documentId, share = null) {
-      const doc = await loadDoc(documentId)
-      const reader = withShareGrant(await loadReader(db, userId), share, doc)
-      authorizeReview(reader, doc)
-      return queryThreads(documentId)
-    },
-
-    async syncFromEditor(userId, actorName, documentId, threads, share = null) {
-      const totalMessages = threads.reduce((sum, t) => sum + t.messages.length, 0)
-      if (totalMessages > 500) {
-        throw new ApiProblem('invalidInput', { detail: 'Too many comment messages in a single sync payload.' })
-      }
-      const doc = await loadDoc(documentId)
-      const reader = withShareGrant(await loadReader(db, userId), share, doc)
-      const target = onDocument(doc)
-      const ctx = { ownerId: doc.ownerId }
-      authorizeReview(reader, doc)
-      authorize(reader, 'doc.comment', target, ctx)
-      const canWrite = can(reader.tree, reader.principal, 'doc.write', target, ctx)
-
-      const newMentions: Array<{ handles: string[]; snippet: string }> = []
-      await transaction(db, async client => {
-        // Serialize concurrent comment syncs / replies per document.
-        await client.query('SELECT id FROM documents WHERE id = $1 AND trashed_at IS NULL FOR UPDATE', [documentId])
-
-        const existingMsgs = await client.query<{ id: string; mentions: string[] }>(
-          'SELECT m.id, m.mentions FROM document_comment_messages m JOIN document_comments c ON c.id = m.thread_id WHERE c.document_id = $1',
-          [documentId],
-        )
-        const priorMentions = new Map(existingMsgs.rows.map(r => [r.id, new Set(r.mentions.map(h => h.toLowerCase()))]))
-
-        // Guard against cross-document thread/message ID collisions (IDOR prevention).
-        const incomingThreadIds = threads.map(t => t.id)
-        if (incomingThreadIds.length > 0) {
-          const { rows: foreignThreads } = await client.query<{ id: string }>(
-            'SELECT id FROM document_comments WHERE id = ANY($1::text[]) AND document_id <> $2',
-            [incomingThreadIds, documentId],
-          )
-          if (foreignThreads.length > 0) {
-            throw new ApiProblem('forbidden', { detail: 'Comment thread belongs to another document.' })
-          }
-        }
-        const incomingMsgIds = threads.flatMap(t => t.messages.map(m => m.id))
-        if (incomingMsgIds.length > 0) {
-          const { rows: foreignMsgs } = await client.query<{ id: string }>(
-            `SELECT m.id
-               FROM document_comment_messages m
-               JOIN document_comments c ON c.id = m.thread_id
-              WHERE m.id = ANY($1::text[]) AND c.document_id <> $2`,
-            [incomingMsgIds, documentId],
-          )
-          if (foreignMsgs.length > 0) {
-            throw new ApiProblem('forbidden', { detail: 'Comment message belongs to another document.' })
-          }
-        }
-
-        // Only prune anchored threads created by the current authenticated caller so an editor sync
-        // never silently wipes commenter threads or REST-created comments from other users.
-        if (userId) {
-          if (incomingThreadIds.length === 0) {
-            await client.query(
-              'DELETE FROM document_comments WHERE document_id = $1 AND anchor IS NOT NULL AND created_by = $2',
-              [documentId, userId],
-            )
-          } else {
-            await client.query(
-              'DELETE FROM document_comments WHERE document_id = $1 AND anchor IS NOT NULL AND created_by = $2 AND NOT (id = ANY($3::text[]))',
-              [documentId, userId, incomingThreadIds],
-            )
-          }
-        }
-
-        for (const t of threads) {
-          await client.query(
-            `INSERT INTO document_comments (id, document_id, quote_text, anchor, color, status, created_by, updated_at)
-             VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, now())
-             ON CONFLICT (id) DO UPDATE
-               SET quote_text = CASE WHEN $8::boolean OR document_comments.created_by = $7 THEN excluded.quote_text ELSE document_comments.quote_text END,
-                   anchor = COALESCE(excluded.anchor, document_comments.anchor),
-                   color = CASE WHEN $8::boolean OR document_comments.created_by = $7 THEN excluded.color ELSE document_comments.color END,
-                   status = excluded.status,
-                   updated_at = now()
-             WHERE document_comments.document_id = $2`,
-            [t.id, documentId, t.quoteText ?? '', t.anchor ? JSON.stringify(t.anchor) : null, t.color ?? 'yellow', t.status ?? 'open', userId, canWrite],
-          )
-
-          // Only prune missing messages authored by the caller (preserves concurrent replies from other users).
-          if (userId) {
-            const keepMsgIds = t.messages.map(m => m.id)
-            if (keepMsgIds.length === 0) {
-              await client.query(
-                `DELETE FROM document_comment_messages m
-                  USING document_comments c
-                  WHERE m.thread_id = c.id AND c.id = $1 AND c.document_id = $2 AND m.author_id = $3`,
-                [t.id, documentId, userId],
-              )
-            } else {
-              await client.query(
-                `DELETE FROM document_comment_messages m
-                  USING document_comments c
-                  WHERE m.thread_id = c.id AND c.id = $1 AND c.document_id = $2 AND m.author_id = $3 AND NOT (m.id = ANY($4::text[]))`,
-                [t.id, documentId, userId, keepMsgIds],
-              )
-            }
-          }
-
-          for (const m of t.messages) {
-            const handles = commentMentionHandles(m.body)
-            // Always derive author_id & author_name server-side for newly inserted messages (prevents spoofing),
-            // and restrict edits of existing messages to the original author or document writers.
-            const saved = await client.query(
-              `INSERT INTO document_comment_messages (id, thread_id, author_id, author_name, author_color, body, mentions, updated_at)
-               VALUES ($1, $2, $3, $4, $5, $6, $7::text[], now())
-               ON CONFLICT (id) DO UPDATE
-                 SET body = excluded.body,
-                     mentions = excluded.mentions,
-                     updated_at = now()
-               WHERE document_comment_messages.thread_id = $2
-                 AND document_comment_messages.body IS DISTINCT FROM excluded.body
-                 AND ($8::boolean OR (document_comment_messages.author_id IS NOT NULL AND document_comment_messages.author_id = $3))`,
-              [m.id, t.id, userId, actorName, m.authorColor ?? null, m.body, handles, canWrite],
-            )
-            // A full editor snapshot can contain unchanged or non-writable messages.
-            if (!saved.rowCount || !handles.length || newMentions.length >= 20) continue
-            const prior = priorMentions.get(m.id)
-            const added = handles.map(h => h.toLowerCase()).filter(h => !prior?.has(h))
-            if (added.length) newMentions.push({ handles: added.slice(0, 10), snippet: m.body })
-          }
-        }
-      })
-
-      const seenHandles = new Set<string>()
-      for (const item of newMentions) {
-        if (seenHandles.size >= 20) break
-        const fresh = item.handles.filter(h => !seenHandles.has(h)).slice(0, 20 - seenHandles.size)
-        for (const h of fresh) seenHandles.add(h)
-        if (fresh.length === 0) continue
-        await notifications.notifyMentions({
-          handles: fresh,
-          actorId: userId,
-          actorName,
-          documentId,
-          documentTitle: doc.title,
-          snippet: item.snippet,
-        }).catch(() => undefined)
-      }
-      hooks.onCommentsChanged?.(documentId)
-    },
-
-    async createThread(userId, actorName, documentId, input, share = null) {
-      const doc = await loadDoc(documentId)
-      const reader = withShareGrant(await loadReader(db, userId), share, doc)
-      authorizeReview(reader, doc)
-      authorize(reader, 'doc.comment', onDocument(doc), { ownerId: doc.ownerId })
-      const threadId = `t_${randomUUID().slice(0, 12)}`
-      const msgId = `m_${randomUUID().slice(0, 12)}`
-      const handles = commentMentionHandles(input.body)
-      await transaction(db, async client => {
-        await client.query(
-          `INSERT INTO document_comments (id, document_id, quote_text, color, status, created_by)
-           VALUES ($1, $2, $3, $4, 'open', $5)`,
-          [threadId, documentId, input.quoteText ?? '', input.color ?? 'yellow', userId],
-        )
-        await client.query(
-          `INSERT INTO document_comment_messages (id, thread_id, author_id, author_name, body, mentions)
-           VALUES ($1, $2, $3, $4, $5, $6::text[])`,
-          [msgId, threadId, userId, actorName, input.body, handles],
-        )
-      })
-      if (handles.length > 0) {
-        await notifications.notifyMentions({
-          handles,
-          actorId: userId,
-          actorName,
-          documentId,
-          documentTitle: doc.title,
-          snippet: input.body,
-        }).catch(() => undefined)
-      }
-      hooks.onCommentsChanged?.(documentId)
-      const list = await queryThreads(documentId)
-      return list.find(t => t.id === threadId)!
-    },
-
-    async addReply(userId, actorName, documentId, threadId, body, share = null) {
-      const msgId = `m_${randomUUID().slice(0, 12)}`
-      const handles = commentMentionHandles(body)
-      const { docTitle, createdAt } = await transaction(db, async client => {
-        const doc = await loadDoc(documentId)
+      return transaction(db, async client => {
+        // Read threads and their messages at the same committed revision.
+        await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+        const doc = await loadDoc(documentId, client)
         const reader = withShareGrant(await loadReader(client, userId), share, doc)
-        authorizeReview(reader, doc)
-        authorize(reader, 'doc.comment', onDocument(doc), { ownerId: doc.ownerId })
-
-        // Verify the thread strictly belongs to this document (prevents cross-doc reply injection).
-        const { rows: [thread] } = await client.query<{ id: string }>(
-          'SELECT id FROM document_comments WHERE id = $1 AND document_id = $2 FOR UPDATE',
-          [threadId, documentId],
-        )
-        if (!thread) throw new ApiProblem('notFound', { detail: 'Comment thread not found in this document.' })
-
-        const { rows: [row] } = await client.query<{ createdAt: Date }>(
-          `INSERT INTO document_comment_messages (id, thread_id, author_id, author_name, body, mentions)
-           VALUES ($1, $2, $3, $4, $5, $6::text[])
-           RETURNING created_at AS "createdAt"`,
-          [msgId, threadId, userId, actorName, body, handles],
-        )
-        await client.query('UPDATE document_comments SET updated_at = now() WHERE id = $1 AND document_id = $2', [threadId, documentId])
-        return { docTitle: doc.title, createdAt: row.createdAt }
+        return queryThreads(client, documentId, commentPolicy(reader, doc))
       })
-      if (handles.length > 0) {
+    },
+
+    async mutate(actor, documentId, action, share) {
+      const { result, added, title } = await transaction(db, async client => {
+        const doc = await loadDoc(documentId, client)
+        const reader = withShareGrant(await loadReader(client, actor.id), share, doc)
+        const policy = commentPolicy(reader, doc)
+        if (!policy.canComment) throw new ApiProblem('forbidden')
+
+        const threadId = action.type === 'create' ? 't_' + randomUUID() : action.threadId
+        if (action.type === 'create') {
+          await client.query(
+            `INSERT INTO document_comments (id, document_id, quote_text, anchor, color, created_by)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [threadId, documentId, action.quoteText ?? '', action.anchor, action.color ?? 'yellow', actor.id],
+          )
+          if (action.overlap) await combineThreads(client, documentId, threadId, action.overlap, policy)
+        } else {
+          // Serialize individual operations on this thread, including replies and moderation.
+          const { rows: [thread] } = await client.query<{ createdBy: string | null; status: 'open' | 'resolved' }>(
+            'SELECT status, created_by AS "createdBy" FROM document_comments WHERE id = $1 AND document_id = $2 FOR UPDATE',
+            [threadId, documentId],
+          )
+          if (!thread) throw new ApiProblem('notFound', { detail: 'Comment thread not found.' })
+          const controls = policy.thread(thread.createdBy, thread.status)
+          if (thread.status === 'resolved' && action.type !== 'status' && action.type !== 'deleteThread') {
+            throw new ApiProblem('conflict', { detail: 'Reopen this discussion before changing it.' })
+          }
+          if (action.type === 'deleteThread') {
+            if (!controls.canDelete) throw new ApiProblem('forbidden')
+            await client.query('DELETE FROM document_comments WHERE id = $1', [threadId])
+            return { result: undefined, added: [], title: doc.title }
+          }
+          if (action.type === 'color') {
+            if (!controls.canChangeColor) throw new ApiProblem('forbidden')
+            await client.query('UPDATE document_comments SET color = $2 WHERE id = $1', [threadId, action.color])
+          }
+          if (action.type === 'status') {
+            await client.query(
+              'UPDATE document_comments SET status = $2, resolved_by = $3 WHERE id = $1',
+              [threadId, action.status, action.status === 'resolved' ? actor.id : null],
+            )
+          }
+          await client.query('UPDATE document_comments SET updated_at = clock_timestamp() WHERE id = $1', [threadId])
+        }
+
+        let result: CommentThreadView | CommentMessageView | undefined
+        let added: string[] = []
+        if (action.type === 'create' || action.type === 'reply') {
+          const messageId = 'm_' + randomUUID()
+          added = commentMentionHandles(action.body)
+          const { rows: [row] } = await client.query<{ createdAt: Date }>(
+            `INSERT INTO document_comment_messages (id, thread_id, author_id, author_name, body, mentions, created_at, updated_at)
+             SELECT $1, $2, $3, $4, $5, $6, ts, ts FROM (SELECT clock_timestamp() AS ts) stamp
+             RETURNING created_at AS "createdAt"`,
+            [messageId, threadId, actor.id, actor.name, action.body, added],
+          )
+          result = action.type === 'create' ? (await queryThreads(client, documentId, policy, threadId))[0] : {
+            id: messageId, threadId, authorId: actor.id, authorName: actor.name,
+            ...policy.message(actor.id, 'open'), body: action.body, mentions: added,
+            createdAt: row.createdAt.toISOString(), updatedAt: row.createdAt.toISOString(),
+          }
+        } else if (action.type === 'editMessage' || action.type === 'deleteMessage') {
+          const ids = [threadId, action.messageId]
+          const { rows: [message] } = await client.query<{ authorId: string | null; mentions: string[] }>(
+            'SELECT author_id AS "authorId", mentions FROM document_comment_messages WHERE thread_id = $1 AND id = $2',
+            ids,
+          )
+          if (!message) throw new ApiProblem('notFound', { detail: 'Message not found in this thread.' })
+          const controls = policy.message(message.authorId, 'open')
+          if (action.type === 'deleteMessage') {
+            if (!controls.canDelete) throw new ApiProblem('forbidden')
+            await client.query('DELETE FROM document_comment_messages WHERE thread_id = $1 AND id = $2', ids)
+          } else {
+            if (!controls.canEdit) throw new ApiProblem('forbidden')
+            const handles = commentMentionHandles(action.body)
+            const prior = new Set(message.mentions.map(handle => handle.toLowerCase()))
+            added = handles.filter(handle => !prior.has(handle.toLowerCase()))
+            await client.query(
+              'UPDATE document_comment_messages SET body = $3, mentions = $4, updated_at = clock_timestamp() WHERE thread_id = $1 AND id = $2',
+              [...ids, action.body, handles],
+            )
+          }
+        }
+        return { result, added, title: doc.title }
+      })
+
+      hooks.onCommentsChanged?.(documentId)
+      if (added.length && 'body' in action) {
         await notifications.notifyMentions({
-          handles,
-          actorId: userId,
-          actorName,
-          documentId,
-          documentTitle: docTitle,
-          snippet: body,
+          handles: added, actorId: actor.id, actorName: actor.name,
+          documentId, documentTitle: title, snippet: action.body,
         }).catch(() => undefined)
       }
-      hooks.onCommentsChanged?.(documentId)
-      return {
-        id: msgId,
-        threadId,
-        authorId: userId,
-        authorName: actorName,
-        body,
-        mentions: handles,
-        createdAt: createdAt.toISOString(),
-        updatedAt: createdAt.toISOString(),
-      }
-    },
-
-    async setStatus(userId, documentId, threadId, status, share = null) {
-      const doc = await loadDoc(documentId)
-      const reader = withShareGrant(await loadReader(db, userId), share, doc)
-      authorizeReview(reader, doc)
-      authorize(reader, 'doc.comment', onDocument(doc), { ownerId: doc.ownerId })
-      const { rowCount } = await db.query(
-        'UPDATE document_comments SET status = $3, resolved_by = CASE WHEN $3 = \'resolved\' THEN $4::uuid ELSE NULL END, updated_at = now() WHERE id = $1 AND document_id = $2',
-        [threadId, documentId, status, userId],
-      )
-      if (!rowCount) throw new ApiProblem('notFound', { detail: 'Comment thread not found.' })
-      hooks.onCommentsChanged?.(documentId)
-    },
-
-    async deleteThread(userId, documentId, threadId, share = null) {
-      const doc = await loadDoc(documentId)
-      const reader = withShareGrant(await loadReader(db, userId), share, doc)
-      const target = onDocument(doc)
-      const ctx = { ownerId: doc.ownerId }
-      authorizeReview(reader, doc)
-      authorize(reader, 'doc.comment', target, ctx)
-
-      const { rows: [thread] } = await db.query<{ createdBy: string | null }>(
-        'SELECT created_by AS "createdBy" FROM document_comments WHERE id = $1 AND document_id = $2',
-        [threadId, documentId],
-      )
-      if (!thread) throw new ApiProblem('notFound', { detail: 'Comment thread not found.' })
-
-      const isOwner = userId !== null && thread.createdBy === userId
-      const canModerate =
-        can(reader.tree, reader.principal, 'doc.write', target, ctx)
-        || can(reader.tree, reader.principal, 'doc.delete', target, ctx)
-      if (!isOwner && !canModerate) {
-        throw new ApiProblem('forbidden', { detail: 'Only the thread author or document editors may delete this thread.' })
-      }
-
-      await db.query('DELETE FROM document_comments WHERE id = $1 AND document_id = $2', [threadId, documentId])
-      hooks.onCommentsChanged?.(documentId)
+      return result
     },
 
     listAllForIndex() {

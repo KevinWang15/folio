@@ -1,51 +1,56 @@
-import type { FastifyInstance } from 'fastify'
-import { COMMENT_MAX_LENGTH, DOCS_PATH, type MentionResponse } from '#shared/documents.ts'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import { COMMENT_MAX_LENGTH, DOCS_PATH, type CommentAnchor, type CommentOverlap, type MentionResponse } from '#shared/documents.ts'
 import type { Authentication } from '../auth/authentication.ts'
 import { routeAccess } from '../auth/routeAuthz.ts'
 import { ApiProblem } from '../errors.ts'
 import { filled, optionalText, uuid } from '../schemas.ts'
 import type { ShareRepository } from '../shares/repository.ts'
-import type { CommentRepository, SyncedThreadPayload } from './repository.ts'
+import type { CommentMutation, CommentRepository } from './repository.ts'
 
-const syncBodySchema = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['threads'],
+const documentParams = { type: 'object', required: ['id'], properties: { id: uuid } }
+const threadParams = {
+  type: 'object', required: ['id', 'threadId'], properties: { id: uuid, threadId: filled(120) },
+}
+const messageParams = {
+  type: 'object', required: ['id', 'threadId', 'messageId'],
+  properties: { ...threadParams.properties, messageId: filled(120) },
+}
+const messageBody = {
+  type: 'object', additionalProperties: false, required: ['body'], properties: { body: filled(COMMENT_MAX_LENGTH) },
+}
+const color = { type: 'string', enum: ['yellow', 'green', 'blue', 'pink', 'purple'] }
+const index = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER }
+const positionId = {
+  type: 'object', additionalProperties: false, required: ['client', 'clock'], properties: { client: index, clock: index },
+}
+const position = {
+  type: 'object', additionalProperties: false,
+  properties: { type: positionId, tname: { const: 'prosemirror' }, item: positionId, assoc: { type: 'integer' } },
+}
+const overlap = {
+  type: 'object', additionalProperties: false, required: ['mode', 'threads'],
   properties: {
+    mode: { type: 'string', enum: ['replace', 'merge'] },
     threads: {
-      type: 'array',
-      maxItems: 500,
+      type: 'array', minItems: 1, maxItems: 100,
       items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['id', 'messages'],
-        properties: {
-          id: filled(120),
-          quoteText: optionalText(2000),
-          anchor: { anyOf: [{ type: 'null' }, { type: 'object', additionalProperties: true }] },
-          color: optionalText(32),
-          status: { type: 'string', enum: ['open', 'resolved'] },
-          messages: {
-            type: 'array',
-            maxItems: 200,
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              required: ['id', 'authorName', 'body'],
-              properties: {
-                id: filled(120),
-                authorName: { type: 'string', maxLength: 120 },
-                authorColor: optionalText(32),
-                body: { type: 'string', maxLength: COMMENT_MAX_LENGTH },
-                createdAt: optionalText(64),
-              },
-            },
-          },
-        },
+        type: 'object', additionalProperties: false, required: ['id', 'updatedAt'],
+        properties: { id: filled(120), updatedAt: filled(40) },
       },
     },
   },
-} as const
+}
+const anchor = {
+  type: 'object', additionalProperties: false, required: ['epoch', 'textBefore', 'textAfter'],
+  properties: {
+    epoch: index, offsetHint: index, textBefore: optionalText(500), textAfter: optionalText(500),
+    range: { type: 'object', additionalProperties: false, required: ['from', 'to'], properties: { from: position, to: position } },
+  },
+}
+
+type DocRequest = { Params: { id: string }; Querystring: { shareRef?: string } }
+type ThreadRequest = DocRequest & { Params: { threadId: string } }
+type MessageRequest = ThreadRequest & { Params: { messageId: string } }
 
 export function commentRoutes(
   app: FastifyInstance,
@@ -56,7 +61,7 @@ export function commentRoutes(
     {
       config: routeAccess.authenticated(),
       schema: {
-        params: { type: 'object', required: ['id'], properties: { id: uuid } },
+        params: documentParams,
         querystring: { type: 'object', properties: { q: optionalText(64), shareRef: uuid } },
       },
     },
@@ -70,107 +75,69 @@ export function commentRoutes(
 
   app.get<{ Params: { id: string }; Querystring: { shareRef?: string } }>(
     `${DOCS_PATH}/:id/comments`,
-    { config: routeAccess.reader(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
-    async request => {
+    { config: routeAccess.reader(), schema: { params: documentParams } },
+    async (request, reply) => {
+      reply.header('Cache-Control', 'private, no-store')
       const user = await authn.reader(request, 'comments:read')
       const share = await shares.forRequest(request, user !== null)
       return { threads: await comments.list(user?.id ?? null, request.params.id, share) }
     },
   )
 
-  app.put<{ Params: { id: string }; Body: { threads: SyncedThreadPayload[] }; Querystring: { shareRef?: string } }>(
-    `${DOCS_PATH}/:id/comments/sync`,
-    {
-      config: routeAccess.reader(),
-      bodyLimit: 2 * 1024 * 1024,
-      schema: {
-        params: { type: 'object', required: ['id'], properties: { id: uuid } },
-        body: syncBodySchema,
-      },
-    },
-    async (request, reply) => {
-      const user = await authn.reader(request, 'comments:write')
-      const share = await shares.forRequest(request, user !== null)
-      if (!user && !share) throw new ApiProblem('signInRequired')
-      await comments.syncFromEditor(user?.id ?? null, user?.name ?? 'Guest', request.params.id, request.body.threads, share)
-      return reply.status(204).send()
-    },
-  )
+  async function mutate(request: FastifyRequest<DocRequest>, reply: FastifyReply, action: CommentMutation) {
+    const user = await authn.reader(request, 'comments:write')
+    const share = await shares.forRequest(request, user !== null)
+    if (!user && !share) throw new ApiProblem('signInRequired')
+    const actor = { id: user?.id ?? null, name: user?.name ?? 'Guest' }
+    const result = await comments.mutate(actor, request.params.id, action, share)
+    return result ? reply.status(201).send(result) : reply.status(204).send()
+  }
 
-  app.post<{ Params: { id: string }; Body: { quoteText?: string; color?: string; body: string }; Querystring: { shareRef?: string } }>(
-    `${DOCS_PATH}/:id/comments`,
-    {
-      config: routeAccess.reader(),
-      schema: {
-        params: { type: 'object', required: ['id'], properties: { id: uuid } },
-        body: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['body'],
-          properties: {
-            quoteText: optionalText(2000),
-            color: optionalText(32),
-            body: filled(COMMENT_MAX_LENGTH),
-          },
-        },
-      },
-    },
-    async (request, reply) => {
-      const user = await authn.reader(request, 'comments:write')
-      const share = await shares.forRequest(request, user !== null)
-      if (!user && !share) throw new ApiProblem('signInRequired')
-      return reply.status(201).send(
-        await comments.createThread(user?.id ?? null, user?.name ?? 'Guest', request.params.id, request.body, share),
-      )
-    },
+  const path = `${DOCS_PATH}/:id/comments`
+  const config = routeAccess.reader()
+  app.post<DocRequest & { Body: { quoteText?: string; anchor?: CommentAnchor; overlap?: CommentOverlap; color?: string; body: string } }>(
+    path,
+    { config, schema: {
+      params: documentParams,
+      body: { ...messageBody, properties: { ...messageBody.properties, quoteText: optionalText(2000), anchor, overlap, color } },
+    } },
+    (req, reply) => mutate(req, reply, { ...req.body, type: 'create' }),
   )
-
-  app.post<{ Params: { id: string; threadId: string }; Body: { body: string }; Querystring: { shareRef?: string } }>(
-    `${DOCS_PATH}/:id/comments/:threadId/replies`,
-    {
-      config: routeAccess.reader(),
-      schema: {
-        params: { type: 'object', required: ['id', 'threadId'], properties: { id: uuid, threadId: filled(120) } },
-        body: { type: 'object', additionalProperties: false, required: ['body'], properties: { body: filled(COMMENT_MAX_LENGTH) } },
-      },
-    },
-    async (request, reply) => {
-      const user = await authn.reader(request, 'comments:write')
-      const share = await shares.forRequest(request, user !== null)
-      if (!user && !share) throw new ApiProblem('signInRequired')
-      return reply.status(201).send(
-        await comments.addReply(user?.id ?? null, user?.name ?? 'Guest', request.params.id, request.params.threadId, request.body.body, share),
-      )
-    },
+  app.post<ThreadRequest & { Body: { body: string } }>(
+    path + '/:threadId/replies',
+    { config, schema: { params: threadParams, body: messageBody } },
+    (req, reply) => mutate(req, reply, { type: 'reply', threadId: req.params.threadId, body: req.body.body }),
   )
-
-  app.patch<{ Params: { id: string; threadId: string }; Body: { status: 'open' | 'resolved' }; Querystring: { shareRef?: string } }>(
-    `${DOCS_PATH}/:id/comments/:threadId`,
-    {
-      config: routeAccess.reader(),
-      schema: {
-        params: { type: 'object', required: ['id', 'threadId'], properties: { id: uuid, threadId: filled(120) } },
-        body: { type: 'object', additionalProperties: false, required: ['status'], properties: { status: { type: 'string', enum: ['open', 'resolved'] } } },
+  app.patch<ThreadRequest & { Body: { status: 'open' | 'resolved' } | { color: string } }>(
+    path + '/:threadId',
+    { config, schema: {
+      params: threadParams,
+      body: {
+        type: 'object', additionalProperties: false, minProperties: 1, maxProperties: 1,
+        properties: { status: { type: 'string', enum: ['open', 'resolved'] }, color },
       },
-    },
-    async (request, reply) => {
-      const user = await authn.reader(request, 'comments:write')
-      const share = await shares.forRequest(request, user !== null)
-      if (!user && !share) throw new ApiProblem('signInRequired')
-      await comments.setStatus(user?.id ?? null, request.params.id, request.params.threadId, request.body.status, share)
-      return reply.status(204).send()
-    },
+    } },
+    (req, reply) => mutate(req, reply, 'status' in req.body
+      ? { type: 'status', threadId: req.params.threadId, status: req.body.status }
+      : { type: 'color', threadId: req.params.threadId, color: req.body.color }),
   )
-
-  app.delete<{ Params: { id: string; threadId: string }; Querystring: { shareRef?: string } }>(
-    `${DOCS_PATH}/:id/comments/:threadId`,
-    { config: routeAccess.reader(), schema: { params: { type: 'object', required: ['id', 'threadId'], properties: { id: uuid, threadId: filled(120) } } } },
-    async (request, reply) => {
-      const user = await authn.reader(request, 'comments:write')
-      const share = await shares.forRequest(request, user !== null)
-      if (!user && !share) throw new ApiProblem('signInRequired')
-      await comments.deleteThread(user?.id ?? null, request.params.id, request.params.threadId, share)
-      return reply.status(204).send()
-    },
+  app.delete<ThreadRequest>(
+    path + '/:threadId',
+    { config, schema: { params: threadParams } },
+    (req, reply) => mutate(req, reply, { type: 'deleteThread', threadId: req.params.threadId }),
+  )
+  app.patch<MessageRequest & { Body: { body: string } }>(
+    path + '/:threadId/messages/:messageId',
+    { config, schema: { params: messageParams, body: messageBody } },
+    (req, reply) => mutate(req, reply, {
+      type: 'editMessage', threadId: req.params.threadId, messageId: req.params.messageId, body: req.body.body,
+    }),
+  )
+  app.delete<MessageRequest>(
+    path + '/:threadId/messages/:messageId',
+    { config, schema: { params: messageParams } },
+    (req, reply) => mutate(req, reply, {
+      type: 'deleteMessage', threadId: req.params.threadId, messageId: req.params.messageId,
+    }),
   )
 }

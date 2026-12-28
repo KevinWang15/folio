@@ -132,6 +132,41 @@ role grants only the listed permissions. Review actions check both
 The public reader renders saved Markdown without joining a live editor room.
 Other explicit grants can still grant review or editing.
 
+### Comment permissions
+
+[commentPolicy](../backend/comments/policy.ts) uses the same document, reader
+and RBAC evaluator as the rest of Folio. A thread belongs to one document.
+A message belongs to one thread. Neither has its own role bindings.
+
+| Action | Required access |
+| --- | --- |
+| Read discussions or join the room | `doc.read` and `doc.review` |
+| Start a thread, reply, resolve or reopen | Both read permissions plus `doc.comment` |
+| Edit a message | Comment access and the signed-in author's user ID |
+| Delete a message | Comment access and either authorship or moderator access |
+| Recolor or delete a thread | Comment access and either thread ownership or moderator access |
+
+Moderation requires `doc.write` or `doc.delete` in addition to comment access.
+Moderators can remove a message but cannot rewrite someone else's words.
+Resolving a thread closes replies, message changes and recoloring until it
+reopens. Thread deletion removes all replies. Merging or replacing highlights
+requires deletion rights on every affected thread. The server locks them,
+checks for concurrent changes and preserves message authors during a merge.
+
+Folio takes the author's ID and display name from the authenticated request.
+Anonymous link holders can post with commenter access. A null ID never proves
+authorship, even for two posts under the same link or display name.
+A link can independently grant moderation through its document role.
+
+All clients submit individual HTTP operations. The server checks the
+document, thread and message together. It returns caller-specific controls
+using the same policy as the write. After a commit, the room sends a
+`comments-changed` event without bodies or permissions. Each reviewer
+reloads their own authorized discussion on that event and on reconnect.
+Only the editor fragment is writable through Yjs. PostgreSQL stores the
+discussion and relative highlight endpoints. A text quote can locate a
+passage again when a restore changes the document epoch.
+
 ### Document mentions
 
 Signed-in collaborators with read and review access plus permission to

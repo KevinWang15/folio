@@ -38,3 +38,16 @@ test('two loads of one seed merge once and deleting everything cannot resurrect 
   other.destroy()
   cleared.destroy()
 })
+
+test('a stored room never broadcasts an out-of-band comment map', () => {
+  const saved = loadRoomDocument(null, 'Approved document')
+  saved.getMap('markora-comments').set('thread', { body: 'Removed reply' })
+  const room = loadRoomDocument(Buffer.from(Y.encodeStateAsUpdate(saved)), '')
+  const peer = new Y.Doc()
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(room))
+  assert.equal(peer.getMap('markora-comments').size, 0)
+  assert.equal(roomMarkdown(peer), 'Approved document')
+  peer.destroy()
+  room.destroy()
+  saved.destroy()
+})

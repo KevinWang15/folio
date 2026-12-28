@@ -147,7 +147,22 @@ export interface MentionResponse {
 
 export const COMMENT_MAX_LENGTH = 10_000
 
+export interface CommentOverlap {
+  mode: 'merge' | 'replace'
+  threads: { id: string; updatedAt: string }[]
+}
+
+export interface CommentAnchor {
+  textBefore: string
+  textAfter: string
+  offsetHint?: number
+  epoch: number
+  range?: { from: Record<string, unknown>; to: Record<string, unknown> }
+}
+
 export interface CommentMessageView {
+  canEdit: boolean
+  canDelete: boolean
   id: string
   threadId: string
   authorId: string | null
@@ -160,10 +175,12 @@ export interface CommentMessageView {
 }
 
 export interface CommentThreadView {
+  canChangeColor: boolean
+  canDelete: boolean
   id: string
   documentId: string
   quoteText: string
-  anchor: Record<string, unknown> | null
+  anchor: CommentAnchor | null
   color: string
   status: 'open' | 'resolved'
   createdBy: string | null

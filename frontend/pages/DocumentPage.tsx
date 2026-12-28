@@ -904,7 +904,7 @@ export function DocumentPage({
               </div>
 
               <div hidden={rail !== 'comments'} style={{ display: rail === 'comments' ? 'flex' : 'none', flexDirection: 'column', gap: 10 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {doc.capabilities.canComment && <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span className="fl-faint" style={{ fontSize: '0.76rem' }}>Overlap:</span>
                   <select
                     aria-label="Highlight overlap policy"
@@ -921,7 +921,7 @@ export function DocumentPage({
                     <option value="deleteOverlappedHighlight">Replace existing</option>
                     <option value="dontCreateNewHighlight">Block overlap</option>
                   </select>
-                </div>
+                </div>}
                 <div
                   ref={setCommentsEl}
                   {...drop.dragProps(acceptsCommentFiles, commentDropTarget)}

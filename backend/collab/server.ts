@@ -36,6 +36,7 @@ const HEARTBEAT_MS = 25_000
 export interface CollabHub {
   attach(server: HttpServer): void
   rename(docId: string, title: string): void
+  commentsChanged(docId: string): void
   evictRoom(docId: string, reason?: string): void
   evictUser(userId?: string, reason?: string): void
   evictBinding(bindingId: string): void
@@ -51,7 +52,6 @@ interface ClientAuth {
   expiresAt?: Date | null
   canWrite: boolean
   canSuggest: boolean
-  canComment: boolean
 }
 
 // y-prosemirror suffixes overlapping mark names with the eight-character
@@ -59,18 +59,18 @@ interface ClientAuth {
 const insertedMark = /^suggestion_insert(?:--[a-zA-Z0-9+/=]{8})?$/
 const deletedMark = /^suggestion_delete(?:--[a-zA-Z0-9+/=]{8})?$/
 
-function serializeYNode(node: unknown, stripSuggestions: boolean): unknown {
+function canonicalNode(node: unknown): unknown {
   if (node instanceof Y.XmlElement) {
     const attrs = Object.entries(node.getAttributes()).sort(([a], [b]) => a.localeCompare(b))
-    return { el: node.nodeName, attrs, children: node.toArray().map(c => serializeYNode(c, stripSuggestions)) }
+    return { el: node.nodeName, attrs, children: node.toArray().map(c => canonicalNode(c)) }
   }
   if (node instanceof Y.XmlText) {
     const ops: Array<{ insert: unknown; attrs?: [string, unknown][] }> = []
     for (const op of node.toDelta() as Array<{ insert?: unknown; attributes?: Record<string, unknown> }>) {
       const attrs = op.attributes ?? {}
-      if (stripSuggestions && Object.keys(attrs).some(key => insertedMark.test(key))) continue
+      if (Object.keys(attrs).some(key => insertedMark.test(key))) continue
       const cleanAttrs = Object.entries(attrs)
-        .filter(([k]) => !stripSuggestions || !deletedMark.test(k))
+        .filter(([k]) => !deletedMark.test(k))
         .sort(([a], [b]) => a.localeCompare(b))
       const prev = ops[ops.length - 1]
       if (
@@ -82,7 +82,7 @@ function serializeYNode(node: unknown, stripSuggestions: boolean): unknown {
         prev.insert += op.insert
       } else {
         ops.push({
-          insert: typeof op.insert === 'string' ? op.insert : serializeYNode(op.insert, stripSuggestions),
+          insert: typeof op.insert === 'string' ? op.insert : canonicalNode(op.insert),
           ...(cleanAttrs.length > 0 && { attrs: cleanAttrs }),
         })
       }
@@ -90,43 +90,35 @@ function serializeYNode(node: unknown, stripSuggestions: boolean): unknown {
     return { text: ops }
   }
   if (node instanceof Y.XmlFragment) {
-    return { frag: node.toArray().map(c => serializeYNode(c, stripSuggestions)) }
+    return { frag: node.toArray().map(c => canonicalNode(c)) }
   }
   return node
 }
 
-function snapshotDoc(doc: Y.Doc, stripSuggestions: boolean): { pm: string; comments: string; extra: string } {
-  const pm = JSON.stringify(serializeYNode(doc.getXmlFragment('prosemirror'), stripSuggestions))
-  const comments = JSON.stringify(doc.getMap('markora-comments').toJSON())
-  const extraKeys = [...doc.share.keys()]
-    .filter(k => k !== 'prosemirror' && k !== 'markora-comments')
-    .sort()
-  const extra = JSON.stringify(extraKeys.map(k => [k, doc.share.get(k)?.toJSON()]))
-  return { pm, comments, extra }
-}
-
-/**
- * Validates whether a Yjs update from a non-writer (`canSuggest` or `canComment`)
- * leaves canonical document text untouched and only mutates permitted regions:
- * - `canSuggest`: may add/edit `suggestion_insert` / `suggestion_delete` marks without altering canonical text.
- * - `canComment`: may update `markora-comments` Y.Map without altering `prosemirror`.
- */
-export function isAllowedNonWriterUpdate(
+/** Only the editor fragment travels over Yjs. Discussion changes are authorized HTTP operations. */
+export function isAllowedRoomUpdate(
   baseDoc: Y.Doc,
   update: Uint8Array,
-  perms: { canSuggest: boolean; canComment: boolean },
+  perms: { canSuggest: boolean; canWrite: boolean },
 ): boolean {
-  if (!perms.canSuggest && !perms.canComment) return false
+  if (!perms.canWrite && !perms.canSuggest) return false
+  // Reject writes to any other top-level collection, including from document writers.
+  // Nested items inherit the root of their parent.
+  const { structs } = Y.decodeUpdate(update)
+  if (structs.some(item => item instanceof Y.Item && typeof item.parent === 'string' && item.parent !== 'prosemirror')) {
+    return false
+  }
+  if (perms.canWrite) return true
+
   const probe = new Y.Doc()
   try {
+    const fragment = probe.getXmlFragment('prosemirror')
     Y.applyUpdate(probe, Y.encodeStateAsUpdate(baseDoc))
-    const before = snapshotDoc(probe, perms.canSuggest)
+    const before = JSON.stringify(canonicalNode(fragment))
     Y.applyUpdate(probe, update)
-    const after = snapshotDoc(probe, perms.canSuggest)
-    if (before.extra !== after.extra) return false
-    if (before.pm !== after.pm) return false
-    if (!perms.canComment && before.comments !== after.comments) return false
-    return true
+    // Never defer an unvalidated change until another user's later update.
+    if (probe.store.pendingStructs || probe.store.pendingDs) return false
+    return before === JSON.stringify(canonicalNode(fragment))
   } catch {
     return false
   } finally {
@@ -574,7 +566,7 @@ export function createCollabHub({
     // Track one sufficient grant for each negotiated capability. Removing
     // unrelated grants (including publication) must leave other editors alone.
     const bindingIds = new Set<string>()
-    const has = (capability: 'doc.read' | 'doc.review' | 'doc.suggest' | 'doc.comment' | 'doc.write') => {
+    const has = (capability: 'doc.read' | 'doc.review' | 'doc.suggest' | 'doc.comment' | 'doc.write' | 'doc.delete') => {
       const grants = grantingBindings(reader.tree, reader.principal, capability, target, ctx)
       const grant = grants.find(b => b.via.type !== 'anyone') ?? grants[0]
       if (!grant) return false
@@ -583,11 +575,12 @@ export function createCollabHub({
     }
     if (!has('doc.read') || !has('doc.review')) return null
     const canSuggest = has('doc.suggest')
-    const canComment = has('doc.comment')
     const canWrite = has('doc.write')
+    // Revoke the mounted panel's cached controls along with the grants they depend on.
+    if (has('doc.comment') && !canWrite) has('doc.delete')
 
     const used = share && share.coveredIds.has(doc.id)
-    return { userId, bindingIds, shareId: used ? share.id : null, expiresAt: used ? share.expiresAt : null, canWrite, canSuggest, canComment }
+    return { userId, bindingIds, shareId: used ? share.id : null, expiresAt: used ? share.expiresAt : null, canWrite, canSuggest }
   }
 
   function handleConnection(ws: WebSocket, room: Room, auth: ClientAuth, ip: string): void {
@@ -667,7 +660,7 @@ export function createCollabHub({
             safeSend(ws, encodeSyncStep2(room.doc, sv))
           } else if (syncType === syncProtocol.messageYjsSyncStep2 || syncType === syncProtocol.messageYjsUpdate) {
             const update = decoding.readVarUint8Array(decoder)
-            if (!auth.canWrite && !auth.canSuggest && !auth.canComment) return
+            if (!auth.canWrite && !auth.canSuggest) return
             if (update.byteLength > MAX_DOC_BYTES) {
               ws.close(1009, 'Document update too large')
               return
@@ -681,8 +674,7 @@ export function createCollabHub({
                 return
               }
             }
-            // Non-writers (`DocCommenter`) may only apply validated suggestion-mark or comment-map updates.
-            if (!auth.canWrite && !isAllowedNonWriterUpdate(room.doc, update, auth)) {
+            if (!isAllowedRoomUpdate(room.doc, update, auth)) {
               // A rejected change must never be acknowledged by a later checkpoint.
               ws.close(4003, 'Change not permitted')
               return
@@ -846,6 +838,12 @@ export function createCollabHub({
             abortUpgrade(socket, 500, 'Internal Server Error')
           })
       })
+    },
+
+    commentsChanged(docId) {
+      // No comment bodies or caller-specific permissions on the shared channel.
+      const room = rooms.get(docId)
+      if (room) for (const ws of room.clients.keys()) sendEvent(ws, { type: 'comments-changed' })
     },
 
     rename(docId, title) {

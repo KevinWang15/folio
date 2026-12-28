@@ -386,22 +386,26 @@ test('mentions in comments and replies use the editor grammar and recheck access
   assert.equal(await inbox(), 1, 'revoked recipients never receive the private snippet')
 })
 
-test('comment sync notifies newly added mentions once across edits and repeated snapshots', async t => {
+test('message edits notify only newly added mentions, including retries', async t => {
   const { app, reader, owner, read, doc, bind, root } = await fixture(t)
   await bind('self')
-  const sync = async (body: string) => {
+  const base = doc(root) + '/comments'
+  const thread = (await app.inject({
+    method: 'POST', url: base, headers: { cookie: owner.cookie }, payload: { body: 'First' },
+  })).json()
+  const edit = async (body: string) => {
     const res = await app.inject({
-      method: 'PUT', url: doc(root) + '/comments/sync', headers: { cookie: owner.cookie },
-      payload: { threads: [{ id: 'thread', messages: [{ id: 'message', authorName: 'Olive', body }] }] },
+      method: 'PATCH', url: base + '/' + thread.id + '/messages/' + thread.messages[0].id,
+      headers: { cookie: owner.cookie }, payload: { body },
     })
     assert.equal(res.statusCode, 204, res.body)
   }
   const inbox = async () => (await read('/api/notifications', reader.cookie)).json().unreadCount
-  await sync('~~~text\n@robin\n~~~\n\n![@robin](/map.png)\n\n[notes](https://example.org/@robin)')
+  await edit('~~~text\n@robin\n~~~\n\n![@robin](/map.png)\n\n[notes](https://example.org/@robin)')
   assert.equal(await inbox(), 0)
-  await sync('| Review |\n| --- |\n| Could @robin check this? |')
-  await sync('| Review |\n| --- |\n| Could @robin check this? |')
-  await sync('Thank you, @ROBIN.')
+  await edit('| Review |\n| --- |\n| Could @robin check this? |')
+  await edit('| Review |\n| --- |\n| Could @robin check this? |')
+  await edit('Thank you, @ROBIN.')
   assert.equal(await inbox(), 1)
 })
 
@@ -516,6 +520,18 @@ test('space counts and review actions respect independent permissions', async t 
   assert.equal(assigned.statusCode, 201, assigned.body)
   assert.equal((await read(doc(root) + '/comments', reader.cookie)).statusCode, 403)
   assert.equal((await send(doc(root) + '/comments', { body: 'No' }, reader.cookie)).statusCode, 403)
+
+  // Document writing, suggesting and moderating are independent from posting.
+  await db.query('UPDATE roles SET permissions = $2 WHERE id = $1', [
+    role.rows[0].id, JSON.stringify(['doc.read', 'doc.review', 'doc.write', 'doc.suggest', 'doc.delete']
+      .map(capability => ({ capability, conditions: [] }))),
+  ])
+  const path = doc(root) + '/comments'
+  const thread = (await send(path, { body: 'Restricted' })).json()
+  const view = (await read(path, reader.cookie)).json().threads[0]
+  assert.equal(view.canDelete, false)
+  assert.equal(view.messages[0].canDelete, false)
+  assert.equal((await send(path + '/' + thread.id + '/replies', { body: 'No' }, reader.cookie)).statusCode, 403)
 })
 
 test('the room acknowledges the committed merge, preserves renames, and includes offline deletes', { timeout: 35000 }, async t => {
@@ -654,4 +670,116 @@ test('the room acknowledges the committed merge, preserves renames, and includes
   const fromDisk = loadRoomDocument(latest.yjs_state, '')
   assert.equal(roomMarkdown(fromDisk), latest.markdown)
   fromDisk.destroy()
+})
+
+test('comment actions enforce ownership for users, guests and moderators across live and HTTP clients', { timeout: 20000 }, async t => {
+  const { app, collab, owner, reader, root, doc, bind, read, send, remove } = await fixture(t)
+  await bind('self', [], 'DocCommenter')
+  const path = doc(root) + '/comments'
+  const patch = (url: string, payload: object, cookie = reader.cookie) =>
+    app.inject({ url, method: 'PATCH', payload, headers: { cookie } })
+  collab.attach(app.server)
+  const address = await app.listen({ host: '127.0.0.1', port: 0 })
+  const connect = async (cookie: string) => {
+    const ws = new WebSocket(address.replace(/^http/, 'ws') + '/ws/docs/' + root, { headers: { cookie } })
+    t.after(() => { ws.terminate() })
+    await once(ws, 'open')
+    return ws
+  }
+  const editor = await connect(owner.cookie)
+  const commenter = await connect(reader.cookie)
+  const changed = new Promise<void>(resolve => {
+    commenter.on('message', (raw, binary) => {
+      if (!binary && JSON.parse(raw.toString()).type === 'comments-changed') {
+        assert.deepEqual(JSON.parse(raw.toString()), { type: 'comments-changed' })
+        resolve()
+      }
+    })
+  })
+  const first = await send(path, { quoteText: 'Fieldwork', body: 'First note' })
+  assert.equal(first.statusCode, 201, first.body)
+  await changed
+  const thread = path + '/' + first.json().id
+  const firstMessage = thread + '/messages/' + first.json().messages[0].id
+  const list = async (cookie: string) => (await read(path, cookie)).json().threads[0]
+  const view = await list(reader.cookie)
+  assert.equal(view.canDelete, false)
+  assert.equal(view.canChangeColor, false)
+  assert.equal(view.messages[0].canEdit, false)
+  assert.equal(view.messages[0].canDelete, false)
+  assert.equal((await patch(thread, { color: 'green' })).statusCode, 403)
+  assert.equal((await remove(thread, reader.cookie)).statusCode, 403)
+  assert.equal((await patch(firstMessage, { body: 'Changed' })).statusCode, 403)
+  assert.equal((await remove(firstMessage, reader.cookie)).statusCode, 403)
+  assert.equal((await patch(thread, { color: 'green' }, owner.cookie)).statusCode, 204)
+  assert.equal((await patch(thread, { status: 'resolved' })).statusCode, 204)
+  assert.equal((await send(thread + '/replies', { body: 'Late' }, reader.cookie)).statusCode, 409)
+  assert.equal((await list(owner.cookie)).messages[0].canEdit, false)
+  assert.equal((await patch(thread, { status: 'open' })).statusCode, 204)
+
+  const [a, b] = await Promise.all([
+    send(thread + '/replies', { body: 'From Robin' }, reader.cookie),
+    send(thread + '/replies', { body: 'From Olive' }, owner.cookie),
+  ])
+  assert.equal(a.json().authorId, reader.id)
+  assert.equal(b.json().authorId, owner.id)
+  assert.equal((await list(reader.cookie)).messages.length, 3)
+  const message = thread + '/messages/' + a.json().id
+  assert.equal((await patch(message, { body: 'Rewritten' }, owner.cookie)).statusCode, 403)
+  assert.equal((await patch(message, { body: 'Edited' })).statusCode, 204)
+  const other = await send(path, { body: 'Another thread' }, reader.cookie)
+  assert.equal((await remove(path + '/' + other.json().id + '/messages/' + a.json().id)).statusCode, 404)
+  assert.equal((await remove(path + '/' + other.json().id, reader.cookie)).statusCode, 204)
+  assert.equal((await remove(message, owner.cookie)).statusCode, 204)
+
+  const link = (await send(doc(root) + '/shares', { role: 'commenter', accessScope: 'anyone' })).json()
+  const guest = await openShare(app, link.token)
+  const second = await openShare(app, link.token)
+  const query = '?shareRef=' + guest.ref
+  const note = (await send(path + query, { body: 'Guest note' }, guest.cookie)).json()
+  assert.equal(note.createdBy, null)
+  assert.equal(note.messages[0].canEdit, false)
+  assert.equal(note.canDelete, false)
+  for (const { cookie } of [guest, second]) {
+    assert.equal((await patch(path + '/' + note.id + '/messages/' + note.messages[0].id + query, { body: 'No' }, cookie)).statusCode, 403)
+    assert.equal((await remove(path + '/' + note.id + query, cookie)).statusCode, 403)
+  }
+
+  // A socket with either role must never introduce an alternative discussion.
+  for (const ws of [commenter, editor]) {
+    const y = new Y.Doc()
+    y.getMap('markora-comments').set(first.json().id, { status: 'resolved' })
+    const frame = encoding.createEncoder()
+    encoding.writeVarUint(frame, 0)
+    syncProtocol.writeUpdate(frame, Y.encodeStateAsUpdate(y))
+    const closed = once(ws, 'close')
+    ws.send(encoding.toUint8Array(frame))
+    assert.equal((await closed)[0], 4003)
+    y.destroy()
+  }
+  assert.equal((await list(owner.cookie)).status, 'open')
+  assert.equal((await list(owner.cookie)).messages[0].body, 'First note')
+})
+
+test('highlight merge and replacement require permission on every thread and preserve reply authorship', async t => {
+  const { owner, reader, root, doc, bind, read, send } = await fixture(t)
+  await bind('self', [], 'DocCommenter')
+  const path = doc(root) + '/comments'
+  const post = async (body: string, cookie: string) => (await send(path, { body }, cookie)).json()
+  const one = await post('First', reader.cookie)
+  const two = await post('Second', owner.cookie)
+  const snapshot = ({ id, updatedAt }: { id: string; updatedAt: string }) => ({ id, updatedAt })
+  const combine = (mode: string, cookie: string, threads = [one, two]) =>
+    send(path, { body: 'Combined', overlap: { mode, threads: threads.map(snapshot) } }, cookie)
+  for (const mode of ['merge', 'replace']) {
+    assert.equal((await combine(mode, reader.cookie)).statusCode, 403)
+  }
+  const list = async () => (await read(path, owner.cookie)).json().threads
+  assert.equal((await list()).length, 2)
+  await send(path + '/' + two.id + '/replies', { body: 'A late reply' }, reader.cookie)
+  assert.equal((await combine('replace', owner.cookie)).statusCode, 409)
+  const merged = await combine('merge', owner.cookie, await list())
+  assert.equal(merged.statusCode, 201, merged.body)
+  assert.deepEqual(merged.json().messages.map((m: { authorId: string }) => m.authorId), [reader.id, owner.id, reader.id, owner.id])
+  assert.equal((await list()).length, 1)
 })
