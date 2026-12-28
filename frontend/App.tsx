@@ -9,6 +9,8 @@ import { AccessPage } from './pages/AccessPage.tsx'
 import { AskPage } from './pages/AskPage.tsx'
 import { AuditPage } from './pages/AuditPage.tsx'
 import { DocumentPage } from './pages/DocumentPage.tsx'
+import { DrivePage } from './pages/DrivePage.tsx'
+import { drivePaths } from './workspace/driveViews.ts'
 import { GroupsPage } from './pages/GroupsPage.tsx'
 import { HomePage } from './pages/HomePage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
@@ -93,6 +95,9 @@ function AppRoutes() {
     // Intentionally outside RequireAuth so a broken client plugin can always be rescued at /plugins
     { path: '/plugins', element: <Suspense fallback={<RouteFallback>Loading page…</RouteFallback>}><PluginsPage /></Suspense> },
     { path: '/', element: <RequireAuth><HomePage /></RequireAuth> },
+    ...drivePaths.map(view => ({
+      path: '/' + view, element: <RequireAuth><DrivePage key={view} view={view} /></RequireAuth>,
+    })),
     { path: '/spaces/:id', element: <RequireAuth><SpacePage /></RequireAuth> },
     { path: '/docs/:id', element: <RequireAuth><DocumentPage /></RequireAuth> },
     { path: '/ask', element: <RequireAuth><AskPage /></RequireAuth> },

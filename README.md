@@ -19,6 +19,20 @@ Read [Authorization and sharing](docs/rbac.md) for the RBAC model, document hier
 - **Browser-Direct Ask AI, Inline Copilot & MCP Server:** Zero-proxy browser-direct `@kevinwang15/byok-ai` assistant with per-user saved credentials (`/api/ai/keys`), live model probing, workspace search/read/edit tools, inline selection copilot outputting directly to Tracked Suggestions, and an authenticated stateless Streamable HTTP MCP endpoint (`/mcp`).
 - **Client-Side ZIP Plugin System:** Extensible browser-local plugin runtime (IndexedDB storage, CRC-32 + streaming ZIP-bomb-safe extraction, ES module URL rewriting, middleware hook chains, `ctx.ai` browser runs, cross-tab sync, and safe mode via `/plugins?safeMode=1`).
 
+## Finding documents and reviewing access
+
+Open **Recent**, **Favorites**, **Shared with me** or **Trash** from the sidebar.
+Search by title, owner, space or visible parent page. Use the star to save a
+document to Favorites. The list and grid buttons remember your choice in
+this browser. A copied document URL keeps the existing permissions.
+
+Open **Permissions** to review the pages you manage. The filters can overlap.
+For example, a page can inherit workspace access and have a public link.
+**Manage access** opens the same sharing controls as the editor. Select
+pages to remove their direct publications and share links in bulk. Review
+the confirmation for effects on subpages. See the
+[access rules](docs/rbac.md#drive-and-permissions) for details.
+
 ## How collaborative saves work
 
 A document has one live Yjs room per editing epoch. Run one Folio server instance. Independent in-memory hubs do not exchange updates. Anyone with `doc.read` can read the committed Markdown. Joining the live editor also requires `doc.review`, and changing the body requires `doc.write`. Reviewers and commenters retain their existing restrictions.

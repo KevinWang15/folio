@@ -1,3 +1,5 @@
+import { MANAGED_DOCUMENTS_PATH } from '#shared/drive.ts'
+import { managedDocuments } from './managed.ts'
 import { createHash, randomBytes } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import { SHARING_ROLES, type DocumentInvitation, type SharingRole, type SharingScope } from '#shared/documents.ts'
@@ -46,6 +48,12 @@ export function sharingRoutes(app: FastifyInstance, options: {
   site: string
 }) {
   const { db, service, authn, send, site } = options
+
+  app.get(MANAGED_DOCUMENTS_PATH, { config: fullSession }, async (request, reply) => {
+    const { user } = await authn.requireSession(request)
+    reply.header('Cache-Control', 'no-store')
+    return { documents: await managedDocuments(db, user.id) }
+  })
 
   app.get<{ Params: { id: string } }>('/api/docs/:id/sharing', {
     config: routeAccess.authenticated(), schema: { params },

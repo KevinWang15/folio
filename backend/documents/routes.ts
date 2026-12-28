@@ -1,3 +1,4 @@
+import { DRIVE_OWNERS, DRIVE_SORTS, type DriveQuery, type DriveView } from '#shared/drive.ts'
 import type { FastifyInstance } from 'fastify'
 import {
   DOCS_PATH,
@@ -62,12 +63,22 @@ export function documentRoutes(
   )
 
   // Home views: recent, favorites, shared, trash, all
-  app.get<{ Querystring: { view?: string } }>(DOCS_PATH, { config: routeAccess.authenticated() }, async request => {
-    const raw = request.query.view ?? 'recent'
-    const view = (raw === 'favorites' || raw === 'shared' || raw === 'trash' || raw === 'all') ? raw : 'recent'
+  app.get<{ Querystring: Omit<DriveQuery, 'offset' | 'limit'> & { view?: DriveView | 'all'; limit?: string; offset?: string } }>(DOCS_PATH, {
+    config: routeAccess.authenticated(),
+    schema: { querystring: { type: 'object', properties: {
+      view: { type: 'string', enum: ['recent', 'favorites', 'shared', 'trash', 'all'] },
+      q: { type: 'string', maxLength: 200 },
+      owner: { type: 'string', enum: DRIVE_OWNERS },
+      sort: { type: 'string', enum: DRIVE_SORTS },
+      limit: { type: 'string', pattern: '^[1-9][0-9]?$' },
+      offset: { type: 'string', pattern: '^[0-9]{1,9}$' },
+    } } },
+  }, async request => {
+    const { view = 'recent', limit = '80', offset = '0', ...filters } = request.query
+    if (Number(limit) > 80) throw new ApiProblem('invalidInput')
     const user = await authn.require(request, 'docs:read')
     if (view === 'favorites') await authn.require(request, 'favorites:read')
-    return { documents: await docs.listHome(user.id, view) }
+    return docs.listHome(user.id, view, { ...filters, limit: Number(limit), offset: Number(offset) })
   })
 
   // Create document

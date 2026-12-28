@@ -23,7 +23,7 @@ export async function loadTree(client: Client): Promise<OrgTree> {
   return new OrgTree(rows)
 }
 
-interface RawBindingRow {
+export interface RawBindingRow {
   id: string
   subject: 'user' | 'group' | 'anyone'
   userId?: string | null
@@ -44,7 +44,7 @@ interface RawBindingRow {
   docOrgNodeId: string | null
 }
 
-function decodeBinding(row: RawBindingRow): EffectiveBinding | null {
+export function decodeBinding(row: RawBindingRow): EffectiveBinding | null {
   const permissions = storedPermissions(row.permissions)
   if (permissions.length === 0) return null
 
@@ -78,21 +78,26 @@ function decodeBinding(row: RawBindingRow): EffectiveBinding | null {
   }
 }
 
-export async function loadPrincipal(client: Client, userId: string | null, scope: 'live' | 'includeTrash' = 'live'): Promise<Principal> {
-  const { rows } = await client.query<RawBindingRow>(
-    `SELECT b.id, b.subject, b.group_id AS "groupId", g.name AS "groupName",
+// Keep scope expansion identical for the evaluator and grant summaries.
+export function bindingQuery(includeTrash: 'false' | '$2' = 'false') {
+  return `SELECT b.id, b.subject, b.user_id AS "userId", b.group_id AS "groupId", g.name AS "groupName",
             r.name AS "roleName", r.permissions,
             b.node_id AS "nodeId", b.reach,
             b.space_id AS "spaceId", sp.org_node_id AS "spaceOrgNodeId",
             b.document_id AS "documentId", b.document_reach AS "documentReach", b.excluded_ids AS "excludedIds",
-            CASE WHEN b.document_reach <> 'self' THEN document_scope_ids(b.document_id, b.document_reach, b.excluded_ids, $2) END AS "coveredIds",
+            CASE WHEN b.document_reach <> 'self' THEN document_scope_ids(b.document_id, b.document_reach, b.excluded_ids, ${includeTrash}) END AS "coveredIds",
             d.space_id AS "docSpaceId", d.owner_id AS "docOwnerId", dsp.org_node_id AS "docOrgNodeId"
        FROM bindings b
        JOIN roles r ON r.id = b.role_id
        LEFT JOIN groups g ON g.id = b.group_id
        LEFT JOIN spaces sp ON sp.id = b.space_id
        LEFT JOIN documents d ON d.id = b.document_id
-       LEFT JOIN spaces dsp ON dsp.id = d.space_id
+       LEFT JOIN spaces dsp ON dsp.id = d.space_id`
+}
+
+export async function loadPrincipal(client: Client, userId: string | null, scope: 'live' | 'includeTrash' = 'live'): Promise<Principal> {
+  const { rows } = await client.query<RawBindingRow>(
+    `${bindingQuery('$2')}
       WHERE b.subject = 'anyone'
          OR ($1::uuid IS NOT NULL AND (
               (b.subject = 'user' AND b.user_id = $1)
@@ -129,19 +134,7 @@ export async function loadPrincipalsBatch(
       [userIds],
     ),
     client.query<RawBindingRow>(
-      `SELECT b.id, b.subject, b.user_id AS "userId", b.group_id AS "groupId", g.name AS "groupName",
-              r.name AS "roleName", r.permissions,
-              b.node_id AS "nodeId", b.reach,
-              b.space_id AS "spaceId", sp.org_node_id AS "spaceOrgNodeId",
-              b.document_id AS "documentId", b.document_reach AS "documentReach", b.excluded_ids AS "excludedIds",
-              CASE WHEN b.document_reach <> 'self' THEN document_scope_ids(b.document_id,b.document_reach,b.excluded_ids) END AS "coveredIds",
-              d.space_id AS "docSpaceId", d.owner_id AS "docOwnerId", dsp.org_node_id AS "docOrgNodeId"
-         FROM bindings b
-         JOIN roles r ON r.id = b.role_id
-         LEFT JOIN groups g ON g.id = b.group_id
-         LEFT JOIN spaces sp ON sp.id = b.space_id
-         LEFT JOIN documents d ON d.id = b.document_id
-         LEFT JOIN spaces dsp ON dsp.id = d.space_id
+      `${bindingQuery()}
         WHERE ($2::boolean AND b.subject = 'anyone')
            OR (b.subject = 'user' AND b.user_id = ANY($1::uuid[]))
            OR (b.subject = 'group' AND b.group_id IN (

@@ -1,50 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router'
 import { notify } from '../lib/notify.ts'
-import {
-  DOCS_PATH,
-  docPath,
-  FAVORITES_PATH,
-  TEMPLATES_PATH,
-  type DocumentSummary,
-  type DocumentTemplateView,
-} from '#shared/documents.ts'
+import { TEMPLATES_PATH, type DocumentTemplateView } from '#shared/documents.ts'
+import { DocumentList } from './DocumentList.tsx'
 import { ORG_PATH, type OrgTreeView } from '#shared/access.ts'
 import { SPACES_PATH } from '#shared/spaces.ts'
-import { api, ApiError, isAbortError } from '../api.ts'
+import { api, isAbortError } from '../api.ts'
 import { useAskHost } from '../assistant/askHost.ts'
-import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
-import { formatRelativeTime } from '../lib/utils.ts'
 import { Invitations } from './InvitationsPage.tsx'
 import { useSession } from '../session/SessionProvider.tsx'
-import { ActionButton, Alert, Badge, LoadingStatus, Button, confirm, EmptyState, Field, Icon, IconButton, Modal, Tabs } from '../ui/index.ts'
-import { favoriteKey, newPageKey } from '../workspace/documentActions.ts'
+import { ActionButton, Alert, Badge, Button, Field, Icon, Modal } from '../ui/index.ts'
+import { newPageKey } from '../workspace/documentActions.ts'
 import { usePageImport } from '../workspace/usePageImport.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 
-type HomeTab = 'recent' | 'favorites' | 'shared' | 'trash'
-const VALID_TABS = new Set<HomeTab>(['recent', 'favorites', 'shared', 'trash'])
-
 export function HomePage() {
   const { session, canAnyOrg, canGlobal } = useSession()
-  const { spaces, createDoc, refreshSpaces, refreshTree, setSearchOpen } = useWorkspace()
+  const { spaces, createDoc, refreshSpaces, setSearchOpen } = useWorkspace()
   const askHost = useAskHost()
   const navigate = useNavigate()
-  const [searchParams, setSearchParams] = useSearchParams()
-
-  const rawTab = searchParams.get('tab') as HomeTab | null
-  const tab: HomeTab = rawTab && VALID_TABS.has(rawTab) ? rawTab : 'recent'
-
-  const setTab = (next: HomeTab) => {
-    setSearchParams(next === 'recent' ? {} : { tab: next }, { replace: true })
-  }
-
-  const [docs, setDocs] = useState<DocumentSummary[]>([])
   const [templates, setTemplates] = useState<DocumentTemplateView[]>([])
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState<string | null>(null)
-
   const [newSpaceOpen, setNewSpaceOpen] = useState(false)
   const [spaceModalError, setSpaceModalError] = useState<string | null>(null)
   const [orgs, setOrgs] = useState<OrgTreeView | null>(null)
@@ -54,10 +30,9 @@ export function HomePage() {
   const importInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    document.title = 'Home & Drive — Folio'
+    document.title = 'Home — Folio'
   }, [])
 
-  const loadAbortRef = useRef<AbortController | null>(null)
   const signedInUserId = session?.user?.id ?? null
   const canReadTemplates = canGlobal('template.read')
 
@@ -69,64 +44,6 @@ export function HomePage() {
       .catch(() => undefined)
     return () => abort.abort()
   }, [signedInUserId, canReadTemplates])
-
-  const loadList = useCallback(async () => {
-    loadAbortRef.current?.abort()
-    if (!signedInUserId) {
-      setDocs([])
-      setLoading(false)
-      return
-    }
-    const abort = new AbortController()
-    loadAbortRef.current = abort
-    setLoading(true)
-    setLoadError(null)
-    const timeout = AbortSignal.timeout(15_000)
-    try {
-      const docsRes = await api<{ documents: DocumentSummary[] }>(`${DOCS_PATH}?view=${tab}`, { signal: AbortSignal.any([abort.signal, timeout]) })
-      if (abort.signal.aborted) return
-      setDocs(docsRes.documents)
-    } catch (err) {
-      if (!abort.signal.aborted) {
-        setDocs([])
-        setLoadError(timeout.aborted ? 'Loading documents timed out.' : err instanceof ApiError ? err.message : 'Failed to load documents.')
-      }
-    } finally {
-      if (!abort.signal.aborted) setLoading(false)
-    }
-  }, [signedInUserId, tab])
-
-  // Mutations can finish after a tab change. Refresh only the currently mounted list.
-  const currentList = useRef<(() => Promise<void>) | null>(null)
-  useEffect(() => {
-    currentList.current = loadList
-    let active = true
-    void Promise.resolve().then(() => { if (active) void loadList() })
-    return () => {
-      active = false
-      currentList.current = null
-      loadAbortRef.current?.abort()
-    }
-  }, [loadList])
-
-  const docsKey = pageKey('home-docs', tab)
-  usePageData(
-    docsKey,
-    useCallback(
-      () => ({
-        view: tab,
-        documents: docs.map(d => ({
-          id: d.id,
-          title: d.title,
-          spaceName: d.spaceName,
-          ownerName: d.ownerName,
-          wordCount: d.wordCount,
-          updatedAt: d.updatedAt,
-        })),
-      }),
-      [tab, docs],
-    ),
-  )
 
   const defaultSpace = spaces.find(s => s.kind === 'personal' && s.canCreateDoc) ?? spaces.find(s => s.canCreateDoc)
   const defaultSpaceId = defaultSpace?.id
@@ -187,7 +104,7 @@ export function HomePage() {
 
   return (
     <AppFrame
-      topbarLeft={<span className="fl-topbar__title">Home &amp; Drive</span>}
+      topbarLeft={<span className="fl-topbar__title">Home</span>}
       topbarRight={
         session?.user ? (
           <>
@@ -271,143 +188,12 @@ export function HomePage() {
                 </section>
               )}
 
-              {/* Documents Drive Table */}
-              <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }} {...pageDataContext(`Home documents (${tab})`, docsKey)}>
-                <Tabs<HomeTab>
-                  value={tab}
-                  onChange={setTab}
-                  ariaLabel="Document views"
-                  items={[
-                    { value: 'recent', label: 'Recent', icon: 'clock' },
-                    { value: 'favorites', label: 'Starred', icon: 'star' },
-                    { value: 'shared', label: 'Shared with Me', icon: 'users' },
-                    { value: 'trash', label: 'Trash', icon: 'trash' },
-                  ]}
-                />
-
-                {loading ? (
-                  <LoadingStatus>Loading documents…</LoadingStatus>
-                ) : loadError ? (
-                  <Alert tone="danger">
-                    <div className="fl-between">
-                      {loadError}
-                      <Button size="sm" icon="refresh" onClick={loadList}>Retry</Button>
-                    </div>
-                  </Alert>
-                ) : docs.length === 0 ? (
-                  <EmptyState
-                    icon={tab === 'trash' ? 'trash' : 'file'}
-                    title={tab === 'trash' ? 'Trash is empty' : 'No documents here yet'}
-                    description={tab === 'recent' ? (templates.length ? 'Create your first document or pick a template above.' : 'Choose New Doc to start writing in your private space.') : undefined}
-                    action={tab !== 'trash' ? <Button variant="primary" icon="plus" disabled={!defaultSpaceId} actionKey={createKey} onClick={() => handleQuickCreate()}>New Document</Button> : undefined}
-                  />
-                ) : (
-                  <div className="fl-table-wrap">
-                    <table className="fl-table">
-                      <thead>
-                        <tr>
-                          <th>Document</th>
-                          <th>Space</th>
-                          <th>Owner</th>
-                          <th>Updated</th>
-                          <th className="fl-table__actions" style={{ width: 120 }}>Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {docs.map(doc => (
-                          <tr key={doc.id}>
-                            <td>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                <Icon name="file" size={15} />
-                                <div>
-                                  {tab === 'trash' ? (
-                                    <div style={{ fontWeight: 560 }}>{doc.title}</div>
-                                  ) : (
-                                    <Link to={`/docs/${doc.id}`} style={{ fontWeight: 560, color: 'var(--fl-text)' }}>
-                                      {doc.title}
-                                    </Link>
-                                  )}
-                                  {doc.excerpt && (
-                                    <div className="fl-faint" style={{ fontSize: '0.76rem', maxWidth: 420, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                      {doc.excerpt}
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            </td>
-                            <td>
-                              <Link to={`/spaces/${doc.spaceId}`} style={{ textDecoration: 'none' }}>
-                                <Badge tone={doc.spaceKind === 'personal' ? 'neutral' : 'accent'}>{doc.spaceName}</Badge>
-                              </Link>
-                            </td>
-                            <td className="fl-small">{doc.ownerName}</td>
-                            <td className="fl-small fl-muted">{formatRelativeTime(doc.updatedAt)}</td>
-                            <td className="fl-table__actions">
-                              {tab === 'trash' ? (
-                                <div style={{ display: 'inline-flex', gap: 4 }}>
-                                  <Button
-                                    size="sm"
-                                    actionKey={`trash:${doc.id}`}
-                                    onClick={async () => {
-                                      try {
-                                        await api(`${docPath(doc.id)}/restore`, { method: 'POST' })
-                                        notify.success('Document restored')
-                                        await Promise.all([currentList.current?.(), refreshTree(doc.spaceId)])
-                                      } catch (err) {
-                                        notify.error(err instanceof Error ? err.message : 'Restore failed')
-                                      }
-                                    }}
-                                  >
-                                    Restore
-                                  </Button>
-                                  <IconButton
-                                    icon="trash"
-                                    label="Delete permanently"
-                                    size="sm"
-                                    variant="danger"
-                                    actionKey={`trash:${doc.id}`}
-                                    onClick={async () => {
-                                      const ok = await confirm({
-                                        title: 'Delete permanently',
-                                        message: `Permanently delete "${doc.title}" and all its version history? This cannot be undone.`,
-                                        confirmLabel: 'Delete permanently',
-                                        tone: 'danger',
-                                      })
-                                      if (!ok) return
-                                      try {
-                                        await api(`${docPath(doc.id)}?purge=1`, { method: 'DELETE' })
-                                        notify.success('Permanently deleted')
-                                        await Promise.all([currentList.current?.(), refreshTree(doc.spaceId)])
-                                      } catch (err) {
-                                        notify.error(err instanceof Error ? err.message : 'Delete failed')
-                                      }
-                                    }}
-                                  />
-                                </div>
-                              ) : (
-                                <IconButton
-                                  icon="star"
-                                  actionKey={favoriteKey(doc.id)}
-                                  label={doc.isFavorite ? 'Unstar' : 'Star'}
-                                  size="sm"
-                                  style={doc.isFavorite ? { color: 'var(--fl-warning)' } : undefined}
-                                  onClick={async () => {
-                                    try {
-                                      await api(`${FAVORITES_PATH}/doc/${doc.id}`, { method: doc.isFavorite ? 'DELETE' : 'PUT' })
-                                      await currentList.current?.()
-                                    } catch (err) {
-                                      notify.error(err instanceof Error ? err.message : 'Could not update star')
-                                    }
-                                  }}
-                                />
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+              <section>
+                <div className="fl-drive-heading">
+                  <h2>Recent documents</h2>
+                  <Link to="/recent">View all <Icon name="chevronRight" size={14} /></Link>
+                </div>
+                <DocumentList view="recent" preview />
               </section>
             </>
           )}

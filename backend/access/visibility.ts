@@ -45,7 +45,7 @@ export function spaceVisibilityOf({ tree, principal }: Reader): SpaceVisibility 
   }
 }
 
-export function docVisibilityOf({ tree, principal }: Reader, capability: 'doc.read' | 'doc.review' | 'doc.delete' = 'doc.read'): DocVisibility {
+export function docVisibilityOf({ tree, principal }: Reader, capability: 'doc.read' | 'doc.review' | 'doc.delete' | 'doc-binding.read' | 'doc-binding.write' = 'doc.read'): DocVisibility {
   return {
     userId: principal.userId,
     orgNodes: [...grantedOrgNodes(tree, principal, capability)],

@@ -17,6 +17,8 @@ import { useSession } from '../session/SessionProvider.tsx'
 import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
 import { ActionButton, Avatar, Badge, Button, confirm, EmptyState, FloatingMenu, FolioMark, Icon, IconButton, Modal, type MenuEntry } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
+import { drivePaths, driveViews } from './driveViews.ts'
+import { driveChanged } from '../pages/useDriveData.ts'
 import { documentMenuKey, newPageKey } from './documentActions.ts'
 import { ThemeToggle } from './ThemeToggle.tsx'
 import { usePageImport } from './usePageImport.ts'
@@ -470,13 +472,14 @@ export function AppFrame({
             const target = menuState.node
             const ok = await confirm({
               title: 'Move to Trash',
-              message: `Move "${target.title}" (and any nested subpages) to Trash? You can restore it later from Home → Trash.`,
+              message: `Move "${target.title}" (and any nested subpages) to Trash? You can restore it later from Trash.`,
               confirmLabel: 'Move to Trash',
               tone: 'danger',
             })
             if (!ok) return
             try {
               await api(docPath(target.id), { method: 'DELETE' })
+              driveChanged()
               await refreshTree(target.spaceId)
               notify.success('Moved to Trash')
               if (activeDocId === target.id) navigate('/')
@@ -492,7 +495,10 @@ export function AppFrame({
   const showAskFloatingButton = Boolean(session?.user && canUseAi && location.pathname !== '/ask')
 
   const defaultNavItems: SidebarNavItem[] = [
-    ...(session?.user ? [{ id: 'home', to: '/', label: 'Home & Drive', group: 'main' as const, icon: 'home' as const }] : []),
+    ...(session?.user ? [{ id: 'home', to: '/', label: 'Home', group: 'main' as const, icon: 'home' as const }] : []),
+    ...(session?.user ? drivePaths.filter(id => id !== 'favorites' || canGlobal('favorite.read')).map(id => ({
+      id, to: '/' + id, group: 'main' as const, ...driveViews[id],
+    })) : []),
     ...(session?.user && canUseAi ? [{ id: 'ask', to: '/ask', label: 'Ask AI', group: 'main' as const, icon: 'sparkles' as const }] : []),
     { id: 'plugins', to: '/plugins', label: 'Plugins', group: 'admin', icon: 'puzzle' },
     ...(session?.user ? [{ id: 'settings', to: '/settings', label: 'Settings', group: 'admin' as const, icon: 'settings' as const }] : []),

@@ -783,3 +783,91 @@ test('highlight merge and replacement require permission on every thread and pre
   assert.deepEqual(merged.json().messages.map((m: { authorId: string }) => m.authorId), [reader.id, owner.id, reader.id, owner.id])
   assert.equal((await list()).length, 1)
 })
+
+test('Permissions reports active reach without granting authority, exposing inherited identities or counting exclusions', async t => {
+  const { owner, reader, bind, bindSpace, read, send, remove, doc, root, child, leaf, other } = await fixture(t)
+  const path = '/api/permissions/documents'
+  const overview = async (cookie = owner.cookie) => {
+    const res = await read(path, cookie)
+    assert.equal(res.statusCode, 200, res.body)
+    assert.equal(res.headers['cache-control'], 'no-store')
+    return res.json<{ documents: import('../shared/drive.ts').ManagedDocument[] }>().documents
+  }
+  assert.equal((await read(path)).statusCode, 401)
+  assert.equal((await overview()).length, 4)
+  await bind('subtree', [leaf])
+  assert.deepEqual(await overview(reader.cookie), [])
+  const link = (await send(doc(root) + '/shares', {
+    role: 'viewer', accessScope: 'anyone', password: 'sample-link-password', reach: 'subtree', excludedIds: [leaf],
+  })).json().link
+  const publication = (await send(doc(root) + '/publish', { reach: 'subtree', excludedIds: [leaf] })).json()
+  const rows = await overview()
+  const first = rows.find(d => d.id === root)!
+  assert.deepEqual(first.collaborators, [{ name: 'robin', username: 'robin' }])
+  assert.equal(first.workspace, false)
+  assert.equal(first.coversSubtree, true)
+  assert.equal(first.protectedLinks, 1)
+  assert.deepEqual(first.directLinks, [link.id])
+  assert.deepEqual(first.directPublications, [publication.id])
+  const second = rows.find(d => d.id === child)!
+  assert.equal(second.inherited, true)
+  assert.deepEqual(second.managedSources, [root])
+  assert.equal(second.published, true)
+  assert.equal(second.links, 1)
+  assert.deepEqual(second.directLinks, [])
+  assert.deepEqual(second.directPublications, [])
+  assert.deepEqual(second.collaborators, [])
+  for (const row of rows.filter(d => d.id === leaf || d.id === other)) {
+    assert.equal(row.inherited || row.published || row.workspace, false)
+    assert.equal(row.links, 0)
+    assert.deepEqual(row.collaborators, [])
+  }
+  await bind('children', [], 'DocManager')
+  const limited = await overview(reader.cookie)
+  assert.deepEqual(limited.map(d => d.id), [child])
+  assert.equal(JSON.stringify(limited).includes(link.id), false)
+  assert.deepEqual(limited[0].managedSources, [])
+  assert.equal((await remove(doc(root) + '/shares/' + link.id)).statusCode, 204)
+  assert.equal((await remove(BINDINGS_PATH + '/' + publication.id)).statusCode, 204)
+  assert.equal((await overview()).some(d => d.published || d.links), false)
+  await bindSpace('DocViewer')
+  assert.ok((await overview()).every(d => d.workspace))
+  assert.equal((await remove(doc(other))).statusCode, 204)
+  assert.equal((await overview()).length, 3)
+})
+
+test('Drive filters before pagination, orders favorites, and protects restored pages from stale permanent deletion', async t => {
+  const { owner, reader, app, bind, read, send, remove, doc, root, child, leaf, other } = await fixture(t)
+  const list = async (query: string, cookie = owner.cookie) => {
+    const res = await read('/api/docs?' + query, cookie)
+    assert.equal(res.statusCode, 200, res.body)
+    return res.json<import('../shared/drive.ts').DriveResult>()
+  }
+  assert.equal((await list('limit=2&sort=title')).hasMore, true)
+  const last = await list('limit=2&offset=2&sort=title')
+  assert.equal(last.hasMore, false)
+  assert.deepEqual(last.documents.map(d => d.id), [leaf, other])
+  assert.equal((await list('q=OLIVE&owner=mine')).documents.length, 4)
+  assert.equal((await list('owner=others')).documents.length, 0)
+  assert.equal((await list('q=%25')).documents.length, 0)
+  assert.equal((await read('/api/docs?limit=10000', owner.cookie)).statusCode, 400)
+  await bind('children', [], 'DocViewer')
+  assert.equal((await list('q=Fieldwork', reader.cookie)).documents.length, 0)
+  const shared = (await list('view=shared', reader.cookie)).documents[0]
+  assert.equal(shared.parentTitle, null)
+  assert.equal(shared.capabilities.canDelete, false)
+  assert.equal(shared.accessSource, 'parent')
+  const favorite = '/api/favorites/doc/' + child
+  assert.equal((await app.inject({ method: 'PUT', url: favorite, headers: { cookie: owner.cookie } })).statusCode, 204)
+  const saved = (await list('view=favorites')).documents
+  assert.deepEqual(saved.map(d => d.id), [child])
+  assert.ok(saved[0].favoritedAt)
+  assert.equal((await remove(doc(root))).statusCode, 204)
+  assert.deepEqual((await list('view=favorites')).documents, [])
+  const deleted = (await list('view=trash')).documents
+  assert.equal(deleted.find(d => d.id === child)?.needsParentRestore, true)
+  assert.ok(deleted.every(d => !d.excerpt))
+  assert.equal((await send(doc(root) + '/restore', {})).statusCode, 200)
+  assert.equal((await remove(doc(root) + '?purge=1')).statusCode, 404)
+  assert.equal((await read(doc(root), owner.cookie)).statusCode, 200)
+})

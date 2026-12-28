@@ -217,6 +217,36 @@ requires authority over the branch and explicit
 collaboration sessions that used them. Expired and revoked links cannot
 authorize a new request.
 
+### Drive and Permissions
+
+Home previews Recent. Recent uses the last visit or, for an unvisited page,
+its last update. Public access alone does not put a page in Recent or Shared
+with me. Favorites is personal and requires both a saved star and current
+read access. List searches include the immediate parent title only when
+the caller can read it. The access column summarizes the caller's effective
+capabilities. Ownership is metadata and does not imply management rights.
+
+The session-only `GET /api/permissions/documents` includes live pages with
+`doc.read`, `doc-binding.read` and `doc-binding.write`. The report uses a
+single database snapshot, the same role decoder, evaluator and document
+scope expansion as other reads. It stores no separate visibility setting.
+Its filters overlap. Private means there is no read grant beyond the owner
+and no active share link. A pending invitation alone grants no access.
+A group counts as an audience even if it has no current members.
+
+Direct collaborators, workspace grants, ancestor grants, publications and
+unexpired links are distinct sources. Workspace includes organization and
+space grants. An inherited source can be opened from Permissions only when
+it is itself manageable. The report never returns inherited subject names,
+link tokens, passwords or invitation addresses.
+
+Bulk restriction targets the exact direct publications and revocable links
+shown at confirmation, including any subpages they cover. Link revocation
+also requires `doc.share`. Each removal goes through the existing authorized
+and audited endpoint. Partial failures refresh the report. Users and groups
+keep their independent grants, and revoking a link on a child cannot remove
+a grant on its parent.
+
 ### Trash
 
 Trash uses the same current bindings, reach, exclusions and conditions,
@@ -226,6 +256,8 @@ that authority even after the manager trashed the page. Restore a parent
 before its subpages to keep them under the same grants. Restore checks
 that the caller can read the resulting page before committing. Trashed
 pages and their files remain unavailable through live URLs and share links.
+Permanent deletion checks the page is still trashed under the access lock.
+A stale Trash listing cannot delete a page that has since been restored.
 
 ## Files
 
