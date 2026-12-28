@@ -16,5 +16,6 @@ LABEL org.opencontainers.image.source="https://github.com/KevinWang15/folio" \
       org.opencontainers.image.revision="${APP_COMMIT}"
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 ATTACHMENTS_DIR=/data/attachments APP_COMMIT=${APP_COMMIT}
 USER node
+RUN test -s dist/client/sw.js && test -s dist/client/notification-icon.png
 EXPOSE 3000
 CMD ["node", "--enable-source-maps", "dist/server/server.js"]
