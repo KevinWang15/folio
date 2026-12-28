@@ -998,3 +998,27 @@ test('whole-document discussions share review policy and counts but never take p
   assert.equal(await count(), 1)
   assert.equal((await list())[0].id, passage.id)
 })
+
+test('sidebar pins are personal, independent of favorites, and filtered after revocation or trash', async t => {
+  const { app, root, child, doc, read, remove, bind, reader, owner, home } = await fixture(t)
+  const path = '/api/sidebar-pins'
+  const pin = (id: string) => app.inject({ method: 'PUT', url: path + '/' + id, headers: { cookie: reader.cookie } })
+  const pins = async (cookie = reader.cookie) => (await read(path, cookie)).json().pins
+  assert.equal((await read(path)).statusCode, 401)
+  assert.equal((await pin(root)).statusCode, 404)
+  const grant = await bind('self')
+  assert.equal((await pin(child)).statusCode, 404)
+  assert.equal((await pin(root)).statusCode, 204)
+  assert.equal((await pin(root)).statusCode, 204)
+  assert.deepEqual(await pins(), [{ id: root, title: 'Fieldwork' }])
+  assert.deepEqual(await pins(owner.cookie), [])
+  assert.deepEqual(await home('favorites'), [])
+  assert.equal((await read(doc(root), owner.cookie)).json().isPinned, false)
+  assert.equal((await remove(BINDINGS_PATH + '/' + grant)).statusCode, 204)
+  assert.deepEqual(await pins(), [])
+  await bind('self')
+  assert.equal((await pins()).length, 1)
+  assert.equal((await remove(doc(root))).statusCode, 204)
+  assert.deepEqual(await pins(), [])
+  assert.equal((await remove(path + '/' + root, reader.cookie)).statusCode, 204)
+})

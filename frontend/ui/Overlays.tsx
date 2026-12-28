@@ -1,5 +1,5 @@
 import { autoUpdate } from '@floating-ui/react-dom'
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cx } from '../lib/utils.ts'
 import { floatingHost, showModalWithToasts } from './floatingHost.ts'
@@ -100,6 +100,7 @@ export type MenuEntry =
       actionKey?: string
       onSelect: () => void | Promise<void>
     }
+  | { kind: 'submenu'; id: string; label: string; icon: IconName; entries: readonly MenuEntry[] }
   | { kind: 'sep'; id: string }
   | { kind: 'label'; id: string; label: string }
   | { kind: 'custom'; id: string; content: ReactNode }
@@ -120,6 +121,21 @@ function FloatingMenuBody({
   onClose: () => void
 }) {
   const menuRef = useRef<HTMLDivElement>(null)
+  // Drill into the same popover, including on touch screens and next to a viewport edge.
+  const [path, setPath] = useState<string[]>([])
+  const returningTo = useRef<string | null>(null)
+  let level = entries
+  let heading: string | undefined
+  for (const id of path) {
+    const parent = level.find(entry => entry.id === id)
+    if (parent?.kind !== 'submenu') break
+    heading = parent.label
+    level = parent.entries
+  }
+  const goBack = useCallback(() => {
+    returningTo.current = path.at(-1) ?? null
+    setPath(path.slice(0, -1))
+  }, [path])
   const triggerRef = useRef<HTMLElement | null>(null)
 
   useLayoutEffect(() => {
@@ -146,7 +162,7 @@ function FloatingMenuBody({
     position()
     window.addEventListener('resize', position)
     return () => window.removeEventListener('resize', position)
-  }, [anchor, entries.length])
+  }, [anchor, level.length, path])
 
   const onCloseRef = useRef(onClose)
   useEffect(() => { onCloseRef.current = onClose })
@@ -157,7 +173,12 @@ function FloatingMenuBody({
       Array.from(menu?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? [])
 
     const selected = menu?.querySelector<HTMLButtonElement>('[role="menuitemradio"][aria-checked="true"]')
-    ;(selected ?? items()[0])?.focus()
+    const buttons = items()
+    const previous = returningTo.current && buttons.find(item => item.dataset.submenu === returningTo.current)
+    returningTo.current = null
+    if (menu) menu.scrollTop = 0
+    const first = buttons.find(button => !button.hasAttribute('data-back'))
+    ;(previous || selected || first || buttons[0])?.focus()
 
     const restoreFocus = () => {
       const target = triggerRef.current
@@ -171,6 +192,17 @@ function FloatingMenuBody({
       if (menu && !menu.contains(e.target as Node)) onCloseRef.current()
     }
     const onKeyDown = (e: KeyboardEvent) => {
+      if (path.length && (e.key === 'ArrowLeft' || e.key === 'Escape')) {
+        e.preventDefault()
+        e.stopPropagation()
+        goBack()
+        return
+      }
+      if (e.key === 'ArrowRight' && document.activeElement instanceof HTMLButtonElement && document.activeElement.dataset.submenu) {
+        e.preventDefault()
+        document.activeElement.click()
+        return
+      }
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
@@ -206,15 +238,31 @@ function FloatingMenuBody({
       window.removeEventListener('pointerdown', onPointerDown, true)
       window.removeEventListener('keydown', onKeyDown, true)
     }
-  }, [anchor.element])
+  }, [anchor.element, goBack, path])
 
   return createPortal(
     <div
       ref={menuRef}
       role="menu"
       className="fl-menu"
+      aria-label={heading}
     >
-      {entries.map(entry => {
+      {heading && <>
+        <button type="button" data-back role="menuitem" className="fl-menu__item fl-menu__back"
+          aria-label={'Back from ' + heading} onClick={goBack}>
+          <Icon name="arrowLeft" size={15} />{heading}
+        </button>
+        <div role="separator" className="fl-menu__sep" />
+      </>}
+      {level.map(entry => {
+        if (entry.kind === 'submenu') return (
+          <button key={entry.id} type="button" role="menuitem" data-submenu={entry.id}
+            aria-haspopup="menu" className="fl-menu__item" onClick={() => setPath([...path, entry.id])}>
+            <Icon name={entry.icon} size={15} />
+            <span>{entry.label}</span>
+            <Icon name="chevronRight" size={14} className="fl-menu__next" />
+          </button>
+        )
         if (entry.kind === 'custom') return <div key={entry.id} className="fl-menu__custom">{entry.content}</div>
         if (entry.kind === 'sep') return <div key={entry.id} role="separator" className="fl-menu__sep" />
         if (entry.kind === 'label') return <div key={entry.id} role="presentation" className="fl-menu__label">{entry.label}</div>

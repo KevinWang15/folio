@@ -9,6 +9,7 @@ import {
 } from '#shared/documents.ts'
 import { api } from '../api.ts'
 import { formatDateTime } from '../lib/utils.ts'
+import { usePendingForm } from '../ui/usePendingAction.ts'
 import { Alert, Badge, Button, Field, MarkdownText, Modal } from '../ui/index.ts'
 
 export function VersionPreview({ markdown, shareRef }: { markdown: string; shareRef?: string }) {
@@ -40,9 +41,6 @@ export function VersionHistoryDrawer({
   const [diff, setDiff] = useState<VersionDiffResponse | null>(null)
   const [previewDoc, setPreviewDoc] = useState<DocumentVersionDetail | null>(null)
   const [showChanges, setShowChanges] = useState(true)
-  const [label, setLabel] = useState('')
-  const [description, setDescription] = useState('')
-  const [saving, setSaving] = useState(false)
   const [restoring, setRestoring] = useState(false)
   const [drawerError, setDrawerError] = useState<string | null>(null)
 
@@ -94,26 +92,6 @@ export function VersionHistoryDrawer({
     return () => abort.abort()
   }, [open, documentId, selectedId, compareToId, showChanges, shareRef])
 
-  const saveNamed = async () => {
-    if (!canSave || !label.trim()) return
-    setSaving(true)
-    setDrawerError(null)
-    try {
-      const created = await api<DocumentVersionSummary>(docVersionsPath(documentId), {
-        method: 'POST', shareRef,
-        body: { label: label.trim(), description: description.trim() || undefined },
-      })
-      setLabel('')
-      setDescription('')
-      setSelectedId(created.id)
-      await loadVersions()
-    } catch (err) {
-      setDrawerError(err instanceof Error ? err.message : 'Failed to save version')
-    } finally {
-      setSaving(false)
-    }
-  }
-
   const restoreSelected = async () => {
     if (!selectedId) return
     setRestoring(true)
@@ -138,27 +116,9 @@ export function VersionHistoryDrawer({
       {drawerError && <Alert tone="danger">{drawerError}</Alert>}
 
       {canWrite && (
-        <div className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ fontSize: '0.84rem', fontWeight: 620 }}>Save Named Milestone</div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <input
-              className="fl-input"
-              placeholder="e.g. v1.2 — Architecture Review Freeze"
-              value={label}
-              onChange={e => setLabel(e.target.value)}
-            />
-            <Button variant="primary" busy={saving} disabled={!label.trim() || !canSave} onClick={() => saveNamed()}>
-              Save
-            </Button>
-          </div>
-          <Field label="Optional notes">
-            <input
-              className="fl-input"
-              placeholder="What changed in this milestone?"
-              value={description}
-              onChange={e => setDescription(e.target.value)}
-            />
-          </Field>
+        <div className="fl-card">
+          <SaveVersionForm documentId={documentId} shareRef={shareRef} canSave={canSave}
+            onSaved={async version => { setSelectedId(version.id); await loadVersions() }} />
         </div>
       )}
 
@@ -269,5 +229,41 @@ export function VersionHistoryDrawer({
         </div>
       )}
     </Modal>
+  )
+}
+
+export function SaveVersionForm({ documentId, shareRef, canSave, onSaved }: {
+  documentId: string
+  shareRef?: string
+  canSave: boolean
+  onSaved: (version: DocumentVersionSummary) => void | Promise<void>
+}) {
+  const [label, setLabel] = useState('')
+  const [description, setDescription] = useState('')
+  const { onSubmit, busy } = usePendingForm(async () => {
+    if (!canSave || !label.trim()) return
+    const created = await api<DocumentVersionSummary>(docVersionsPath(documentId), {
+      method: 'POST', shareRef, body: { label: label.trim(), description: description.trim() || undefined },
+    })
+    setLabel('')
+    setDescription('')
+    notify.success('Version saved')
+    await onSaved(created)
+  }, 'save-version:' + documentId)
+  return (
+    <form className="fl-stack" onSubmit={onSubmit}>
+      <Field label="Version name">
+        <input className="fl-input" placeholder="Design review" maxLength={120} required
+          value={label} disabled={busy} onChange={e => setLabel(e.target.value)} />
+      </Field>
+      <Field label="Notes (optional)">
+        <input className="fl-input" placeholder="What changed?" maxLength={500}
+          value={description} disabled={busy} onChange={e => setDescription(e.target.value)} />
+      </Field>
+      {!canSave && <p className="fl-small fl-muted" role="status">Wait for the document to finish syncing before saving a version.</p>}
+      <div className="fl-btn-row">
+        <Button type="submit" variant="primary" busy={busy} disabled={!label.trim() || !canSave}>Save version</Button>
+      </div>
+    </form>
   )
 }

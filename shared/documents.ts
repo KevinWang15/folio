@@ -267,6 +267,8 @@ export const docCommentsPath = (id: string) => `${docPath(id)}/comments`
 export const docSharesPath = (id: string) => `${docPath(id)}/shares`
 export const docAttachmentsPath = (id: string) => `${docPath(id)}/attachments`
 export const TEMPLATES_PATH = '/api/templates'
+export type SidebarPin = Pick<DocumentSummary, 'id' | 'title'>
+export const SIDEBAR_PINS_PATH = '/api/sidebar-pins'
 export const FAVORITES_PATH = '/api/favorites'
 export const SHARES_RESOLVE_PATH = '/api/shares/resolve'
 

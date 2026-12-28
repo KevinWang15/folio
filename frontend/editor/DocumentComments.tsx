@@ -1,4 +1,4 @@
-import { useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import type { MarkdownEditor } from 'markora'
 import type { CommentThreadView } from '#shared/documents.ts'
 import { formatDateTime, formatRelativeTime } from '../lib/utils.ts'
@@ -24,15 +24,20 @@ export function DocumentComments({ ref, threads, ...props }: DiscussionProps & {
   const section = useRef<HTMLElement>(null)
   const [showResolved, setShowResolved] = useState(false)
   const [composing, setComposing] = useState(false)
+  const [focusRequest, setFocusRequest] = useState<{ threadId?: string }>()
+  // Focus after React mounts a previously hidden resolved thread, even on a slow render.
+  useLayoutEffect(() => {
+    if (!focusRequest) return
+    const { threadId } = focusRequest
+    const element = threadId ? document.getElementById('discussion-' + threadId) : section.current
+    element?.focus({ preventScroll: true })
+    element?.scrollIntoView({ block: 'center' })
+  }, [focusRequest])
   useImperativeHandle(ref, () => ({
     editorAt: target => props.editors.fields.get(target),
     focus(thread) {
       if (thread?.status === 'resolved') setShowResolved(true)
-      requestAnimationFrame(() => {
-        const element = thread ? document.getElementById('discussion-' + thread.id) : section.current
-        element?.focus({ preventScroll: true })
-        element?.scrollIntoView({ block: 'center' })
-      })
+      setFocusRequest({ threadId: thread?.id })
     },
   }))
   if (!threads) return <LoadingStatus>Loading comments…</LoadingStatus>

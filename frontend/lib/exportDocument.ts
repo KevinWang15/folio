@@ -12,17 +12,20 @@ export async function exportDocument(
       const errBody = await res.json().catch(() => null) as { error?: string } | null
       throw new Error(errBody?.error || `Export failed (HTTP ${res.status})`)
     }
-    const blob = await res.blob()
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    const safeName = (doc.title || 'document').replace(/[/\\?%*:|"<>]/g, '_').slice(0, 120) || 'document'
-    a.href = url
-    a.download = `${safeName}.${format}`
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 5_000)
+    downloadFile(await res.blob(), doc.title, format)
   } catch (err) {
     notify.error(err instanceof Error ? err.message : 'Export failed.')
   }
+}
+
+export function downloadFile(blob: Blob, title: string, format: 'md' | 'html') {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  const safeName = (title || 'document').replace(/[/\\?%*:|"<>]/g, '_').slice(0, 120) || 'document'
+  a.href = url
+  a.download = `${safeName}.${format}`
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 5_000)
 }

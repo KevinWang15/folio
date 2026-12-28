@@ -7,6 +7,7 @@ import {
   type DocumentDetail,
   type DocumentSummary,
   type DocumentTemplateView,
+  type SidebarPin,
   type DocumentTreeNode,
   type MoveDocumentRequest,
   type SaveDocumentContentRequest,
@@ -66,6 +67,8 @@ export interface DocumentRepository {
   trash(userId: string, docId: string, auditActor?: AuditActor): Promise<void>
   restoreFromTrash(userId: string, docId: string, auditActor?: AuditActor): Promise<DocumentDetail>
   purge(userId: string, docId: string, auditActor?: AuditActor): Promise<void>
+  listSidebarPins(userId: string): Promise<SidebarPin[]>
+  setSidebarPin(userId: string, documentId: string, pinned: boolean): Promise<void>
   toggleFavorite(userId: string, kind: 'doc' | 'space', targetId: string, favorite: boolean): Promise<void>
   listTemplates(userId: string | null): Promise<DocumentTemplateView[]>
   createTemplate(userId: string, input: { title: string; description?: string; category?: string; icon?: string; markdown: string; spaceId?: string | null }): Promise<DocumentTemplateView>
@@ -430,6 +433,16 @@ export function createDocumentRepository(
       openCommentCount: caps.canReview ? Number(countsRes.rows[0]?.comments ?? 0) : 0,
       versionCount: caps.canReview ? Number(countsRes.rows[0]?.versions ?? 0) : 0,
     }
+  }
+
+  // Only account access counts for a personal shortcut. A temporary link cannot grant it.
+  async function requireReadableShortcut(reader: Reader, documentId: string) {
+    const result = await db.query(
+      `SELECT 1 FROM documents d JOIN spaces sp ON sp.id = d.space_id
+        WHERE d.id = $1 AND d.trashed_at IS NULL AND sp.archived_at IS NULL AND ${docSeenWhere(2)}`,
+      [documentId, ...docSeenParams(docVisibilityOf(reader))],
+    )
+    if (!result.rowCount) throw new ApiProblem('documentNotFound')
   }
 
   return {
@@ -953,15 +966,40 @@ export function createDocumentRepository(
       hooks.onDocsChanged?.({ docIds: [docId], deleted: true })
     },
 
+    async listSidebarPins(userId) {
+      const reader = await loadReader(db, userId)
+      authorize(reader, 'favorite.read')
+      const { rows } = await db.query<SidebarPin>(
+        `SELECT d.id, d.title FROM sidebar_pins p
+           JOIN documents d ON d.id = p.document_id
+           JOIN spaces sp ON sp.id = d.space_id
+          WHERE p.user_id = $1 AND d.trashed_at IS NULL AND sp.archived_at IS NULL AND ${docSeenWhere(2)}
+          ORDER BY p.created_at DESC, d.id`,
+        [userId, ...docSeenParams(docVisibilityOf(reader))],
+      )
+      return rows
+    },
+
+    async setSidebarPin(userId, documentId, pinned) {
+      const reader = await loadReader(db, userId)
+      authorize(reader, 'favorite.write')
+      if (!pinned) {
+        await db.query('DELETE FROM sidebar_pins WHERE user_id = $1 AND document_id = $2', [userId, documentId])
+        return
+      }
+      await requireReadableShortcut(reader, documentId)
+      await db.query(
+        'INSERT INTO sidebar_pins (user_id, document_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+        [userId, documentId],
+      )
+    },
+
     async toggleFavorite(userId, kind, targetId, favorite) {
       const reader = await loadReader(db, userId)
       authorize(reader, 'favorite.write')
       if (favorite) {
         if (kind === 'doc') {
-          const row = await loadDocRow(userId, targetId, false)
-          if (!row || !can(reader.tree, reader.principal, 'doc.read', onDocument(row), { ownerId: row.ownerId })) {
-            throw new ApiProblem('documentNotFound')
-          }
+          await requireReadableShortcut(reader, targetId)
         } else {
           const { rows: [sp] } = await db.query<{ id: string; orgNodeId: string | null; ownerId: string | null }>(
             'SELECT id, org_node_id AS "orgNodeId", owner_id AS "ownerId" FROM spaces WHERE id = $1 AND archived_at IS NULL',

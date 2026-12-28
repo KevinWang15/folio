@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify'
 import {
   DOCS_PATH,
   FAVORITES_PATH,
+  SIDEBAR_PINS_PATH,
   SHARES_RESOLVE_PATH,
   SHARING_ROLES,
   TEMPLATES_PATH,
@@ -278,32 +279,33 @@ export function documentRoutes(
     },
   )
 
-  // Favorites
-  app.put<{ Params: { kind: string; id: string } }>(
-    `${FAVORITES_PATH}/:kind/:id`,
-    {
-      config: routeAccess.authenticated(),
-      schema: { params: { type: 'object', required: ['kind', 'id'], properties: { kind: { type: 'string', enum: ['doc', 'space'] }, id: uuid } } },
-    },
-    async (request, reply) => {
-      const user = await authn.require(request, 'favorites:write')
-      await docs.toggleFavorite(user.id, request.params.kind as 'doc' | 'space', request.params.id, true)
-      return reply.status(204).send()
-    },
-  )
+  // Personal lists require an account even when a page allows anonymous reading.
+  app.get(SIDEBAR_PINS_PATH, { config: routeAccess.authenticated() }, async request => {
+    const user = await authn.require(request, 'favorites:read')
+    await authn.require(request, 'docs:read')
+    return { pins: await docs.listSidebarPins(user.id) }
+  })
 
-  app.delete<{ Params: { kind: string; id: string } }>(
-    `${FAVORITES_PATH}/:kind/:id`,
-    {
-      config: routeAccess.authenticated(),
+  for (const method of ['PUT', 'DELETE'] as const) {
+    app.route<{ Params: { id: string } }>({
+      method, url: `${SIDEBAR_PINS_PATH}/:id`, config: routeAccess.authenticated(),
+      schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } },
+      async handler(request, reply) {
+        const user = await authn.require(request, 'favorites:write')
+        await docs.setSidebarPin(user.id, request.params.id, method === 'PUT')
+        return reply.status(204).send()
+      },
+    })
+    app.route<{ Params: { kind: 'doc' | 'space'; id: string } }>({
+      method, url: `${FAVORITES_PATH}/:kind/:id`, config: routeAccess.authenticated(),
       schema: { params: { type: 'object', required: ['kind', 'id'], properties: { kind: { type: 'string', enum: ['doc', 'space'] }, id: uuid } } },
-    },
-    async (request, reply) => {
-      const user = await authn.require(request, 'favorites:write')
-      await docs.toggleFavorite(user.id, request.params.kind as 'doc' | 'space', request.params.id, false)
-      return reply.status(204).send()
-    },
-  )
+      async handler(request, reply) {
+        const user = await authn.require(request, 'favorites:write')
+        await docs.toggleFavorite(user.id, request.params.kind, request.params.id, method === 'PUT')
+        return reply.status(204).send()
+      },
+    })
+  }
 
   // Templates
   app.get(TEMPLATES_PATH, { config: routeAccess.reader() }, async request => {

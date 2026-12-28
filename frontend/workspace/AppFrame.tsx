@@ -21,6 +21,7 @@ import { DocumentMenuButton, DocumentMenuProvider } from './DocumentMenu.tsx'
 import { useDocumentContextMenu } from './documentMenuContext.ts'
 import { ThemeToggle } from './ThemeToggle.tsx'
 import { usePageImport } from './usePageImport.ts'
+import { sidebarPinKey } from './useSidebarPins.ts'
 import { useWorkspace } from './WorkspaceProvider.tsx'
 
 const IS_APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
@@ -184,6 +185,7 @@ export function AppFrame({
 }) {
   const { session, signOut, canGlobal, canAnyOrg } = useSession()
   const {
+    pins, setPinned,
     spaces,
     loadingSpaces,
     workspaceError,
@@ -460,6 +462,22 @@ export function AppFrame({
 
         {!collapsed && session?.user && (
           <div>
+            {!!pins?.length && <nav aria-label="Pinned documents">
+              <div className="fl-sidebar__group-title"><span>Pinned</span></div>
+              {pins.map(pin => (
+                <div key={pin.id} className={cx('fl-tree__row', activeDocId === pin.id && 'is-active')}>
+                  <Icon name="pin" size={14} />
+                  <Link className="fl-tree__label" to={'/docs/' + pin.id} title={pin.title}
+                    aria-current={activeDocId === pin.id ? 'page' : undefined} onClick={() => setMobileNavOpen(false)}>
+                    {pin.title}
+                  </Link>
+                  {canGlobal('favorite.write') && <div className="fl-tree__actions">
+                    <IconButton size="sm" icon="close" actionKey={sidebarPinKey(pin.id)} label={'Unpin ' + pin.title}
+                      onClick={() => setPinned(pin.id, false)} />
+                  </div>}
+                </div>
+              ))}
+            </nav>}
             <div className="fl-sidebar__group-title">
               <span>Knowledge Spaces</span>
             </div>

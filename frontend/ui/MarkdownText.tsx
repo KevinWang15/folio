@@ -147,8 +147,8 @@ function renderBlocks(tokens: Token[]): ReactNode {
   })
 }
 
-export function MarkdownText({ content, resolveUrl }: { content: string; resolveUrl?: (url: string) => string }) {
-  const tokens = Lexer.lex(content || '', { gfm: true })
+export function MarkdownText({ content, resolveUrl }: { content: string | Token[]; resolveUrl?: (url: string) => string }) {
+  const tokens = typeof content === 'string' ? Lexer.lex(content, { gfm: true }) : structuredClone(content)
   if (resolveUrl) walkTokens(tokens, token => {
     if (token.type === 'image' || token.type === 'link') token.href = resolveUrl(token.href)
   })

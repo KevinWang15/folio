@@ -572,6 +572,13 @@ button[aria-busy='true']:disabled { cursor: progress; opacity: 0.85; }
     &--danger { color: var(--fl-danger); &:hover:not(:disabled) { background: var(--fl-danger-soft); } }
     &:disabled { opacity: 0.45; cursor: not-allowed; }
   }
+  @media (pointer: fine) {
+    &:has([data-submenu]) &__item { padding-block: 6px; }
+    &:has([data-submenu]) &__sep { margin-block: 5px; }
+  }
+  &__next { margin-left: auto; color: var(--fl-text-muted); }
+  &__item.fl-menu__back { font-weight: 600; }
+  &__item:focus-visible { background: var(--fl-accent-soft); color: var(--fl-accent-text); outline: none; }
   &__sep { height: 1px; background: var(--fl-border); margin: 6px 8px; }
   &__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 10px 4px; font-size: 0.74rem; font-weight: 560; color: var(--fl-text-faint); }
 }

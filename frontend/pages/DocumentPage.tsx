@@ -27,7 +27,8 @@ import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
 import { AvatarGroup, Badge, Button, confirm, Icon, IconButton, LoadingStatus, Modal, Segmented, SyncBadge, type MenuEntry } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
-import { DocumentMenuButton, FavoriteButton, ShareDocumentButton } from '../workspace/DocumentMenu.tsx'
+import { DocumentToolsMenu } from '../editor/DocumentToolsMenu.tsx'
+import { FavoriteButton, ShareDocumentButton } from '../workspace/DocumentMenu.tsx'
 import { documentChanged, useDocumentChange } from '../workspace/documentActions.ts'
 import { renameDocument } from '../workspace/documentCommands.ts'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
@@ -264,6 +265,11 @@ export function DocumentPage({
     document.title = `${doc ? title || doc.title : 'Document'} · Folio`
   }, [title, doc])
 
+  const jumpToThread = useCallback((thread: CommentThreadView) => {
+    setRail(thread.target === 'passage' ? 'comments' : null)
+    requestAnimationFrame(() => editorRef.current?.focusComment(thread))
+  }, [])
+
   // Wait for the authorized snapshot before deciding which surface owns a deep link.
   const loadedDocId = doc?.id
   useEffect(() => {
@@ -277,11 +283,10 @@ export function DocumentPage({
     if (!thread || handledCommentDeepLinkRef.current === key) return
     const frame = requestAnimationFrame(() => {
       handledCommentDeepLinkRef.current = key
-      setRail(thread.target === 'passage' ? 'comments' : null)
-      requestAnimationFrame(() => editorRef.current?.focusComment(thread))
+      jumpToThread(thread)
     })
     return () => cancelAnimationFrame(frame)
-  }, [targetCommentId, editorReady, loadedDocId, threads])
+  }, [targetCommentId, editorReady, loadedDocId, threads, jumpToThread])
 
   // Register live Markora document bridge for Ask AI / Build with AI client tools
   useEffect(() => {
@@ -449,22 +454,15 @@ export function DocumentPage({
 
   const pluginSidebarPanels = useHookValue('doc.sidebarPanels', [] as RenderItem[], items => items)
 
-  const moreEntries: MenuEntry[] = doc
-    ? [
-        { kind: 'item', id: 'ai-inline', label: 'Inline AI Copilot (/ai)', icon: 'sparkles', onSelect: () => editorRef.current?.openInlineAi() },
-        { kind: 'item', id: 'find', label: 'Find in document (Ctrl/Cmd+F)', icon: 'search', onSelect: () => editorRef.current?.openFindBar() },
-        { kind: 'item', id: 'outline', label: rail === 'outline' ? 'Hide outline' : 'Show outline', icon: 'outline', onSelect: () => setRail(r => (r === 'outline' ? null : 'outline')) },
-        { kind: 'item', id: 'files', label: rail === 'files' ? 'Hide attachments' : attachmentsLabel, icon: 'paperclip', onSelect: () => setRail(r => (r === 'files' ? null : 'files')) },
-        ...(doc.capabilities.canWrite
-          ? [{ kind: 'item' as const, id: 'cover', label: doc.coverUrl ? 'Change cover image' : 'Add cover image', icon: 'image' as const, onSelect: () => setCoverOpen(true) }]
-          : []),
-        ...(doc.capabilities.canReview
-          ? [{ kind: 'item' as const, id: 'history', label: 'Version history', icon: 'history' as const, onSelect: () => setHistoryOpen(true) }]
-          : []),
-        { kind: 'item', id: 'wide', actionKey: 'editor-width', label: wideCanvas ? 'Standard page width' : 'Wide page width', icon: 'sidebar', onSelect: toggleWideCanvas },
-        { kind: 'item', id: 'source', label: sourceMode ? 'Switch to Visual editor' : 'Switch to Markdown source', icon: 'code', onSelect: () => setSourceMode(s => !s) },
-      ]
-    : []
+  const canSaveVersion = syncState !== 'saving' && syncState !== 'error' && editorReady && wsStatus === 'connected'
+  const moreEntries: MenuEntry[] = [
+    { kind: 'item', id: 'outline', label: rail === 'outline' ? 'Hide outline' : 'Show outline', icon: 'outline', onSelect: () => setRail(r => r === 'outline' ? null : 'outline') },
+    { kind: 'item', id: 'files', label: rail === 'files' ? 'Hide attachments' : attachmentsLabel, icon: 'paperclip', onSelect: () => setRail(r => r === 'files' ? null : 'files') },
+    { kind: 'item', id: 'source', label: sourceMode ? 'Switch to visual editor' : 'Switch to Markdown source', icon: 'code', onSelect: () => setSourceMode(s => !s) },
+  ]
+  if (doc?.capabilities.canWrite) moreEntries.push({
+    kind: 'item', id: 'cover', label: doc.coverUrl ? 'Change cover image' : 'Add cover image', icon: 'image', onSelect: () => setCoverOpen(true),
+  })
 
   const topbarLeft = doc ? (
     <div className="fl-breadcrumbs">
@@ -548,7 +546,11 @@ export function DocumentPage({
         onClick={() => setRail(r => (r === 'files' ? null : 'files'))}
       />
       {doc.capabilities.canReview && <IconButton icon="history" label="Version history" size="sm" className="fl-hide-mobile" onClick={() => setHistoryOpen(true)} />}
-      <DocumentMenuButton doc={doc} label="More options" editorEntries={moreEntries} allowExport={allowExport} shareRef={shareRef} />
+      <DocumentToolsMenu key={doc.id} doc={doc} allowExport={allowExport} shareRef={shareRef} editor={{
+        ref: editorRef, wide: wideCanvas, toggleWidth: toggleWideCanvas, hasText: !!liveMarkdown.trim(),
+        replace: canEditBody && mode === 'editing', canSave: canSaveVersion, threads, jump: jumpToThread,
+        history: () => setHistoryOpen(true), more: moreEntries,
+      }} />
       <span className="fl-topbar__sep" />
     </>
   ) : null
@@ -576,7 +578,7 @@ export function DocumentPage({
 
   if (doc && !doc.capabilities.canReview
     && !doc.capabilities.canWrite && !doc.capabilities.canShare && !doc.capabilities.canManageAccess && !doc.capabilities.canDelete) {
-    return <AppFrame activeDocId={docId} topbarLeft={topbarLeft} topbarRight={<DocumentMenuButton doc={doc} shareRef={shareRef} allowExport={allowExport} />}>
+    return <AppFrame activeDocId={docId} topbarLeft={topbarLeft} topbarRight={<DocumentToolsMenu key={doc.id} doc={doc} shareRef={shareRef} allowExport={allowExport} />}>
       <div className="fl-page"><article className="fl-reader__article">
         <h1>{doc.title}</h1>
         <MarkdownText content={doc.markdown} resolveUrl={url => attachmentHref(url, shareRef)} />
@@ -930,7 +932,7 @@ export function DocumentPage({
             open={historyOpen}
             onClose={() => setHistoryOpen(false)}
             documentId={doc.id}
-            canSave={syncState !== 'saving' && syncState !== 'error' && editorReady}
+            canSave={canSaveVersion}
             shareRef={shareRef}
             canWrite={Boolean(session?.user) && doc.capabilities.canWrite}
             canRestore={Boolean(session?.user) && doc.capabilities.canRestoreVersion}

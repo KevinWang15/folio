@@ -43,10 +43,32 @@ document to Favorites. The list and grid buttons remember your choice in
 this browser.
 
 Use the **…** menu on a document in Home, a list, a space, the sidebar or
-the editor. You can also right-click a document row. Arrow keys select an
-action, Enter runs it and Escape closes the menu. **Copy document link**
+the editor. You can also right-click a document row. Arrow keys select
+an action, Enter runs it and Escape goes back or closes the menu. Right
+opens a submenu and Left returns to its parent. **Copy document link**
 copies the normal document URL and keeps existing permissions. Use
 **Sharing and permissions** to invite people or create a share link.
+
+**Pin to sidebar** keeps a personal shortcut on your account, separate
+from Favorites and the space's shared ordering. Removing the pin leaves
+the document where it was.
+
+In the editor, open **…** for additional document tools.
+
+- **Present** turns top-level H1 and H2 headings and horizontal rules into
+  slide breaks. Use Left and Right to navigate. The presentation stays on
+  the snapshot you opened. **Print** includes the page body and cover,
+  leaving out the editor and discussions.
+- **Download as** offers the saved Markdown or HTML. **Translate document**
+  sends the current Markdown to your configured AI provider only after you
+  choose a language and click Translate. Copy or download the result.
+- **Save as version** names a synced revision. Open **Version history** to
+  compare revisions or restore a version if your role allows it.
+- **Document info** shows location, ownership, dates and text counts.
+  **People mentioned** counts mentions in the body and discussions.
+  **Past comments** takes you to resolved threads in either location.
+- **More** holds secondary actions such as rename, duplicate, Markdown
+  source and cover changes. Available actions depend on your access.
 
 **Move to…** moves a whole branch. Choose a space, then select its top
 level or search for a parent page or folder. Folio asks for confirmation

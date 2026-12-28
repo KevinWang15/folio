@@ -1,5 +1,11 @@
 /** Crisp 24x24 single-path stroke icon registry (zero external icon library dependency). */
 export const ICONS = {
+  pin: 'M15 3l6 6m-5-5-7 5-4 1 9 9 1-4 5-7M9.5 14.5 3 21',
+  width: 'M3 4v16M21 4v16M6 12h12M9 9l-3 3 3 3m6-6 3 3-3 3',
+  print: 'M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17 11.5h1',
+  present: 'M2 4h20M4 4v12h16V4M12 16v5M8 21l4-3 4 3',
+  translate: 'M2 5h12M8 3v2m3 0c-1 5-4 9-9 11M5 9c1 2 3 4 6 6m1 6 5-12 5 12m-8-4h6',
+  milestone: 'M5 21V4m0 0c5-4 9 4 15 0v10c-6 4-10-4-15 0',
   home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm10 17-4.35-4.35',
   sparkles: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3zm6 12 .9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9L18 15z',

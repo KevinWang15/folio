@@ -6,8 +6,9 @@ import type { ActiveDocumentBridge } from '../assistant/folioTools.ts'
 import { updateTreeItem, useDocumentChange } from './documentActions.ts'
 import { notify } from '../lib/notify.ts'
 import { useSession } from '../session/SessionProvider.tsx'
+import { useSidebarPins } from './useSidebarPins.ts'
 
-interface WorkspaceContextValue {
+interface WorkspaceContextValue extends ReturnType<typeof useSidebarPins> {
   spaces: SpaceSummary[]
   treesBySpace: Record<string, DocumentTreeNode[]>
   treeErrors: Record<string, boolean>
@@ -30,8 +31,9 @@ interface WorkspaceContextValue {
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null)
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
-  const { session } = useSession()
+  const { session, canGlobal } = useSession()
   const userId = session?.user?.id ?? null
+  const { pins, setPinned } = useSidebarPins(canGlobal('favorite.read') ? userId : null)
   const [spaces, setSpaces] = useState<SpaceSummary[] | null>(null)
   const [treesBySpace, setTreesBySpace] = useState<Record<string, DocumentTreeNode[]>>({})
   const [treeErrors, setTreeErrors] = useState<Record<string, boolean>>({})
@@ -160,6 +162,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
+      pins, setPinned,
       spaces: visibleSpaces,
       treesBySpace: visibleTrees,
       treeErrors,
@@ -178,7 +181,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       refreshSpaces,
       loadTree,
     }),
-    [visibleSpaces, visibleTrees, treeErrors, spaces, workspaceError, searchOpen, sidebarWidth, setSidebarWidth, spaceOpenOverrides, expandedDocs, activeDoc, refreshSpaces, loadTree],
+    [pins, setPinned, visibleSpaces, visibleTrees, treeErrors, spaces, workspaceError, searchOpen, sidebarWidth, setSidebarWidth, spaceOpenOverrides, expandedDocs, activeDoc, refreshSpaces, loadTree],
   )
 
   return <WorkspaceContext value={value}>{children}</WorkspaceContext>

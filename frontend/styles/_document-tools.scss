@@ -1,0 +1,138 @@
+.fl-document-info {
+  margin: 0;
+  font-size: .87rem;
+  &__title {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    overflow-wrap: anywhere;
+    .fl-icon { flex: none; color: var(--fl-accent-text); }
+  }
+  > div {
+    display: grid;
+    grid-template-columns: minmax(88px, 1fr) minmax(0, 2fr);
+    gap: 16px;
+    padding-block: 11px;
+    border-top: 1px solid var(--fl-border);
+  }
+  dt { color: var(--fl-text-muted); }
+  dd { margin: 0; overflow-wrap: anywhere; }
+}
+
+.fl-document-results {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  > li, > button {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 8px;
+    color: inherit;
+    text-align: left;
+    font: inherit;
+    font-size: .88rem;
+    border: 0;
+    border-radius: var(--fl-radius-sm);
+    background: none;
+    > div { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+    > div > span { display: block; font-size: .8rem; color: var(--fl-text-muted); }
+    p { margin: 4px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  }
+  > button { cursor: pointer; &:hover { background: var(--fl-bg-hover); } }
+}
+
+.fl-translation.fl-input {
+  height: min(46dvh, 420px);
+  resize: vertical;
+  line-height: 1.7;
+  padding: 14px;
+}
+
+.fl-output-cover { display: block; width: 100%; max-height: 28vh; object-fit: cover; margin-bottom: 1.25em; border-radius: var(--fl-radius); }
+.fl-present-shell {
+  margin: 0;
+  border: none;
+  padding: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  color: var(--fl-text);
+  background: var(--fl-bg-elevated);
+}
+.fl-present {
+  display: grid;
+  height: 100%;
+  grid-template-rows: auto minmax(0, 1fr) auto 3px;
+  background: var(--fl-bg-elevated);
+  header, footer { display: flex; gap: 12px; padding: 12px clamp(12px, 3vw, 48px); align-items: center; color: var(--fl-text-muted); font-size: .85rem; }
+  header > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  footer { justify-content: center; font-variant-numeric: tabular-nums; }
+  progress {
+    appearance: none;
+    width: 100%;
+    height: 3px;
+    border: none;
+    background: var(--fl-border);
+    &::-webkit-progress-bar { background: var(--fl-border); }
+    &::-webkit-progress-value { background: var(--fl-accent); }
+    &::-moz-progress-bar { background: var(--fl-accent); }
+  }
+  &__page {
+    display: flex;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: clamp(16px, 6vw, 96px);
+    article { width: min(100%, 42em); margin: auto; min-width: 0; font-size: clamp(18px, 2.05vw, 40px); overflow-wrap: anywhere; }
+    h1 { font-size: 2em; line-height: 1.12; margin: 0 0 .65em; letter-spacing: -.035em; }
+    .fl-md { gap: .7em; }
+    .fl-md__h1, .fl-md__h2 { font-size: 1.5em; line-height: 1.18; letter-spacing: -.025em; }
+    h1 + .fl-md > :is(.fl-md__h1, .fl-md__h2):first-child { font-size: 1.1em; color: var(--fl-accent-text); }
+    .fl-md__h3 { font-size: 1.15em; }
+    .fl-md__pre, .fl-table, code { font-size: .86em; }
+    .fl-md__img { max-height: 56dvh; object-fit: contain; }
+    .fl-md__list { gap: .4em; padding-left: 1.3em; }
+  }
+}
+
+.fl-print { display: none; }
+.fl-print-status {
+  position: fixed;
+  z-index: var(--fl-layer-menu);
+  inset: auto 0 24px;
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  padding: 8px 12px;
+  background: var(--fl-bg-elevated);
+  border-radius: var(--fl-radius);
+  box-shadow: var(--fl-shadow-lg);
+}
+
+@media print {
+  html:has(.fl-print), body:has(.fl-print) {
+    display: block;
+    height: auto;
+    overflow: visible;
+    background: white;
+  }
+  body:has(.fl-print) > :not(.fl-print) { display: none !important; }
+  .fl-print {
+    display: block;
+    overflow-wrap: anywhere;
+    color: black;
+    font-size: 11pt;
+    .fl-md { display: block; }
+    .fl-md > * { margin: 0 0 .8em; }
+    .fl-md__pre { overflow: visible; white-space: pre-wrap; }
+    .fl-table-wrap, .fl-md__table { overflow: visible; }
+    .fl-table { min-width: 0; width: 100%; table-layout: fixed; }
+    .fl-table :is(th, td) { white-space: normal; }
+    h1, h3, h4 { break-after: avoid; }
+    img, tr, blockquote { break-inside: avoid; }
+  }
+}

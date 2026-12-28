@@ -70,6 +70,7 @@ import { hasHooks, runHook } from '../plugins/registry.ts'
 import { EditorToolbar, type ToolbarState } from './EditorToolbar.tsx'
 import { Button, Icon, IconButton } from '../ui/index.ts'
 import { createFolioAttachmentExtension } from './attachmentExtension.ts'
+import { literalSearch } from './documentTools.ts'
 import { InlineAICopilot } from './InlineAICopilot.tsx'
 import { documentMentions } from './mentions.ts'
 import { createFolioMarkoraUi } from './markoraUi.ts'
@@ -147,7 +148,8 @@ export interface FolioEditorHandle {
   rejectAllSuggestions(): void
   setOverlapPolicy(policy: OverlappingHighlightPolicy): void
   openInlineAi(): void
-  openFindBar(): void
+  openFindBar(replace?: boolean): void
+  mentionedHandles(): string[]
   prepareFileDrop(point: { left: number; top: number }, commentTarget?: Node): ((files: File[]) => void) | null
   insertAttachment(input: { url: string; name: string; kind: AttachmentKind }): void
   flush(): void
@@ -853,28 +855,13 @@ export function FolioEditor({
 
   const computeFindMatches = useCallback((query: string, caseSensitive: boolean, inSource: boolean, sourceText: string) => {
     if (!query) return []
-    const needle = caseSensitive ? query : query.toLowerCase()
-    const matches: Array<{ from: number; to: number }> = []
-    if (inSource) {
-      const hay = caseSensitive ? sourceText : sourceText.toLowerCase()
-      let idx = hay.indexOf(needle)
-      while (idx >= 0) {
-        matches.push({ from: idx, to: idx + needle.length })
-        idx = hay.indexOf(needle, idx + needle.length)
-      }
-      return matches
-    }
+    const search = literalSearch(query, caseSensitive)
+    if (inSource) return search(sourceText)
     const editor = editorRef.current
     if (!editor || editor.isDestroyed) return []
+    const matches: Array<{ from: number; to: number }> = []
     editor.view.state.doc.descendants((node, pos) => {
-      if (!node.isText || !node.text) return true
-      const hay = caseSensitive ? node.text : node.text.toLowerCase()
-      let idx = hay.indexOf(needle)
-      while (idx >= 0) {
-        matches.push({ from: pos + idx, to: pos + idx + needle.length })
-        idx = hay.indexOf(needle, idx + needle.length)
-      }
-      return true
+      if (node.text) for (const match of search(node.text, pos)) matches.push(match)
     })
     return matches
   }, [])
@@ -913,8 +900,19 @@ export function FolioEditor({
     }
   }
 
+  // A collaborator can change the document after Find recorded its positions.
+  // Refresh the selection before applying a replacement to stale coordinates.
+  const matchesAreCurrent = () => {
+    const current = computeFindMatches(findQuery, findCaseSensitive, sourceMode, rawSource)
+    if (current.length === findMatches.length && current.every((match, i) =>
+      match.from === findMatches[i].from && match.to === findMatches[i].to)) return true
+    runInDocFind(findQuery)
+    notify.warning('Search results changed. Review the current matches before replacing.')
+    return false
+  }
+
   const replaceCurrent = () => {
-    if (!canWrite || mode !== 'editing' || findMatches.length === 0) return
+    if (!canWrite || mode !== 'editing' || findMatches.length === 0 || !matchesAreCurrent()) return
     const match = findMatches[findIdx]
     if (!match) return
     if (sourceMode) {
@@ -940,7 +938,7 @@ export function FolioEditor({
   }
 
   const replaceAll = () => {
-    if (!canWrite || mode !== 'editing' || findMatches.length === 0) return
+    if (!canWrite || mode !== 'editing' || findMatches.length === 0 || !matchesAreCurrent()) return
     if (sourceMode) {
       let nextText = rawSource
       for (let i = findMatches.length - 1; i >= 0; i--) {
@@ -1124,7 +1122,15 @@ export function FolioEditor({
       setAiSelection({ text, from: sel?.from ?? 0, to: sel?.to ?? 0 })
       setAiOpen(true)
     },
-    openFindBar() {
+    mentionedHandles() {
+      const handles: string[] = []
+      editorRef.current?.view.state.doc.descendants(node => {
+        if (node.type.name === 'mention') handles.push(String(node.attrs.handle))
+      })
+      return handles
+    },
+    openFindBar(replace = false) {
+      setShowReplace(replace && canWrite && mode === 'editing')
       setFindOpen(true)
       requestAnimationFrame(() => findInputRef.current?.focus())
     },

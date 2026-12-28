@@ -254,6 +254,21 @@ Workspace membership alone is insufficient for Shared with me. Public
 access alone does not put a page in Recent or Shared with me. Favorites
 requires a saved star and current read access.
 
+Sidebar pins are personal shortcuts stored in `sidebar_pins`. They use
+`favorite.read` and `favorite.write` and are independent of stars and
+the shared `documents.is_pinned` space ordering. Adding a pin requires
+current document read access without a share session. Listing pins
+rechecks visibility and excludes Trash and archived spaces. A user can
+remove their own shortcut even after access is revoked. Tokens need both
+`favorites:read` and `docs:read` to list titles, and `favorites:write`
+to change pins.
+
+The editor builds Past comments and People mentioned from the current
+reviewer's document and authorized discussions. Neither makes a directory
+query or grants anyone access. Share sessions omit personal shortcuts and
+translation. The menu hides printing and downloads when the link disables
+exports. The server checks the link separately for each export request.
+
 On live drive views, `GET /api/docs?counts=home` returns all tab totals
 and the selected page from one database snapshot. Totals apply the same
 search across tabs before pagination. They overlap and do not inherit

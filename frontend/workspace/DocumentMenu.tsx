@@ -9,6 +9,8 @@ import { Button, FloatingMenu, IconButton, type MenuAnchor, type MenuEntry } fro
 import type { MenuPlacement } from '../ui/menuPosition.ts'
 import { documentChanged, documentMenuKey, favoriteKey, newPageKey } from './documentActions.ts'
 import { copyDocumentLink, documentLink, toggleFavorite, trashDocument, useCreatePage } from './documentCommands.ts'
+import { useWorkspace } from './WorkspaceProvider.tsx'
+import { sidebarPinKey } from './useSidebarPins.ts'
 import { MoveDocument, RenameDocument } from './DocumentDialogs.tsx'
 import { DocumentMenuContext, useDocumentActions, type MenuOptions, type Overlay } from './documentMenuContext.ts'
 
@@ -79,47 +81,63 @@ function DocumentMenu({ doc, shareRef, allowExport = true, editorEntries, anchor
   const canFavorite = useCanFavorite()
   const { id, capabilities: caps } = doc
   const key = documentMenuKey(id)
-  const entries: MenuEntry[] = [{ kind: 'label', id: 'title', label: doc.title }]
+  const { pins, setPinned } = useWorkspace()
+  const pinned = pins?.some(pin => pin.id === id)
+  const entries: MenuEntry[] = []
   const group = (...items: (MenuEntry | false)[]) => {
     const enabled = items.filter(item => item !== false)
     if (!enabled.length) return
-    if (entries.length > 1) entries.push({ kind: 'sep', id: 'before-' + enabled[0].id })
+    if (entries.length && entries.at(-1)?.kind !== 'label') entries.push({ kind: 'sep', id: 'before-' + enabled[0].id })
     entries.push(...enabled)
   }
 
-  // A share session is scoped to the shared page. Never copy that session
-  // into a URL or offer account-only actions based on its temporary grant.
+  const more: MenuEntry[] = []
+  if (editorEntries) group(...editorEntries.layout)
+  else entries.push({ kind: 'label', id: 'title', label: doc.title })
+
+  // Temporary grants never participate in account actions or copied links.
   if (!shareRef) group(
-    { kind: 'item', id: 'open', icon: 'externalLink', label: 'Open in new tab',
-      onSelect: () => { window.open(documentLink(id), '_blank', 'noopener,noreferrer') } },
+    { kind: 'item', id: 'copy', icon: 'link', label: 'Copy document link', onSelect: () => copyDocumentLink(id) },
+    caps.canWrite && { kind: 'item', id: 'move', icon: 'move', label: 'Move to…',
+      onSelect: () => open({ kind: 'move', doc }) },
+    canFavorite && pinned !== undefined && { kind: 'item', id: 'pin', icon: 'pin', label: pinned ? 'Unpin from sidebar' : 'Pin to sidebar',
+      actionKey: sidebarPinKey(id), onSelect: () => setPinned(id, !pinned) },
     canFavorite && { kind: 'item', id: 'favorite', icon: 'star', label: favoriteLabel(doc),
       actionKey: favoriteKey(id), onSelect: () => toggleFavorite(doc) },
-    canShare(doc) && { kind: 'item', id: 'share', icon: 'users', label: 'Sharing and permissions',
-      onSelect: () => open({ kind: 'share', doc }) },
-    { kind: 'item', id: 'copy', icon: 'link', label: 'Copy document link', onSelect: () => copyDocumentLink(id) },
+  )
+  if (!shareRef) more.push({ kind: 'item', id: 'open', icon: 'externalLink', label: 'Open in new tab',
+    onSelect: () => { window.open(documentLink(id), '_blank', 'noopener,noreferrer') } })
+  if (caps.canWrite) more.push({ kind: 'item', id: 'rename', icon: 'edit', label: 'Rename',
+    onSelect: () => open({ kind: 'rename', doc, shareRef }) })
+  if (!shareRef && caps.canCreateChild) more.push({ kind: 'item', id: 'subpage', icon: 'plus', label: 'Add subpage',
+    actionKey: newPageKey(doc.spaceId, id), onSelect: () => create({ spaceId: doc.spaceId, parentId: id }) })
+  if (!shareRef && caps.canDuplicate) more.push({ kind: 'item', id: 'duplicate', icon: 'copy', label: 'Duplicate',
+    actionKey: key, onSelect: () => duplicate(id) })
+
+  const downloads: MenuEntry[] = [
+    { kind: 'item', id: 'export-md', icon: 'file', actionKey: key, label: 'Markdown (.md)',
+      onSelect: () => exportDocument(doc, 'md', shareRef) },
+    { kind: 'item', id: 'export-html', icon: 'code', actionKey: key, label: 'HTML (.html)',
+      onSelect: () => exportDocument(doc, 'html', shareRef) },
+  ]
+  group(
+    allowExport && { kind: 'submenu', id: 'download', icon: 'download', label: 'Download as', entries: downloads },
+    ...editorEntries?.output ?? [],
   )
   group(
-    caps.canWrite && { kind: 'item', id: 'rename', icon: 'edit', label: 'Rename',
-      onSelect: () => open({ kind: 'rename', doc, shareRef }) },
-    !shareRef && caps.canWrite && { kind: 'item', id: 'move', icon: 'move', label: 'Move to…',
-      onSelect: () => open({ kind: 'move', doc }) },
-    !shareRef && caps.canCreateChild && { kind: 'item', id: 'subpage', icon: 'plus', label: 'Add subpage',
-      actionKey: newPageKey(doc.spaceId, id), onSelect: () => create({ spaceId: doc.spaceId, parentId: id }) },
-    !shareRef && caps.canDuplicate && { kind: 'item', id: 'duplicate', icon: 'copy', label: 'Duplicate',
-      actionKey: key, onSelect: () => duplicate(id) },
+    !shareRef && canShare(doc) && { kind: 'item', id: 'share', icon: 'shield', label: 'Sharing and permissions',
+      onSelect: () => open({ kind: 'share', doc }) },
+    ...editorEntries?.details ?? [],
   )
-  if (editorEntries) group(...editorEntries)
-  if (allowExport) group(
-    { kind: 'item', id: 'export-md', icon: 'download', actionKey: key, label: 'Export Markdown (.md)',
-      onSelect: () => exportDocument(doc, 'md', shareRef) },
-    !!editorEntries && { kind: 'item', id: 'export-html', icon: 'download', actionKey: key, label: 'Export HTML (.html)',
-      onSelect: () => exportDocument(doc, 'html', shareRef) },
-  )
+  if (editorEntries) {
+    more.push(...editorEntries.more)
+    if (more.length) group({ kind: 'submenu', id: 'more', label: 'More', icon: 'more', entries: more })
+  } else group(...more)
   if (!shareRef && caps.canDelete) group(
     { kind: 'item', id: 'trash', icon: 'trash', label: 'Move to Trash', danger: true,
       actionKey: key, onSelect: () => trashDocument(doc) },
   )
-  entries.push({ kind: 'custom', id: 'shortcuts', content: <div className="fl-doc-menu-keys" aria-hidden="true">
+  if (!editorEntries) entries.push({ kind: 'custom', id: 'shortcuts', content: <div className="fl-doc-menu-keys" aria-hidden="true">
     ↑↓ Select <span>Enter Confirm</span> Esc Close
   </div> })
   return <FloatingMenu anchor={anchor} entries={entries} onClose={onClose} />

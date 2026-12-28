@@ -3,11 +3,18 @@ import type { DocumentActionTarget } from '#shared/documents.ts'
 import type { MenuPlacement } from '../ui/menuPosition.ts'
 import type { MenuAnchor, MenuEntry } from '../ui/Overlays.tsx'
 
+export interface EditorMenuSections {
+  layout: MenuEntry[]
+  output: MenuEntry[]
+  details: MenuEntry[]
+  more: MenuEntry[]
+}
+
 export interface MenuOptions {
   doc: DocumentActionTarget
   shareRef?: string
   allowExport?: boolean
-  editorEntries?: MenuEntry[]
+  editorEntries?: EditorMenuSections
 }
 
 // The Permissions report can open sharing without fetching document content.
