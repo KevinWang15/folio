@@ -240,7 +240,7 @@ export function createCommentRepository(
     },
 
     async mutate(actor, documentId, action, share) {
-      const { result, added, title } = await transaction(db, async client => {
+      const { result, added, participantIds, threadId, title } = await transaction(db, async client => {
         const doc = await loadDoc(documentId, client)
         const reader = withShareGrant(await loadReader(client, actor.id), share, doc)
         const policy = commentPolicy(reader, doc)
@@ -268,7 +268,7 @@ export function createCommentRepository(
           if (action.type === 'deleteThread') {
             if (!controls.canDelete) throw new ApiProblem('forbidden')
             await client.query('DELETE FROM document_comments WHERE id = $1', [threadId])
-            return { result: undefined, added: [], title: doc.title }
+            return { result: undefined, added: [], participantIds: [], threadId, title: doc.title }
           }
           if (action.type === 'color') {
             if (!controls.canChangeColor) throw new ApiProblem('forbidden')
@@ -285,6 +285,16 @@ export function createCommentRepository(
 
         let result: CommentThreadView | CommentMessageView | undefined
         let added: string[] = []
+        let participantIds: string[] = []
+        if (action.type === 'reply') {
+          const { rows: participantRows } = await client.query<{ userId: string }>(
+            `SELECT created_by AS "userId" FROM document_comments WHERE id = $1 AND created_by IS NOT NULL
+             UNION
+             SELECT author_id AS "userId" FROM document_comment_messages WHERE thread_id = $1 AND author_id IS NOT NULL`,
+            [threadId],
+          )
+          participantIds = participantRows.map(r => r.userId)
+        }
         if (action.type === 'create' || action.type === 'reply') {
           const messageId = 'm_' + randomUUID()
           added = commentMentionHandles(action.body)
@@ -321,14 +331,32 @@ export function createCommentRepository(
             )
           }
         }
-        return { result, added, title: doc.title }
+        return { result, added, participantIds, threadId, title: doc.title }
       })
 
       hooks.onCommentsChanged?.(documentId)
-      if (added.length && 'body' in action) {
-        await notifications.notifyMentions({
-          handles: added, actorId: actor.id, actorName: actor.name,
-          documentId, documentTitle: title, snippet: action.body,
+      const mentionedIds = added.length && 'body' in action
+        ? await notifications.notifyMentions({
+            handles: added,
+            actorId: actor.id,
+            actorName: actor.name,
+            documentId,
+            documentTitle: title,
+            threadId,
+            snippet: action.body,
+          }).catch(() => [] as string[])
+        : []
+      if (action.type === 'create' || action.type === 'reply') {
+        await notifications.notifyCommentActivity({
+          kind: action.type === 'create' ? 'comment' : 'reply',
+          actorId: actor.id,
+          actorName: actor.name,
+          documentId,
+          documentTitle: title,
+          threadId,
+          snippet: action.body,
+          participantIds,
+          excludeUserIds: mentionedIds,
         }).catch(() => undefined)
       }
       return result

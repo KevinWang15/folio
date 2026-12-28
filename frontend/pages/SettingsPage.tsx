@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router'
 import { usePendingForm } from '../ui/usePendingAction.ts'
 import { CHANGE_PASSWORD_PATH, PASSWORD_LOGIN_LIMITS } from '#shared/session.ts'
 import {
@@ -15,6 +16,7 @@ import { syncPreferences } from '../lib/preferences.ts'
 import { useAskHost } from '../assistant/askHost.ts'
 import { useAiKeyStore } from '../assistant/keyStore.ts'
 import { AvatarUploadDialog } from '../components/AvatarUploadDialog.tsx'
+import { DesktopPushControl } from '../notifications/DesktopPushControl.tsx'
 import { withBase } from '../lib/base.ts'
 import { notify } from '../lib/notify.ts'
 import { formatDateTime, formatRelativeTime } from '../lib/utils.ts'
@@ -28,6 +30,7 @@ export function SettingsPage() {
   const { controller: aiKeyController, state: aiKeyState } = useAiKeyStore()
 
   const canUseAi = canGlobal('ai.use')
+  const canReadNotifications = canGlobal('notification.read')
   const canReadTokens = canGlobal('token.read')
   const canWriteTokens = canGlobal('token.write')
   const canWriteSettings = canGlobal('setting.write')
@@ -234,6 +237,19 @@ export function SettingsPage() {
               </div>
             </div>
           </section>
+
+          {/* Notifications & Browser Web Push */}
+          {canReadNotifications && (
+            <section className="fl-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <h2>Notifications</h2>
+                <Link to="/notifications" className="fl-small" style={{ fontWeight: 540 }}>
+                  Open inbox →
+                </Link>
+              </div>
+              <DesktopPushControl variant="card" />
+            </section>
+          )}
 
           {/* Browser-Direct AI Connection */}
           {canUseAi && (

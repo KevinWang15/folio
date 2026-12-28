@@ -10,6 +10,7 @@ import { createApp, type FolioApp } from '../backend/app.ts'
 import { writeSystemRoles } from '../backend/access/roles.ts'
 import type { AiGatewayConfig, Config } from '../backend/config.ts'
 import { createDatabase, migrate, type Database } from '../backend/db.ts'
+import type { WebPushService } from '../backend/notifications/push.ts'
 import { createFallbackSearch, type FolioSearch } from '../backend/search/index.ts'
 
 const BASE_DB_URL =
@@ -31,6 +32,8 @@ export async function createTestHarness(options: {
   signupMailer?: Config['signupMailer']
   basePath?: string
   site?: string
+  webPushEnabled?: boolean
+  webPushOverride?: WebPushService | null
 } = {}): Promise<TestHarness> {
   const suffix = randomBytes(6).toString('hex')
   const dbName = `folio_test_${suffix}`
@@ -57,6 +60,7 @@ export async function createTestHarness(options: {
     site: options.site ?? 'http://127.0.0.1:3000',
     attachmentsDir,
     ...(options.aiGateway && { aiGateway: options.aiGateway }),
+    ...(options.webPushEnabled !== undefined && { webPushEnabled: options.webPushEnabled }),
   }
 
   const folio = await createApp({
@@ -64,6 +68,7 @@ export async function createTestHarness(options: {
     db,
     logger: false,
     searchOverride: options.searchOverride ?? (options.meilisearch ? undefined : createFallbackSearch(db)),
+    ...(options.webPushOverride !== undefined && { webPushOverride: options.webPushOverride }),
   })
 
   return {

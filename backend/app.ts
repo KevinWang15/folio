@@ -29,6 +29,8 @@ import { commentRoutes } from './comments/routes.ts'
 import { createDocumentRepository } from './documents/repository.ts'
 import { documentRoutes } from './documents/routes.ts'
 import { mcpRoutes } from './mcp/routes.ts'
+import { createWebPushService, ensureVapidKeypair, vapidSubjectOf, type WebPushService } from './notifications/push.ts'
+import { pushRoutes } from './notifications/pushRoutes.ts'
 import { createNotificationRepository } from './notifications/repository.ts'
 import { notificationRoutes } from './notifications/routes.ts'
 import { createEmbedder } from './search/embeddings.ts'
@@ -53,6 +55,7 @@ export interface FolioApp {
   authn: Authentication
   accounts: Accounts
   tokens: TokenRepository
+  webPush?: WebPushService
   registeredRoutes: readonly RegisteredRouteRecord[]
   reindexAll(): Promise<void>
 }
@@ -144,8 +147,9 @@ export async function createApp(options: {
   logger?: boolean
   searchOverride?: FolioSearch
   plainHttpOidc?: boolean
+  webPushOverride?: WebPushService | null
 }): Promise<FolioApp> {
-  const { config, db, frontendRoot, logger = false, searchOverride, plainHttpOidc = false } = options
+  const { config, db, frontendRoot, logger = false, searchOverride, plainHttpOidc = false, webPushOverride } = options
   const prefix = config.basePath
   const siteOrigin = new URL(config.site).origin
   const allowedOrigins = config.allowedOrigins ?? []
@@ -217,7 +221,26 @@ export async function createApp(options: {
     },
   })
 
-  const notifications = createNotificationRepository(db)
+  let webPush: WebPushService | undefined
+  if (webPushOverride !== undefined) {
+    webPush = webPushOverride ?? undefined
+  } else if (config.webPushEnabled !== false) {
+    const vapid = await ensureVapidKeypair(db)
+    webPush = createWebPushService({
+      db,
+      subject: vapidSubjectOf(config.site),
+      vapidPublicKey: vapid.publicKey,
+      vapidPrivateKey: vapid.privateKey,
+      logger: app.log,
+    })
+  }
+  app.addHook('onClose', async () => {
+    webPush?.close()
+  })
+
+  const notifications = createNotificationRepository(db, {
+    ...(webPush && { onNotify: userIds => webPush.wakeUsers(userIds) }),
+  })
   const attachmentStorage = config.attachmentsS3
     ? createS3AttachmentStorage(config.attachmentsS3)
     : createDiskAttachmentStorage(config.attachmentsDir)
@@ -286,6 +309,9 @@ export async function createApp(options: {
     },
     onDocsChanged: docIds => {
       void syncRef?.syncDocs({ docIds })
+    },
+    onDocumentShared: event => {
+      void notifications.notifyDocumentShared(event).catch(() => undefined)
     },
     deleteAttachmentObject: key => attachmentStorage.delete(key),
   })
@@ -467,6 +493,7 @@ export async function createApp(options: {
     commentRoutes(scope, { comments, shares, authn })
     attachmentRoutes(scope, { db, authn, shares, storage: attachmentStorage })
     notificationRoutes(scope, { notifications, authn })
+    pushRoutes(scope, { ...(webPush && { webPush }), notifications, access, authn })
     searchRoutes(scope, { db, search, authn, access, reindexAll, syncStatus: () => sync.status() })
     settingsRoutes(scope, { db, authn, access })
     aiRoutes(scope, { db, aiGateway: config.aiGateway, authn, access })
@@ -525,5 +552,5 @@ export async function createApp(options: {
 
   await app.ready()
 
-  return { app, collab, search, sync, authn, accounts, tokens, registeredRoutes, reindexAll }
+  return { app, collab, search, sync, authn, accounts, tokens, ...(webPush && { webPush }), registeredRoutes, reindexAll }
 }

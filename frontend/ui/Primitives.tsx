@@ -434,3 +434,31 @@ export function Field({
     </div>
   )
 }
+
+export function Switch({
+  checked,
+  onChange,
+  label,
+  disabled = false,
+  size = 'md',
+}: {
+  checked: boolean
+  onChange: (next: boolean) => void
+  label: string
+  disabled?: boolean
+  size?: 'sm' | 'md'
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      className={cx('fl-switch', checked && 'is-on', size === 'sm' && 'fl-switch--sm')}
+      onClick={() => onChange(!checked)}
+    >
+      <span className="fl-switch__thumb" aria-hidden="true" />
+    </button>
+  )
+}
