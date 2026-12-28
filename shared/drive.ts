@@ -4,6 +4,7 @@ export type DriveView = 'recent' | 'favorites' | 'shared' | 'trash'
 export const DRIVE_SORTS = ['activity', 'updated', 'title', 'oldest'] as const
 export const DRIVE_OWNERS = ['all', 'mine', 'others'] as const
 export interface DriveQuery {
+  counts?: 'home'
   q?: string
   owner?: typeof DRIVE_OWNERS[number]
   sort?: typeof DRIVE_SORTS[number]
@@ -19,7 +20,16 @@ export interface DriveDocument extends DocumentSummary {
   favoritedAt?: string
 }
 
+// Counts apply to the search across all pages, independently of the active tab.
+export interface HomeCounts {
+  recent: number
+  owned: number
+  shared: number
+  favorites?: number
+}
+
 export interface DriveResult {
+  homeCounts?: HomeCounts
   documents: DriveDocument[]
   hasMore: boolean
 }

@@ -68,6 +68,7 @@ export function documentRoutes(
     schema: { querystring: { type: 'object', properties: {
       view: { type: 'string', enum: ['recent', 'favorites', 'shared', 'trash', 'all'] },
       q: { type: 'string', maxLength: 200 },
+      counts: { type: 'string', enum: ['home'] },
       owner: { type: 'string', enum: DRIVE_OWNERS },
       sort: { type: 'string', enum: DRIVE_SORTS },
       limit: { type: 'string', pattern: '^[1-9][0-9]?$' },
@@ -77,7 +78,8 @@ export function documentRoutes(
     const { view = 'recent', limit = '80', offset = '0', ...filters } = request.query
     if (Number(limit) > 80) throw new ApiProblem('invalidInput')
     const user = await authn.require(request, 'docs:read')
-    if (view === 'favorites') await authn.require(request, 'favorites:read')
+    if (filters.counts && (view === 'trash' || view === 'all')) throw new ApiProblem('invalidInput')
+    if (view === 'favorites' || filters.counts === 'home') await authn.require(request, 'favorites:read')
     return docs.listHome(user.id, view, { ...filters, limit: Number(limit), offset: Number(offset) })
   })
 

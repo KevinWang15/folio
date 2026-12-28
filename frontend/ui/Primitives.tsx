@@ -308,7 +308,7 @@ export function Tabs<T extends string>({
 }: {
   value: T
   onChange: (next: T) => void
-  items: ReadonlyArray<{ value: T; label: string; icon?: IconName; count?: number; disabled?: boolean }>
+  items: ReadonlyArray<{ value: T; label: string; icon?: IconName; count?: number | null; disabled?: boolean }>
   ariaLabel?: string
   className?: string
 }) {
@@ -351,7 +351,7 @@ export function Tabs<T extends string>({
           >
             {item.icon && <Icon name={item.icon} size={14} />}
             <span>{item.label}</span>
-            {item.count !== undefined && <Badge>{item.count}</Badge>}
+            {item.count !== undefined && <Badge>{item.count ?? <span aria-hidden="true">…</span>}</Badge>}
           </button>
         )
       })}

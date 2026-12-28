@@ -162,6 +162,10 @@ test('strict RBAC: zero unmodelled access, no owner bypass, private attachments,
   })).json<{ documents: DocumentDetail[] }>()
   assert.equal(aliceHomeAfterRevoke.documents.some(d => d.id === aliceDoc.id), false, 'Revoked owner must NOT list previously owned doc')
 
+  const totals = await app.inject({ url: `${DOCS_PATH}?counts=home&owner=mine`, headers: { cookie: aliceCookie } })
+  assert.equal(totals.statusCode, 200)
+  assert.deepEqual(totals.json().homeCounts, { recent: 0, owned: 0, shared: 0 })
+
   const aliceSpacesAfterRevoke = (await app.inject({
     method: 'GET',
     url: SPACES_PATH,

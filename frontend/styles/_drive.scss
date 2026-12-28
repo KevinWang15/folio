@@ -2,18 +2,47 @@
   padding-top: clamp(20px, 3vw, 36px);
   .fl-page__inner { max-width: 1240px; gap: 20px; }
 }
-.fl-drive-title, .fl-drive-heading, .fl-drive-heading a, .fl-drive-tools, .fl-drive-filters,
+.fl-drive-title, .fl-drive-tools, .fl-drive-filters,
 .fl-drive-layout, .fl-drive-row-actions, .fl-drive-pager, .fl-permissions-bulk, .fl-permissions-badges {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 .fl-drive-title svg { color: var(--fl-accent-text); }
-.fl-drive-heading {
-  justify-content: space-between;
-  margin-bottom: 12px;
-  h2 { font-size: 1rem; }
-  a { gap: 2px; font-size: .85rem; }
+.fl-topbar:has(.fl-home-title) { container-type: inline-size; }
+@container (max-width: 670px) {
+  .fl-home-action-label { display: none; }
+}
+@container (max-width: 340px) {
+  .fl-home-create-label { display: none; }
+}
+.fl-home-templates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
+  gap: 12px;
+}
+.fl-home-tabs {
+  .fl-badge { font-variant-numeric: tabular-nums; min-width: 2.2em; justify-content: center; }
+  [aria-selected='true'] .fl-badge { color: inherit; background: var(--fl-accent-soft); }
+}
+@container (max-width: 575px) {
+  .fl-home-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-bottom: 0;
+    .fl-tabs__btn {
+      padding: 10px 4px;
+      justify-content: center;
+      white-space: normal;
+      font-size: .82rem;
+      border-radius: var(--fl-radius-sm);
+      &[aria-selected='true'] {
+        background: var(--fl-accent-soft);
+        &::after { display: none; }
+        .fl-badge { background: transparent; }
+      }
+    }
+  }
 }
 .fl-drive-list, .fl-permissions {
   container-type: inline-size;
@@ -102,8 +131,8 @@
 .fl-drive-table {
   th:first-child, td:first-child { padding-left: 18px; }
   th:nth-child(2) { width: 17%; }
-  th:nth-child(3) { width: 16%; }
-  th:nth-child(4) { width: 21%; }
+  th:nth-child(3) { width: 14%; }
+  th:nth-child(4) { width: 192px; }
   th:nth-last-child(2) { width: 142px; }
   th:last-child { width: 95px; }
   &.is-trash th:last-child { width: 138px; }

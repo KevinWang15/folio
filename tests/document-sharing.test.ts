@@ -871,3 +871,45 @@ test('Drive filters before pagination, orders favorites, and protects restored p
   assert.equal((await remove(doc(root) + '?purge=1')).statusCode, 404)
   assert.equal((await read(doc(root), owner.cookie)).statusCode, 200)
 })
+
+test('Home counts follow the same search and grants as each Drive list, independent of pagination', async t => {
+  const { app, owner, reader, bind, read, send, remove, doc, child, leaf, other } = await fixture(t)
+  const list = async (query: string, cookie = reader.cookie) => {
+    const res = await read('/api/docs?' + query, cookie)
+    assert.equal(res.statusCode, 200, res.body)
+    return res.json<import('../shared/drive.ts').DriveResult>()
+  }
+  const owned = await list('counts=home&owner=mine&limit=1&offset=2', owner.cookie)
+  assert.equal(owned.documents.length, 1)
+  assert.equal(owned.hasMore, true)
+  assert.deepEqual(owned.homeCounts, { recent: 4, owned: 4, shared: 0, favorites: 0 })
+  assert.equal((await list('view=recent')).homeCounts, undefined)
+
+  const branch = await bind('descendants', [leaf], 'DocViewer')
+  assert.equal((await send(doc(other) + '/publish', { reach: 'self' })).statusCode, 200)
+  const zero = { recent: 0, owned: 0, shared: 0, favorites: 0 }
+  const inherited = { ...zero, recent: 1, shared: 1 }
+  const empty = await list('counts=home&owner=mine')
+  assert.deepEqual(empty.documents, [])
+  assert.deepEqual(empty.homeCounts, inherited)
+  // Hidden parent, excluded descendant, public-only grant, literal wildcard.
+  for (const q of ['Fieldwork', 'Mistletoe', 'Spare', '%25']) {
+    assert.deepEqual((await list('counts=home&q=' + q)).homeCounts, zero)
+  }
+  assert.deepEqual((await list('counts=home&q=OLIVE')).homeCounts, inherited)
+  assert.equal((await app.inject({ method: 'PUT', url: '/api/favorites/doc/' + child, headers: { cookie: reader.cookie } })).statusCode, 204)
+  const starred = { ...inherited, favorites: 1 }
+  for (const view of ['recent', 'shared', 'favorites'] as const) {
+    const res = await list('counts=home&q=hedge&view=' + view)
+    assert.deepEqual(res.homeCounts, starred)
+    assert.deepEqual(res.documents.map(d => d.id), [child])
+    assert.equal((await list('view=' + view)).documents.length, res.homeCounts[view])
+  }
+  assert.equal((await remove(doc(child))).statusCode, 204)
+  assert.deepEqual((await list('counts=home')).homeCounts, zero)
+  assert.equal((await send(doc(child) + '/restore', {})).statusCode, 200)
+  assert.deepEqual((await list('counts=home')).homeCounts, starred)
+  assert.equal((await remove(BINDINGS_PATH + '/' + branch)).statusCode, 204)
+  assert.deepEqual((await list('counts=home')).homeCounts, zero)
+  assert.equal((await read('/api/docs?view=trash&counts=home', reader.cookie)).statusCode, 400)
+})

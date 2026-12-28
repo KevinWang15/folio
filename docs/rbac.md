@@ -219,10 +219,23 @@ authorize a new request.
 
 ### Drive and Permissions
 
-Home previews Recent. Recent uses the last visit or, for an unvisited page,
-its last update. Public access alone does not put a page in Recent or Shared
-with me. Favorites is personal and requires both a saved star and current
-read access. List searches include the immediate parent title only when
+Home and the standalone lists use the same drive queries. Recent includes
+readable pages across spaces and sorts by last visit or, for an unvisited
+page, last update. Owned by me narrows Recent to the caller's pages.
+Shared with me requires a document grant to the user or their group,
+including inherited document grants, and excludes their own pages.
+Workspace membership alone is insufficient for Shared with me. Public
+access alone does not put a page in Recent or Shared with me. Favorites
+requires a saved star and current read access.
+
+On live drive views, `GET /api/docs?counts=home` returns all tab totals
+and the selected page from one database snapshot. Totals apply the same
+search across tabs before pagination. They overlap and do not inherit
+the selected tab's owner filter. The Favorites count is omitted without
+`favorite.read`. Personal access tokens requesting Home totals need both
+`docs:read` and `favorites:read`.
+
+List searches include the immediate parent title only when
 the caller can read it. The access column summarizes the caller's effective
 capabilities. Ownership is metadata and does not imply management rights.
 

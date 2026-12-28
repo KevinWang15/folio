@@ -119,6 +119,11 @@ test('auth, impersonation, PAT scopes, and 4-scope RBAC end-to-end', async t => 
   assert.equal(patSession.statusCode, 200)
   assert.equal(patSession.json<Session>().permissions?.docs, 'read')
 
+  // Home totals include personal favorites and require that scope as well.
+  const bearer = { authorization: `Bearer ${pat.secret}` }
+  assert.equal((await app.inject({ url: '/api/docs?view=recent', headers: bearer })).statusCode, 200)
+  assert.equal((await app.inject({ url: '/api/docs?view=recent&counts=home', headers: bearer })).statusCode, 403)
+
   // Bearer token with only docs:read cannot write access routes -> 403
   const patForbidden = await app.inject({
     method: 'POST',

@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { useNavigate } from 'react-router'
 import { notify } from '../lib/notify.ts'
 import { TEMPLATES_PATH, type DocumentTemplateView } from '#shared/documents.ts'
 import { DocumentList } from './DocumentList.tsx'
 import { ORG_PATH, type OrgTreeView } from '#shared/access.ts'
 import { SPACES_PATH } from '#shared/spaces.ts'
 import { api, isAbortError } from '../api.ts'
-import { useAskHost } from '../assistant/askHost.ts'
 import { Invitations } from './InvitationsPage.tsx'
 import { useSession } from '../session/SessionProvider.tsx'
 import { ActionButton, Alert, Badge, Button, Field, Icon, Modal } from '../ui/index.ts'
@@ -17,10 +16,10 @@ import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 
 export function HomePage() {
   const { session, canAnyOrg, canGlobal } = useSession()
-  const { spaces, createDoc, refreshSpaces, setSearchOpen } = useWorkspace()
-  const askHost = useAskHost()
+  const { spaces, createDoc, refreshSpaces } = useWorkspace()
   const navigate = useNavigate()
   const [templates, setTemplates] = useState<DocumentTemplateView[]>([])
+  const [templatesOpen, setTemplatesOpen] = useState(false)
   const [newSpaceOpen, setNewSpaceOpen] = useState(false)
   const [spaceModalError, setSpaceModalError] = useState<string | null>(null)
   const [orgs, setOrgs] = useState<OrgTreeView | null>(null)
@@ -104,15 +103,27 @@ export function HomePage() {
 
   return (
     <AppFrame
-      topbarLeft={<span className="fl-topbar__title">Home</span>}
+      topbarLeft={<h1 className="fl-topbar__title fl-home-title">Home</h1>}
       topbarRight={
         session?.user ? (
           <>
-            <Button size="sm" icon="upload" title="You can also drop Markdown and text files onto Home" className="fl-hide-mobile" disabled={!defaultSpaceId} busy={importing.busy} onClick={() => importInputRef.current?.click()}>Import .md</Button>
+            <Button size="sm" icon="upload" aria-label="Import .md" title="Import Markdown or drop text files onto Home" className="fl-hide-mobile" disabled={!defaultSpaceId} busy={importing.busy} onClick={() => importInputRef.current?.click()}>
+              <span className="fl-home-action-label">Import .md</span>
+            </Button>
             {canAnyOrg('space.create') && (
-              <Button size="sm" icon="book" className="fl-hide-mobile" onClick={() => openCreateSpace()}>New Space</Button>
+              <Button size="sm" icon="book" aria-label="New Space" title="New Space" className="fl-hide-mobile" onClick={() => openCreateSpace()}>
+                <span className="fl-home-action-label">New Space</span>
+              </Button>
             )}
-            <Button size="sm" variant="primary" icon="plus" disabled={!defaultSpaceId} actionKey={createKey} onClick={() => handleQuickCreate()}>New Doc</Button>
+            {templates.length > 0 && (
+              <Button size="sm" icon="template" aria-label="Templates" title="Start from a template"
+                disabled={!defaultSpaceId} onClick={() => setTemplatesOpen(true)}>
+                <span className="fl-home-action-label">Templates</span>
+              </Button>
+            )}
+            <Button size="sm" variant="primary" icon="plus" aria-label="New Doc" title="New Doc" disabled={!defaultSpaceId} actionKey={createKey} onClick={() => handleQuickCreate()}>
+              <span className="fl-home-create-label">New Doc</span>
+            </Button>
           </>
         ) : null
       }
@@ -130,75 +141,34 @@ export function HomePage() {
       />
 
       {importing.ui}
-      <div className="fl-page" {...importing.bind(defaultSpace)}>
+      <div className="fl-page fl-drive" {...importing.bind(defaultSpace)}>
         <div className="fl-page__inner">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 16 }}>
-            <div>
-              <h1 style={{ fontSize: '1.65rem', fontWeight: 720 }}>
-                {session?.user ? `Welcome back, ${session.user.givenName ?? session.user.name}` : 'Welcome to Folio'}
-              </h1>
-              <p className="fl-muted" style={{ marginTop: 4 }}>
-                Collaborative Markdown docs, structured Wiki spaces, tracked changes, and cross-lingual AI search.
-              </p>
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <Button icon="search" onClick={() => setSearchOpen(true)}>Search workspace</Button>
-              {canGlobal('ai.use') && (
-                <Button variant="primary" icon="sparkles" onClick={() => askHost.openFloating()}>Ask AI</Button>
-              )}
-            </div>
-          </div>
-
           {session?.user && <Invitations key={session.user.id} />}
-          {!session?.user ? (
-            <div className="fl-card" style={{ padding: 28, textAlign: 'center' }}>
-              <h2>Sign in to access your documents &amp; Wiki spaces</h2>
-              <p className="fl-muted" style={{ margin: '8px 0 16px' }}>
-                Supports Single Sign-On (OIDC) and local password authentication.
-              </p>
-              <Button variant="primary" size="lg" onClick={() => navigate('/login')}>Sign in to Folio</Button>
-            </div>
-          ) : (
-            <>
-              {/* Quick Template Strip */}
-              {templates.length > 0 && (
-                <section>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-                    <h2 style={{ fontSize: '0.94rem', fontWeight: 640 }}>Start from a Template</h2>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 12 }}>
-                    {templates.slice(0, 4).map(tpl => (
-                      <ActionButton
-                        disabled={!defaultSpaceId}
-                        actionKey={`template:${defaultSpaceId}:${tpl.id}`}
-                        key={tpl.id}
-                        type="button"
-                        className="fl-card fl-card--interactive fl-template-card"
-                        onClick={() => handleQuickCreate(tpl.id)}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                          <Icon name="template" size={17} style={{ color: 'var(--fl-accent)' }} />
-                          <Badge>{tpl.category}</Badge>
-                        </div>
-                        <div style={{ fontWeight: 620, fontSize: '0.9rem' }}>{tpl.title}</div>
-                        <p className="fl-muted fl-small" style={{ marginTop: 4 }}>{tpl.description}</p>
-                      </ActionButton>
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              <section>
-                <div className="fl-drive-heading">
-                  <h2>Recent documents</h2>
-                  <Link to="/recent">View all <Icon name="chevronRight" size={14} /></Link>
-                </div>
-                <DocumentList view="recent" preview />
-              </section>
-            </>
-          )}
+          <DocumentList view="home" />
         </div>
       </div>
+
+      <Modal open={templatesOpen} onClose={() => setTemplatesOpen(false)} title="Start from a template" wide>
+        <div className="fl-home-templates">
+          {templates.map(tpl => (
+            <ActionButton
+              disabled={!defaultSpaceId}
+              actionKey={`template:${defaultSpaceId}:${tpl.id}`}
+              key={tpl.id}
+              type="button"
+              className="fl-card fl-card--interactive fl-template-card"
+              onClick={() => handleQuickCreate(tpl.id)}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                <Icon name="template" size={17} style={{ color: 'var(--fl-accent)' }} />
+                <Badge>{tpl.category}</Badge>
+              </div>
+              <div style={{ fontWeight: 620, fontSize: '0.9rem' }}>{tpl.title}</div>
+              <p className="fl-muted fl-small" style={{ marginTop: 4 }}>{tpl.description}</p>
+            </ActionButton>
+          ))}
+        </div>
+      </Modal>
 
       <Modal
         open={newSpaceOpen}

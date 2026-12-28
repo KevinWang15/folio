@@ -1,4 +1,4 @@
-import type { DriveQuery, DriveResult, DriveView } from '#shared/drive.ts'
+import type { DriveQuery, DriveResult, DriveView, HomeCounts } from '#shared/drive.ts'
 import {
   type CreateDocumentRequest,
   type DocumentBreadcrumb,
@@ -20,7 +20,7 @@ import type { Client, Database } from '../db.ts'
 import { transaction } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import { authorize } from '../access/authorize.ts'
-import { loadReader, withShareGrant } from '../access/load.ts'
+import { loadReader, type Reader, withShareGrant } from '../access/load.ts'
 import { can, canCreateDocument, grantingBindings, onDocument, onSpace } from '../access/policy.ts'
 import { docSeenParams, docSeenWhere, docVisibilityOf } from '../access/visibility.ts'
 import type { ResolvedShareGrant } from '../shares/repository.ts'
@@ -161,6 +161,115 @@ function toSummary(row: RawDocRow): DocumentSummary {
     updatedAt: row.updatedAt.toISOString(),
     ...(row.lastViewedAt && { lastViewedAt: row.lastViewedAt.toISOString() }),
   }
+}
+
+// Both pagination and tab totals use these predicates. Ownership narrows a
+// readable list and never grants access by itself.
+const ownedByMe = 'd.owner_id = $1'
+
+function drivePredicate(reader: Reader, view: DriveView | 'all', params: unknown[]) {
+  // $1 and $2 are the caller and search. The full read scope starts at $3
+  // and is also used to check the parent and bound the aggregate query.
+  if (view === 'all') return docSeenWhere(3)
+  if (view === 'favorites') return `${docSeenWhere(3)} AND uf.created_at IS NOT NULL`
+  let access = reader
+  if (view === 'recent' || view === 'shared') {
+    // Publications alone don't put a page in the user's drive.
+    const bindings = reader.principal.bindings.filter(b =>
+      b.via.type !== 'anyone' && (view !== 'shared' || b.place.kind === 'document'),
+    )
+    access = { ...reader, principal: { ...reader.principal, bindings } }
+  }
+  const seen = docSeenWhere(params.length + 1)
+  params.push(...docSeenParams(docVisibilityOf(access, view === 'trash' ? 'doc.delete' : 'doc.read')))
+  if (view === 'shared') return `${seen} AND d.owner_id <> $1`
+  return seen
+}
+
+async function readDrive(
+  client: Client, userId: string, view: DriveView | 'all',
+  { counts, q = '', owner, sort, offset = 0, limit = 80 }: DriveQuery,
+): Promise<DriveResult> {
+  const reader = await loadReader(client, userId, view === 'trash' ? 'includeTrash' : 'live')
+  if (view === 'favorites') authorize(reader, 'favorite.read')
+
+  // A readable parent may be outside the selected view or its limit.
+  const params: unknown[] = [userId, q.trim(), ...docSeenParams(docVisibilityOf(reader))]
+  const source = `FROM documents d
+       JOIN spaces sp ON sp.id = d.space_id
+       JOIN users ou ON ou.id = d.owner_id
+       LEFT JOIN documents parent ON parent.id = d.parent_id AND parent.space_id = d.space_id
+            AND parent.trashed_at IS NULL AND ${docSeenWhere(3, 'parent')}
+       LEFT JOIN user_favorites uf ON uf.target_kind = 'doc' AND uf.target_id = d.id AND uf.user_id = $1`
+  const matches = `d.trashed_at IS ${view === 'trash' ? 'NOT NULL' : 'NULL'}
+        AND ($2 = '' OR strpos(lower(concat_ws(' ', d.title, sp.name, parent.title, ou.name, ou.username)), lower($2)) > 0)`
+
+  let homeCounts: HomeCounts | undefined
+  if (counts === 'home') {
+    const totals = [...params]
+    const recent = drivePredicate(reader, 'recent', totals)
+    const shared = drivePredicate(reader, 'shared', totals)
+    const favorites = can(reader.tree, reader.principal, 'favorite.read')
+      ? drivePredicate(reader, 'favorites', totals) : null
+    const { rows } = await client.query<HomeCounts>(
+      `SELECT count(*) FILTER (WHERE ${recent})::int AS recent,
+              count(*) FILTER (WHERE ${recent} AND ${ownedByMe})::int AS owned,
+              count(*) FILTER (WHERE ${shared})::int AS shared
+              ${favorites ? `, count(*) FILTER (WHERE ${favorites})::int AS favorites` : ''}
+         ${source}
+        WHERE ${docSeenWhere(3)} AND ${matches}`,
+      totals,
+    )
+    homeCounts = rows[0]
+  }
+
+  const predicate = drivePredicate(reader, view, params)
+  const time = view === 'trash' ? 'd.trashed_at'
+    : view === 'favorites' ? 'uf.created_at'
+    : view === 'recent' ? 'COALESCE(dv.last_viewed_at, d.updated_at)' : 'd.updated_at'
+  const order = sort === 'title' ? 'lower(d.title) ASC'
+    : sort === 'updated' ? 'd.updated_at DESC'
+    : sort === 'oldest' ? time + ' ASC' : time + ' DESC'
+  const { rows } = await client.query<RawDocRow & {
+    parentTitle: string | null
+    needsParentRestore: boolean
+    favoritedAt: Date | null
+    personalOwnerId: string | null
+  }>(
+    `SELECT d.id, d.space_id AS "spaceId", sp.name AS "spaceName", sp.kind AS "spaceKind",
+            sp.org_node_id AS "orgNodeId", parent.id AS "parentId", d.sort_order AS "sortOrder",
+            d.title, d.icon, d.cover_url AS "coverUrl", d.doc_type AS "docType",
+            ${view === 'trash' ? "''" : 'd.markdown'} AS markdown, d.owner_id AS "ownerId",
+            ou.name AS "ownerName", uu.name AS "updatedByName",
+            d.word_count AS "wordCount", d.is_pinned AS "isPinned",
+            uf.created_at IS NOT NULL AS "isFavorite", uf.created_at AS "favoritedAt",
+            d.trashed_at AS "trashedAt", d.created_at AS "createdAt", d.updated_at AS "updatedAt",
+            dv.last_viewed_at AS "lastViewedAt", parent.title AS "parentTitle",
+            sp.owner_id AS "personalOwnerId",
+            EXISTS (SELECT 1 FROM documents p WHERE p.id = d.parent_id AND p.trashed_at IS NOT NULL) AS "needsParentRestore"
+       ${source}
+       LEFT JOIN users uu ON uu.id = d.updated_by
+       LEFT JOIN document_views dv ON dv.document_id = d.id AND dv.user_id = $1
+      WHERE ${matches} AND ${predicate}
+        ${owner === 'others' ? 'AND d.owner_id <> $1' : ''}
+        ${owner === 'mine' ? `AND ${ownedByMe}` : ''}
+      ORDER BY ${order}, d.id
+      LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+    [...params, limit + 1, offset],
+  )
+  const documents = rows.slice(0, limit).map((row): DriveResult['documents'][number] => {
+    const grants = grantingBindings(reader.tree, reader.principal, view === 'trash' ? 'doc.delete' : 'doc.read',
+      onDocument(row), { ownerId: row.ownerId }).filter(b => b.via.type !== 'anyone')
+    const accessSource = grants.some(b => b.place.kind === 'document' && b.place.documentId === row.id) ? 'direct'
+      : grants.some(b => b.place.kind === 'document') ? 'parent'
+      : !grants.length ? 'public'
+      : row.spaceKind === 'personal' && row.personalOwnerId === userId ? 'personal' : 'workspace'
+    return {
+      ...toSummary(row), parentTitle: row.parentTitle, needsParentRestore: view === 'trash' && row.needsParentRestore,
+      capabilities: capabilitiesFor(reader, row), accessSource, favoritedAt: row.favoritedAt?.toISOString(),
+    }
+  })
+  return { homeCounts, documents, hasMore: rows.length > limit }
 }
 
 export function createDocumentRepository(
@@ -376,73 +485,13 @@ export function createDocumentRepository(
       return roots
     },
 
-    async listHome(userId, view, { q = '', owner, sort, offset = 0, limit = 80 }) {
-      const reader = await loadReader(db, userId, view === 'trash' ? 'includeTrash' : 'live')
-      if (view === 'favorites') authorize(reader, 'favorite.read')
-      // Trash exposes deleted doc metadata only to callers with `doc.delete` (never read-only viewers).
-      // Anonymous publications alone should never populate a personal drive.
-      const personal = { ...reader, principal: { ...reader.principal, bindings: reader.principal.bindings.filter(b =>
-        b.via.type !== 'anyone' && (view !== 'shared' || b.place.kind === 'document'),
-      ) } }
-      const vis = docVisibilityOf(view === 'recent' || view === 'shared' ? personal : reader, view === 'trash' ? 'doc.delete' : 'doc.read')
-      const accessWhere = docSeenWhere(2, 'd', 'sp')
-      // A readable parent may be outside the requested view or its limit.
-      const parentVis = docVisibilityOf(reader)
-
-      const time = view === 'trash' ? 'd.trashed_at'
-        : view === 'favorites' ? 'uf.created_at'
-        : view === 'recent' ? 'COALESCE(dv.last_viewed_at, d.updated_at)' : 'd.updated_at'
-      const order = sort === 'title' ? 'lower(d.title) ASC'
-        : sort === 'updated' ? 'd.updated_at DESC'
-        : sort === 'oldest' ? time + ' ASC' : time + ' DESC'
-      const { rows } = await db.query<RawDocRow & {
-        parentTitle: string | null
-        needsParentRestore: boolean
-        favoritedAt: Date | null
-        personalOwnerId: string | null
-      }>(
-        `SELECT d.id, d.space_id AS "spaceId", sp.name AS "spaceName", sp.kind AS "spaceKind",
-                sp.org_node_id AS "orgNodeId", parent.id AS "parentId", d.sort_order AS "sortOrder",
-                d.title, d.icon, d.cover_url AS "coverUrl", d.doc_type AS "docType",
-                ${view === 'trash' ? "''" : 'd.markdown'} AS markdown, d.owner_id AS "ownerId",
-                ou.name AS "ownerName", uu.name AS "updatedByName",
-                d.word_count AS "wordCount", d.is_pinned AS "isPinned",
-                uf.created_at IS NOT NULL AS "isFavorite", uf.created_at AS "favoritedAt",
-                d.trashed_at AS "trashedAt", d.created_at AS "createdAt", d.updated_at AS "updatedAt",
-                dv.last_viewed_at AS "lastViewedAt", parent.title AS "parentTitle",
-                sp.owner_id AS "personalOwnerId",
-                EXISTS (SELECT 1 FROM documents p WHERE p.id = d.parent_id AND p.trashed_at IS NOT NULL) AS "needsParentRestore"
-           FROM documents d
-           JOIN spaces sp ON sp.id = d.space_id
-           JOIN users ou ON ou.id = d.owner_id
-           LEFT JOIN users uu ON uu.id = d.updated_by
-           LEFT JOIN documents parent ON parent.id = d.parent_id AND parent.space_id = d.space_id
-                AND parent.trashed_at IS NULL AND ${docSeenWhere(9, 'parent', 'sp')}
-           LEFT JOIN document_views dv ON dv.document_id = d.id AND dv.user_id = $1
-           LEFT JOIN user_favorites uf ON uf.target_kind = 'doc' AND uf.target_id = d.id AND uf.user_id = $1
-          WHERE ${accessWhere}
-            AND ${view === 'trash' ? 'd.trashed_at IS NOT NULL' : 'd.trashed_at IS NULL'}
-            ${view === 'favorites' ? 'AND uf.created_at IS NOT NULL' : ''}
-            ${view === 'shared' || owner === 'others' ? 'AND d.owner_id <> $1' : ''}
-            ${owner === 'mine' ? 'AND d.owner_id = $1' : ''}
-            AND ($16 = '' OR strpos(lower(concat_ws(' ', d.title, sp.name, parent.title, ou.name, ou.username)), lower($16)) > 0)
-          ORDER BY ${order}, d.id
-          LIMIT $17 OFFSET $18`,
-        [userId, ...docSeenParams(vis), ...docSeenParams(parentVis), q.trim(), limit + 1, offset],
-      )
-      const documents = rows.slice(0, limit).map((row): DriveResult['documents'][number] => {
-        const grants = grantingBindings(reader.tree, reader.principal, view === 'trash' ? 'doc.delete' : 'doc.read',
-          onDocument(row), { ownerId: row.ownerId }).filter(b => b.via.type !== 'anyone')
-        const accessSource = grants.some(b => b.place.kind === 'document' && b.place.documentId === row.id) ? 'direct'
-          : grants.some(b => b.place.kind === 'document') ? 'parent'
-          : !grants.length ? 'public'
-          : row.spaceKind === 'personal' && row.personalOwnerId === userId ? 'personal' : 'workspace'
-        return {
-          ...toSummary(row), parentTitle: row.parentTitle, needsParentRestore: view === 'trash' && row.needsParentRestore,
-          capabilities: capabilitiesFor(reader, row), accessSource, favoritedAt: row.favoritedAt?.toISOString(),
-        }
+    listHome(userId, view, query) {
+      if (!query.counts) return readDrive(db, userId, view, query)
+      // Resolve grants, totals and the selected page in the same snapshot.
+      return transaction(db, async client => {
+        await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+        return readDrive(client, userId, view, query)
       })
-      return { documents, hasMore: rows.length > limit }
     },
 
     get(userId, docId, share) {

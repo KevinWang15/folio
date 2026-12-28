@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { DOCS_PATH, docPath, FAVORITES_PATH } from '#shared/documents.ts'
-import type { DriveDocument, DriveQuery, DriveResult, DriveView } from '#shared/drive.ts'
+import type { DriveDocument, DriveQuery, DriveResult, DriveView, HomeCounts } from '#shared/drive.ts'
 import { api } from '../api.ts'
 import { ShareModal } from '../editor/ShareModal.tsx'
 import { withBase } from '../lib/base.ts'
@@ -9,14 +9,18 @@ import { notify } from '../lib/notify.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { copyToClipboard, cx, formatRelativeTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Avatar, Alert, Button, confirm, EmptyState, FloatingMenu, Icon, IconButton, LoadingStatus, type MenuEntry } from '../ui/index.ts'
+import { Avatar, Alert, Button, confirm, EmptyState, FloatingMenu, Icon, IconButton, LoadingStatus, Tabs, type MenuEntry } from '../ui/index.ts'
 import { documentMenuKey, favoriteKey } from '../workspace/documentActions.ts'
 import { driveViews } from '../workspace/driveViews.ts'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 import { driveChanged, useDriveData } from './useDriveData.ts'
 import { DrivePager, DriveSearch } from './DriveControls.tsx'
 
+const homeTabs = ['recent', 'owned', 'shared', 'favorites'] as const satisfies readonly (keyof HomeCounts)[]
+const labelFor = (key: DriveView | 'owned') => key === 'owned' ? 'Owned by me' : driveViews[key].label
+
 const empty = {
+  owned: ['No documents of your own yet', 'Documents you create in any space will appear here.'],
   recent: ['No recent documents', 'Create a page or open one in a space to get started.'],
   favorites: ['No favorites yet', 'Star a document to keep it here.'],
   shared: ['No shared documents', 'Documents shared with you or your groups will appear here.'],
@@ -124,35 +128,57 @@ function DocumentRow({ doc, view, updated }: { doc: DriveDocument; view: DriveVi
   )
 }
 
-export function DocumentList({ view, preview = false }: { view: DriveView; preview?: boolean }) {
+export function DocumentList({ view: route }: { view: DriveView | 'home' }) {
+  const { canGlobal } = useSession()
+  const [params, setParams] = useSearchParams()
+  const tabs = homeTabs.filter(key => key !== 'favorites' || canGlobal('favorite.read'))
+  const tab = tabs.find(key => key === params.get('tab')) ?? 'recent'
+  const selected = route === 'home' ? tab : route
+  const view = selected === 'owned' ? 'recent' : selected
   const top = useRef<HTMLElement>(null)
   const [search, setSearch] = useState('')
   const [owner, setOwner] = useState<NonNullable<DriveQuery['owner']>>('all')
   const [sort, setSort] = useState<NonNullable<DriveQuery['sort']>>('activity')
   const [page, setPage] = useState(0)
   const [grid, setGrid] = useState(() => {
-    try { return !preview && localStorage.getItem('folio.driveLayout') === 'grid' } catch { return false }
+    try { return localStorage.getItem('folio.driveLayout') === 'grid' } catch { return false }
   })
-  const limit = preview ? 6 : 30
-  const query = new URLSearchParams({ view, owner, sort, q: search.trim(), limit: String(limit), offset: String(page * limit) })
+  const limit = 30
+  const query = new URLSearchParams({
+    view, owner: selected === 'owned' ? 'mine' : owner, sort,
+    q: search.trim(), limit: String(limit), offset: String(page * limit),
+  })
+  if (route === 'home') query.set('counts', 'home')
   const { data, error, retry } = useDriveData<DriveResult>(DOCS_PATH + '?' + query, !!search.trim())
-  const docsKey = pageKey('home-docs', view)
+  const docsKey = pageKey('home-docs', selected)
   usePageData(docsKey, () => ({
-    view, documents: data?.documents.map(({ id, title, spaceName, ownerName, wordCount, updatedAt }) =>
+    view: selected, documents: data?.documents.map(({ id, title, spaceName, ownerName, wordCount, updatedAt }) =>
       ({ id, title, spaceName, ownerName, wordCount, updatedAt })),
   }))
   const filtered = !!search.trim() || owner !== 'all' || page > 0
   const trash = view === 'trash'
   return (
-    <section className="fl-drive-list" ref={top} {...pageDataContext(driveViews[view].label, docsKey)}>
-      {!preview && <div className="fl-drive-tools">
+    <section className="fl-drive-list" ref={top} {...pageDataContext(labelFor(selected), docsKey)}>
+      {route === 'home' && (
+        <Tabs className="fl-home-tabs" ariaLabel="Home documents" value={tab}
+          items={tabs.map(value => ({ value, label: labelFor(value), count: data?.homeCounts?.[value] ?? null }))}
+          onChange={next => {
+            if (next === tab) return
+            const url = new URLSearchParams(params)
+            if (next === 'recent') url.delete('tab')
+            else url.set('tab', next)
+            setPage(0)
+            setParams(url, { replace: true })
+          }} />
+      )}
+      <div className="fl-drive-tools">
         <DriveSearch value={search} onChange={next => { setPage(0); setSearch(next) }} placeholder="Search by title, owner or location" />
         <div className="fl-drive-filters">
-          {view !== 'shared' && <select className="fl-select" aria-label="Filter by owner" value={owner}
+          {route !== 'home' && view !== 'shared' && <select className="fl-select" aria-label="Filter by owner" value={owner}
             onChange={e => { setPage(0); setOwner(e.target.value as typeof owner) }}>
             <option value="all">All owners</option><option value="mine">Owned by me</option><option value="others">Others</option>
           </select>}
-          <select className="fl-select" aria-label="Sort documents" value={sort}
+          <select className="fl-select" aria-label="Sort documents" value={view === 'shared' && sort === 'updated' ? 'activity' : sort}
             onChange={e => { setPage(0); setSort(e.target.value as typeof sort) }}>
             <option value="activity">{trash ? 'Recently deleted' : view === 'favorites' ? 'Recently added' : view === 'shared' ? 'Last updated' : 'Last activity'}</option>
             {view !== 'shared' && <option value="updated">Last updated</option>}
@@ -166,19 +192,19 @@ export function DocumentList({ view, preview = false }: { view: DriveView; previ
               }} />)}
           </div>
         </div>
-      </div>}
+      </div>
       {error ? <Alert tone="danger">{error} <Button size="sm" onClick={retry}>Retry</Button></Alert> : (!data ? <LoadingStatus>Loading documents…</LoadingStatus>
         : !data.documents.length ? filtered ? <EmptyState icon="search" title="No matching documents"
           action={<Button onClick={() => { setPage(0); setSearch(''); setOwner('all') }}>Reset filters</Button>} />
-          : <EmptyState icon={driveViews[view].icon} title={empty[view][0]} description={empty[view][1]} />
-          : <table aria-label={driveViews[view].label} className={cx('fl-drive-table', grid && 'is-grid', trash && 'is-trash')}>
+          : <EmptyState icon={driveViews[view].icon} title={empty[selected][0]} description={empty[selected][1]} />
+          : <table aria-label={labelFor(selected)} className={cx('fl-drive-table', grid && 'is-grid', trash && 'is-trash')}>
             <thead><tr>
               <th>Name</th><th>Location</th><th>Owner</th>{!trash && <th>Your access</th>}
               <th>{sort === 'updated' ? 'Updated' : activity[view]}</th><th>Actions</th>
             </tr></thead>
             <tbody>{data.documents.map(doc => <DocumentRow key={doc.id} doc={doc} view={view} updated={sort === 'updated'} />)}</tbody>
           </table>)}
-      {!preview && data && <DrivePager page={page} hasMore={data.hasMore} onChange={next => {
+      {data && <DrivePager page={page} hasMore={data.hasMore} onChange={next => {
         setPage(next)
         top.current?.scrollIntoView({ block: 'start' })
       }} />}

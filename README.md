@@ -21,7 +21,12 @@ Read [Authorization and sharing](docs/rbac.md) for the RBAC model, document hier
 
 ## Finding documents and reviewing access
 
-Open **Recent**, **Favorites**, **Shared with me** or **Trash** from the sidebar.
+**Home** lists documents across spaces. Switch between **Recent**, **Owned by me**,
+**Shared with me** and **Favorites** without losing your search. Each count
+includes every matching page, even when the list spans multiple screens.
+Open **Templates** in the header to start a document from a template.
+
+The sidebar also opens Recent, Favorites, Shared with me and Trash directly.
 Search by title, owner, space or visible parent page. Use the star to save a
 document to Favorites. The list and grid buttons remember your choice in
 this browser. A copied document URL keeps the existing permissions.
