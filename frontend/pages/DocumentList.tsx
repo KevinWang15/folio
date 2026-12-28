@@ -7,13 +7,13 @@ import { notify } from '../lib/notify.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { cx, formatRelativeTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Avatar, Alert, Button, confirm, EmptyState, Icon, IconButton, LoadingStatus, Tabs } from '../ui/index.ts'
+import { Avatar, Alert, Button, confirm, EmptyState, Icon, IconButton, LoadingStatus, SearchField, Tabs } from '../ui/index.ts'
 import { useDocumentContextMenu } from '../workspace/documentMenuContext.ts'
 import { DocumentMenuButton, FavoriteButton } from '../workspace/DocumentMenu.tsx'
 import { documentChanged } from '../workspace/documentActions.ts'
 import { driveViews } from '../workspace/driveViews.ts'
 import { useDriveData } from './useDriveData.ts'
-import { DrivePager, DriveSearch } from './DriveControls.tsx'
+import { DrivePager } from './DriveControls.tsx'
 
 const homeTabs = ['recent', 'owned', 'shared', 'favorites'] as const satisfies readonly (keyof HomeCounts)[]
 const labelFor = (key: DriveView | 'owned') => key === 'owned' ? 'Owned by me' : driveViews[key].label
@@ -128,7 +128,7 @@ export function DocumentList({ view: route }: { view: DriveView | 'home' }) {
           }} />
       )}
       <div className="fl-drive-tools">
-        <DriveSearch value={search} onChange={next => { setPage(0); setSearch(next) }} placeholder="Search by title, owner or location" />
+        <SearchField value={search} onChange={next => { setPage(0); setSearch(next) }} placeholder="Search by title, owner or location" />
         <div className="fl-drive-filters">
           {route !== 'home' && view !== 'shared' && <select className="fl-select" aria-label="Filter by owner" value={owner}
             onChange={e => { setPage(0); setOwner(e.target.value as typeof owner) }}>

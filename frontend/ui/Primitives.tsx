@@ -113,6 +113,23 @@ export function IconButton({
   )
 }
 
+export function SearchField({ value, onChange, placeholder, maxLength = 200 }: {
+  value: string
+  onChange: (next: string) => void
+  placeholder: string
+  maxLength?: number
+}) {
+  const input = useRef<HTMLInputElement>(null)
+  return (
+    <div className="fl-search-field">
+      <Icon name="search" size={16} />
+      <input ref={input} className="fl-input" value={value} onChange={e => onChange(e.target.value)}
+        maxLength={maxLength} placeholder={placeholder} aria-label={placeholder} />
+      {value && <IconButton icon="close" size="sm" label="Clear search" onClick={() => { onChange(''); input.current?.focus() }} />}
+    </div>
+  )
+}
+
 export function LoadingStatus({ children }: { children: ReactNode }) {
   return (
     <div className="fl-row fl-muted" role="status" style={{ padding: 32, justifyContent: 'center' }}>
@@ -179,6 +196,7 @@ export function Avatar({
   color,
   size = 26,
   shape = 'circle',
+  soft = false,
   title,
 }: {
   name: string
@@ -186,10 +204,12 @@ export function Avatar({
   color?: string
   size?: number
   shape?: 'circle' | 'square'
+  soft?: boolean
   title?: string
 }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const resolvedSrc = src ? (src.startsWith('/') ? withBase(src) : src) : undefined
+  const tint = color ?? avatarColor(name)
   const showImage = Boolean(resolvedSrc) && failedSrc !== resolvedSrc
   return (
     <span
@@ -199,7 +219,8 @@ export function Avatar({
         width: size,
         height: size,
         fontSize: Math.max(10, Math.round(size * 0.4)),
-        background: showImage ? 'var(--fl-bg-subtle)' : (color ?? avatarColor(name)),
+        background: showImage ? 'var(--fl-bg-subtle)' : soft ? `color-mix(in srgb, ${tint} 17%, var(--fl-bg-elevated))` : tint,
+        color: soft ? `color-mix(in srgb, ${tint} 38%, var(--fl-text))` : undefined,
       }}
     >
       {showImage && resolvedSrc

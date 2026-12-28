@@ -1,19 +1,4 @@
-import { Button, Icon, IconButton } from '../ui/index.ts'
-
-export function DriveSearch({ value, onChange, placeholder }: {
-  value: string
-  onChange: (next: string) => void
-  placeholder: string
-}) {
-  return (
-    <div className="fl-drive-search">
-      <Icon name="search" size={16} />
-      <input className="fl-input" value={value} onChange={e => onChange(e.target.value)}
-        maxLength={200} placeholder={placeholder} aria-label={placeholder} />
-      {value && <IconButton icon="close" size="sm" label="Clear search" onClick={() => onChange('')} />}
-    </div>
-  )
-}
+import { Button } from '../ui/index.ts'
 
 export function DrivePager({ page, hasMore, onChange }: {
   page: number

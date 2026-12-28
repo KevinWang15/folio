@@ -127,6 +127,17 @@
   resize: vertical;
 }
 
+.fl-search-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  color: var(--fl-text-muted);
+  > svg { position: absolute; left: 11px; pointer-events: none; }
+  input { padding-inline: 34px; height: 36px; }
+  button { position: absolute; right: 4px; }
+}
+
 .fl-field {
   display: flex;
   flex-direction: column;
@@ -426,24 +437,6 @@ button[aria-busy='true']:disabled { cursor: progress; opacity: 0.85; }
   tbody tr { transition: background 0.12s; }
   tbody tr:hover { background: color-mix(in srgb, var(--fl-bg-hover) 60%, transparent); }
   &__actions { text-align: right !important; white-space: nowrap; }
-}
-
-.fl-pill-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--fl-text-muted);
-  font-size: 0.78rem;
-  cursor: pointer;
-  transition: background 0.12s, color 0.12s;
-  &:hover { background: var(--fl-bg-hover); color: var(--fl-text); }
-  &--danger { color: var(--fl-danger); &:hover { background: var(--fl-danger-soft); color: var(--fl-danger); } }
 }
 
 .fl-dropzone {

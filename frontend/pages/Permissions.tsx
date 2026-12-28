@@ -6,11 +6,11 @@ import { MANAGED_DOCUMENTS_PATH, type ManagedDocument } from '#shared/drive.ts'
 import { api } from '../api.ts'
 import { useDocumentActions } from '../workspace/documentMenuContext.ts'
 import { notify } from '../lib/notify.ts'
-import { Badge, Alert, Button, confirm, EmptyState, Icon, LoadingStatus, type IconName } from '../ui/index.ts'
+import { Badge, Alert, Button, confirm, EmptyState, Icon, LoadingStatus, SearchField, type IconName } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
 import { documentChanged } from '../workspace/documentActions.ts'
 import { useDriveData } from './useDriveData.ts'
-import { DrivePager, DriveSearch } from './DriveControls.tsx'
+import { DrivePager } from './DriveControls.tsx'
 
 function isPrivate(doc: ManagedDocument) {
   return !(doc.workspace || doc.inherited || doc.published || doc.links || doc.collaborators.length)
@@ -102,7 +102,7 @@ export function Permissions() {
         </button>)}
       </div>
       <div className="fl-drive-tools">
-        <DriveSearch value={search} onChange={next => { setSearch(next); resetPage() }} placeholder="Search titles, locations or people" />
+        <SearchField value={search} onChange={next => { setSearch(next); resetPage() }} placeholder="Search titles, locations or people" />
         {chosen.length ? <div className="fl-permissions-bulk">
           <span>{chosen.length} selected</span>
           <Button size="sm" variant="danger" busy={busy} disabled={!paths.length} onClick={restrict}>Remove public access &amp; links</Button>
