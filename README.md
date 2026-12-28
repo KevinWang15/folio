@@ -29,7 +29,18 @@ Open **Templates** in the header to start a document from a template.
 The sidebar also opens Recent, Favorites, Shared with me and Trash directly.
 Search by title, owner, space or visible parent page. Use the star to save a
 document to Favorites. The list and grid buttons remember your choice in
-this browser. A copied document URL keeps the existing permissions.
+this browser.
+
+Use the **…** menu on a document in Home, a list, a space, the sidebar or
+the editor. You can also right-click a document row. Arrow keys select an
+action, Enter runs it and Escape closes the menu. **Copy document link**
+copies the normal document URL and keeps existing permissions. Use
+**Sharing and permissions** to invite people or create a share link.
+
+**Move to…** moves a whole branch. Choose a space, then select its top
+level or search for a parent page or folder. Folio asks for confirmation
+when a move could widen access to pages and their attachments. You can
+cancel or choose another destination. Moving to Trash also includes subpages.
 
 Open **Permissions** to review the pages you manage. The filters can overlap.
 For example, a page can inherit workspace access and have a public link.

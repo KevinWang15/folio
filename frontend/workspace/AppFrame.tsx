@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { Link, useLinkClickHandler, useLocation, useNavigate, type LinkProps } from 'react-router'
-import { docPath, type DocumentTreeNode } from '#shared/documents.ts'
+import type { DocumentTreeNode } from '#shared/documents.ts'
 import { NOTIFICATIONS_PATH } from '#shared/notifications.ts'
 import { api, isAbortError } from '../api.ts'
 import { syncPreferences } from '../lib/preferences.ts'
 import { preventFileNavigation } from '../components/useFileDrop.tsx'
 import { useAskHost } from '../assistant/askHost.ts'
-import { withBase } from '../lib/base.ts'
 import { notify } from '../lib/notify.ts'
 import { cx, formatRelativeTime } from '../lib/utils.ts'
 import { renderHook, useHookValue } from '../plugins/registry.ts'
@@ -15,11 +14,13 @@ import { GlobalSearchDialog } from '../search/GlobalSearchDialog.tsx'
 import { ImpersonationBanner } from '../session/ImpersonationBanner.tsx'
 import { useSession } from '../session/SessionProvider.tsx'
 import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
-import { ActionButton, Avatar, Badge, Button, confirm, EmptyState, FloatingMenu, FolioMark, Icon, IconButton, Modal, type MenuEntry } from '../ui/index.ts'
+import { ActionButton, Avatar, Badge, Button, EmptyState, FolioMark, Icon, IconButton, Modal } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
 import { drivePaths, driveViews } from './driveViews.ts'
-import { driveChanged } from '../pages/useDriveData.ts'
-import { documentMenuKey, newPageKey } from './documentActions.ts'
+import { documentPath, newPageKey } from './documentActions.ts'
+import { useCreatePage } from './documentCommands.ts'
+import { DocumentMenuButton, DocumentMenuProvider } from './DocumentMenu.tsx'
+import { useDocumentContextMenu } from './documentMenuContext.ts'
 import { ThemeToggle } from './ThemeToggle.tsx'
 import { usePageImport } from './usePageImport.ts'
 import { useWorkspace } from './WorkspaceProvider.tsx'
@@ -95,9 +96,7 @@ function DocTreeBranch({
   activeDocId,
   expanded,
   onToggle,
-  onCreateChild,
   bindImport,
-  onContextMenu,
   onNavigate,
 }: {
   nodes: readonly DocumentTreeNode[]
@@ -106,28 +105,23 @@ function DocTreeBranch({
   expanded: Set<string>
   onToggle: (id: string) => void
   bindImport: (node: DocumentTreeNode) => HTMLAttributes<HTMLDivElement>
-  onCreateChild: (node: DocumentTreeNode) => Promise<void>
-  onContextMenu: (e: MouseEvent, node: DocumentTreeNode) => void
   onNavigate?: () => void
 }) {
+  const onContextMenu = useDocumentContextMenu()
+  const { create } = useCreatePage()
   return (
     <div className="fl-tree" role="group">
       {nodes.map(node => {
         const hasChildren = node.children.length > 0
         const isOpen = expanded.has(node.id)
         const active = activeDocId === node.id
-        const hasActions = node.canCreateChild || node.canDuplicate || node.canDelete
         return (
           <div key={node.id} role="treeitem" aria-expanded={hasChildren ? isOpen : undefined} aria-selected={active}>
             <div
               className={cx('fl-tree__row', active && 'is-active')}
               style={{ paddingLeft: 6 + depth * 14 }}
               {...bindImport(node)}
-              onContextMenu={e => {
-                if (!hasActions) return
-                e.preventDefault()
-                onContextMenu(e, node)
-              }}
+              onContextMenu={e => onContextMenu(e, node)}
             >
               <button
                 type="button"
@@ -152,28 +146,14 @@ function DocTreeBranch({
               >
                 {node.title}
               </TreeLink>
-              {hasActions && (
-                <div className="fl-tree__actions" onClick={e => e.stopPropagation()}>
-                  {node.canCreateChild && (
-                    <IconButton
-                      icon="plus"
-                      label="New subpage"
-                      showSharedBusy
-                      actionKey={newPageKey(node.spaceId, node.id)}
-                      size="sm"
-                      onClick={() => onCreateChild(node)}
-                    />
-                  )}
-                  <IconButton
-                    icon="more"
-                    label="Document actions"
-                    showSharedBusy
-                    actionKey={documentMenuKey(node.id)}
-                    size="sm"
-                    onClick={e => onContextMenu(e, node)}
-                  />
-                </div>
-              )}
+              <div className="fl-tree__actions" onClick={e => e.stopPropagation()}>
+                {node.capabilities.canCreateChild && (
+                  <IconButton icon="plus" label="New subpage" showSharedBusy size="sm"
+                    actionKey={newPageKey(node.spaceId, node.id)}
+                    onClick={() => create({ spaceId: node.spaceId, parentId: node.id })} />
+                )}
+                <DocumentMenuButton doc={node} />
+              </div>
             </div>
             {hasChildren && isOpen && (
               <DocTreeBranch
@@ -183,8 +163,6 @@ function DocTreeBranch({
                 expanded={expanded}
                 onToggle={onToggle}
                 bindImport={bindImport}
-                onCreateChild={onCreateChild}
-                onContextMenu={onContextMenu}
                 onNavigate={onNavigate}
               />
             )}
@@ -224,8 +202,6 @@ export function AppFrame({
     expandedDocs,
     setExpandedDocs,
     loadTree,
-    refreshTree,
-    createDoc,
     refreshNotifications,
   } = useWorkspace()
   const askHost = useAskHost()
@@ -245,7 +221,7 @@ export function AppFrame({
     })
   }
   const [dragging, setDragging] = useState(false)
-  const [menuState, setMenuState] = useState<{ anchor: { x: number; y: number; element?: Element | null }; node: DocumentTreeNode } | null>(null)
+  const { create } = useCreatePage()
   const [notifOpen, setNotifOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const treeRef = useRef<HTMLDivElement>(null)
@@ -278,16 +254,8 @@ export function AppFrame({
       revealedPath.current = null
       return
     }
-    const findPath = (nodes: readonly DocumentTreeNode[], target: string, trail: string[] = []): string[] | null => {
-      for (const n of nodes) {
-        if (n.id === target) return trail
-        const nested = findPath(n.children, target, [...trail, n.id])
-        if (nested) return nested
-      }
-      return null
-    }
     for (const [spaceId, nodes] of Object.entries(treesBySpace)) {
-      const ancestors = findPath(nodes, activeDocId)
+      const ancestors = documentPath(nodes, activeDocId)?.slice(0, -1).map(n => n.id)
       if (!ancestors) continue
       const path = [spaceId, ...ancestors, activeDocId].join('/')
       if (revealedPath.current === path) return
@@ -409,88 +377,6 @@ export function AppFrame({
       void loadTree(spaceId).catch(() => undefined)
     }
   }, [loadTree, setSpaceOpenOverrides])
-
-  const handleCreateInSpace = async (spaceId: string, parentId: string | null = null) => {
-    try {
-      const doc = await createDoc({ spaceId, parentId, title: 'Untitled' })
-      if (parentId) setExpandedDocs(prev => new Set(prev).add(parentId))
-      setSpaceOpenOverrides(prev => ({ ...prev, [spaceId]: true }))
-      navigate(`/docs/${doc.id}`)
-      notify.success('Created new document')
-    } catch (err) {
-      notify.error(err instanceof Error ? err.message : 'Could not create document')
-    }
-  }
-
-  const docMenuEntries: MenuEntry[] = menuState
-    ? [
-        {
-          kind: 'item',
-          id: 'subpage',
-          disabled: !menuState.node.canCreateChild,
-          actionKey: newPageKey(menuState.node.spaceId, menuState.node.id),
-          label: 'Add subpage',
-          icon: 'plus',
-          onSelect: () => handleCreateInSpace(menuState.node.spaceId, menuState.node.id),
-        },
-        {
-          kind: 'item',
-          id: 'duplicate',
-          disabled: !menuState.node.canDuplicate,
-          actionKey: documentMenuKey(menuState.node.id),
-          label: 'Duplicate',
-          icon: 'copy',
-          onSelect: async () => {
-            try {
-              const copy = await api<{ id: string }>(`${docPath(menuState.node.id)}/duplicate`, { method: 'POST' })
-              await refreshTree(menuState.node.spaceId)
-              navigate(`/docs/${copy.id}`)
-              notify.success('Document duplicated')
-            } catch (err) {
-              notify.error(err instanceof Error ? err.message : 'Failed to duplicate')
-            }
-          },
-        },
-        {
-          kind: 'item',
-          id: 'export-md',
-          label: 'Export Markdown (.md)',
-          icon: 'download',
-          onSelect: () => {
-            window.open(withBase(`${docPath(menuState.node.id)}/export?format=md`), '_blank', 'noopener,noreferrer')
-          },
-        },
-        { kind: 'sep', id: 'sep1' },
-        {
-          kind: 'item',
-          id: 'trash',
-          disabled: !menuState.node.canDelete,
-          actionKey: documentMenuKey(menuState.node.id),
-          label: 'Move to Trash',
-          icon: 'trash',
-          danger: true,
-          onSelect: async () => {
-            const target = menuState.node
-            const ok = await confirm({
-              title: 'Move to Trash',
-              message: `Move "${target.title}" (and any nested subpages) to Trash? You can restore it later from Trash.`,
-              confirmLabel: 'Move to Trash',
-              tone: 'danger',
-            })
-            if (!ok) return
-            try {
-              await api(docPath(target.id), { method: 'DELETE' })
-              driveChanged()
-              await refreshTree(target.spaceId)
-              notify.success('Moved to Trash')
-              if (activeDocId === target.id) navigate('/')
-            } catch (err) {
-              notify.error(err instanceof Error ? err.message : 'Failed to delete')
-            }
-          },
-        },
-      ]
-    : []
 
   const canUseAi = canGlobal('ai.use')
   const showAskFloatingButton = Boolean(session?.user && canUseAi && location.pathname !== '/ask')
@@ -636,7 +522,7 @@ export function AppFrame({
                       </TreeLink>
                       {sp.canCreateDoc && (
                         <div className="fl-tree__actions" onClick={e => e.stopPropagation()}>
-                          <IconButton icon="plus" label={`New doc in ${sp.name}`} size="sm" actionKey={newPageKey(sp.id)} onClick={() => handleCreateInSpace(sp.id)} />
+                          <IconButton icon="plus" label={`New doc in ${sp.name}`} size="sm" actionKey={newPageKey(sp.id)} onClick={() => create({ spaceId: sp.id })} />
                         </div>
                       )}
                     </div>
@@ -657,7 +543,7 @@ export function AppFrame({
                           <ActionButton
                             leading={<Icon name="plus" size={15} />}
                             actionKey={newPageKey(sp.id)}
-                            onClick={() => handleCreateInSpace(sp.id)}
+                            onClick={() => create({ spaceId: sp.id })}
                           >
                             New page
                           </ActionButton>
@@ -678,10 +564,6 @@ export function AppFrame({
                             return next
                           })}
                           bindImport={node => importing.bind(sp, node)}
-                          onCreateChild={node => handleCreateInSpace(node.spaceId, node.id)}
-                          onContextMenu={(e, node) =>
-                            setMenuState({ anchor: { x: e.clientX, y: e.clientY, element: e.currentTarget }, node })
-                          }
                           onNavigate={() => setMobileNavOpen(false)}
                         />
                       </div>
@@ -838,12 +720,6 @@ export function AppFrame({
         </main>
       </div>
 
-      <FloatingMenu
-        anchor={menuState?.anchor ?? null}
-        entries={docMenuEntries}
-        onClose={() => setMenuState(null)}
-      />
-
       {renderHook('search.dialog', { open: searchOpen, onClose: () => setSearchOpen(false) }, props => (
         <GlobalSearchDialog {...props} />
       ))}
@@ -947,5 +823,5 @@ export function AppFrame({
     </div>
   )
 
-  return renderHook('shell.layout', { children: frame }, () => frame)
+  return <DocumentMenuProvider>{renderHook('shell.layout', { children: frame }, () => frame)}</DocumentMenuProvider>
 }

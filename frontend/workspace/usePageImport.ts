@@ -7,11 +7,10 @@ import { useFileDrop } from '../components/useFileDrop.tsx'
 import { readPageFile } from '../lib/fileDrop.ts'
 import { notify } from '../lib/notify.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { useWorkspace } from './WorkspaceProvider.tsx'
+import { documentChanged } from './documentActions.ts'
 
 export function usePageImport() {
   const { session } = useSession()
-  const { refreshTree } = useWorkspace()
   const navigate = useNavigate()
   const location = useLocation()
   const userId = session?.user?.id
@@ -40,7 +39,7 @@ export function usePageImport() {
       const progress = created.length ? ` Imported ${created.length} of ${pages.length} pages.` : ''
       throw new Error(`Could not import “${files[created.length].name}”. ${message}${progress}`, { cause: error })
     } finally {
-      if (created.length) await refreshTree(spaceId)
+      if (created.length) await documentChanged({ type: 'created', id: created[0], spaceId })
     }
     if (created.length !== pages.length) {
       notify.warning(`Import stopped after ${created.length} of ${pages.length} pages.`)
@@ -55,7 +54,7 @@ export function usePageImport() {
     busy: drop.busy,
     pick: (file: File, spaceId: string) => drop.run(() => importPages([file], spaceId)),
     bind: (space?: SpaceSummary, parent?: DocumentTreeNode) => {
-      const enabled = !!userId && !!space && (parent ? parent.canCreateChild : space.canCreateDoc)
+      const enabled = !!userId && !!space && (parent ? parent.capabilities.canCreateChild : space.canCreateDoc)
       return {
         ...drop.dragProps(enabled),
         onDropCapture: (event: DragEvent<HTMLElement>) => drop.receive(event, enabled ? () => ({

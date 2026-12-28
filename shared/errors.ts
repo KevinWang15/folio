@@ -18,6 +18,7 @@ export const ERROR_CODES = {
   shareNotFound: 404,
   attachmentNotFound: 404,
   conflict: 409,
+  moveConfirmationRequired: 409,
   duplicateName: 409,
   groupInUse: 409,
   invalidInput: 400,

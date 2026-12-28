@@ -9,6 +9,7 @@ import { api, isAbortError } from '../api.ts'
 import { Invitations } from './InvitationsPage.tsx'
 import { useSession } from '../session/SessionProvider.tsx'
 import { ActionButton, Alert, Badge, Button, Field, Icon, Modal } from '../ui/index.ts'
+import { useCreatePage } from '../workspace/documentCommands.ts'
 import { newPageKey } from '../workspace/documentActions.ts'
 import { usePageImport } from '../workspace/usePageImport.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
@@ -16,7 +17,8 @@ import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 
 export function HomePage() {
   const { session, canAnyOrg, canGlobal } = useSession()
-  const { spaces, createDoc, refreshSpaces } = useWorkspace()
+  const { create } = useCreatePage()
+  const { spaces, refreshSpaces } = useWorkspace()
   const navigate = useNavigate()
   const [templates, setTemplates] = useState<DocumentTemplateView[]>([])
   const [templatesOpen, setTemplatesOpen] = useState(false)
@@ -50,17 +52,8 @@ export function HomePage() {
   const createKey = defaultSpaceId ? newPageKey(defaultSpaceId) : undefined
   const importing = usePageImport()
 
-  const handleQuickCreate = async (templateId?: string) => {
-    if (!defaultSpaceId) {
-      notify.error('No writable space available')
-      return
-    }
-    try {
-      const created = await createDoc({ spaceId: defaultSpaceId, templateId })
-      navigate(`/docs/${created.id}`)
-    } catch (err) {
-      notify.error(err instanceof Error ? err.message : 'Failed to create document')
-    }
+  const handleQuickCreate = (templateId?: string) => {
+    if (defaultSpaceId) return create({ spaceId: defaultSpaceId, templateId })
   }
 
   const openCreateSpace = async () => {

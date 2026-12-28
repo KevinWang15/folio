@@ -15,6 +15,7 @@ export interface SpaceSummary {
   isFavorite: boolean
   canWrite: boolean
   canCreateDoc: boolean
+  canReceiveDoc: boolean
   canManageAccess: boolean
   createdAt: string
   updatedAt: string

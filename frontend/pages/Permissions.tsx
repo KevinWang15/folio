@@ -4,11 +4,12 @@ import { BINDINGS_PATH } from '#shared/access.ts'
 import { docSharesPath } from '#shared/documents.ts'
 import { MANAGED_DOCUMENTS_PATH, type ManagedDocument } from '#shared/drive.ts'
 import { api } from '../api.ts'
-import { ShareModal } from '../editor/ShareModal.tsx'
+import { useDocumentActions } from '../workspace/documentMenuContext.ts'
 import { notify } from '../lib/notify.ts'
 import { Badge, Alert, Button, confirm, EmptyState, Icon, LoadingStatus, type IconName } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
-import { driveChanged, useDriveData } from './useDriveData.ts'
+import { documentChanged } from '../workspace/documentActions.ts'
+import { useDriveData } from './useDriveData.ts'
 import { DrivePager, DriveSearch } from './DriveControls.tsx'
 
 function isPrivate(doc: ManagedDocument) {
@@ -42,7 +43,11 @@ export function Permissions() {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(0)
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [editing, setEditing] = useState<ManagedDocument>()
+  const { open } = useDocumentActions()
+  const manageAccess = ({ id, title, canShare }: ManagedDocument) => {
+    setSelected(new Set())
+    open({ kind: 'share', doc: { id, title, capabilities: { canShare, canManageAccess: true } } })
+  }
   const top = useRef<HTMLDivElement>(null)
   const { busy, run } = usePendingAction('restrict-document-access')
   if (error) return <Alert tone="danger">{error} <Button size="sm" onClick={retry}>Retry</Button></Alert>
@@ -83,7 +88,7 @@ export function Permissions() {
     if (failures) notify.error(`${failures} of ${paths.length} changes could not be confirmed. Review the refreshed access list.`)
     else notify.success('Removed direct public access and share links.')
     setSelected(new Set())
-    driveChanged()
+    documentChanged()
   })
 
   return (
@@ -139,7 +144,7 @@ export function Permissions() {
                     {doc.managedSources.map(id => {
                       const source = byId.get(id)!
                       return <button key={id} type="button" className="fl-permissions-source" title={'Manage access on ' + source.title}
-                        disabled={busy} onClick={() => setEditing(source)}>{source.title}</button>
+                        disabled={busy} onClick={() => manageAccess(source)}>{source.title}</button>
                     })}
                   </td>
                   <td data-label="Direct access">
@@ -152,7 +157,7 @@ export function Permissions() {
                       <small>{doc.protectedLinks ? `${doc.protectedLinks} of ${doc.links} with password` : 'No password'}</small>
                     </>}
                   </td>
-                  <td><Button className="fl-permissions-edit" size="sm" disabled={busy} onClick={() => setEditing(doc)}>Manage access</Button></td>
+                  <td><Button className="fl-permissions-edit" size="sm" disabled={busy} onClick={() => manageAccess(doc)}>Manage access</Button></td>
                 </tr>
               )
             })}</tbody>
@@ -161,8 +166,6 @@ export function Permissions() {
         resetPage(next)
         top.current?.scrollIntoView({ block: 'start' })
       }} />
-      {editing && <ShareModal open documentId={editing.id} documentTitle={editing.title} canShare={editing.canShare}
-        canManageAccess onClose={() => { setEditing(undefined); setSelected(new Set()); driveChanged() }} />}
     </div>
   )
 }

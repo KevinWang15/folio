@@ -1,30 +1,33 @@
 export type DocumentType = 'doc' | 'folder'
 
-export interface DocumentCapabilities {
+/** Server-evaluated controls shared by tree, drive and editor. Rechecked on mutation. */
+export interface DocumentActionCapabilities {
+  canWrite: boolean
+  canDelete: boolean
+  canShare: boolean
+  canManageAccess: boolean
+  canCreateChild: boolean
+  canDuplicate: boolean
+}
+
+export interface DocumentCapabilities extends DocumentActionCapabilities {
   canRead: boolean
   canReview: boolean
   canComment: boolean
   canSuggest: boolean
-  canWrite: boolean
-  canDelete: boolean
-  canShare: boolean
   canRestoreVersion: boolean
-  canManageAccess: boolean
 }
 
-export interface DocumentTreeNode {
-  id: string
-  spaceId: string
-  parentId: string | null
+export interface DocumentActionTarget extends Pick<DocumentSummary, 'id' | 'spaceId' | 'parentId' | 'title' | 'isFavorite'> {
+  capabilities: DocumentActionCapabilities
+}
+
+export interface DocumentTreeNode extends DocumentActionTarget {
   sortOrder: number
-  title: string
   icon: string | null
   docType: DocumentType
   isPinned: boolean
   updatedAt: string
-  canCreateChild: boolean
-  canDuplicate: boolean
-  canDelete: boolean
   children: DocumentTreeNode[]
 }
 

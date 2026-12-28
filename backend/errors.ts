@@ -39,6 +39,7 @@ function defaultMessageFor(code: ErrorCode, detail?: string): string {
     case 'versionNotFound': return 'Document version not found.'
     case 'shareNotFound': return 'Share link not found or expired.'
     case 'attachmentNotFound': return 'Attachment not found.'
+    case 'moveConfirmationRequired': return 'Moving this document can give more people access to it, its subpages and their attachments.'
     case 'conflict': return detail ?? 'Operation conflicts with existing state.'
     case 'duplicateName': return detail ?? 'An item with this name already exists.'
     case 'groupInUse': return detail ?? 'Remove this group\'s role bindings before deleting it.'

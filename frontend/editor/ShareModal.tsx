@@ -14,7 +14,6 @@ import { SharingScopePicker } from './SharingScopePicker.tsx'
 
 type Tab = 'people' | 'links' | 'publish'
 interface ShareProps {
-  open: boolean
   onClose: () => void
   documentId: string
   documentTitle: string
@@ -77,12 +76,8 @@ function Directory({ roles, grant, busy }: {
   </details>
 }
 
-// Unmount on dismissal to clear the one-time link, password and reach selection.
-export function ShareModal(props: ShareProps) {
-  return props.open ? <SharingDialog {...props} /> : null
-}
-
-function SharingDialog({ onClose, documentId, documentTitle, canShare, canManageAccess }: ShareProps) {
+// DocumentMenuProvider unmounts this dialog on dismissal to clear one-time secrets.
+export function ShareModal({ onClose, documentId, documentTitle, canShare, canManageAccess }: ShareProps) {
   const { canGlobal } = useSession()
   const directory = canManageAccess && canGlobal('role.read') && canGlobal('people.read')
   const [tab, setTab] = useState<Tab>(canManageAccess ? 'people' : 'links')

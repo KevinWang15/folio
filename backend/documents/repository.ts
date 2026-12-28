@@ -2,6 +2,7 @@ import type { DriveQuery, DriveResult, DriveView, HomeCounts } from '#shared/dri
 import {
   type CreateDocumentRequest,
   type DocumentBreadcrumb,
+  type DocumentActionCapabilities,
   type DocumentCapabilities,
   type DocumentDetail,
   type DocumentSummary,
@@ -80,6 +81,7 @@ interface RawDocRow {
   spaceId: string
   spaceName: string
   spaceKind: 'wiki' | 'personal'
+  spaceOwnerId: string | null
   orgNodeId: string | null
   parentId: string | null
   sortOrder: number
@@ -115,26 +117,36 @@ function validateCoverUrl(raw: string | null | undefined): string | null | undef
   throw new ApiProblem('invalidInput', { detail: 'Cover URL must be an http(s) URL or an attachment path.' })
 }
 
-function capabilitiesFor(
-  reader: Awaited<ReturnType<typeof loadReader>>,
-  doc: { id: string; spaceId: string; orgNodeId: string | null; ownerId: string },
-  share?: ResolvedShareGrant | null,
-): DocumentCapabilities {
-  const effective = withShareGrant(reader, share, doc)
+type ActionRow = Pick<RawDocRow, 'id' | 'spaceId' | 'spaceOwnerId' | 'orgNodeId' | 'ownerId' | 'parentId'>
+
+// parentId must already be filtered for this reader. Duplicate creates a
+// sibling of the visible page, or a root page when the parent is hidden.
+function actionsFor({ tree, principal }: Reader, doc: ActionRow): DocumentActionCapabilities {
   const target = onDocument(doc)
   const ctx = { ownerId: doc.ownerId }
-
-  const canReview = can(effective.tree, effective.principal, 'doc.review', target, ctx)
+  const space = { id: doc.spaceId, orgNodeId: doc.orgNodeId, ownerId: doc.spaceOwnerId }
   return {
+    canWrite: can(tree, principal, 'doc.write', target, ctx),
+    canDelete: can(tree, principal, 'doc.delete', target, ctx),
+    canShare: can(tree, principal, 'doc.share', target, ctx),
+    canManageAccess: can(tree, principal, 'doc-binding.write', target, ctx),
+    canCreateChild: canCreateDocument(tree, principal, space, doc.id),
+    canDuplicate: canCreateDocument(tree, principal, space, doc.parentId),
+  }
+}
+
+function capabilitiesFor(reader: Reader, doc: ActionRow): DocumentCapabilities {
+  const { tree, principal } = reader
+  const target = onDocument(doc)
+  const ctx = { ownerId: doc.ownerId }
+  const canReview = can(tree, principal, 'doc.review', target, ctx)
+  return {
+    ...actionsFor(reader, doc),
     canReview,
-    canRead: can(effective.tree, effective.principal, 'doc.read', target, ctx),
-    canComment: canReview && can(effective.tree, effective.principal, 'doc.comment', target, ctx),
-    canSuggest: canReview && can(effective.tree, effective.principal, 'doc.suggest', target, ctx),
-    canWrite: can(effective.tree, effective.principal, 'doc.write', target, ctx),
-    canDelete: can(effective.tree, effective.principal, 'doc.delete', target, ctx),
-    canShare: can(effective.tree, effective.principal, 'doc.share', target, ctx),
-    canRestoreVersion: canReview && can(effective.tree, effective.principal, 'doc.version.restore', target, ctx),
-    canManageAccess: can(effective.tree, effective.principal, 'doc-binding.write', target, ctx),
+    canRead: can(tree, principal, 'doc.read', target, ctx),
+    canComment: canReview && can(tree, principal, 'doc.comment', target, ctx),
+    canSuggest: canReview && can(tree, principal, 'doc.suggest', target, ctx),
+    canRestoreVersion: canReview && can(tree, principal, 'doc.version.restore', target, ctx),
   }
 }
 
@@ -234,7 +246,6 @@ async function readDrive(
     parentTitle: string | null
     needsParentRestore: boolean
     favoritedAt: Date | null
-    personalOwnerId: string | null
   }>(
     `SELECT d.id, d.space_id AS "spaceId", sp.name AS "spaceName", sp.kind AS "spaceKind",
             sp.org_node_id AS "orgNodeId", parent.id AS "parentId", d.sort_order AS "sortOrder",
@@ -245,7 +256,7 @@ async function readDrive(
             uf.created_at IS NOT NULL AS "isFavorite", uf.created_at AS "favoritedAt",
             d.trashed_at AS "trashedAt", d.created_at AS "createdAt", d.updated_at AS "updatedAt",
             dv.last_viewed_at AS "lastViewedAt", parent.title AS "parentTitle",
-            sp.owner_id AS "personalOwnerId",
+            sp.owner_id AS "spaceOwnerId",
             EXISTS (SELECT 1 FROM documents p WHERE p.id = d.parent_id AND p.trashed_at IS NOT NULL) AS "needsParentRestore"
        ${source}
        LEFT JOIN users uu ON uu.id = d.updated_by
@@ -263,7 +274,7 @@ async function readDrive(
     const accessSource = grants.some(b => b.place.kind === 'document' && b.place.documentId === row.id) ? 'direct'
       : grants.some(b => b.place.kind === 'document') ? 'parent'
       : !grants.length ? 'public'
-      : row.spaceKind === 'personal' && row.personalOwnerId === userId ? 'personal' : 'workspace'
+      : row.spaceKind === 'personal' && row.spaceOwnerId === userId ? 'personal' : 'workspace'
     return {
       ...toSummary(row), parentTitle: row.parentTitle, needsParentRestore: view === 'trash' && row.needsParentRestore,
       capabilities: capabilitiesFor(reader, row), accessSource, favoritedAt: row.favoritedAt?.toISOString(),
@@ -285,7 +296,7 @@ export function createDocumentRepository(
   async function loadDocRow(userId: string | null, docId: string, includeTrashed = false, client: Client = db): Promise<RawDocRow | undefined> {
     const { rows: [row] } = await client.query<RawDocRow>(
       `SELECT d.id, d.space_id AS "spaceId", sp.name AS "spaceName", sp.kind AS "spaceKind",
-              sp.org_node_id AS "orgNodeId", d.parent_id AS "parentId", d.sort_order AS "sortOrder",
+              sp.org_node_id AS "orgNodeId", sp.owner_id AS "spaceOwnerId", d.parent_id AS "parentId", d.sort_order AS "sortOrder",
               d.title, d.icon, d.cover_url AS "coverUrl", d.doc_type AS "docType",
               d.markdown, d.yjs_epoch AS "yjsEpoch", d.owner_id AS "ownerId",
               ou.name AS "ownerName", uu.name AS "updatedByName",
@@ -390,8 +401,8 @@ export function createDocumentRepository(
     const reader = await loadReader(client, userId)
     const row = await loadDocRow(userId, docId, false, client)
     if (!row) throw new ApiProblem('documentNotFound')
-    const caps = capabilitiesFor(reader, row, share)
-    if (!caps.canRead) {
+    const effective = withShareGrant(reader, share, row)
+    if (!can(effective.tree, effective.principal, 'doc.read', onDocument(row), { ownerId: row.ownerId })) {
       if (purpose === 'mutation') throw new ApiProblem('missingCapability', { detail: 'You need doc.read on the resulting page.' })
       throw new ApiProblem('documentNotFound')
     }
@@ -406,9 +417,11 @@ export function createDocumentRepository(
       ),
     ])
 
+    const parentId = breadcrumbs.some(p => p.id === row.parentId) ? row.parentId : null
+    const caps = capabilitiesFor(effective, { ...row, parentId })
     return {
       ...toSummary(row),
-      parentId: breadcrumbs.some(p => p.id === row.parentId) ? row.parentId : null,
+      parentId,
       coverUrl: row.coverUrl,
       markdown: row.markdown,
       yjsEpoch: row.yjsEpoch,
@@ -423,13 +436,8 @@ export function createDocumentRepository(
     async getTree(userId, spaceId) {
       const reader = await loadReader(db, userId)
       const vis = docVisibilityOf(reader)
-      const { rows } = await db.query<{
-        id: string
-        spaceId: string
-        orgNodeId: string | null
-        spaceOwnerId: string | null
-        ownerId: string
-        parentId: string | null
+      const { rows } = await db.query<ActionRow & {
+        isFavorite: boolean
         sortOrder: number
         title: string
         icon: string | null
@@ -440,47 +448,35 @@ export function createDocumentRepository(
         `SELECT d.id, d.space_id AS "spaceId", d.parent_id AS "parentId",
                 sp.org_node_id AS "orgNodeId", sp.owner_id AS "spaceOwnerId", d.owner_id AS "ownerId",
                 d.sort_order AS "sortOrder", d.title, d.icon, d.doc_type AS "docType",
-                d.is_pinned AS "isPinned", d.updated_at AS "updatedAt"
+                d.is_pinned AS "isPinned", d.updated_at AS "updatedAt",
+                EXISTS (SELECT 1 FROM user_favorites f
+                         WHERE f.user_id = $2 AND f.target_kind = 'doc' AND f.target_id = d.id) AS "isFavorite"
            FROM documents d
            JOIN spaces sp ON sp.id = d.space_id
           WHERE d.space_id = $1
             AND d.trashed_at IS NULL
-            AND ${docSeenWhere(2, 'd', 'sp')}
+            AND ${docSeenWhere(3, 'd', 'sp')}
           ORDER BY d.is_pinned DESC, d.sort_order ASC, d.created_at ASC`,
-        [spaceId, ...docSeenParams(vis)],
+        [spaceId, userId, ...docSeenParams(vis)],
       )
 
-      if (!rows.length) return []
-      const space = { id: spaceId, orgNodeId: rows[0].orgNodeId, ownerId: rows[0].spaceOwnerId }
-      const canCreateRoot = canCreateDocument(reader.tree, reader.principal, space)
+      const visible = new Set(rows.map(row => row.id))
       const byId = new Map<string, DocumentTreeNode>()
       for (const row of rows) {
+        const parentId = row.parentId && visible.has(row.parentId) ? row.parentId : null
         byId.set(row.id, {
-          id: row.id,
-          spaceId: row.spaceId,
-          parentId: row.parentId,
-          sortOrder: row.sortOrder,
-          title: row.title,
-          icon: row.icon,
-          docType: row.docType,
-          isPinned: row.isPinned,
-          updatedAt: row.updatedAt.toISOString(),
-          canCreateChild: canCreateRoot || canCreateDocument(reader.tree, reader.principal, space, row.id),
-          canDuplicate: canCreateRoot,
-          canDelete: can(reader.tree, reader.principal, 'doc.delete', onDocument(row), { ownerId: row.ownerId }),
+          id: row.id, spaceId, parentId,
+          sortOrder: row.sortOrder, title: row.title, icon: row.icon, docType: row.docType,
+          isPinned: row.isPinned, isFavorite: row.isFavorite, updatedAt: row.updatedAt.toISOString(),
+          capabilities: actionsFor(reader, { ...row, parentId }),
           children: [],
         })
       }
       const roots: DocumentTreeNode[] = []
       for (const node of byId.values()) {
         const parent = node.parentId && byId.get(node.parentId)
-        if (parent) {
-          node.canDuplicate = parent.canCreateChild
-          parent.children.push(node)
-        } else {
-          node.parentId = null
-          roots.push(node)
-        }
+        if (parent) parent.children.push(node)
+        else roots.push(node)
       }
       return roots
     },
@@ -817,7 +813,7 @@ export function createDocumentRepository(
             }
           }
           if (expands && !req.confirmAccessChange) {
-            throw new ApiProblem('conflict', { detail: 'This move can give more people access to the branch and its files. Confirm the access change before moving.' })
+            throw new ApiProblem('moveConfirmationRequired')
           }
         }
 

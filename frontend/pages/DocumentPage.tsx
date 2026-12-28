@@ -9,9 +9,8 @@ import {
   type AttachmentMetadata,
 } from '#shared/attachments.ts'
 import { countWords } from '#shared/markdown.ts'
-import { docPath, FAVORITES_PATH, type DocumentDetail } from '#shared/documents.ts'
+import { docPath, type DocumentDetail } from '#shared/documents.ts'
 import { api, ApiError, isAbortError } from '../api.ts'
-import { exportDocument } from '../lib/exportDocument.ts'
 import { MarkdownText } from '../ui/MarkdownText.tsx'
 import { syncPreferences } from '../lib/preferences.ts'
 import { useFileDrop } from '../components/useFileDrop.tsx'
@@ -25,14 +24,15 @@ import { useHookValue } from '../plugins/registry.ts'
 import type { RenderItem } from '../plugins/types.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
-import { AvatarGroup, Badge, Button, confirm, FloatingMenu, Icon, IconButton, LoadingStatus, Modal, Segmented, SyncBadge, type MenuEntry } from '../ui/index.ts'
+import { AvatarGroup, Badge, Button, confirm, Icon, IconButton, LoadingStatus, Modal, Segmented, SyncBadge, type MenuEntry } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
-import { documentMenuKey, favoriteKey } from '../workspace/documentActions.ts'
+import { DocumentMenuButton, FavoriteButton, ShareDocumentButton } from '../workspace/DocumentMenu.tsx'
+import { documentChanged, useDocumentChange } from '../workspace/documentActions.ts'
+import { renameDocument } from '../workspace/documentCommands.ts'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 import { classifyAttachmentFile } from '../editor/attachmentExtension.ts'
 import { FolioEditor, OutlineList, type EditorMode, type FolioEditorHandle, type OutlineHeading } from '../editor/FolioEditor.tsx'
-import { ShareModal } from '../editor/ShareModal.tsx'
 import { VersionHistoryDrawer } from '../editor/VersionHistoryDrawer.tsx'
 
 type RightRail = null | 'outline' | 'comments' | 'suggestions' | 'files'
@@ -97,7 +97,7 @@ export function DocumentPage({
   const targetCommentId = searchParams.get('comment')
   const navigate = useNavigate()
   const { session } = useSession()
-  const { refreshTree, setActiveDoc } = useWorkspace()
+  const { setActiveDoc } = useWorkspace()
 
   const editorRef = useRef<FolioEditorHandle>(null)
   const [loadedDoc, setDoc] = useState<DocumentDetail | null>(null)
@@ -134,14 +134,12 @@ export function DocumentPage({
   const [headings, setHeadings] = useState<OutlineHeading[]>([])
   const [counts, setCounts] = useState({ openComments: 0, suggestions: 0 })
 
-  const [shareOpen, setShareOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [coverOpen, setCoverOpen] = useState(false)
   const [attachments, setAttachments] = useState<{ docId: string; files: AttachmentMetadata[] | null }>()
   const [attachmentRevision, setAttachmentRevision] = useState(0)
   const docAttachments = attachments?.docId === docId ? attachments.files : undefined
   const attachmentsLabel = docAttachments ? `Attachments (${docAttachments.length})` : 'Attachments'
-  const [moreAnchor, setMoreAnchor] = useState<{ x: number; y: number; element?: Element | null } | null>(null)
   const activeDocIdRef = useRef(docId)
   const editingTitle = useRef(false)
   const handledCommentDeepLinkRef = useRef<string | null>(null)
@@ -231,10 +229,8 @@ export function DocumentPage({
     setBodySync('idle')
     editingTitle.current = false
     setSourceMode(false)
-    setShareOpen(false)
     setHistoryOpen(false)
     setCoverOpen(false)
-    setMoreAnchor(null)
     try {
       const data = await api<DocumentDetail>(docPath(docId), { shareRef, signal: abort.signal })
       if (abort.signal.aborted) return
@@ -294,21 +290,7 @@ export function DocumentPage({
         editorRef.current?.setMarkdown(md)
         notify.success('Document updated by Folio AI')
       },
-      setTitle: (nextTitle: string) => {
-        const trimmed = nextTitle.trim() || 'Untitled'
-        const targetDocId = doc.id
-        const targetSpaceId = doc.spaceId
-        setTitle(trimmed)
-        void api<DocumentDetail>(docPath(targetDocId), { method: 'PATCH', shareRef, body: { title: trimmed } })
-          .then(updated => {
-            setDoc(prev => (prev && prev.id === targetDocId ? updated : prev))
-            void refreshTree(targetSpaceId).catch(() => undefined)
-          })
-          .catch((error: unknown) => {
-            if (isAbortError(error)) return
-            notify.error('Could not save the document title.')
-          })
-      },
+      setTitle: nextTitle => renameDocument(doc.id, nextTitle, shareRef),
       applyPatch: (patch, asSuggestion) => {
         const ok = editorRef.current?.applyAiPatch(patch, asSuggestion) ?? false
         if (ok) notify.success(asSuggestion ? 'Folio AI proposed Tracked Suggestions' : 'Folio AI edited the document')
@@ -316,7 +298,7 @@ export function DocumentPage({
       },
     })
     return () => setActiveDoc(null)
-  }, [doc, editorReady, canEditBody, title, shareRef, refreshTree, setActiveDoc])
+  }, [doc, editorReady, canEditBody, title, shareRef, setActiveDoc])
 
   const docContextKey = pageKey('doc', docId)
   const outlineContextKey = pageKey('doc-outline', docId)
@@ -356,10 +338,10 @@ export function DocumentPage({
 
   const remoteTitle = (next: string) => {
     if (!doc || doc.id !== activeDocIdRef.current) return
-    if (!editingTitle.current && titleSync !== 'error') setTitle(next)
-    if (doc.title === next) return
-    setDoc(prev => prev?.id === doc.id ? { ...prev, title: next } : prev)
-    void refreshTree(doc.spaceId).catch(() => undefined)
+    if (doc.title !== next) {
+      void documentChanged({ type: 'renamed', id: doc.id, spaceId: doc.spaceId, title: next })
+        .catch(err => { if (!isAbortError(err)) notify.warning('Could not refresh the document title.') })
+    }
   }
 
   const commitTitle = async () => {
@@ -372,37 +354,49 @@ export function DocumentPage({
       setTitleSync('idle')
       return
     }
-    const targetDocId = doc.id
-    const targetSpaceId = doc.spaceId
     setTitleSync('saving')
     try {
-      const updated = await api<DocumentDetail>(docPath(targetDocId), { method: 'PATCH', shareRef, body: { title: next } })
-      if (activeDocIdRef.current === targetDocId) {
-        setDoc(prev => (prev && prev.id === targetDocId ? updated : prev))
-        setTitleSync('saved')
-      }
-      void refreshTree(targetSpaceId).catch(() => undefined)
+      await renameDocument(doc.id, next, shareRef)
+      if (activeDocIdRef.current === doc.id) setTitleSync('saved')
     } catch (error) {
       if (isAbortError(error)) return
-      if (activeDocIdRef.current === targetDocId) {
+      if (activeDocIdRef.current === doc.id) {
         setTitleSync('error')
+        editingTitle.current = true
         notify.error('Could not save the document title.')
       }
     }
   }
 
-  const toggleFavorite = async () => {
-    if (!doc || !session?.user) return
-    const targetDocId = doc.id
-    const next = !doc.isFavorite
-    try {
-      await api(`${FAVORITES_PATH}/doc/${targetDocId}`, { method: next ? 'PUT' : 'DELETE' })
-      setDoc(prev => (prev && prev.id === targetDocId ? { ...prev, isFavorite: next } : prev))
-      notify.success(next ? 'Added to favorites' : 'Removed from favorites')
-    } catch (err) {
-      notify.error(err instanceof Error ? err.message : 'Failed to update favorite.')
+  // Never replace unsaved editor content with a metadata response.
+  useDocumentChange(change => {
+    if (!doc || change.type === 'refresh') return
+    const current = change.id === doc.id
+    if (!current && !doc.breadcrumbs.some(b => b.id === change.id)) return
+    if (change.type === 'trashed') {
+      navigate('/')
+    } else if (change.type === 'favorite' && current) {
+      setDoc(prev => prev?.id === doc.id ? { ...prev, isFavorite: change.isFavorite } : prev)
+    } else if (change.type === 'renamed') {
+      if (current) {
+        if (!editingTitle.current) setTitle(change.title)
+        setDoc(prev => prev?.id === doc.id ? { ...prev, title: change.title,
+          updatedAt: change.updatedAt ?? prev.updatedAt, updatedByName: change.updatedByName ?? prev.updatedByName } : prev)
+      } else {
+        setDoc(prev => prev?.id === doc.id ? {
+          ...prev, breadcrumbs: prev.breadcrumbs.map(b => b.id === change.id ? { ...b, title: change.title } : b),
+        } : prev)
+      }
+    } else if (change.type === 'moved') {
+      const applyLocation = ({ spaceId, spaceName, spaceKind, parentId, breadcrumbs, capabilities }: DocumentDetail) => {
+        setDoc(prev => prev?.id === doc.id ? { ...prev, spaceId, spaceName, spaceKind, parentId, breadcrumbs, capabilities } : prev)
+      }
+      if (current && !shareRef) applyLocation(change.destination)
+      else void api<DocumentDetail>(docPath(doc.id), { shareRef }).then(applyLocation).catch(err => {
+        if (!isAbortError(err) && activeDocIdRef.current === doc.id) notify.warning('Reopen this page to refresh its location and access.')
+      })
     }
-  }
+  })
 
   const reloadAttachments = useCallback(() => {
     setAttachments(undefined)
@@ -459,37 +453,6 @@ export function DocumentPage({
           : []),
         { kind: 'item', id: 'wide', actionKey: 'editor-width', label: wideCanvas ? 'Standard page width' : 'Wide page width', icon: 'sidebar', onSelect: toggleWideCanvas },
         { kind: 'item', id: 'source', label: sourceMode ? 'Switch to Visual editor' : 'Switch to Markdown source', icon: 'code', onSelect: () => setSourceMode(s => !s) },
-        { kind: 'sep', id: 's1' },
-        ...allowExport ? [
-          { kind: 'item' as const, id: 'export-md', actionKey: documentMenuKey(doc.id), label: 'Export Markdown (.md)', icon: 'download' as const, onSelect: () => exportDocument(doc, 'md', shareRef) },
-          { kind: 'item' as const, id: 'export-html', actionKey: documentMenuKey(doc.id), label: 'Export HTML (.html)', icon: 'download' as const, onSelect: () => exportDocument(doc, 'html', shareRef) },
-        ] : [],
-        ...(doc.capabilities.canDelete
-          ? [
-              { kind: 'sep' as const, id: 's2' },
-              {
-                kind: 'item' as const,
-                id: 'trash',
-                actionKey: documentMenuKey(doc.id),
-                label: 'Move to Trash',
-                icon: 'trash' as const,
-                danger: true,
-                onSelect: async () => {
-                  const ok = await confirm({
-                    title: 'Move to Trash',
-                    message: `Move "${doc.title}" (and any nested subpages) to Trash?`,
-                    confirmLabel: 'Move to Trash',
-                    tone: 'danger',
-                  })
-                  if (!ok) return
-                  await api(docPath(doc.id), { method: 'DELETE' })
-                  await refreshTree(doc.spaceId)
-                  notify.success('Moved to Trash')
-                  navigate('/')
-                },
-              },
-            ]
-          : []),
       ]
     : []
 
@@ -506,17 +469,7 @@ export function DocumentPage({
         <span>/</span>
       </span>}
       <span className="fl-breadcrumbs__current">{title || doc.title}</span>
-      {session?.user && (
-        <IconButton
-          icon="star"
-          label={doc.isFavorite ? 'Unstar' : 'Star document'}
-          size="sm"
-          className="fl-hide-mobile"
-          actionKey={favoriteKey(doc.id)}
-          onClick={toggleFavorite}
-          style={doc.isFavorite ? { color: 'var(--fl-warning)' } : undefined}
-        />
-      )}
+      {!shareRef && <FavoriteButton doc={doc} className="fl-hide-mobile" />}
       <span className="fl-hide-mobile"><SyncBadge state={syncState} /></span>
     </div>
   ) : (
@@ -545,14 +498,7 @@ export function DocumentPage({
           ]}
         />
       </span>
-      {(doc.capabilities.canShare || doc.capabilities.canManageAccess) && (
-        <>
-          <span className="fl-topbar__sep" />
-          <Button size="sm" variant="primary" icon="share" aria-label="Share document" onClick={() => setShareOpen(true)}>
-            <span className="fl-hide-mobile">Share</span>
-          </Button>
-        </>
-      )}
+      <ShareDocumentButton doc={doc} />
       <span className="fl-topbar__sep" />
       <IconButton
         icon="outline"
@@ -592,26 +538,14 @@ export function DocumentPage({
         onClick={() => setRail(r => (r === 'files' ? null : 'files'))}
       />
       {doc.capabilities.canReview && <IconButton icon="history" label="Version history" size="sm" className="fl-hide-mobile" onClick={() => setHistoryOpen(true)} />}
-      <IconButton
-        icon="more"
-        showSharedBusy
-        actionKey={documentMenuKey(doc.id)}
-        label="More options"
-        size="sm"
-        aria-haspopup="menu"
-        aria-expanded={Boolean(moreAnchor)}
-        onClick={e => {
-          const rect = e.currentTarget.getBoundingClientRect()
-          setMoreAnchor({ x: rect.left, y: rect.bottom + 6, element: e.currentTarget })
-        }}
-      />
+      <DocumentMenuButton doc={doc} label="More options" editorEntries={moreEntries} allowExport={allowExport} shareRef={shareRef} />
       <span className="fl-topbar__sep" />
     </>
   ) : null
 
   if (doc && !doc.capabilities.canReview
     && !doc.capabilities.canWrite && !doc.capabilities.canShare && !doc.capabilities.canManageAccess && !doc.capabilities.canDelete) {
-    return <AppFrame activeDocId={docId} topbarLeft={topbarLeft}>
+    return <AppFrame activeDocId={docId} topbarLeft={topbarLeft} topbarRight={<DocumentMenuButton doc={doc} shareRef={shareRef} allowExport={allowExport} />}>
       <div className="fl-page"><article className="fl-reader__article">
         <h1>{doc.title}</h1>
         <MarkdownText content={doc.markdown} resolveUrl={url => attachmentHref(url, shareRef)} />
@@ -679,7 +613,8 @@ export function DocumentPage({
                 className="fl-studio__title-input"
                 aria-label="Document title"
                 value={title}
-                readOnly={!editorReady || !doc.capabilities.canWrite}
+                maxLength={240}
+                readOnly={!editorReady || !doc.capabilities.canWrite || titleSync === 'saving'}
                 placeholder="Untitled document"
                 onChange={e => {
                   editingTitle.current = true
@@ -963,23 +898,8 @@ export function DocumentPage({
         </div>
       )}
 
-      <FloatingMenu
-        anchor={moreAnchor}
-        entries={moreEntries}
-        onClose={() => setMoreAnchor(null)}
-      />
-
       {doc && (
         <>
-          <ShareModal
-            key={`share-${doc.id}`}
-            open={shareOpen}
-            onClose={() => setShareOpen(false)}
-            documentId={doc.id}
-            documentTitle={title || doc.title}
-            canShare={doc.capabilities.canShare}
-            canManageAccess={doc.capabilities.canManageAccess}
-          />
           <VersionHistoryDrawer
             key={`versions-${doc.id}`}
             open={historyOpen}

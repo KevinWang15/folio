@@ -102,7 +102,7 @@ export type MenuEntry =
   | { kind: 'label'; id: string; label: string }
   | { kind: 'custom'; id: string; content: ReactNode }
 
-interface MenuAnchor {
+export interface MenuAnchor {
   x: number
   y: number
   element?: Element | null

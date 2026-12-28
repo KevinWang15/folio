@@ -9,26 +9,27 @@ import { formatRelativeTime } from '../lib/utils.ts'
 import { Alert, LoadingStatus, Badge, Button, confirm, EmptyState, Field, Icon, Modal } from '../ui/index.ts'
 import { usePageImport } from '../workspace/usePageImport.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
+import { DocumentMenuButton } from '../workspace/DocumentMenu.tsx'
+import { useDocumentContextMenu } from '../workspace/documentMenuContext.ts'
+import { useCreatePage } from '../workspace/documentCommands.ts'
 import { newPageKey } from '../workspace/documentActions.ts'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 
 function FlatTreeList({ nodes, depth = 0 }: { nodes: readonly DocumentTreeNode[]; depth?: number }) {
+  const contextMenu = useDocumentContextMenu()
   return (
     <>
       {nodes.map(node => (
         <div key={node.id}>
-          <Link
-            to={`/docs/${node.id}`}
-            className="fl-menu__item"
-            style={{ paddingLeft: 12 + depth * 20, justifyContent: 'space-between', textDecoration: 'none' }}
-          >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <div className="fl-space-page-row" onContextMenu={e => contextMenu(e, node)}>
+            <Link to={`/docs/${node.id}`} className="fl-menu__item" style={{ paddingLeft: 12 + Math.min(depth, 5) * 16 }}>
               <Icon name={node.docType === 'folder' ? 'folder' : 'file'} size={15} />
-              <strong>{node.title}</strong>
+              <strong title={node.title}>{node.title}</strong>
               {node.isPinned && <Badge tone="accent">Pinned</Badge>}
-            </span>
-            <span className="fl-faint fl-small">{formatRelativeTime(node.updatedAt)}</span>
-          </Link>
+              <span className="fl-faint fl-small fl-hide-mobile">{formatRelativeTime(node.updatedAt)}</span>
+            </Link>
+            <DocumentMenuButton doc={node} />
+          </div>
           {node.children.length > 0 && <FlatTreeList nodes={node.children} depth={depth + 1} />}
         </div>
       ))}
@@ -40,7 +41,8 @@ export function SpacePage() {
   const { id = '' } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const importing = usePageImport()
-  const { loadTree, treesBySpace, createDoc, refreshSpaces } = useWorkspace()
+  const { create } = useCreatePage()
+  const { loadTree, treesBySpace, spaces, refreshSpaces } = useWorkspace()
   const [space, setSpace] = useState<SpaceSummary | null>(null)
   const tree = treesBySpace[id]
   const [loading, setLoading] = useState(true)
@@ -95,16 +97,6 @@ export function SpacePage() {
     ),
   )
 
-  const handleNewDoc = async () => {
-    if (!space) return
-    try {
-      const created = await createDoc({ spaceId: space.id, title: 'Untitled' })
-      navigate(`/docs/${created.id}`)
-    } catch (err) {
-      notify.error(err instanceof Error ? err.message : 'Failed to create document')
-    }
-  }
-
   const submitEdit = async () => {
     if (!space || !editName.trim()) return
     setSaving(true)
@@ -129,7 +121,7 @@ export function SpacePage() {
       topbarLeft={<span className="fl-topbar__title">{space?.name ?? 'Space'}</span>}
       topbarRight={
         space?.canCreateDoc ? (
-          <Button size="sm" variant="primary" icon="plus" actionKey={newPageKey(space.id)} onClick={handleNewDoc}>
+          <Button size="sm" variant="primary" icon="plus" actionKey={newPageKey(space.id)} onClick={() => create({ spaceId: space.id })}>
             New Page
           </Button>
         ) : null
@@ -152,7 +144,7 @@ export function SpacePage() {
                     <Badge tone="accent">{space.orgPath.join(' / ')}</Badge>
                   </div>
                   {space.description && <p className="fl-muted" style={{ marginTop: 6 }}>{space.description}</p>}
-                  <div className="fl-faint fl-small" style={{ marginTop: 8 }}>{space.docCount} documents{space.canCreateDoc && ' · Drop Markdown or text files here to import'}</div>
+                  <div className="fl-faint fl-small" style={{ marginTop: 8 }}>{spaces.find(s => s.id === space.id)?.docCount ?? space.docCount} documents{space.canCreateDoc && ' · Drop Markdown or text files here to import'}</div>
                 </div>
                 {space.canWrite && space.kind === 'wiki' && (
                   <div style={{ display: 'flex', gap: 6 }}>
@@ -201,7 +193,7 @@ export function SpacePage() {
                   <EmptyState
                     icon="file"
                     title="No pages in this space yet"
-                    action={space.canCreateDoc ? <Button variant="primary" icon="plus" actionKey={newPageKey(space.id)} onClick={handleNewDoc}>Create First Page</Button> : undefined}
+                    action={space.canCreateDoc ? <Button variant="primary" icon="plus" actionKey={newPageKey(space.id)} onClick={() => create({ spaceId: space.id })}>Create First Page</Button> : undefined}
                   />
                 ) : (
                   <FlatTreeList nodes={tree} />

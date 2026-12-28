@@ -1,9 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { DOCS_PATH, type CreateDocumentRequest, type DocumentDetail, type DocumentTreeNode } from '#shared/documents.ts'
+import type { DocumentTreeNode } from '#shared/documents.ts'
 import { NOTIFICATIONS_PATH, type NotificationsResponse } from '#shared/notifications.ts'
 import { SPACES_PATH, type SpaceSummary } from '#shared/spaces.ts'
 import { api } from '../api.ts'
 import type { ActiveDocumentBridge } from '../assistant/folioTools.ts'
+import { updateTreeItem, useDocumentChange } from './documentActions.ts'
 import { notify } from '../lib/notify.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 
@@ -26,8 +27,6 @@ interface WorkspaceContextValue {
   setActiveDoc: (bridge: ActiveDocumentBridge | null) => void
   refreshSpaces: () => Promise<SpaceSummary[]>
   loadTree: (spaceId: string) => Promise<DocumentTreeNode[]>
-  refreshTree: (spaceId: string) => Promise<void>
-  createDoc: (req: CreateDocumentRequest) => Promise<DocumentDetail>
   refreshNotifications: () => Promise<void>
 }
 
@@ -117,11 +116,23 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }
   }, [loadTree])
 
-  const createDoc = useCallback(async (req: CreateDocumentRequest) => {
-    const created = await api<DocumentDetail>(DOCS_PATH, { method: 'POST', body: req })
-    await refreshTree(req.spaceId)
-    return created
-  }, [refreshTree])
+  useDocumentChange(async change => {
+    if (change.type === 'refresh') return
+    if (change.type === 'favorite' || change.type === 'renamed') {
+      const { spaceId } = change
+      setTreesBySpace(prev => {
+        if (!prev[spaceId]) return prev
+        const tree = updateTreeItem(prev[spaceId], change)
+        return tree === prev[spaceId] ? prev : { ...prev, [spaceId]: tree }
+      })
+      if (treeRequests.current.has(spaceId)) await refreshTree(spaceId)
+      return
+    }
+    const affected = new Set([change.spaceId])
+    if (change.type === 'moved') affected.add(change.destination.spaceId)
+    if (change.type !== 'moved' || affected.size > 1) void refreshSpaces()
+    await Promise.all((spaces ?? []).filter(space => affected.has(space.id)).map(space => refreshTree(space.id)))
+  })
 
   // Wipe and reload all workspace state whenever the signed-in user identity changes.
   useEffect(() => {
@@ -191,11 +202,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setActiveDoc,
       refreshSpaces,
       loadTree,
-      refreshTree,
-      createDoc,
       refreshNotifications,
     }),
-    [visibleSpaces, visibleTrees, treeErrors, notifications, spaces, workspaceError, searchOpen, sidebarWidth, setSidebarWidth, spaceOpenOverrides, expandedDocs, activeDoc, refreshSpaces, loadTree, refreshTree, createDoc, refreshNotifications],
+    [visibleSpaces, visibleTrees, treeErrors, notifications, spaces, workspaceError, searchOpen, sidebarWidth, setSidebarWidth, spaceOpenOverrides, expandedDocs, activeDoc, refreshSpaces, loadTree, refreshNotifications],
   )
 
   return <WorkspaceContext value={value}>{children}</WorkspaceContext>

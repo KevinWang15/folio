@@ -92,7 +92,9 @@ test('document reach is consistent for direct reads, Shared with Me, search, exc
   assert.equal(await status(sub), 200)
   const move = (id: string, targetParentId: string | null, confirmAccessChange = false) =>
     send(doc(id) + '/move', { targetParentId, confirmAccessChange })
-  assert.equal((await move(other, root)).statusCode, 409)
+  const warning = await move(other, root)
+  assert.equal(warning.statusCode, 409)
+  assert.equal(warning.json().code, 'moveConfirmationRequired')
   assert.equal(await status(other), 404)
   assert.equal((await move(other, root, true)).statusCode, 200)
   assert.equal(await status(other), 200)
@@ -106,9 +108,10 @@ test('creation needs read access to the new page and rolls back inaccessible pag
   const space = async () => (await read('/api/spaces/' + spaceId, reader.cookie)).json()
   const create = (parentId?: string) => send('/api/docs', { spaceId, parentId, title: 'New page' }, reader.cookie)
   assert.equal((await space()).canCreateDoc, false)
+  assert.equal((await space()).canReceiveDoc, true)
   for (let i = 0; i < 2; i++) assert.equal((await create()).statusCode, 403)
   const exact = await bind('self')
-  assert.equal((await tree())[0].canCreateChild, false)
+  assert.equal((await tree())[0].capabilities.canCreateChild, false)
   assert.equal((await create(root)).statusCode, 403)
   assert.equal((await send(doc(root) + '/duplicate', {}, reader.cookie)).statusCode, 403)
   assert.equal((await db.query('SELECT id FROM documents WHERE owner_id = $1', [reader.id])).rowCount, 0)
@@ -118,15 +121,15 @@ test('creation needs read access to the new page and rolls back inaccessible pag
   await bind('subtree', [child])
   assert.equal((await space()).canCreateDoc, false)
   const [branch] = await tree()
-  assert.equal(branch.canCreateChild, true)
-  assert.equal(branch.canDuplicate, false)
+  assert.equal(branch.capabilities.canCreateChild, true)
+  assert.equal(branch.capabilities.canDuplicate, false)
   assert.equal((await create(child)).statusCode, 404)
   const created = await create(root)
   assert.equal(created.statusCode, 201, created.body)
   assert.equal(created.json().parentId, root)
   assert.equal(created.json().capabilities.canWrite, false)
   assert.equal((await read(doc(created.json().id), reader.cookie)).statusCode, 200)
-  assert.equal((await tree())[0].children[0].canDuplicate, true)
+  assert.equal((await tree())[0].children[0].capabilities.canDuplicate, true)
 
   const role = await db.query<{ id: string }>(
     `INSERT INTO roles (name, permissions) VALUES ('Read own pages', $1) RETURNING id`,
@@ -912,4 +915,50 @@ test('Home counts follow the same search and grants as each Drive list, independ
   assert.equal((await remove(BINDINGS_PATH + '/' + branch)).statusCode, 204)
   assert.deepEqual((await list('counts=home')).homeCounts, zero)
   assert.equal((await read('/api/docs?view=trash&counts=home', reader.cookie)).statusCode, 400)
+})
+
+test('tree, drive and editor agree on document actions, hidden parents and personal favorites', async t => {
+  const { app, owner, reader, bind, read, doc, tree, root, child, spaceId, send, remove } = await fixture(t)
+  const binding = await bind('children', [], 'DocViewer')
+  const [viewer] = await tree()
+  assert.equal(viewer.id, child)
+  assert.equal(viewer.parentId, null)
+  assert.equal(viewer.isFavorite, false)
+  assert.deepEqual(viewer.capabilities, {
+    canWrite: false, canDelete: false, canShare: false, canManageAccess: false,
+    canCreateChild: false, canDuplicate: false,
+  })
+  const verify = async (node: DocumentTreeNode, cookie: string) => {
+    const detail = (await read(doc(node.id), cookie)).json<import('../shared/documents.ts').DocumentDetail>()
+    const drive = (await read('/api/docs?view=recent', cookie)).json<import('../shared/drive.ts').DriveResult>()
+    const item = drive.documents.find(d => d.id === node.id)
+    assert.ok(item)
+    for (const source of [item, detail]) {
+      assert.equal(source.parentId, node.parentId)
+      assert.equal(source.title, node.title)
+      assert.equal(source.isFavorite, node.isFavorite)
+      for (const key of Object.keys(node.capabilities) as (keyof typeof node.capabilities)[]) {
+        assert.equal(source.capabilities[key], node.capabilities[key], key)
+      }
+    }
+  }
+  const star = '/api/favorites/doc/' + child
+  assert.equal((await app.inject({ method: 'PUT', url: star, headers: { cookie: reader.cookie } })).statusCode, 204)
+  const [saved] = await tree()
+  assert.equal(saved.isFavorite, true)
+  await verify(saved, reader.cookie)
+  const mine = (await read('/api/spaces/' + spaceId + '/tree', owner.cookie)).json<{ tree: DocumentTreeNode[] }>().tree
+  const original = mine.find(d => d.id === root)!.children[0]
+  assert.equal(original.isFavorite, false)
+  assert.equal(original.capabilities.canWrite, true)
+  assert.equal(original.capabilities.canManageAccess, true)
+  await verify(original, owner.cookie)
+  const rename = (cookie: string) => app.inject({ method: 'PATCH', url: doc(child), headers: { cookie }, payload: { title: 'Updated field notes' } })
+  assert.equal((await rename(reader.cookie)).statusCode, 403)
+  assert.equal((await send(doc(child) + '/move', { targetParentId: null, confirmAccessChange: true }, reader.cookie)).statusCode, 403)
+  assert.equal((await rename(owner.cookie)).statusCode, 200)
+  assert.equal((await tree())[0].title, 'Updated field notes')
+  assert.equal((await remove(BINDINGS_PATH + '/' + binding)).statusCode, 204)
+  assert.deepEqual(await tree(), [])
+  assert.equal((await read('/api/docs?view=favorites', reader.cookie)).json().documents.length, 0)
 })

@@ -1,10 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../api.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-
-// A sidebar mutation can finish after navigation to a different drive page.
-export const DRIVE_CHANGED = 'folio:drive-changed'
-export const driveChanged = () => window.dispatchEvent(new Event(DRIVE_CHANGED))
+import { useDocumentChange } from '../workspace/documentActions.ts'
 
 // Key responses by user and request. A slow previous search must never
 // replace the current one or briefly look like a list with no results.
@@ -13,11 +10,7 @@ export function useDriveData<T>(url: string, debounce = false) {
   const [revision, setRevision] = useState(0)
   const key = [session?.user?.id, url, revision].join(':')
   const [result, setResult] = useState<{ key: string; data?: T; error?: string }>()
-  useEffect(() => {
-    const refresh = () => setRevision(n => n + 1)
-    window.addEventListener(DRIVE_CHANGED, refresh)
-    return () => window.removeEventListener(DRIVE_CHANGED, refresh)
-  }, [])
+  useDocumentChange(() => setRevision(n => n + 1))
   useEffect(() => {
     const controller = new AbortController()
     const timer = setTimeout(() => {

@@ -22,8 +22,8 @@ export function usePendingAction(actionKey?: string) {
 }
 
 /** Covers both native Enter submission and the submit button. */
-export function usePendingForm(submit: (event: FormEvent<HTMLFormElement>) => Promise<void>) {
-  const { busy, run } = usePendingAction()
+export function usePendingForm(submit: (event: FormEvent<HTMLFormElement>) => Promise<void>, actionKey?: string) {
+  const { busy, run } = usePendingAction(actionKey)
   return {
     busy,
     onSubmit(event: FormEvent<HTMLFormElement>) {

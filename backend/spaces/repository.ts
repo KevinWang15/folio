@@ -83,6 +83,7 @@ export function createSpaceRepository(
         docCount: Number(row.docCount),
         isFavorite: row.isFavorite,
         canWrite: can(reader.tree, reader.principal, 'space.write', target, ctx),
+        canReceiveDoc: can(reader.tree, reader.principal, 'doc.create', target, ctx),
         canCreateDoc: canCreateDocument(reader.tree, reader.principal, row),
         canManageAccess: can(reader.tree, reader.principal, 'space-binding.write', target, ctx),
         createdAt: row.createdAt.toISOString(),

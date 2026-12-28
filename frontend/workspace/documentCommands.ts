@@ -1,0 +1,68 @@
+import { useNavigate } from 'react-router'
+import {
+  DOCS_PATH, docPath, FAVORITES_PATH, type CreateDocumentRequest, type DocumentActionTarget as Target,
+  type DocumentDetail, type MoveDocumentRequest,
+} from '#shared/documents.ts'
+import { api } from '../api.ts'
+import { withBase } from '../lib/base.ts'
+import { notify } from '../lib/notify.ts'
+import { copyToClipboard } from '../lib/utils.ts'
+import { confirm } from '../ui/confirm.ts'
+import { documentChanged } from './documentActions.ts'
+
+export function documentLink(id: string) {
+  return new URL(withBase('/docs/' + encodeURIComponent(id)), location.origin).href
+}
+
+export async function copyDocumentLink(id: string) {
+  if (await copyToClipboard(documentLink(id))) notify.success('Link copied. Access is unchanged.')
+  else notify.error('Could not copy the link.')
+}
+
+export async function toggleFavorite(doc: Target) {
+  const isFavorite = !doc.isFavorite
+  await api(FAVORITES_PATH + '/doc/' + doc.id, { method: isFavorite ? 'PUT' : 'DELETE' })
+  await documentChanged({ type: 'favorite', id: doc.id, spaceId: doc.spaceId, isFavorite })
+  notify.success(isFavorite ? 'Added to favorites' : 'Removed from favorites')
+}
+
+export async function renameDocument(id: string, title: string, shareRef?: string) {
+  const updated = await api<DocumentDetail>(docPath(id), {
+    method: 'PATCH', shareRef, body: { title: title.trim() || 'Untitled' },
+  })
+  await documentChanged({ type: 'renamed', id, spaceId: updated.spaceId, title: updated.title,
+    updatedByName: updated.updatedByName, updatedAt: updated.updatedAt })
+}
+
+export async function moveDocument(doc: Target, request: MoveDocumentRequest) {
+  const destination = await api<DocumentDetail>(docPath(doc.id) + '/move', { method: 'POST', body: request })
+  await documentChanged({ type: 'moved', id: doc.id, spaceId: doc.spaceId, destination })
+  notify.success('Document moved')
+}
+
+export async function trashDocument(doc: Target) {
+  if (!await confirm({
+    title: 'Move to Trash?', message: `Move “${doc.title}” and all its subpages to Trash? You can restore them from Trash.`,
+    confirmLabel: 'Move to Trash', tone: 'danger',
+  })) return
+  await api(docPath(doc.id), { method: 'DELETE' })
+  await documentChanged({ type: 'trashed', id: doc.id, spaceId: doc.spaceId })
+  notify.success('Moved to Trash')
+}
+
+export function useCreatePage() {
+  const navigate = useNavigate()
+  const open = async (created: DocumentDetail) => {
+    await documentChanged({ type: 'created', id: created.id, spaceId: created.spaceId })
+    navigate('/docs/' + created.id)
+  }
+  return {
+    async create(request: CreateDocumentRequest) {
+      await open(await api<DocumentDetail>(DOCS_PATH, { method: 'POST', body: request }))
+    },
+    async duplicate(id: string) {
+      await open(await api<DocumentDetail>(docPath(id) + '/duplicate', { method: 'POST' }))
+      notify.success('Document duplicated')
+    },
+  }
+}

@@ -83,7 +83,7 @@
 .fl-drive-pager { justify-content: flex-end; font-size: .82rem; color: var(--fl-text-muted); gap: 12px; }
 .fl-drive-row-actions { justify-content: flex-end; gap: 4px; }
 .fl-drive-row-actions [aria-haspopup='menu'] svg { stroke-width: 3.5; }
-.fl-drive-row-actions .is-favorite {
+.fl-document-star.is-favorite {
   background: transparent;
   color: var(--fl-warning);
   svg { fill: currentColor; }
@@ -282,4 +282,69 @@
   .fl-permissions-stats button svg { display: none; }
   .fl-permissions-table td:nth-child(2) { grid-column: 2 / -1; }
   .fl-permissions-table td:last-child { grid-area: auto / 2 / auto / -1; text-align: left; }
+}
+
+.fl-space-page-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 6px;
+  .fl-menu__item {
+    min-width: 0;
+    text-decoration: none;
+    > strong { @include clipped; }
+    > svg { flex-shrink: 0; }
+    > .fl-faint { margin-left: auto; white-space: nowrap; }
+  }
+}
+
+.fl-doc-menu-keys {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 6px 6px 0;
+  padding: 10px 4px 4px;
+  border-top: 1px solid var(--fl-border);
+  font-size: .73rem;
+  color: var(--fl-text-muted);
+}
+@media (pointer: coarse) {
+  .fl-doc-menu-keys { display: none; }
+}
+
+.fl-doc-action-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: none;
+}
+.fl-doc-location { overflow-wrap: anywhere; }
+
+.fl-move-options {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(36dvh, 320px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  > label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: var(--fl-radius-sm);
+    cursor: pointer;
+    font-size: .85rem;
+    input { accent-color: var(--fl-accent); }
+    svg { flex-shrink: 0; }
+    span { display: grid; min-width: 0; }
+    strong, small { @include clipped; }
+    small { color: var(--fl-text-muted); }
+    &:hover { background: var(--fl-bg-hover); }
+    &:has(:checked) { color: var(--fl-accent-text); background: var(--fl-accent-soft); }
+    &:has(:disabled) { color: var(--fl-text-faint); cursor: default; background: transparent; }
+  }
 }

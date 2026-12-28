@@ -73,6 +73,25 @@ Check delegation authority across affected pages before expanding access.
 A contributor who can edit one page must not be able to publish someone
 else's pages by moving them.
 
+The tree, drive and document detail endpoints expose a common set of
+action capabilities. The UI uses these to choose controls. Every mutation
+evaluates current grants again. Duplicate checks creation beside the page
+using the visible parent, falling back to the space root when the parent
+is hidden. Add subpage checks creation under the selected page.
+
+A move requires write access on the source and read access on a selected
+parent. For another space, `canReceiveDoc` reflects the destination's
+`doc.create` requirement. Creating a new page also requires the caller
+to be able to read that new page, so `canCreateDoc` can differ.
+The server checks the full branch, the change in inherited audience and
+the resulting read access in its move transaction. When a move would
+expand access or cross spaces, the first request rolls back with HTTP 409
+and `moveConfirmationRequired`. The UI requests explicit approval for the
+chosen destination before resubmitting with `confirmAccessChange`.
+Confirmation never substitutes for permission. Share sessions only apply
+to supported document operations such as renaming and permitted exports.
+Copying an ordinary document URL never copies a share credential.
+
 | Operation | Source of authority |
 | --- | --- |
 | Grant access to a user or group | Persistent role binding |

@@ -30,7 +30,7 @@ export interface ActiveDocumentBridge {
   canSuggest: boolean
   getMarkdown: () => string
   setMarkdown: (markdown: string) => void
-  setTitle: (title: string) => void
+  setTitle: (title: string) => Promise<void>
   applyPatch: (patch: string, asSuggestion: boolean) => boolean
 }
 
@@ -446,7 +446,7 @@ export function createFolioTools({
           }
           const changed: string[] = []
           if (title !== undefined) {
-            doc.setTitle(title)
+            await doc.setTitle(title)
             changed.push('title')
           }
           if (markdown !== undefined) {
