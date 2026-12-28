@@ -233,9 +233,10 @@ export function AppFrame({
   const location = useLocation()
   const navigate = useNavigate()
 
-  const [collapsed, setCollapsed] = useState(readStoredCollapsed)
+  const [desktopCollapsed, setCollapsed] = useState(readStoredCollapsed)
   const [mobileNavOpenPath, setMobileNavOpenPath] = useState<string | null>(null)
   const mobileNavOpen = mobileNavOpenPath === location.pathname
+  const collapsed = desktopCollapsed && !mobileNavOpen
   const setMobileNavOpen = (next: boolean | ((prev: boolean) => boolean)) => {
     setMobileNavOpenPath(prev => {
       const isOpen = prev === location.pathname
@@ -499,7 +500,7 @@ export function AppFrame({
     ...(session?.user ? drivePaths.filter(id => id !== 'favorites' || canGlobal('favorite.read')).map(id => ({
       id, to: '/' + id, group: 'main' as const, ...driveViews[id],
     })) : []),
-    ...(session?.user && canUseAi ? [{ id: 'ask', to: '/ask', label: 'Ask AI', group: 'main' as const, icon: 'sparkles' as const }] : []),
+    ...(session?.user && canUseAi ? [{ id: 'ask', to: '/ask', label: 'Ask AI', group: 'footer' as const, icon: 'sparkles' as const }] : []),
     { id: 'plugins', to: '/plugins', label: 'Plugins', group: 'admin', icon: 'puzzle' },
     ...(session?.user ? [{ id: 'settings', to: '/settings', label: 'Settings', group: 'admin' as const, icon: 'settings' as const }] : []),
     ...(canGlobal('user.read') || canGlobal('role.read')
@@ -518,6 +519,25 @@ export function AppFrame({
   const navItems = useHookValue('shell.sidebarItems', defaultNavItems, items => items)
   const extraTopbarActions = useHookValue('shell.topbarActions', [] as RenderItem[], items => items)
   const pluginOverlays = useHookValue('shell.overlays', [] as RenderItem[], items => items)
+
+  const sidebarLinks = (group: SidebarNavItem['group']) =>
+    navItems.filter(item => item.group === group).map(item => {
+      const active = location.pathname === item.to
+      return (
+        <Link
+          key={item.id}
+          to={item.to}
+          aria-current={active ? 'page' : undefined}
+          aria-label={collapsed ? item.label : undefined}
+          className={cx('fl-sidebar__link', active && 'is-active')}
+          title={item.label}
+          onClick={() => setMobileNavOpen(false)}
+        >
+          <Icon name={item.icon} size={16} />
+          {!collapsed && <span>{item.label}</span>}
+        </Link>
+      )
+    })
 
   const defaultSidebar = (
     <aside
@@ -555,21 +575,7 @@ export function AppFrame({
 
       <div className="fl-sidebar__scroll">
         <nav className="fl-sidebar__nav" aria-label="Primary">
-          {navItems.filter(i => i.group === 'main').map(item => {
-            const active = location.pathname === item.to
-            return (
-              <Link
-                key={item.id}
-                to={item.to}
-                aria-current={active ? 'page' : undefined}
-                className={cx('fl-sidebar__link', active && 'is-active')}
-                title={item.label}
-              >
-                <Icon name={item.icon} size={16} />
-                {!collapsed && <span>{item.label}</span>}
-              </Link>
-            )
-          })}
+          {sidebarLinks('main')}
         </nav>
 
         {!collapsed && session?.user && (
@@ -690,28 +696,15 @@ export function AppFrame({
         <div>
           {!collapsed && <div className="fl-sidebar__group-title"><span>Workspace</span></div>}
           <nav className="fl-sidebar__nav" aria-label="Workspace administration">
-            {navItems.filter(i => i.group === 'admin').map(item => {
-              const active = location.pathname === item.to
-              return (
-                <Link
-                  key={item.id}
-                  to={item.to}
-                  aria-current={active ? 'page' : undefined}
-                  className={cx('fl-sidebar__link', active && 'is-active')}
-                  title={item.label}
-                >
-                  <Icon name={item.icon} size={16} />
-                  {!collapsed && <span>{item.label}</span>}
-                </Link>
-              )
-            })}
+            {sidebarLinks('admin')}
           </nav>
         </div>
       </div>
 
-      <div className="fl-sidebar__foot" style={collapsed ? { flexDirection: 'column', gap: 6 } : undefined}>
+      <div className="fl-sidebar__foot">
+        {sidebarLinks('footer')}
         {session?.user ? (
-          <>
+          <div className="fl-sidebar__account">
             <Avatar name={session.user.name} src={session.user.avatar} size={28} />
             {!collapsed && (
               <div style={{ minWidth: 0, flex: 1 }}>
@@ -726,7 +719,7 @@ export function AppFrame({
               actionKey="sign-out"
               onClick={signOut}
             />
-          </>
+          </div>
         ) : (
           <Link to="/login" className="fl-btn fl-btn--primary fl-btn--sm fl-btn--block" style={{ textDecoration: 'none' }}>
             {collapsed ? 'In' : 'Sign in'}

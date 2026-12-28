@@ -33,7 +33,7 @@ export interface SidebarNavItem {
   id: string
   to: string
   label: string
-  group: 'main' | 'admin'
+  group: 'main' | 'admin' | 'footer'
   icon: IconName
 }
 
