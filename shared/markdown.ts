@@ -1,5 +1,4 @@
-export interface DocumentHeading {
-  id: string
+interface DocumentHeading {
   level: number
   text: string
   line: number
@@ -61,12 +60,11 @@ export function countWords(markdown: string): number {
   return cjk + nonCjk
 }
 
-/** Extracts ATX headings outside fenced code blocks for TOC & search boosting. */
+/** ATX headings outside fenced code blocks, with their 1-based line numbers. */
 export function extractHeadings(markdown: string): DocumentHeading[] {
   const headings: DocumentHeading[] = []
   const lines = markdown.split(/\r?\n/)
   let fence: { char: '`' | '~'; len: number } | null = null
-  const seenSlugs = new Map<string, number>()
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
@@ -92,15 +90,7 @@ export function extractHeadings(markdown: string): DocumentHeading[] {
     const level = match[1].length
     const text = markdownText(match[2])
     if (!text) continue
-    const base = text
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}\s-]/gu, '')
-      .trim()
-      .replace(/\s+/g, '-') || `section-${i + 1}`
-    const count = seenSlugs.get(base) ?? 0
-    seenSlugs.set(base, count + 1)
-    const id = count === 0 ? base : `${base}-${count + 1}`
-    headings.push({ id, level, text, line: i + 1 })
+    headings.push({ level, text, line: i + 1 })
   }
   return headings
 }

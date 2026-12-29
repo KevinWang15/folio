@@ -27,7 +27,6 @@ import {
   Decoration,
   DecorationSet,
   defineMarkdownEditorExtension,
-  MARKORA_EXTENSION_API_VERSION,
   Plugin,
   PluginKey,
   TextSelection,
@@ -49,6 +48,7 @@ import {
   ATTACHMENT_VIDEO_ACCEPT,
   type AttachmentKind,
 } from '#shared/attachments.ts'
+import { MARKORA_COMPATIBILITY } from '#shared/attachmentSchema.ts'
 import { COMMENT_MAX_LENGTH, type CommentThreadView } from '#shared/documents.ts'
 import { applyPatch } from '#shared/textPatch.ts'
 import { createCommentSession } from './commentSession.ts'
@@ -90,7 +90,7 @@ function createFindHighlightExtension() {
   return defineMarkdownEditorExtension({
     name: 'folio-find-highlight',
     version: '1.0.0',
-    compatibility: { extensionApi: MARKORA_EXTENSION_API_VERSION, markora: '^0.1.0' },
+    compatibility: MARKORA_COMPATIBILITY,
     createRuntime: () => ({
       plugins: [
         {

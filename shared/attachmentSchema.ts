@@ -1,7 +1,10 @@
-import type { defineMarkdownEditorExtension, NodeSpec } from 'markora/extension-api'
+import { MARKORA_EXTENSION_API_VERSION, type defineMarkdownEditorExtension, type NodeSpec } from 'markora/extension-api'
 import { ATTACHMENT_FILENAME_MAX, attachmentIdFromPath, attachmentUrl } from './attachments.ts'
 
 export const NODE_NAME = 'attachment'
+
+/** The Markora and extension API versions Folio's editor extensions are written for. */
+export const MARKORA_COMPATIBILITY = { markora: '^0.1.2', extensionApi: MARKORA_EXTENSION_API_VERSION }
 
 export function normalizeDisplayName(raw: unknown, fallback = 'Attachment'): string {
   const cleaned = typeof raw === 'string'
@@ -67,7 +70,7 @@ export function attachmentDefinition(
   return {
     name: '@folio/attachments',
     version: '1.0.0',
-    compatibility: { markora: '^0.1.2', extensionApi: '^1.5.0' },
+    compatibility: MARKORA_COMPATIBILITY,
     schema: {
       nodes: [{ name: NODE_NAME, spec: nodeSpec }],
     },

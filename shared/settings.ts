@@ -1,4 +1,4 @@
-import type { LanguagePreference } from '#shared/locale.ts'
+import type { LanguagePreference } from './locale.ts'
 
 export interface UserSettings {
   language: LanguagePreference | null

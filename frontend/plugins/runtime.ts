@@ -7,11 +7,11 @@ import {
   PLUGIN_API_VERSION,
   PLUGIN_ENTRY_PATH,
   PLUGINS_BROADCAST_CHANNEL,
-  resolveRelativePluginPath,
   type DiscoveredHookFile,
   type PluginHookName,
   type ReplacementConflict,
 } from '#shared/plugins.ts'
+import { resolveRelativePath } from '#shared/paths.ts'
 import { deferredRun } from '../ai/deferred.ts'
 import { ensurePluginBridge } from './bridge.ts'
 import {
@@ -75,7 +75,7 @@ function withLock<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 const isRunnable = (r: StoredPluginRecord) =>
-  r.enabled && isCompatiblePluginApiVersion(r.manifest.pluginApiVersion, PLUGIN_API_VERSION)
+  r.enabled && isCompatiblePluginApiVersion(r.manifest.pluginApiVersion)
 
 const isJsModule = (path: string) => path.endsWith('.js') || path.endsWith('.mjs')
 
@@ -124,7 +124,7 @@ function createInstance(record: StoredPluginRecord, files: Map<string, Extracted
         const host = bridgeUrls.get(spec)
         if (host) return host
         if (spec.startsWith('./') || spec.startsWith('../')) {
-          const target = resolveRelativePluginPath(fromPath, spec)
+          const target = resolveRelativePath(fromPath, spec)
           if (!target || !files.has(target)) return null
           return isJsModule(target) ? buildModuleUrl(target) : getAssetUrl(target)
         }
@@ -310,7 +310,7 @@ async function publishEntries(records?: StoredPluginRecord[]): Promise<PluginRun
   const icons = new Map(await Promise.all(all.map(async rec => [rec.id, await iconUrl(rec).catch(() => undefined)] as const)))
   const safeMode = getPluginHostSnapshot().safeMode
   const entries: PluginRuntimeEntry[] = all.map(rec => {
-    const compatible = isCompatiblePluginApiVersion(rec.manifest.pluginApiVersion, PLUGIN_API_VERSION)
+    const compatible = isCompatiblePluginApiVersion(rec.manifest.pluginApiVersion)
     let status: PluginRuntimeEntry['status']
     let error = getPluginError(rec.id)
     if (!compatible) {

@@ -10,7 +10,7 @@ interface PatchHunk {
   lines: { kind: ' ' | '-' | '+'; text: string }[]
 }
 
-export type PatchResult = { ok: true; text: string; hunks: number } | { ok: false; error: string }
+type PatchResult = { ok: true; text: string; hunks: number } | { ok: false; error: string }
 
 export const PATCH_MAX = 200_000
 const BEGIN = '*** Begin Patch'

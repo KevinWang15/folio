@@ -17,7 +17,7 @@ export const PLUGIN_HOST_MODULES = ['react', 'react-dom', 'react/jsx-runtime', '
 
 const PLUGIN_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/
 
-export const PLUGIN_HOOKS = {
+const PLUGIN_HOOKS = {
   'boot.stockCss': { kind: 'boot' },
   'boot.beforeMount': { kind: 'boot' },
   'request.intercept': { kind: 'value' },
@@ -40,7 +40,7 @@ export const PLUGIN_HOOKS = {
 
 export type PluginHookName = keyof typeof PLUGIN_HOOKS
 export type ListHookName = { [K in PluginHookName]: (typeof PLUGIN_HOOKS)[K]['kind'] extends 'list' ? K : never }[PluginHookName]
-export type PluginHookKind = (typeof PLUGIN_HOOKS)[PluginHookName]['kind']
+type PluginHookKind = (typeof PLUGIN_HOOKS)[PluginHookName]['kind']
 
 export const PLUGIN_HOOK_NAMES = Object.keys(PLUGIN_HOOKS) as PluginHookName[]
 
@@ -85,28 +85,14 @@ export interface DiscoveredHookFile {
   targets: readonly PluginHookName[]
 }
 
-export type ManifestValidationErrorCode =
-  | 'invalidJson'
-  | 'invalidManifest'
-  | 'unsupportedApiVersion'
-  | 'unknownHookFile'
-  | 'missingStyle'
-  | 'missingIcon'
-
-export type ManifestValidationResult =
+type ManifestValidationResult =
   | {
     ok: true
     manifest: PluginManifest
     hookFiles: DiscoveredHookFile[]
     hasBootHooks: boolean
   }
-  | {
-    ok: false
-    code: ManifestValidationErrorCode
-    message: string
-    foundVersion?: unknown
-    expectedVersion?: number
-  }
+  | { ok: false; message: string }
 
 const MANIFEST_FIELDS = new Set<string>([
   'pluginApiVersion', 'id', 'name', 'version', 'description', 'author', 'styles', 'icon', 'replaces',
@@ -128,25 +114,8 @@ export function normalizePluginPath(rawPath: string): string | null {
   return resolved.length > 0 ? resolved.join('/') : null
 }
 
-export function resolveRelativePluginPath(fromFile: string, specifier: string): string | null {
-  if (!specifier.startsWith('./') && !specifier.startsWith('../')) return null
-  const baseParts = fromFile.split('/').slice(0, -1)
-  const relParts = specifier.split('/')
-  const resolved = [...baseParts]
-  for (const segment of relParts) {
-    if (!segment || segment === '.') continue
-    if (segment === '..') {
-      if (resolved.length === 0) return null
-      resolved.pop()
-    } else {
-      resolved.push(segment)
-    }
-  }
-  return resolved.length > 0 ? resolved.join('/') : null
-}
-
-export function isCompatiblePluginApiVersion(version: unknown, expected: number = PLUGIN_API_VERSION): boolean {
-  return typeof version === 'number' && Number.isInteger(version) && version === expected
+export function isCompatiblePluginApiVersion(version: unknown): boolean {
+  return version === PLUGIN_API_VERSION
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -162,71 +131,64 @@ function optionalString(record: Record<string, unknown>, key: string, maxLen: nu
   return trimmed
 }
 
-export function validatePluginManifest(
-  raw: unknown,
-  availablePaths: ReadonlySet<string>,
-  expectedApiVersion: number = PLUGIN_API_VERSION,
-): ManifestValidationResult {
+export function validatePluginManifest(raw: unknown, availablePaths: ReadonlySet<string>): ManifestValidationResult {
   if (!isPlainRecord(raw)) {
-    return { ok: false, code: 'invalidManifest', message: 'manifest.json must be a JSON object.' }
+    return { ok: false, message: 'manifest.json must be a JSON object.' }
   }
 
   const apiVersion = raw.pluginApiVersion
-  if (!isCompatiblePluginApiVersion(apiVersion, expectedApiVersion)) {
+  if (!isCompatiblePluginApiVersion(apiVersion)) {
     return {
       ok: false,
-      code: 'unsupportedApiVersion',
-      foundVersion: apiVersion,
-      expectedVersion: expectedApiVersion,
       message: typeof apiVersion === 'number' && Number.isInteger(apiVersion)
-        ? `Incompatible plugin API version: plugin targets v${apiVersion}, but Folio requires v${expectedApiVersion}.`
-        : `manifest.json must declare integer "pluginApiVersion": ${expectedApiVersion}.`,
+        ? `Incompatible plugin API version: plugin targets v${apiVersion}, but Folio requires v${PLUGIN_API_VERSION}.`
+        : `manifest.json must declare integer "pluginApiVersion": ${PLUGIN_API_VERSION}.`,
     }
   }
 
   const unknownField = Object.keys(raw).find(key => !MANIFEST_FIELDS.has(key))
   if (unknownField !== undefined) {
-    return { ok: false, code: 'invalidManifest', message: `Unknown field "${unknownField}" in manifest.json.` }
+    return { ok: false, message: `Unknown field "${unknownField}" in manifest.json.` }
   }
 
   const id = typeof raw.id === 'string' ? raw.id.trim() : ''
   if (!PLUGIN_ID_PATTERN.test(id)) {
-    return { ok: false, code: 'invalidManifest', message: 'manifest.id must be 1-64 lowercase alphanumeric characters (plus ., _, -).' }
+    return { ok: false, message: 'manifest.id must be 1-64 lowercase alphanumeric characters (plus ., _, -).' }
   }
 
   const name = typeof raw.name === 'string' ? raw.name.trim() : ''
   if (!name || name.length > 100) {
-    return { ok: false, code: 'invalidManifest', message: 'manifest.name must be a non-empty string (<= 100 chars).' }
+    return { ok: false, message: 'manifest.name must be a non-empty string (<= 100 chars).' }
   }
 
   const version = typeof raw.version === 'string' ? raw.version.trim() : ''
   if (!version || version.length > 40) {
-    return { ok: false, code: 'invalidManifest', message: 'manifest.version must be a non-empty string (<= 40 chars).' }
+    return { ok: false, message: 'manifest.version must be a non-empty string (<= 40 chars).' }
   }
 
   const description = optionalString(raw, 'description', 400)
   if (description === null) {
-    return { ok: false, code: 'invalidManifest', message: 'manifest.description must be a non-empty string (<= 400 chars).' }
+    return { ok: false, message: 'manifest.description must be a non-empty string (<= 400 chars).' }
   }
 
   const author = optionalString(raw, 'author', 100)
   if (author === null) {
-    return { ok: false, code: 'invalidManifest', message: 'manifest.author must be a non-empty string (<= 100 chars).' }
+    return { ok: false, message: 'manifest.author must be a non-empty string (<= 100 chars).' }
   }
 
   let styles: string[] | undefined
   if (raw.styles !== undefined) {
     if (!Array.isArray(raw.styles) || !raw.styles.every((item): item is string => typeof item === 'string')) {
-      return { ok: false, code: 'invalidManifest', message: 'manifest.styles must be an array of relative CSS paths.' }
+      return { ok: false, message: 'manifest.styles must be an array of relative CSS paths.' }
     }
     styles = []
     for (const styleRaw of raw.styles) {
       const normalized = normalizePluginPath(styleRaw)
       if (!normalized || !normalized.endsWith('.css')) {
-        return { ok: false, code: 'invalidManifest', message: `Plugin stylesheet "${styleRaw}" must be a relative .css path.` }
+        return { ok: false, message: `Plugin stylesheet "${styleRaw}" must be a relative .css path.` }
       }
       if (!availablePaths.has(normalized)) {
-        return { ok: false, code: 'missingStyle', message: `Plugin stylesheet "${styleRaw}" was not found in the ZIP archive.` }
+        return { ok: false, message: `Plugin stylesheet "${styleRaw}" was not found in the ZIP archive.` }
       }
       styles.push(normalized)
     }
@@ -235,11 +197,11 @@ export function validatePluginManifest(
   let icon: string | undefined
   if (raw.icon !== undefined) {
     if (typeof raw.icon !== 'string') {
-      return { ok: false, code: 'invalidManifest', message: 'manifest.icon must be a relative asset path string.' }
+      return { ok: false, message: 'manifest.icon must be a relative asset path string.' }
     }
     const normalized = normalizePluginPath(raw.icon)
     if (!normalized || !availablePaths.has(normalized)) {
-      return { ok: false, code: 'missingIcon', message: `Plugin icon "${raw.icon}" was not found in the ZIP archive.` }
+      return { ok: false, message: `Plugin icon "${raw.icon}" was not found in the ZIP archive.` }
     }
     icon = normalized
   }
@@ -247,11 +209,11 @@ export function validatePluginManifest(
   let replaces: PluginHookName[] | undefined
   if (raw.replaces !== undefined) {
     if (!Array.isArray(raw.replaces) || !raw.replaces.every((item): item is string => typeof item === 'string')) {
-      return { ok: false, code: 'invalidManifest', message: 'manifest.replaces must be an array of hook names.' }
+      return { ok: false, message: 'manifest.replaces must be an array of hook names.' }
     }
     for (const hookName of raw.replaces) {
       if (!isPluginHookName(hookName)) {
-        return { ok: false, code: 'invalidManifest', message: `Unknown hook "${hookName}" in manifest.replaces.` }
+        return { ok: false, message: `Unknown hook "${hookName}" in manifest.replaces.` }
       }
     }
     replaces = [...new Set(raw.replaces as PluginHookName[])]
@@ -265,7 +227,6 @@ export function validatePluginManifest(
     if (!targets) {
       return {
         ok: false,
-        code: 'unknownHookFile',
         message: `"${path}" is not a valid hook file. Hooks live in hooks/<domain>.js (${[...HOOKS_BY_DOMAIN.keys()].map(d => `${d}.js`).join(', ')}).`,
       }
     }
@@ -274,7 +235,7 @@ export function validatePluginManifest(
   const hasBootHooks = hookFiles.some(file => file.targets.some(target => hookKind(target) === 'boot'))
 
   const manifest: PluginManifest = {
-    pluginApiVersion: expectedApiVersion,
+    pluginApiVersion: PLUGIN_API_VERSION,
     id,
     name,
     version,

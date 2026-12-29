@@ -10,9 +10,9 @@ import {
   findReplacementConflicts,
   normalizePluginPath,
   PLUGIN_API_VERSION,
-  resolveRelativePluginPath,
   validatePluginManifest,
 } from '../shared/plugins.ts'
+import { resolveRelativePath } from '../shared/paths.ts'
 import { applyPatch } from '../shared/textPatch.ts'
 
 test('textPatch applies multi-hunk updates and rejects missing context', () => {
@@ -139,8 +139,8 @@ test('4-scope RBAC policy evaluator enforces org reach, space/doc inheritance, a
 test('plugin manifest validation, path traversal prevention, and replacement conflicts', () => {
   assert.equal(normalizePluginPath('./hooks/shell.js'), 'hooks/shell.js')
   assert.equal(normalizePluginPath('../etc/passwd'), null)
-  assert.equal(resolveRelativePluginPath('hooks/shell.js', '../shared/util.js'), 'shared/util.js')
-  assert.equal(resolveRelativePluginPath('hooks/shell.js', '../../escape.js'), null)
+  assert.equal(resolveRelativePath('hooks/shell.js', '../shared/util.js'), 'shared/util.js')
+  assert.equal(resolveRelativePath('hooks/shell.js', '../../escape.js'), null)
 
   const ok = validatePluginManifest(
     {
@@ -152,7 +152,6 @@ test('plugin manifest validation, path traversal prevention, and replacement con
       replaces: ['shell.layout'],
     },
     new Set(['manifest.json', 'theme.css', 'hooks/shell.js']),
-    PLUGIN_API_VERSION,
   )
   assert.equal(ok.ok, true)
   if (ok.ok) {

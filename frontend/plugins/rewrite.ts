@@ -1,4 +1,4 @@
-import { resolveRelativePluginPath } from '#shared/plugins.ts'
+import { resolveRelativePath } from '#shared/paths.ts'
 
 const REGEX_PREV_KEYWORDS = new Set([
   'return', 'case', 'throw', 'in', 'of', 'typeof', 'void', 'delete', 'yield', 'await', 'else', 'do', 'new',
@@ -153,7 +153,7 @@ export function rewritePluginCssUrls(
     if (!trimmed || /^(?:data:|blob:|https?:|\/\/|#|\/)/i.test(trimmed)) return full
     const [pathOnly, suffix = ''] = trimmed.split(/(?=[?#])/, 2)
     const relativeSpec = pathOnly.startsWith('./') || pathOnly.startsWith('../') ? pathOnly : `./${pathOnly}`
-    const resolvedPath = resolveRelativePluginPath(cssPath, relativeSpec)
+    const resolvedPath = resolveRelativePath(cssPath, relativeSpec)
     if (!resolvedPath) return full
     const url = resolveAssetUrl(resolvedPath)
     return url ? `url("${url}${suffix}")` : full
@@ -164,7 +164,7 @@ export function collectRelativeModuleImports(source: string, modulePath: string)
   const deps = new Set<string>()
   rewritePluginModuleSpecifiers(source, modulePath, (specifier, fromPath) => {
     if (specifier.startsWith('./') || specifier.startsWith('../')) {
-      const resolved = resolveRelativePluginPath(fromPath, specifier)
+      const resolved = resolveRelativePath(fromPath, specifier)
       if (resolved) deps.add(resolved)
     }
     return null

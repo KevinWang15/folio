@@ -1,6 +1,5 @@
 import {
   isCompatiblePluginApiVersion,
-  PLUGIN_API_VERSION,
   PLUGINS_ACTIVE_STORAGE_KEY,
   PLUGINS_BROADCAST_CHANNEL,
   validatePluginManifest,
@@ -75,7 +74,7 @@ function broadcastChange(): void {
 
 export function syncActivePluginsFlag(records: readonly StoredPluginRecord[], notify = true): void {
   const anyActive = records.some(
-    r => r.enabled && isCompatiblePluginApiVersion(r.manifest.pluginApiVersion, PLUGIN_API_VERSION),
+    r => r.enabled && isCompatiblePluginApiVersion(r.manifest.pluginApiVersion),
   )
   try {
     if (anyActive) localStorage.setItem(PLUGINS_ACTIVE_STORAGE_KEY, '1')
@@ -134,7 +133,7 @@ export async function installPluginZip(file: File | ArrayBuffer): Promise<{
     throw new Error('manifest.json is not valid JSON.')
   }
 
-  const validation = validatePluginManifest(parsedRaw, new Set(files.keys()), PLUGIN_API_VERSION)
+  const validation = validatePluginManifest(parsedRaw, new Set(files.keys()))
   if (!validation.ok) throw new Error(validation.message)
 
   const existing = await listStoredPlugins()

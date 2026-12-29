@@ -17,15 +17,15 @@
  * is why Help lives at /help.
  */
 import { Lexer, type Token, type Tokens } from 'marked'
+import { resolveRelativePath } from './paths.ts'
 
 export const HELP_PATH = '/help'
-export const HELP_IMAGES_PATH = '/help/images/'
-export const HELP_FILES_PATH = '/help/files/'
+const HELP_FILES_PATH = '/help/files/'
 export const LLMS_PATH = '/llms.txt'
 export const LLMS_FULL_PATH = '/llms-full.txt'
-export const PLUGIN_HARNESS_PATH = `${HELP_FILES_PATH}folio-plugin.mjs`
-export const HELP_TITLE = 'Folio Help'
-export const HELP_DESCRIPTION = 'How to use Folio, a collaborative Markdown docs and knowledge base app, and how to extend it with its API, MCP server and browser plugins.'
+const PLUGIN_HARNESS_PATH = `${HELP_FILES_PATH}folio-plugin.mjs`
+const HELP_TITLE = 'Folio Help'
+const HELP_DESCRIPTION = 'How to use Folio, a collaborative Markdown docs and knowledge base app, and how to extend it with its API, MCP server and browser plugins.'
 export const HELP_IMAGE_PATTERN = /\.(?:png|jpe?g|webp|gif|svg)$/i
 
 const SLUG_SEGMENT = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -68,12 +68,12 @@ export interface HelpPage {
   sourcePath: string
 }
 
-export interface HelpSection {
+interface HelpSection {
   title: string
   pages: HelpPage[]
 }
 
-export interface HelpSearchItem {
+interface HelpSearchItem {
   id: string
   kind: 'page' | 'heading'
   slug: string
@@ -165,7 +165,7 @@ function headingsIn(tokens: readonly Token[]): Array<{ index: number; heading: H
 }
 
 /** Headings of a body, as the renderer anchors them. */
-export const helpHeadings = (body: string): HelpHeading[] => headingsIn(lexHelp(body)).map(({ heading }) => heading)
+const helpHeadings = (body: string): HelpHeading[] => headingsIn(lexHelp(body)).map(({ heading }) => heading)
 
 function frontMatter(raw: string): { meta: Record<string, string>; body: string } {
   const text = raw.replace(/\r\n?/g, '\n')
@@ -184,7 +184,7 @@ function frontMatter(raw: string): { meta: Record<string, string>; body: string 
 }
 
 /** `index.md` → '', `plugins/index.md` → `plugins`, `plugins/hooks.md` → `plugins/hooks`. */
-export function slugOfSource(sourcePath: string): string {
+function slugOfSource(sourcePath: string): string {
   const parts = sourcePath.replace(/\.md$/i, '').split('/').filter(Boolean)
   if (parts.at(-1) === 'index') parts.pop()
   return parts.join('/')
@@ -288,7 +288,7 @@ export function searchHelp(items: readonly HelpSearchItem[], query: string): Hel
   return hits.sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title))
 }
 
-export type HelpLink =
+type HelpLink =
   | { kind: 'page'; slug: string; hash?: string }
   | { kind: 'anchor'; hash: string }
   | { kind: 'app'; href: string }
@@ -296,18 +296,6 @@ export type HelpLink =
   | { kind: 'file'; href: string }
   | { kind: 'external'; href: string }
   | null
-
-function resolveRelative(fromSource: string, target: string): string | null {
-  const parts = fromSource.split('/').slice(0, -1)
-  for (const segment of target.split('/')) {
-    if (!segment || segment === '.') continue
-    if (segment === '..') {
-      if (parts.length === 0) return null
-      parts.pop()
-    } else parts.push(segment)
-  }
-  return parts.length ? parts.join('/') : null
-}
 
 /**
  * Where a link on a page goes: another page (`hooks.md#order`, `../api/index.md`, `/help/plugins`), a
@@ -328,7 +316,7 @@ export function resolveHelpLink(rawHref: string, fromSource: string, known: Read
   }
   if (!/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('//')) {
     if (!/\.md$/i.test(path)) return null
-    const target = resolveRelative(fromSource, path)
+    const target = resolveRelativePath(fromSource, path)
     const slug = target === null ? null : slugOfSource(target)
     return slug !== null && known.has(slug) ? withHash({ kind: 'page' as const, slug }) : null
   }
@@ -343,7 +331,7 @@ export function resolveHelpLink(rawHref: string, fromSource: string, known: Read
 export function resolveHelpImage(rawSrc: string, fromSource: string): string | null {
   const src = rawSrc.trim()
   if (!src || /^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('/') || !HELP_IMAGE_PATTERN.test(src)) return null
-  return resolveRelative(fromSource, src)
+  return resolveRelativePath(fromSource, src)
 }
 
 /** Rewrites link and image targets in Markdown, leaving fenced code and code spans alone. */
