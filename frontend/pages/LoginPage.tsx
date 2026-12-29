@@ -10,11 +10,11 @@ import { withBase } from '../lib/base.ts'
 import { sameSitePath } from '../lib/safeHref.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { Backdrop } from '../ui/Backdrop.tsx'
-import { Alert, Button, Field, FolioMark } from '../ui/index.ts'
+import { Alert, Button, Field, FolioMark, LoadingStatus } from '../ui/index.ts'
 import { ThemeToggle } from '../workspace/ThemeToggle.tsx'
 
 export function LoginPage() {
-  const { session, signInPassword } = useSession()
+  const { session, loading, signInPassword } = useSession()
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const returnTo = sameSitePath(params.get('returnTo') ?? '') ?? '/'
@@ -59,6 +59,8 @@ export function LoginPage() {
             </Alert>
           )}
 
+          {/* Which ways to sign in exist comes with the session; until then, don't guess "password only". */}
+          {loading && !session ? <LoadingStatus>{msg('Loading sign-in options…')}</LoadingStatus> : <>
           {session?.oidcEnabled && (
             <>
               <a
@@ -96,6 +98,7 @@ export function LoginPage() {
             <Button type="submit" variant={session?.oidcEnabled ? 'default' : 'primary'} size="lg" block busy={busy}>
               {session?.oidcEnabled ? msg('Sign in with password') : msg('Sign in')}</Button>
           </form>
+          </>}
         </div>
 
         {session?.signupEnabled && (

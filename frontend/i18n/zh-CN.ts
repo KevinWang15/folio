@@ -1645,4 +1645,7 @@ export default {
   "All write": "全部读写",
   "Installing a plugin whose ID is already installed updates it and keeps what it stored.": "安装 ID 已存在的插件会更新它，并保留它保存的数据。",
   "Checking your saved connection…": "正在检查已保存的连接…",
+  "Loading installed plugins…": "正在读取已安装的插件…",
+  "Loading sign-in options…": "正在加载登录方式…",
+  "Loading roles…": "正在加载角色…",
 } as const

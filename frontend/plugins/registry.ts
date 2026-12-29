@@ -46,6 +46,7 @@ let safeModeActive = false
 let needsReloadFlag = false
 let bootedFlag = false
 let runtimeEntries: PluginRuntimeEntry[] = []
+let entriesListed = false
 let snapshotCache = buildSnapshot()
 
 function buildSnapshot(): PluginHostSnapshot {
@@ -54,6 +55,7 @@ function buildSnapshot(): PluginHostSnapshot {
     needsReload: needsReloadFlag,
     stockCss: stockCssDecision,
     booted: bootedFlag,
+    listed: entriesListed,
     entries: runtimeEntries.map(entry => ({
       ...entry,
       warnings: [...(pluginWarnings.get(entry.id) ?? [])],
@@ -128,7 +130,10 @@ export function setPluginHostMeta(patch: {
   if (patch.safeMode !== undefined) safeModeActive = patch.safeMode
   if (patch.needsReload !== undefined) needsReloadFlag = patch.needsReload
   if (patch.booted !== undefined) bootedFlag = patch.booted
-  if (patch.entries !== undefined) runtimeEntries = [...patch.entries]
+  if (patch.entries !== undefined) {
+    runtimeEntries = [...patch.entries]
+    entriesListed = true
+  }
   notifyRegistry()
 }
 
@@ -521,5 +526,6 @@ export function resetPluginRegistryForTest(): void {
   clearAllPluginProblems()
   eventListeners.clear()
   runtimeEntries = []
+  entriesListed = false
   notifyRegistry()
 }

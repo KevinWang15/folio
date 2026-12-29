@@ -194,5 +194,7 @@ export interface PluginHostSnapshot {
   needsReload: boolean
   stockCss: StockCssDecision
   booted: boolean
+  /** Whether `entries` has been read from this browser's installed plugins yet. */
+  listed: boolean
   entries: readonly PluginRuntimeEntry[]
 }

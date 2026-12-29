@@ -69,6 +69,8 @@ export function EditorToolbar({ state, execute, onLink, onUpload, findOpen, onFi
   const document = useActiveDocument()
   const plugins = useListHook('editor.toolbarActions', document && { items: [], document })
   useLayoutEffect(() => {
+    // Measure before the first paint, so the toolbar never shows a frame with everything folded into More.
+    setWidth(Math.floor(root.current!.getBoundingClientRect().width))
     const observer = new ResizeObserver(([entry]) => {
       setWidth(Math.floor(entry.contentRect.width))
       setMenu(null)

@@ -6,7 +6,7 @@ import { api, ApiError } from '../../api.ts'
 import { notify } from '../../lib/notify.ts'
 import { useResource } from '../../lib/useResource.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
-import { Alert, Avatar, Badge, Button, confirm, EmptyState, Field, Icon, IconButton, Modal, SearchField } from '../../ui/index.ts'
+import { Alert, Avatar, Badge, Button, confirm, EmptyState, Field, Icon, IconButton, LoadingStatus, Modal, SearchField } from '../../ui/index.ts'
 import { useWorkspace } from '../../workspace/WorkspaceProvider.tsx'
 import { Loaded, PageSection } from '../../workspace/Sections.tsx'
 import { ORG_REACH_LABELS, SCOPE_LABELS } from './labels.ts'
@@ -176,6 +176,8 @@ function AddBindingDialog({ onClose, onSaved }: { onClose: () => void; onSaved: 
         {msg('Grant to anyone, including people who are not signed in')}
       </label>
       {!everyone && <SubjectPicker label={msg('Person or group')} value={subject} onChange={setSubject} />}
+      {/* Where a role can be granted depends on the role, so both wait for the role list. */}
+      {!roles.data ? !roles.error && <LoadingStatus>{msg('Loading roles…')}</LoadingStatus> : <>
       <Field label={msg('Role')}>
         <select className="fl-select" value={role?.id ?? ''} onChange={e => setRoleId(e.target.value)}>
           {(['global', 'organization', 'space', 'document'] as const).map(scope => {
@@ -191,6 +193,7 @@ function AddBindingDialog({ onClose, onSaved }: { onClose: () => void; onSaved: 
           {kinds.map(k => <option key={k} value={k}>{k === 'global' ? msg('Whole workspace') : SCOPE_LABELS[k]}</option>)}
         </select>
       </Field>
+      </>}
       {where === 'organization' && tree && <>
         <Field label={msg('Organization')}>
           <select className="fl-select" value={nodeId} onChange={e => setOrgId(e.target.value)}>

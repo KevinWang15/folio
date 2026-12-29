@@ -94,7 +94,9 @@ export default function DocumentPage({
   const [loadedDoc, setDoc] = useState<DocumentDetail | null>(null)
   const doc = loadedDoc?.id === docId ? loadedDoc : null
   const [editorReady, setEditorReady] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  // A load failure belongs to the document it was for, so opening another one never shows it.
+  const [failure, setFailure] = useState<{ docId: string; message: string }>()
+  const error = failure?.docId === docId ? failure.message : null
 
   const [title, setTitle] = useState('')
   const [liveMarkdown, setLiveMarkdown] = useState('')
@@ -204,7 +206,7 @@ export default function DocumentPage({
     setDoc(null)
     setEditorReady(false)
     setWsStatus('connecting')
-    setError(null)
+    setFailure(undefined)
     setPeers([])
     setHeadings([])
     setThreads(null)
@@ -225,7 +227,7 @@ export default function DocumentPage({
       setMode(data.capabilities.canWrite && data.capabilities.canReview ? 'editing' : data.capabilities.canSuggest ? 'suggesting' : 'viewing')
     } catch (err) {
       if (!abort.signal.aborted) {
-        setError(err instanceof Error ? err.message : msg('Document not found'))
+        setFailure({ docId, message: err instanceof Error ? err.message : msg('Document not found') })
       }
     }
   }, [docId, shareRef, setHistoryOpen, setCoverOpen])
@@ -855,8 +857,9 @@ export default function DocumentPage({
               </div>
 
               <div hidden={rail !== 'comments'} className="fl-rail-panel">
-                {(doc.capabilities.canComment || !!documentThreads?.length) && (
-                  <button type="button" className="fl-rail-link" disabled={!threads} onClick={() => {
+                {/* Shown once the threads are known, so the count never starts at a guessed zero. */}
+                {threads && (doc.capabilities.canComment || !!documentThreads?.length) && (
+                  <button type="button" className="fl-rail-link" onClick={() => {
                     setRail(null)
                     requestAnimationFrame(() => editorRef.current?.focusComment())
                   }}>

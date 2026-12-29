@@ -1645,4 +1645,7 @@ export default {
   "All write": "すべて書き込み",
   "Installing a plugin whose ID is already installed updates it and keeps what it stored.": "インストール済みの ID のプラグインをインストールすると更新され、保存したデータは残ります。",
   "Checking your saved connection…": "保存済みの接続を確認しています…",
+  "Loading installed plugins…": "インストール済みのプラグインを読み込んでいます…",
+  "Loading sign-in options…": "サインイン方法を読み込んでいます…",
+  "Loading roles…": "ロールを読み込んでいます…",
 } as const

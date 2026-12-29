@@ -16,7 +16,7 @@ import {
   uninstallPlugin,
 } from '../plugins/runtime.ts'
 import type { PluginRuntimeEntry, PluginStatus } from '../plugins/types.ts'
-import { Alert, Badge, Button, confirm, Icon, IconButton, Modal } from '../ui/index.ts'
+import { Alert, Badge, Button, confirm, Icon, IconButton, LoadingStatus, Modal } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
@@ -181,7 +181,9 @@ export default function PluginsPage() {
             </div>
             <input ref={fileRef} type="file" accept=".zip,application/zip" hidden
               onChange={e => install(e.target.files?.[0])} />
-            {snapshot.entries.length > 0 ? (
+            {!snapshot.listed ? (
+              <LoadingStatus>{msg('Loading installed plugins…')}</LoadingStatus>
+            ) : snapshot.entries.length > 0 ? (
               <ul className="fl-plugins__list">
                 {snapshot.entries.map((entry, idx) => (
                   <PluginCard key={entry.id} entry={entry} index={idx} count={snapshot.entries.length} onSettings={() => setSettingsFor(entry)} />
