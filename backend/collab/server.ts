@@ -233,6 +233,7 @@ export function createCollabHub({
   shares,
   config,
   onError,
+  saveRetryMs = SAVE_RETRY_MS,
 }: {
   db: Database
   saveRoom: DocumentRepository['saveRoom']
@@ -240,6 +241,8 @@ export function createCollabHub({
   shares: ShareRepository
   config: Pick<Config, 'site' | 'basePath' | 'allowedOrigins' | 'trustProxy'>
   onError?: (err: unknown, message: string) => void
+  /** How long a room waits before retrying a failed save. */
+  saveRetryMs?: number
 }): CollabHub {
   const { basePath } = config
   const origins = { siteOrigin: new URL(config.site).origin, allowedOrigins: config.allowedOrigins }
@@ -327,7 +330,7 @@ export function createCollabHub({
         room.saveTimer = setTimeout(() => {
           room.saveTimer = null
           void room.persistNow()
-        }, SAVE_RETRY_MS)
+        }, saveRetryMs)
         room.saveTimer.unref()
       }
 

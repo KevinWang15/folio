@@ -105,8 +105,9 @@ export async function createApp(options: {
   logger?: boolean
   searchOverride?: FolioSearch
   webPushOverride?: WebPushService | null
+  collabSaveRetryMs?: number
 }): Promise<FolioApp> {
-  const { config, db, frontendRoot, logger = false, searchOverride, webPushOverride } = options
+  const { config, db, frontendRoot, logger = false, searchOverride, webPushOverride, collabSaveRetryMs } = options
   const prefix = config.basePath
   const origins = { siteOrigin: new URL(config.site).origin, allowedOrigins: config.allowedOrigins }
   const { commit } = config
@@ -215,6 +216,7 @@ export async function createApp(options: {
     shares,
     config,
     onError: (err, msg) => app.log.error(err, msg),
+    saveRetryMs: collabSaveRetryMs,
   })
   collabRef = collab
 
