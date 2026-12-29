@@ -29,8 +29,8 @@
     "services": "docker compose up -d --wait"
   },
   "dependencies": {
-    "@ai-sdk/openai": "^4.0.0",
-    "@assistant-ui/react": "^0.15.45",
+    "@ai-sdk/openai": "^4.0.144",
+    "@assistant-ui/react": "^0.16.0",
     "@fastify/cookie": "^11.1.5",
     "@fastify/static": "^10.1.12",
     "@floating-ui/react-dom": "^2.1.10",
@@ -44,7 +44,7 @@
     "@lezer/javascript": "^1.5.8",
     "@lezer/json": "^1.0.3",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "ai": "^7.0.0",
+    "ai": "^7.1.20",
     "diff": "^8.0.2",
     "fastify": "^5.12.8",
     "intl-messageformat": "^13.0.0",
@@ -52,7 +52,7 @@
     "marked": "^17.0.0",
     "markora": "0.1.31",
     "markora-extension-components": "^0.0.4",
-    "meilisearch": "^0.63.0",
+    "meilisearch": "^0.64.2",
     "nodemailer": "^11.3.0",
     "openid-client": "^6.9.1",
     "pg": "^8.23.1",
@@ -86,7 +86,7 @@
     "sass": "^1.108.2",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.74.0",
-    "vite": "^8.3.8"
+    "vite": "^8.4.6"
   },
   "engines": {
     "node": ">=26.0.0",
