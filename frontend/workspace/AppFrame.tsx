@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties,
 import { flushSync } from 'react-dom'
 import { Link, useLinkClickHandler, useLocation, useNavigate, type LinkProps } from 'react-router'
 import type { DocumentTreeNode } from '#shared/documents.ts'
+import type { SpaceSummary } from '#shared/spaces.ts'
 import { preventFileNavigation } from '../components/useFileDrop.tsx'
 import { useAskHost } from '../assistant/askHost.ts'
 import { cx } from '../lib/utils.ts'
@@ -23,6 +24,7 @@ import { NewSpaceDialog } from './NewSpaceDialog.tsx'
 import { ThemeToggle } from './ThemeToggle.tsx'
 import { usePageImport } from './usePageImport.ts'
 import { sidebarPinKey } from './useSidebarPins.ts'
+import { opensByDefault } from './sidebarSpaces.ts'
 import { useWorkspace } from './WorkspaceProvider.tsx'
 import { useAdminSections } from '../pages/admin/sections.ts'
 
@@ -353,11 +355,10 @@ export function AppFrame({
   }
 
   const isSpaceOpen = useCallback(
-    (spaceId: string, kind: 'personal' | 'wiki') => {
-      if (Object.hasOwn(spaceOpenOverrides, spaceId)) return Boolean(spaceOpenOverrides[spaceId])
-      return kind === 'wiki' && (treesBySpace[spaceId]?.length ?? 0) > 0
-    },
-    [spaceOpenOverrides, treesBySpace],
+    (space: SpaceSummary, index: number) => Object.hasOwn(spaceOpenOverrides, space.id)
+      ? Boolean(spaceOpenOverrides[space.id])
+      : opensByDefault(space, index),
+    [spaceOpenOverrides],
   )
 
   const toggleSpace = useCallback((spaceId: string, currentlyOpen: boolean) => {
@@ -502,8 +503,8 @@ export function AppFrame({
               onKeyDown={onTreeKeyDown}
               className="fl-space-tree"
             >
-              {spaces.map(sp => {
-                const open = isSpaceOpen(sp.id, sp.kind)
+              {spaces.map((sp, index) => {
+                const open = isSpaceOpen(sp, index)
                 const nodes = treesBySpace[sp.id] ?? []
                 const active = location.pathname === `/spaces/${sp.id}`
                 return (

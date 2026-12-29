@@ -143,7 +143,6 @@ export default {
   "Check your inbox": "请查看邮箱",
   "Checking invitations…": "正在检查邀请…",
   "Checking your verification link…": "正在验证链接…",
-  "Checking…": "正在检查…",
   "Choose a PNG, JPEG, WebP, GIF, or AVIF cover image.": "请选择 PNG、JPEG、WebP、GIF 或 AVIF 封面图片。",
   "Choose a model": "选择模型",
   "Choose a role": "选择角色",
@@ -1645,4 +1644,5 @@ export default {
   "All read": "全部只读",
   "All write": "全部读写",
   "Installing a plugin whose ID is already installed updates it and keeps what it stored.": "安装 ID 已存在的插件会更新它，并保留它保存的数据。",
+  "Checking your saved connection…": "正在检查已保存的连接…",
 } as const

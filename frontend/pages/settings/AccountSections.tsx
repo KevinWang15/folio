@@ -12,7 +12,7 @@ import { DesktopPushControl } from '../../notifications/DesktopPushControl.tsx'
 import { notify } from '../../lib/notify.ts'
 import { formatRelativeTime } from '../../lib/utils.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
-import { Alert, Avatar, Badge, Button, confirm, Field, Segmented } from '../../ui/index.ts'
+import { Alert, Avatar, Badge, Button, confirm, Field, LoadingStatus, Segmented } from '../../ui/index.ts'
 import { usePendingForm } from '../../ui/usePendingAction.ts'
 import { PageSection } from '../../workspace/Sections.tsx'
 
@@ -140,10 +140,13 @@ export function AiSection() {
   const askHost = useAskHost()
   const { controller, state } = useAiKeyStore()
   useEffect(() => { controller.start(true) }, [controller])
+  // Until the saved connection is checked, say so rather than guess "not configured".
+  const checking = state.status === 'idle' || state.status === 'loading'
   return (
     <PageSection title={msg('AI assistant')}
       description={msg('Your browser connects directly to your configured OpenAI-compatible provider or gateway. Folio never proxies LLM calls.')}>
       <div className="fl-card fl-setting">
+        {checking ? <LoadingStatus>{msg('Checking your saved connection…')}</LoadingStatus> : <>
         <div className="fl-setting__row">
           <div>
             <h3>{msg('Connection')}</h3>
@@ -154,8 +157,7 @@ export function AiSection() {
             </dl> : <p>{msg('Connect a provider to use Ask AI and the inline copilot.')}</p>}
           </div>
           <Badge tone={state.status === 'ready' ? 'success' : state.status === 'failed' ? 'danger' : 'neutral'}>
-            {state.status === 'ready' ? msg('Connected') : state.status === 'loading' ? msg('Checking…')
-              : state.status === 'failed' ? msg('Needs attention') : msg('Not configured')}
+            {state.status === 'ready' ? msg('Connected') : state.status === 'failed' ? msg('Needs attention') : msg('Not configured')}
           </Badge>
         </div>
         <div className="fl-row">
@@ -168,6 +170,7 @@ export function AiSection() {
             notify.success(msg('AI provider disconnected'))
           }}>{msg('Disconnect')}</Button>}
         </div>
+        </>}
       </div>
     </PageSection>
   )

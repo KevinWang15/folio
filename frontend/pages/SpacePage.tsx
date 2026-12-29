@@ -46,10 +46,13 @@ export function SpacePage() {
   const importing = usePageImport()
   const { create } = useCreatePage()
   const { loadTree, treesBySpace, spaces, refreshSpaces } = useWorkspace()
-  const [space, setSpace] = useState<SpaceSummary | null>(null)
+  // What was loaded, and for which space: moving to another space never shows the previous one.
+  const [loaded, setLoaded] = useState<{ id: string; space: SpaceSummary | null; error: string | null } | null>(null)
+  const current = loaded?.id === id ? loaded : null
+  const space = current?.space ?? null
+  const error = current?.error ?? null
+  const loading = !current
   const tree = treesBySpace[id]
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
 
   const [editOpen, setEditOpen] = useState(false)
   const [editName, setEditName] = useState('')
@@ -62,21 +65,14 @@ export function SpacePage() {
     loadAbortRef.current?.abort()
     const abort = new AbortController()
     loadAbortRef.current = abort
-    setLoading(true)
-    setError(null)
     try {
       const [sp] = await Promise.all([api<SpaceSummary>(spacePath(id), { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15_000)]) }), loadTree(id)])
-      if (abort.signal.aborted) return
-      setSpace(sp)
+      if (!abort.signal.aborted) setLoaded({ id, space: sp, error: null })
     } catch (err) {
-      if (!abort.signal.aborted) {
-        setSpace(null)
-        setError(err instanceof ApiError ? err.message : msg('Could not load this space.'))
-      }
-    } finally {
-      if (!abort.signal.aborted) setLoading(false)
+      if (!abort.signal.aborted) setLoaded({ id, space: null, error: err instanceof ApiError ? err.message : msg('Could not load this space.') })
     }
   }, [id, loadTree])
+  const retry = () => { setLoaded(null); void load() }
 
   useEffect(() => {
     let active = true
@@ -87,7 +83,7 @@ export function SpacePage() {
     }
   }, [load])
 
-  const spaceTitle = space?.id === id ? space.name : msg('Space')
+  const spaceTitle = space ? space.name : msg('Space')
   const docCount = spaces.find(s => s.id === id)?.docCount ?? space?.docCount ?? 0
   usePageTitle(spaceTitle)
 
@@ -127,12 +123,12 @@ export function SpacePage() {
       }
     >
       {importing.ui}
-      <div className="fl-page" {...importing.bind(!loading && space?.id === id ? space : undefined)}>
+      <div className="fl-page" {...importing.bind(space ?? undefined)}>
         <div className="fl-page__inner" {...(space ? pageDataContext(`Space: ${space.name}`, spaceContextKey) : {})}>
           {loading ? (
             <LoadingStatus>{msg('Loading space…')}</LoadingStatus>
           ) : !space || !tree ? (
-            <EmptyState icon="alert" title={error ?? msg('Space not found or access denied')} action={<Button icon="refresh" onClick={load}>{msg('Retry')}</Button>} />
+            <EmptyState icon="alert" title={error ?? msg('Space not found or access denied')} action={<Button icon="refresh" onClick={retry}>{msg('Retry')}</Button>} />
           ) : (
             <>
               <div className="fl-card fl-space-head">

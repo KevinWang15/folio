@@ -143,7 +143,6 @@ export default {
   "Check your inbox": "メールをご確認ください",
   "Checking invitations…": "招待を確認中…",
   "Checking your verification link…": "リンクを確認中…",
-  "Checking…": "確認中…",
   "Choose a PNG, JPEG, WebP, GIF, or AVIF cover image.": "カバーには PNG、JPEG、WebP、GIF、AVIF 画像を選択してください。",
   "Choose a model": "モデルを選択",
   "Choose a role": "ロールを選択",
@@ -1645,4 +1644,5 @@ export default {
   "All read": "すべて読み取り",
   "All write": "すべて書き込み",
   "Installing a plugin whose ID is already installed updates it and keeps what it stored.": "インストール済みの ID のプラグインをインストールすると更新され、保存したデータは残ります。",
+  "Checking your saved connection…": "保存済みの接続を確認しています…",
 } as const

@@ -7,6 +7,7 @@ import { setActiveDocument } from './activeDocument.ts'
 import { updateTreeItem, useDocumentChange } from './documentActions.ts'
 import { notify } from '../lib/notify.ts'
 import { useSession } from '../session/SessionProvider.tsx'
+import { PRELOADED_TREES } from './sidebarSpaces.ts'
 import { useSidebarPins } from './useSidebarPins.ts'
 
 interface WorkspaceContextValue extends ReturnType<typeof useSidebarPins> {
@@ -143,7 +144,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (!userId) return
       void refreshSpaces().then(list => {
         if (!active) return
-        for (const sp of list.slice(0, 6)) void loadTree(sp.id).catch(() => undefined)
+        for (const sp of list.slice(0, PRELOADED_TREES)) void loadTree(sp.id).catch(() => undefined)
       })
     })
     return () => {
