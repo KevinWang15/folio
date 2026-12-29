@@ -16,6 +16,8 @@ export interface StoredPluginRecord {
   hasBootHooks: boolean
   enabled: boolean
   order: number
+  /** Uncompressed size of the package's files. */
+  sizeBytes: number
   installedAt: number
   updatedAt: number
 }
@@ -106,6 +108,14 @@ export async function getStoredPluginFiles(pluginId: string): Promise<Map<string
   return new Map(rows.map(r => [r.path, { path: r.path, bytes: r.bytes, mime: r.mime }]))
 }
 
+export async function getStoredPluginFile(pluginId: string, path: string): Promise<ExtractedZipFile | undefined> {
+  const db = await openDb()
+  const row = await idbReq<{ path: string; bytes: Uint8Array<ArrayBuffer>; mime: string } | undefined>(
+    db.transaction('files', 'readonly').objectStore('files').get(`${pluginId}:${path}`),
+  )
+  return row && { path: row.path, bytes: row.bytes, mime: row.mime }
+}
+
 export async function installPluginZip(file: File | ArrayBuffer): Promise<{
   record: StoredPluginRecord
   previousRecord?: StoredPluginRecord
@@ -137,6 +147,7 @@ export async function installPluginZip(file: File | ArrayBuffer): Promise<{
     hasBootHooks: validation.hasBootHooks,
     enabled: previous ? previous.enabled : true,
     order: previous ? previous.order : existing.length,
+    sizeBytes: [...files.values()].reduce((sum, item) => sum + item.bytes.byteLength, 0),
     installedAt: previous ? previous.installedAt : now,
     updatedAt: now,
   }

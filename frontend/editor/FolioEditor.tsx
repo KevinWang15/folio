@@ -152,6 +152,9 @@ export interface FolioEditorHandle {
   mentionedHandles(): string[]
   prepareFileDrop(point: { left: number; top: number }, commentTarget?: Node): ((files: File[]) => void) | null
   insertAttachment(input: { url: string; name: string; kind: AttachmentKind }): void
+  /** Inserts Markdown at the cursor (as a suggestion while suggesting). False when the page can't be edited here. */
+  insertMarkdown(markdown: string): boolean
+  selectedText(): string
   flush(): void
 }
 
@@ -1182,6 +1185,18 @@ export function FolioEditor({
       }
       editor.focus()
       editor.commands.pasteMarkdown(`[${safeName}](${url})`)
+    },
+    insertMarkdown(markdown) {
+      const editor = editorRef.current
+      if (!editor || editor.isDestroyed || !editor.view.editable || sourceModeRef.current || modeRef.current === 'viewing') return false
+      editor.focus()
+      return editor.commands.pasteMarkdown(markdown)
+    },
+    selectedText() {
+      const editor = editorRef.current
+      if (!editor || editor.isDestroyed) return ''
+      const { from, to } = editor.view.state.selection
+      return editor.view.state.doc.textBetween(from, to, '\n')
     },
     flush() {
       if (editorRef.current && !editorRef.current.isDestroyed) {

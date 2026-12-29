@@ -17,8 +17,8 @@ import { SignupPage } from './pages/SignupPage.tsx'
 import { InvitationsPage } from './pages/InvitationsPage.tsx'
 import { SharedDocPage } from './pages/SharedDocPage.tsx'
 import { SpacePage } from './pages/SpacePage.tsx'
-import { setPluginNavigate } from './plugins/bridge.ts'
-import { useHookValue } from './plugins/registry.ts'
+import { setPluginNavigate } from './plugins/host.ts'
+import { useListHook } from './plugins/registry.ts'
 import type { RouteDefinition } from './plugins/types.ts'
 import { NotificationsProvider } from './notifications/NotificationsProvider.tsx'
 import { SessionProvider, useSession } from './session/SessionProvider.tsx'
@@ -102,7 +102,7 @@ function AppRoutes() {
     { path: '/admin/:section?', element: <RequireAuth><AdminPage /></RequireAuth> },
   ]
 
-  const routes = useHookValue('router.routes', baseRoutes, items => items)
+  const routes = useListHook('router.routes', { items: baseRoutes })
 
   return (
     <Suspense fallback={<RouteFallback>{msg('Loading page…')}</RouteFallback>}>

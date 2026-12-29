@@ -1,4 +1,6 @@
 import { msg } from '../i18n/messages.ts'
+import { PLUGIN_SAFE_MODE_PARAM } from '#shared/plugins.ts'
+import { hasActivePluginsFlag } from '../plugins/registry.ts'
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { withBase } from '../lib/base.ts'
 
@@ -48,8 +50,10 @@ export class ErrorBoundary extends Component<Props, State> {
               {msg('Try again')}</button>
             <button type="button" className="fl-btn" onClick={() => window.location.reload()}>
               {msg('Reload page')}</button>
-            <a className="fl-btn fl-btn--ghost" href={withBase('/plugins')}>
-              {msg('Plugin safe mode')}</a>
+            {hasActivePluginsFlag() && (
+              <a className="fl-btn fl-btn--ghost" href={withBase(`/plugins?${PLUGIN_SAFE_MODE_PARAM}=1`)}>
+                {msg('Open plugins in safe mode')}</a>
+            )}
           </div>
         </div>
       </main>

@@ -19,20 +19,10 @@ import { searchPath, type SearchResults } from '#shared/search.ts'
 import { SPACES_PATH, spaceTreePath, type SpaceSummary } from '#shared/spaces.ts'
 import { applyPatch, excerpt, PATCH_MAX } from '#shared/textPatch.ts'
 import { api } from '../api.ts'
+import type { ActiveDocument } from '../workspace/activeDocument.ts'
 import type { UserSettings } from '#shared/settings.ts'
 import type { PageTool, PageTools } from './config.ts'
 
-export interface ActiveDocumentBridge {
-  documentId: string
-  title: string
-  spaceName: string
-  canWrite: boolean
-  canSuggest: boolean
-  getMarkdown: () => string
-  setMarkdown: (markdown: string) => void
-  setTitle: (title: string) => Promise<void>
-  applyPatch: (patch: string, asSuggestion: boolean) => boolean
-}
 
 function safeError(err: unknown): string {
   return err instanceof Error ? err.message : 'Request failed'
@@ -325,7 +315,7 @@ export function createFolioTools({
   loadTree,
 }: {
   updateSettings: (patch: Pick<UserSettings, 'theme'>) => Promise<void>
-  getActiveDoc: () => ActiveDocumentBridge | null
+  getActiveDoc: () => ActiveDocument | null
   navigate: (path: string) => void
   refreshSpaces: () => Promise<SpaceSummary[]>
   loadTree: (spaceId: string) => Promise<DocumentTreeNode[]>

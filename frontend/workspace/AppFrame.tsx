@@ -1,5 +1,5 @@
 import { msg } from '../i18n/messages.ts'
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { Link, useLinkClickHandler, useLocation, useNavigate, type LinkProps } from 'react-router'
 import type { DocumentTreeNode } from '#shared/documents.ts'
@@ -7,12 +7,11 @@ import { preventFileNavigation } from '../components/useFileDrop.tsx'
 import { useAskHost } from '../assistant/askHost.ts'
 import { cx } from '../lib/utils.ts'
 import { NotificationBell } from '../notifications/NotificationBell.tsx'
-import { renderHook, useHookValue } from '../plugins/registry.ts'
-import type { RenderItem, SidebarNavItem } from '../plugins/types.ts'
+import { renderHook, useListHook, usePluginRegistryVersion } from '../plugins/registry.ts'
+import type { SidebarNavItem } from '../plugins/types.ts'
 import { GlobalSearchDialog } from '../search/GlobalSearchDialog.tsx'
 import { ImpersonationBanner } from '../session/ImpersonationBanner.tsx'
 import { useSession } from '../session/SessionProvider.tsx'
-import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
 import { ActionButton, Avatar, FloatingMenu, FolioMark, Icon, IconButton, Modal } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
 import { drivePaths, driveViews } from './driveViews.ts'
@@ -381,9 +380,10 @@ export function AppFrame({
       ? [{ id: 'admin', to: '/admin', label: msg('Admin'), group: 'admin' as const, icon: 'shield' as const }]
       : []),
   ]
-  const navItems = useHookValue('shell.sidebarItems', defaultNavItems, items => items)
-  const extraTopbarActions = useHookValue('shell.topbarActions', [] as RenderItem[], items => items)
-  const pluginOverlays = useHookValue('shell.overlays', [] as RenderItem[], items => items)
+  usePluginRegistryVersion()
+  const navItems = useListHook('shell.sidebarItems', { items: defaultNavItems })
+  const extraTopbarActions = useListHook('shell.topbarActions', { items: [], pathname: location.pathname })
+  const pluginOverlays = useListHook('shell.overlays', { items: [], pathname: location.pathname })
 
   const sidebarLinks = (group: SidebarNavItem['group']) =>
     navItems.filter(item => item.group === group).map(item => {
@@ -647,11 +647,7 @@ export function AppFrame({
       </div>
       <div className="fl-topbar__right">
         {topbarRight}
-        {extraTopbarActions.map(item => (
-          <ErrorBoundary key={item.id} label={`plugin-topbar:${item.id}`} fallback={() => null}>
-            <div>{item.render()}</div>
-          </ErrorBoundary>
-        ))}
+        {extraTopbarActions.map(item => <Fragment key={item.id}>{item.render()}</Fragment>)}
         {showAskFloatingButton && (
           <IconButton
             size="sm"
@@ -672,6 +668,11 @@ export function AppFrame({
     </>
   )
 
+  const sidebar = renderHook('shell.sidebar', { collapsed }, () => defaultSidebar)
+  const topbar = renderHook('shell.topbar', { children: topbarInner, title: topbarLeft, actions: topbarRight }, props => (
+    <header className="fl-topbar">{props.children}</header>
+  ))
+
   const frame = (
     <div className="fl-shell" onDragOver={preventFileNavigation} onDrop={preventFileNavigation}>
       {importing.ui}
@@ -687,7 +688,7 @@ export function AppFrame({
           />
         )}
 
-        {renderHook('shell.sidebar', { collapsed }, () => defaultSidebar)}
+        {sidebar}
 
         {!collapsed && (
           <div
@@ -709,9 +710,7 @@ export function AppFrame({
         )}
 
         <main id="main" tabIndex={-1} className="fl-main">
-          {renderHook('shell.topbar', { children: topbarInner }, props => (
-            <header className="fl-topbar">{props.children}</header>
-          ))}
+          {topbar}
           {children}
         </main>
       </div>
@@ -739,15 +738,15 @@ export function AppFrame({
         </div>
       </Modal>
 
-      {pluginOverlays.map(item => (
-        <ErrorBoundary key={item.id} label={`plugin-overlay:${item.id}`} fallback={() => null}>
-          <div>{item.render()}</div>
-        </ErrorBoundary>
-      ))}
+      {pluginOverlays.map(item => <Fragment key={item.id}>{item.render()}</Fragment>)}
     </div>
   )
 
-  return <DocumentMenuProvider>{renderHook('shell.layout', { children: frame }, () => frame)}</DocumentMenuProvider>
+  return (
+    <DocumentMenuProvider>
+      {renderHook('shell.layout', { children: frame, page: children, sidebar, topbar, pathname: location.pathname }, props => props.children)}
+    </DocumentMenuProvider>
+  )
 }
 
 function treeHint(name: string, expanded: boolean) {

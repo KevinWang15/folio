@@ -14,8 +14,8 @@ import {
 } from '#shared/plugins.ts'
 import { ensurePluginBridge } from './bridge.ts'
 import {
-  clearAllPluginErrors,
-  clearPluginError,
+  clearAllPluginProblems,
+  clearPluginProblems,
   emitPluginEvent,
   getPluginError,
   getPluginHostSnapshot,
@@ -32,6 +32,7 @@ import { collectRelativeModuleImports, rewritePluginCssUrls, rewritePluginModule
 import {
   disableAllStoredPlugins,
   getStoredPlugin,
+  getStoredPluginFile,
   getStoredPluginFiles,
   installPluginZip,
   listStoredPlugins,
@@ -58,6 +59,10 @@ interface LoadedPlugin {
 }
 
 const loadedPlugins = new Map<string, LoadedPlugin>()
+/** Version (updatedAt) of each plugin that failed to start; it is not retried until it changes or is re-enabled. */
+const failedVersions = new Map<string, number>()
+const iconUrls = new Map<string, { version: number; url: string }>()
+const storageWatchers = new Map<string, Set<(value: unknown) => void>>()
 let replacementConflicts = new Map<string, ReplacementConflict[]>()
 let lifecycleQueue: Promise<unknown> = Promise.resolve()
 let crossTabChannel: BroadcastChannel | null = null
@@ -146,13 +151,17 @@ function createInstance(record: StoredPluginRecord, files: Map<string, Extracted
       link.rel = 'stylesheet'
       link.href = cssUrl
       link.dataset.flPlugin = record.id
+      link.dataset.flPluginOrder = String(record.order)
       const loaded = new Promise<void>(resolve => {
         const timer = setTimeout(resolve, 4_000)
         const done = () => { clearTimeout(timer); resolve() }
         link.addEventListener('load', done, { once: true })
         link.addEventListener('error', done, { once: true })
       })
-      document.head.appendChild(link)
+      // Keep plugin stylesheets in /plugins order, whatever order the plugins started in.
+      const after = [...document.head.querySelectorAll<HTMLLinkElement>('link[data-fl-plugin]')]
+        .find(other => Number(other.dataset.flPluginOrder) > record.order)
+      document.head.insertBefore(link, after ?? null)
       loads.push(loaded)
       disposers.push(() => { link.remove(); URL.revokeObjectURL(cssUrl) })
     }
@@ -168,9 +177,29 @@ function createInstance(record: StoredPluginRecord, files: Map<string, Extracted
     },
     storage: {
       get: <T = unknown>(key: string) => pluginKvGet<T>(record.id, key),
-      set: (key, value) => pluginKvSet(record.id, key, value),
-      delete: key => pluginKvDelete(record.id, key),
-      clear: () => pluginKvClear(record.id),
+      set: async (key, value) => {
+        await pluginKvSet(record.id, key, value)
+        announceStorage(record.id, key, value)
+      },
+      delete: async key => {
+        await pluginKvDelete(record.id, key)
+        announceStorage(record.id, key, undefined)
+      },
+      clear: async () => {
+        await pluginKvClear(record.id)
+        for (const watched of storageWatchers.keys()) {
+          if (watched.startsWith(`${record.id}:`)) announceStorage(record.id, watched.slice(record.id.length + 1), undefined)
+        }
+      },
+      watch: (key, listener) => {
+        const id = `${record.id}:${key}`
+        const set = storageWatchers.get(id) ?? new Set()
+        set.add(listener as (value: unknown) => void)
+        storageWatchers.set(id, set)
+        const off = () => { set.delete(listener as (value: unknown) => void) }
+        disposers.push(off)
+        return off
+      },
     },
     events: {
       on: (event, listener) => {
@@ -199,6 +228,12 @@ function createInstance(record: StoredPluginRecord, files: Map<string, Extracted
   }
 
   return { record, ctx, disposers, abortController, buildModuleUrl, addStyles }
+}
+
+function announceStorage(pluginId: string, key: string, value: unknown): void {
+  for (const listener of [...(storageWatchers.get(`${pluginId}:${key}`) ?? [])]) {
+    try { listener(value) } catch (error) { console.error(`[Folio plugin ${pluginId}] storage listener failed:`, error) }
+  }
 }
 
 function deactivate(id: string): void {
@@ -252,8 +287,21 @@ async function activateRuntime(instance: LoadedPlugin): Promise<void> {
   }
 }
 
+async function iconUrl(record: StoredPluginRecord): Promise<string | undefined> {
+  if (!record.manifest.icon) return undefined
+  const cached = iconUrls.get(record.id)
+  if (cached?.version === record.updatedAt) return cached.url
+  if (cached) URL.revokeObjectURL(cached.url)
+  const file = await getStoredPluginFile(record.id, record.manifest.icon)
+  if (!file) return undefined
+  const url = URL.createObjectURL(new Blob([file.bytes], { type: file.mime }))
+  iconUrls.set(record.id, { version: record.updatedAt, url })
+  return url
+}
+
 async function publishEntries(records?: StoredPluginRecord[]): Promise<PluginRuntimeEntry[]> {
   const all = records ?? await listStoredPlugins()
+  const icons = new Map(await Promise.all(all.map(async rec => [rec.id, await iconUrl(rec).catch(() => undefined)] as const)))
   const safeMode = getPluginHostSnapshot().safeMode
   const entries: PluginRuntimeEntry[] = all.map(rec => {
     const compatible = isCompatiblePluginApiVersion(rec.manifest.pluginApiVersion, PLUGIN_API_VERSION)
@@ -276,6 +324,9 @@ async function publishEntries(records?: StoredPluginRecord[]): Promise<PluginRun
       hasBootHooks: rec.hasBootHooks,
       enabled: rec.enabled,
       order: rec.order,
+      sizeBytes: rec.sizeBytes,
+      iconUrl: icons.get(rec.id),
+      warnings: [],
       status,
       ...(error !== undefined && { error }),
       ...(status === 'conflict' && {
@@ -293,7 +344,7 @@ async function publishEntries(records?: StoredPluginRecord[]): Promise<PluginRun
 
 async function activateStored(record: StoredPluginRecord, preloaded?: Map<string, ExtractedZipFile>): Promise<void> {
   deactivate(record.id)
-  clearPluginError(record.id)
+  clearPluginProblems(record.id)
   if (replacementConflicts.has(record.id)) return
   try {
     ensurePluginBridge()
@@ -301,8 +352,10 @@ async function activateStored(record: StoredPluginRecord, preloaded?: Map<string
     const instance = createInstance(record, files)
     loadedPlugins.set(record.id, instance)
     await activateRuntime(instance)
+    failedVersions.delete(record.id)
   } catch (error) {
     deactivate(record.id)
+    failedVersions.set(record.id, record.updatedAt)
     recordPluginError(record.id, error)
   }
 }
@@ -339,7 +392,7 @@ async function settleRunningPlugins(
 
   for (const rec of all) {
     if (!isRunnable(rec) || replacementConflicts.has(rec.id)) continue
-    if (!loadedPlugins.has(rec.id)) {
+    if (!loadedPlugins.has(rec.id) && failedVersions.get(rec.id) !== rec.updatedAt) {
       const files = preloaded?.id === rec.id ? preloaded.files : undefined
       await activateStored(rec, files)
     }
@@ -356,10 +409,16 @@ function ensureCrossTabSync(): void {
   } catch { /* ignore */ }
 }
 
+const bootSignature = (records: readonly StoredPluginRecord[]) =>
+  records.filter(r => r.enabled && r.hasBootHooks).map(r => `${r.id}@${r.updatedAt}#${r.order}`).join(',')
+
 function reconcilePluginsFromStorage(): Promise<PluginRuntimeEntry[]> {
   return withLock(async () => {
+    const before = bootSignature([...loadedPlugins.values()].map(p => p.record))
     const all = await listStoredPlugins()
     await settleRunningPlugins(all)
+    // Boot hooks only run at page load, so another tab's change to them needs a reload here.
+    if (bootSignature(all) !== before && !getPluginHostSnapshot().safeMode) setPluginHostMeta({ needsReload: true })
     return publishEntries(all)
   })
 }
@@ -385,7 +444,7 @@ export async function bootActivePlugins(loadStockCss: (decision: StockCssDecisio
       const files = await getStoredPluginFiles(record.id)
       const instance = createInstance(record, files)
       loadedPlugins.set(record.id, instance)
-      clearPluginError(record.id)
+      clearPluginProblems(record.id)
       for (const hookFile of record.hookFiles) {
         if (!hookFile.targets.some(t => hookKind(t) === 'boot')) continue
         const mod = await import(/* @vite-ignore */ instance.buildModuleUrl(hookFile.path)) as Record<string, unknown>
@@ -397,7 +456,8 @@ export async function bootActivePlugins(loadStockCss: (decision: StockCssDecisio
       recordPluginError(record.id, error)
     }
   }
-  const decision = await runAsyncHook('boot.stockCss', { app: true, fonts: true, markdown: true }, v => v)
+  const raw = await runAsyncHook('boot.stockCss', { app: true, fonts: true, markdown: true }, v => v)
+  const decision: StockCssDecision = { app: raw?.app !== false, fonts: raw?.fonts !== false, markdown: raw?.markdown !== false }
   setStockCssDecision(decision)
   await loadStockCss(decision)
   for (const inst of bootInstances) {
@@ -423,7 +483,7 @@ export function installAndActivatePluginZip(file: File | ArrayBuffer) {
   return withLock(async () => {
     const { record, previousRecord, upgraded, files } = await installPluginZip(file)
     const safeMode = getPluginHostSnapshot().safeMode
-    clearPluginError(record.id)
+    clearPluginProblems(record.id)
     const all = await listStoredPlugins()
     await settleRunningPlugins(all, { id: record.id, files })
     const bootChanged = (record.hasBootHooks || previousRecord?.hasBootHooks) && !safeMode
@@ -437,7 +497,8 @@ export function togglePluginEnabled(id: string, enabled: boolean) {
   return withLock(async () => {
     const updated = await setStoredPluginEnabled(id, enabled)
     if (!updated) return
-    clearPluginError(id)
+    clearPluginProblems(id)
+    failedVersions.delete(id)
     const all = await listStoredPlugins()
     await settleRunningPlugins(all)
     if (updated.hasBootHooks && !getPluginHostSnapshot().safeMode) setPluginHostMeta({ needsReload: true })
@@ -461,7 +522,7 @@ export function uninstallPlugin(id: string) {
   return withLock(async () => {
     const existing = await getStoredPlugin(id)
     deactivate(id)
-    clearPluginError(id)
+    clearPluginProblems(id)
     await uninstallStoredPlugin(id)
     const all = await listStoredPlugins()
     await settleRunningPlugins(all)
@@ -475,7 +536,7 @@ export function disableAllPlugins() {
     const before = await listStoredPlugins()
     const hadBoot = before.some(r => r.enabled && r.hasBootHooks)
     for (const id of [...loadedPlugins.keys()]) deactivate(id)
-    clearAllPluginErrors()
+    clearAllPluginProblems()
     const all = await disableAllStoredPlugins()
     replacementConflicts = new Map()
     if (hadBoot && !getPluginHostSnapshot().safeMode) setPluginHostMeta({ needsReload: true })

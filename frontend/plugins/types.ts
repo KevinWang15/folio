@@ -5,6 +5,7 @@ import type { SearchResults, SearchType } from '#shared/search.ts'
 import type { AiStatus } from '../ai/host.ts'
 import type { AiRun, AiRunOptions } from '../ai/run.ts'
 import type { IconName } from '../ui/Icon.tsx'
+import type { ActiveDocument } from '../workspace/activeDocument.ts'
 
 export type Dispose = () => void
 
@@ -47,6 +48,9 @@ export interface RouteDefinition {
   element: ReactNode
 }
 
+/** Input to every list hook: the entries so far plus the hook's context. Return the new array. */
+export type ListInput<T, C = object> = C & { items: T[] }
+
 export interface SearchDialogProps {
   open: boolean
   onClose: () => void
@@ -67,26 +71,66 @@ export interface PluginSettingsProps {
   onClose: () => void
 }
 
+/** What the stock app frame is made of, for plugins that replace `shell.layout`. */
+export interface ShellLayoutProps {
+  /** The stock frame: sidebar, topbar, page and dialogs. Render it to keep Folio's layout. */
+  children: ReactNode
+  /** The current page without Folio's frame. */
+  page: ReactNode
+  sidebar: ReactNode
+  topbar: ReactNode
+  pathname: string
+}
+
+export interface ShellSidebarProps {
+  collapsed: boolean
+}
+
+export interface ShellTopbarProps {
+  /** The stock topbar contents: menu button, page title, page actions and app actions. */
+  children: ReactNode
+  title: ReactNode
+  actions: ReactNode
+}
+
+type List<T, C = object> = HookMiddleware<ListInput<T, C>, T[]>
+
 export interface PluginHookMap {
   'boot.stockCss': HookMiddleware<StockCssDecision, StockCssDecision | Promise<StockCssDecision>>
   'boot.beforeMount': HookMiddleware<BootMountInfo, void | Promise<void>>
   'request.intercept': HookMiddleware<ApiRequest, Promise<Response>>
-  'shell.layout': HookMiddleware<{ children: ReactNode }, ReactNode>
-  'shell.sidebar': HookMiddleware<{ collapsed: boolean }, ReactNode>
-  'shell.sidebarItems': HookMiddleware<SidebarNavItem[], SidebarNavItem[]>
-  'shell.topbar': HookMiddleware<{ children: ReactNode }, ReactNode>
-  'shell.topbarActions': HookMiddleware<RenderItem[], RenderItem[]>
-  'shell.overlays': HookMiddleware<RenderItem[], RenderItem[]>
-  'router.routes': HookMiddleware<RouteDefinition[], RouteDefinition[]>
+  'shell.layout': HookMiddleware<ShellLayoutProps, ReactNode>
+  'shell.sidebar': HookMiddleware<ShellSidebarProps, ReactNode>
+  'shell.sidebarItems': List<SidebarNavItem>
+  'shell.topbar': HookMiddleware<ShellTopbarProps, ReactNode>
+  'shell.topbarActions': List<RenderItem, { pathname: string }>
+  'shell.overlays': List<RenderItem, { pathname: string }>
+  'router.routes': List<RouteDefinition>
   'search.dialog': HookMiddleware<SearchDialogProps, ReactNode>
   'search.results': HookMiddleware<SearchResultsHookInput, SearchResults | Promise<SearchResults>>
   'editor.configure': HookMiddleware<EditorConfigureInput, CreateEditorOptions>
-  'editor.toolbarActions': HookMiddleware<RenderItem[], RenderItem[]>
-  'doc.sidebarPanels': HookMiddleware<RenderItem[], RenderItem[]>
+  'editor.toolbarActions': List<EditorAction, { document: ActiveDocument }>
+  'doc.sidebarPanels': List<SidebarPanel, { document: ActiveDocument }>
   'ask.systemPrompt': HookMiddleware<string, string>
   'notices.toast': HookMiddleware<{ message: string; tone?: 'info' | 'success' | 'warning' | 'error' }, void>
   'plugin.settings': HookMiddleware<PluginSettingsProps, ReactNode>
 }
+
+/** An entry in the editor's More formatting menu, under Plugins. */
+export interface EditorAction {
+  id: string
+  label: string
+  icon?: IconName
+  run: (document: ActiveDocument) => void
+}
+
+/** A panel in the document's side rail. It gets a button in the document header. */
+export interface SidebarPanel extends RenderItem {
+  title: string
+  icon: IconName
+}
+
+export type { ListHookName } from '#shared/plugins.ts'
 
 export interface PluginContext {
   readonly plugin: {
@@ -103,6 +147,8 @@ export interface PluginContext {
     set(key: string, value: unknown): Promise<void>
     delete(key: string): Promise<void>
     clear(): Promise<void>
+    /** Calls `listener` with the new value whenever this plugin stores `key`. Returns a function that stops it. */
+    watch<T = unknown>(key: string, listener: (value: T | undefined) => void): Dispose
   }
   readonly events: {
     on(event: string, listener: (payload: unknown) => void): Dispose
@@ -129,6 +175,10 @@ export interface PluginRuntimeEntry {
   hasBootHooks: boolean
   enabled: boolean
   order: number
+  sizeBytes: number
+  iconUrl?: string
+  /** Problems that don't stop the plugin, such as entries Folio had to drop. */
+  warnings: string[]
   status: PluginStatus
   error?: string
   conflicts?: Array<{ hook: PluginHookName; ownerId: string; ownerName: string }>

@@ -22,6 +22,7 @@ import { hasHooks, runHook, usePluginRegistryVersion } from '../plugins/registry
 import { useSession } from '../session/SessionProvider.tsx'
 import { Icon, IconButton } from '../ui/index.ts'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
+import { getActiveDocument, useActiveDocument } from '../workspace/activeDocument.ts'
 import { ASK_LIMITS, AssistantContext, BUILD_LIMITS, type AssistantConfig } from './config.ts'
 import { buildFolioSystemPrompt, createFolioTools } from './folioTools.ts'
 import { buildAssistantProviders, createGatewayMcpServers } from './gateway.ts'
@@ -262,7 +263,8 @@ export default function AskRoot({
 }: AskRootProps) {
   const navigate = useNavigate()
   const { session, updateSettings } = useSession()
-  const { activeDoc, refreshSpaces, loadTree } = useWorkspace()
+  const { refreshSpaces, loadTree } = useWorkspace()
+  const activeDoc = useActiveDocument()
   const pluginVersion = usePluginRegistryVersion()
   const narrow = useNarrowViewport()
   const { controller } = useAiKeyStore()
@@ -272,21 +274,8 @@ export default function AskRoot({
   const canUseAi = Boolean(session?.user && session.abilities.global.includes('ai.use'))
   const username = session?.user?.username ?? null
 
-  // Per-mount live activeDoc accessor synced in an effect so tool identities & systemPrompt stay stable
-  // without leaking closures across mounts in a module-level global.
-  const [activeDocSlot] = useState(() => {
-    let current: ReturnType<typeof useWorkspace>['activeDoc'] = null
-    return {
-      get: () => current,
-      set: (next: ReturnType<typeof useWorkspace>['activeDoc']) => { current = next },
-    }
-  })
-  useEffect(() => {
-    activeDocSlot.set(activeDoc)
-    return () => activeDocSlot.set(null)
-  }, [activeDocSlot, activeDoc])
-
-  const getActiveDoc = activeDocSlot.get
+  // Tools read the document when they run, so their identities and the system prompt stay stable.
+  const getActiveDoc = getActiveDocument
 
   const signedInUserId = session?.user?.id ?? null
   useEffect(() => {

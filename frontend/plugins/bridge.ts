@@ -2,49 +2,21 @@ import * as React from 'react'
 import * as ReactDOM from 'react-dom'
 import * as ReactJsxRuntime from 'react/jsx-runtime'
 import * as ReactRouter from 'react-router'
-import { toast } from 'sonner'
-import * as api from '../api.ts'
-import { useAskHost } from '../assistant/askHost.ts'
-import { withBase } from '../lib/base.ts'
-import { useSession } from '../session/SessionProvider.tsx'
+import { api as request, ApiError, isAbortError } from '../api.ts'
 import * as ui from '../ui/index.ts'
-import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
-import { notifyToast, renderHook, useHookValue, usePluginRegistryVersion } from './registry.ts'
+import { hostModule } from './host.ts'
 
-let routerNavigate: ((to: string) => void) | null = null
-
-export function setPluginNavigate(fn: ((to: string) => void) | null): void {
-  routerNavigate = fn
-}
-
-const hostModules = {
-  toast,
-  notify: notifyToast,
-  confirm: ui.confirm,
-  navigate(to: string) {
-    if (routerNavigate) routerNavigate(to)
-    else window.location.assign(withBase(to))
-  },
-  getLocation: () => ({ pathname: window.location.pathname, search: window.location.search, hash: window.location.hash }),
-  docPath: (id: string) => `/docs/${id}`,
-  spacePath: (id: string) => `/spaces/${id}`,
-  useSession,
-  useWorkspace,
-  useAskHost,
-  useTheme: () => useSession().settings.theme,
-  renderHook,
-  useHookValue,
-  usePluginRegistryVersion,
-} as const
+/** `@folio/api`: authenticated requests to Folio's API, with Folio's error type. */
+const apiModule = { api: request, ApiError, isAbortError } as const
 
 interface PluginModules {
   readonly React: typeof React
   readonly ReactDOM: typeof ReactDOM
   readonly ReactJsxRuntime: typeof ReactJsxRuntime
   readonly ReactRouter: typeof ReactRouter
-  readonly api: typeof api
+  readonly api: typeof apiModule
   readonly ui: typeof ui
-  readonly host: typeof hostModules
+  readonly host: typeof hostModule
 }
 
 declare global {
@@ -67,15 +39,15 @@ function makeReexportBlob(targetExpr: string, moduleObj: object): string {
 }
 
 export function ensurePluginBridge(): ReadonlyMap<string, string> {
-  window.__FOLIO_PLUGIN_MODULES__ ??= { React, ReactDOM, ReactJsxRuntime, ReactRouter, api, ui, host: hostModules }
+  window.__FOLIO_PLUGIN_MODULES__ ??= { React, ReactDOM, ReactJsxRuntime, ReactRouter, api: apiModule, ui, host: hostModule }
   moduleUrls ??= new Map([
     ['react', makeReexportBlob(`${MODULES_GLOBAL}.React`, React)],
     ['react-dom', makeReexportBlob(`${MODULES_GLOBAL}.ReactDOM`, ReactDOM)],
     ['react/jsx-runtime', makeReexportBlob(`${MODULES_GLOBAL}.ReactJsxRuntime`, ReactJsxRuntime)],
     ['react-router', makeReexportBlob(`${MODULES_GLOBAL}.ReactRouter`, ReactRouter)],
-    ['@folio/api', makeReexportBlob(`${MODULES_GLOBAL}.api`, api)],
+    ['@folio/api', makeReexportBlob(`${MODULES_GLOBAL}.api`, apiModule)],
     ['@folio/ui', makeReexportBlob(`${MODULES_GLOBAL}.ui`, ui)],
-    ['@folio/host', makeReexportBlob(`${MODULES_GLOBAL}.host`, hostModules)],
+    ['@folio/host', makeReexportBlob(`${MODULES_GLOBAL}.host`, hostModule)],
   ])
   return moduleUrls
 }

@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { DocumentTreeNode } from '#shared/documents.ts'
 import { SPACES_PATH, type SpaceSummary } from '#shared/spaces.ts'
 import { api, isAbortError } from '../api.ts'
-import type { ActiveDocumentBridge } from '../assistant/folioTools.ts'
+import { setActiveDocument } from './activeDocument.ts'
 import { updateTreeItem, useDocumentChange } from './documentActions.ts'
 import { notify } from '../lib/notify.ts'
 import { useSession } from '../session/SessionProvider.tsx'
@@ -23,8 +23,6 @@ interface WorkspaceContextValue extends ReturnType<typeof useSidebarPins> {
   setSpaceOpenOverrides: React.Dispatch<React.SetStateAction<Record<string, boolean>>>
   expandedDocs: Set<string>
   setExpandedDocs: React.Dispatch<React.SetStateAction<Set<string>>>
-  activeDoc: ActiveDocumentBridge | null
-  setActiveDoc: (bridge: ActiveDocumentBridge | null) => void
   refreshSpaces: () => Promise<SpaceSummary[]>
   loadTree: (spaceId: string) => Promise<DocumentTreeNode[]>
 }
@@ -41,7 +39,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const treeRequests = useRef(new Map<string, Promise<DocumentTreeNode[]>>())
   const [workspaceError, setWorkspaceError] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
-  const [activeDoc, setActiveDoc] = useState<ActiveDocumentBridge | null>(null)
   const [sidebarWidth, setSidebarWidthState] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem('folio.sidebarWidth'))
@@ -140,7 +137,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setTreeErrors({})
       setWorkspaceError(null)
       setSearchOpen(false)
-      setActiveDoc(null)
+      setActiveDocument(null)
       setSpaceOpenOverrides({})
       setExpandedDocs(new Set())
       if (!userId) return
@@ -188,12 +185,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setSpaceOpenOverrides,
       expandedDocs,
       setExpandedDocs,
-      activeDoc,
-      setActiveDoc,
       refreshSpaces,
       loadTree,
     }),
-    [pins, setPinned, visibleSpaces, visibleTrees, treeErrors, spaces, workspaceError, searchOpen, sidebarWidth, setSidebarWidth, spaceOpenOverrides, expandedDocs, activeDoc, refreshSpaces, loadTree],
+    [pins, setPinned, visibleSpaces, visibleTrees, treeErrors, spaces, workspaceError, searchOpen, sidebarWidth, setSidebarWidth, spaceOpenOverrides, expandedDocs, refreshSpaces, loadTree],
   )
 
   return <WorkspaceContext value={value}>{children}</WorkspaceContext>

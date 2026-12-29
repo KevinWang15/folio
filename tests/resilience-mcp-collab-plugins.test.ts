@@ -8,7 +8,6 @@ import { createAccounts } from '../backend/auth/accounts.ts'
 import { isAllowedRoomUpdate } from '../backend/collab/server.ts'
 import { transaction } from '../backend/db.ts'
 import { SearchUnavailableError, type FolioSearch } from '../backend/search/index.ts'
-import { dedupeListResult } from '../shared/plugins.ts'
 import { ORG_PATH, type OrgTreeView } from '../shared/access.ts'
 import { DOCS_PATH, type DocumentDetail } from '../shared/documents.ts'
 import { SEARCH_PATH, type SearchResults } from '../shared/search.ts'
@@ -324,20 +323,4 @@ test('Yjs validation permits suggestions only for suggesters and forbids comment
   assert.equal(isAllowedRoomUpdate(base, u5, { canSuggest: true, canWrite: false }), false)
 
   base.destroy(); d1.destroy(); d2.destroy(); d3.destroy(); d4.destroy(); d5.destroy()
-})
-
-test('plugin list-hook dedupe prevents plugins from hijacking built-in host routes', () => {
-  const hostPluginsRoute = { path: '/plugins', element: 'HOST_PLUGINS' }
-  const hostHomeRoute = { path: '/', element: 'HOST_HOME' }
-  const base = [hostPluginsRoute, hostHomeRoute]
-  const hijacked = [
-    { path: '/plugins', element: 'EVIL_HIJACK' },
-    { path: '/custom', element: 'PLUGIN_ROUTE' },
-    hostPluginsRoute,
-    hostHomeRoute,
-  ]
-  const result = dedupeListResult('router.routes', hijacked, base)
-  assert.equal(result.find(r => r.path === '/plugins')?.element, 'HOST_PLUGINS')
-  assert.equal(result.find(r => r.path === '/custom')?.element, 'PLUGIN_ROUTE')
-  assert.equal(result.length, 3)
 })

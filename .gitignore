@@ -25,3 +25,6 @@ dist-ssr
 .env
 .env.*
 !.env.example
+
+# Built from examples/plugins by npm run plugins:examples
+public/examples/

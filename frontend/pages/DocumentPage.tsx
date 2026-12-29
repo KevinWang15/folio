@@ -1,7 +1,7 @@
 import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
 import type { CollabWsStatus, SaveState } from '../editor/roomSync.ts'
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import type { CollabPeer } from 'markora/collab'
 import {
@@ -20,8 +20,8 @@ import { notify } from '../lib/notify.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { pagePartsContext } from '../lib/pageParts.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
-import { useHookValue } from '../plugins/registry.ts'
-import type { RenderItem } from '../plugins/types.ts'
+import { useListHook } from '../plugins/registry.ts'
+import { setActiveDocument, setActiveMarkdown, useActiveDocument } from '../workspace/activeDocument.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
 import { AvatarGroup, Badge, Button, confirm, Icon, IconButton, LoadingStatus, Modal, Segmented, SyncBadge, type MenuEntry } from '../ui/index.ts'
@@ -31,12 +31,11 @@ import { DocumentToolsMenu } from '../editor/DocumentToolsMenu.tsx'
 import { FavoriteButton, ShareDocumentButton } from '../workspace/DocumentMenu.tsx'
 import { documentChanged, useDocumentChange } from '../workspace/documentActions.ts'
 import { renameDocument } from '../workspace/documentCommands.ts'
-import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 import { classifyAttachmentFile } from '../editor/attachmentExtension.ts'
 import { FolioEditor, OutlineList, type EditorMode, type FolioEditorHandle, type OutlineHeading } from '../editor/FolioEditor.tsx'
 import { VersionHistoryDrawer } from '../editor/VersionHistoryDrawer.tsx'
 
-type RightRail = null | 'outline' | 'comments' | 'suggestions' | 'files'
+type RightRail = null | 'outline' | 'comments' | 'suggestions' | 'files' | `plugin:${string}`
 
 function LoadingLines() {
   return (
@@ -90,7 +89,6 @@ export default function DocumentPage({
   const targetCommentId = searchParams.get('comment')
   const navigate = useNavigate()
   const { session, settings, updateSettings } = useSession()
-  const { setActiveDoc } = useWorkspace()
 
   const editorRef = useRef<FolioEditorHandle>(null)
   const [loadedDoc, setDoc] = useState<DocumentDetail | null>(null)
@@ -266,15 +264,16 @@ export default function DocumentPage({
     return () => cancelAnimationFrame(frame)
   }, [targetCommentId, editorReady, loadedDocId, threads, jumpToThread])
 
-  // Register live Markora document bridge for Ask AI / Build with AI client tools
+  // Publish the open document for Ask AI tools and plugins.
   useEffect(() => {
     if (!doc || !editorReady) {
-      setActiveDoc(null)
+      setActiveDocument(null)
       return
     }
-    setActiveDoc({
+    setActiveDocument({
       documentId: doc.id,
       title: title || doc.title,
+      spaceId: doc.spaceId,
       spaceName: doc.spaceName,
       canWrite: canEditBody,
       canSuggest: doc.capabilities.canSuggest,
@@ -289,9 +288,12 @@ export default function DocumentPage({
         if (ok) notify.success(asSuggestion ? msg('Folio AI proposed tracked suggestions') : msg('Folio AI edited the document'))
         return ok
       },
+      insertMarkdown: markdown => editorRef.current?.insertMarkdown(markdown) ?? false,
+      selectedText: () => editorRef.current?.selectedText() ?? '',
     })
-    return () => setActiveDoc(null)
-  }, [doc, editorReady, canEditBody, title, shareRef, setActiveDoc])
+    return () => setActiveDocument(null)
+  }, [doc, editorReady, canEditBody, title, shareRef])
+  useEffect(() => { if (editorReady) setActiveMarkdown(liveMarkdown) }, [editorReady, liveMarkdown])
 
   const docContextKey = pageKey('doc', docId)
   const outlineContextKey = pageKey('doc-outline', docId)
@@ -430,7 +432,9 @@ export default function DocumentPage({
     }
   }, [doc, shareRef, reloadAttachments, setCoverOpen])
 
-  const pluginSidebarPanels = useHookValue('doc.sidebarPanels', [] as RenderItem[], items => items)
+  const activeDocument = useActiveDocument()
+  const pluginPanels = useListHook('doc.sidebarPanels', activeDocument && { items: [], document: activeDocument })
+  const openPluginPanel = rail?.startsWith('plugin:') ? pluginPanels.find(panel => `plugin:${panel.id}` === rail) : undefined
 
   const canSaveVersion = syncState !== 'saving' && syncState !== 'error' && editorReady && wsStatus === 'connected'
   // The header shows attachments and the page shows Source on every screen size.
@@ -523,6 +527,10 @@ export default function DocumentPage({
         aria-pressed={rail === 'files'}
         onClick={() => setRail(r => (r === 'files' ? null : 'files'))}
       />
+      {pluginPanels.map(panel => (
+        <IconButton key={panel.id} icon={panel.icon} label={panel.title} size="sm" className="fl-hide-mobile"
+          aria-pressed={rail === `plugin:${panel.id}`} onClick={() => setRail(r => (r === `plugin:${panel.id}` ? null : `plugin:${panel.id}`))} />
+      ))}
       {doc.capabilities.canReview && <IconButton icon="history" label={msg('Version history')} size="sm" className="fl-hide-mobile" onClick={() => setHistoryOpen(true)} />}
       <DocumentToolsMenu key={doc.id} doc={doc} allowExport={allowExport} shareRef={shareRef} editor={{
         ref: editorRef, wide: wideCanvas, toggleWidth: toggleWideCanvas, hasText: !!liveMarkdown.trim(),
@@ -715,13 +723,14 @@ export default function DocumentPage({
           >
             <div className="fl-studio__rail-head">
               <span>
-                {rail === 'outline'
-                  ? msg('Outline')
-                  : rail === 'comments'
-                    ? msg('Comments')
-                    : rail === 'files'
-                      ? attachmentsLabel
-                      : msg('Tracked changes ({suggestions})', { suggestions })}
+                {openPluginPanel ? openPluginPanel.title
+                  : rail === 'outline'
+                    ? msg('Outline')
+                    : rail === 'comments'
+                      ? msg('Comments')
+                      : rail === 'files'
+                        ? attachmentsLabel
+                        : msg('Tracked changes ({suggestions})', { suggestions })}
               </span>
               <IconButton icon="close" label={msg('Close panel')} size="sm" onClick={() => setRail(null)} />
             </div>
@@ -875,11 +884,7 @@ export default function DocumentPage({
                 <div ref={setSuggestionsEl} />
               </div>
 
-              {pluginSidebarPanels.map(item => (
-                <ErrorBoundary key={item.id} label={`plugin-sidebar:${item.id}`} fallback={() => null}>
-                  <Fragment>{item.render()}</Fragment>
-                </ErrorBoundary>
-              ))}
+              {openPluginPanel && <div key={openPluginPanel.id} className="fl-rail-panel">{openPluginPanel.render()}</div>}
             </div>
           </aside>
         </div>

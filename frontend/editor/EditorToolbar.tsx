@@ -1,9 +1,8 @@
 import { msg } from '../i18n/messages.ts'
 import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type Ref } from 'react'
 import type { MarkdownEditorCommands, MarkdownEditorHeadingLevel } from 'markora'
-import { useHookValue } from '../plugins/registry.ts'
-import type { RenderItem } from '../plugins/types.ts'
-import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
+import { useListHook } from '../plugins/registry.ts'
+import { useActiveDocument } from '../workspace/activeDocument.ts'
 import { FloatingMenu, Icon, type IconName, type MenuEntry } from '../ui/index.ts'
 import { layoutToolbar, type ToolSlot } from './toolbarLayout.ts'
 
@@ -62,16 +61,13 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
   buttons[next].focus()
 }
 
-function PluginAction({ action }: { action: RenderItem }) {
-  return action.render()
-}
-
 export function EditorToolbar({ state, execute, onLink, onUpload, findOpen, onFind, tableButton }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [tabStop, setTabStop] = useState('style')
   const [menu, setMenu] = useState<{ name: 'style' | 'table' | 'more'; element: HTMLButtonElement } | null>(null)
-  const plugins = useHookValue('editor.toolbarActions', [] as RenderItem[], items => items)
+  const document = useActiveDocument()
+  const plugins = useListHook('editor.toolbarActions', document && { items: [], document })
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
       setWidth(Math.floor(entry.contentRect.width))
@@ -163,14 +159,10 @@ export function EditorToolbar({ state, execute, onLink, onUpload, findOpen, onFi
         })
       }
     }
-    if (plugins.length) {
+    if (plugins.length && document) {
       result.push({ kind: 'label', id: 'plugins', label: msg('Plugins') })
       for (const action of plugins) {
-        result.push({ kind: 'custom', id: `plugin-${action.id}`, content: (
-          <ErrorBoundary label={`plugin-toolbar:${action.id}`} fallback={() => null}>
-            <PluginAction action={action} />
-          </ErrorBoundary>
-        ) })
+        result.push({ kind: 'item', id: `plugin-${action.id}`, icon: action.icon ?? 'puzzle', label: action.label, onSelect: () => action.run(document) })
       }
     }
     return result
