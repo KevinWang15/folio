@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { DocumentTreeNode } from '../shared/documents.ts'
+import type { DocumentTreeNode } from '#shared/documents.ts'
 import { documentPath, moveDestinations, updateTreeItem } from '../frontend/workspace/documentActions.ts'
 
 function page(id: string, children: DocumentTreeNode[] = []): DocumentTreeNode {

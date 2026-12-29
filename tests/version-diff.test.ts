@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { VersionDiffLine } from '../shared/documents.ts'
+import type { VersionDiffLine } from '#shared/documents.ts'
 import { diffHunks } from '../frontend/editor/versionDiff.ts'
 
 const context = (n: number): VersionDiffLine => ({ type: 'context', content: 'line ' + n, oldLine: n, newLine: n })

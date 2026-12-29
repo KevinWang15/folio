@@ -1,22 +1,17 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
-import { setTimeout as delay } from 'node:timers/promises'
+import { PEOPLE_PATH, USERS_PATH } from '#shared/access.ts'
+import { DOCS_PATH } from '#shared/documents.ts'
+import { searchPath, type SearchResults } from '#shared/search.ts'
+import {
+  PASSWORD_SESSION_PATH, SESSION_PATH, SIGNUP_REQUEST_PATH, SIGNUP_VERIFY_PATH, SIGNUP_COMPLETE_PATH, SIGNUP_USERNAME_PATTERN, type Session,
+} from '#shared/session.ts'
+import { SPACES_PATH, spacePath, type SpaceSummary } from '#shared/spaces.ts'
 import { signupMessage } from '../backend/auth/signup.ts'
 import { readMail } from '../backend/config.ts'
 import type { MailMessage } from '../backend/mail.ts'
-import {
-  PASSWORD_SESSION_PATH, SESSION_PATH, SIGNUP_REQUEST_PATH, SIGNUP_VERIFY_PATH, SIGNUP_COMPLETE_PATH, SIGNUP_USERNAME_PATTERN, type Session,
-} from '../shared/session.ts'
-import { createTestHarness, extractSessionCookie } from './helpers.ts'
-
-async function waitFor(check: () => boolean | Promise<boolean>) {
-  for (let n = 0; n < 200; n++) {
-    if (await check()) return
-    await delay(20)
-  }
-  assert.fail('Timed out awaiting mail worker')
-}
+import { createTestHarness, eventually, extractSessionCookie, json, TEST_PASSWORD } from './helpers.ts'
 
 function tokenOf(mail: MailMessage) {
   const match = mail.text.match(/\/signup#([a-zA-Z0-9_-]{43})/)
@@ -29,8 +24,8 @@ const account = { username: 'new_user', name: 'New User', password: 'A good test
 test('the username pattern supports both browser form and API validation', () => {
   for (const flag of ['u', 'v']) {
     const pattern = new RegExp(SIGNUP_USERNAME_PATTERN, flag)
-    assert(pattern.test('folio-editor.1'))
-    assert(!pattern.test('person@example.com'))
+    assert.match('folio-editor.1', pattern)
+    assert.doesNotMatch('person@example.com', pattern)
   }
 })
 
@@ -38,7 +33,7 @@ test('public sign-up is opt-in and mail configuration fails closed', async t => 
   const harness = await createTestHarness()
   t.after(() => harness.close())
   const { app } = harness.folio
-  assert.equal((await app.inject(SESSION_PATH)).json<Session>().signupEnabled, false)
+  assert.equal(json<Session>(await app.inject(SESSION_PATH)).signupEnabled, false)
   assert.equal((await app.inject({ url: SIGNUP_REQUEST_PATH, method: 'POST', payload: {} })).statusCode, 404)
   const site = 'https://folio.example'
   const env = { FOLIO_SIGNUP_ENABLED: 'true', FOLIO_EMAIL_FROM: 'folio@example.com', FOLIO_EMAIL: 'smtp', FOLIO_SMTP_HOST: 'localhost' }
@@ -82,7 +77,7 @@ test('verified registration is atomic, private, case-insensitive and separate fr
   const { db, folio: { accounts, app, registeredRoutes } } = harness
   const post = (path: string, payload: object, headers = {}) => app.inject({ method: 'POST', url: '/wiki' + path, payload, headers })
   assert.deepEqual(registeredRoutes.filter(r => r.url.startsWith('/api/signup')).map(r => r.policy.kind), ['public', 'public', 'public'])
-  const staff = await accounts.setPassword({ username: 'staff', password: 'Staff password', email: 'staff@example.org' })
+  const staff = await harness.user('staff', { email: 'staff@example.org' })
   const { rows: [company] } = await db.query(
     "INSERT INTO spaces(slug,name,kind,org_node_id,created_by) VALUES ('staff','Staff handbook','wiki',org_root(),$1) RETURNING id", [staff.id],
   )
@@ -96,7 +91,7 @@ test('verified registration is atomic, private, case-insensitive and separate fr
   const duplicate = await post(SIGNUP_REQUEST_PATH, { email: 'staff@example.org' })
   assert.equal(duplicate.body, sent.body)
   assert.equal((await post(SIGNUP_REQUEST_PATH, request)).statusCode, 202)
-  await waitFor(() => messages.length > 0)
+  await eventually(() => messages.length > 0, 'the verification mail')
   const [mail] = messages
   assert.equal(mail.to, 'private@example.org')
   assert.match(mail.subject, /メールアドレス確認/)
@@ -108,7 +103,7 @@ test('verified registration is atomic, private, case-insensitive and separate fr
   assert.equal(pending.sends, 1)
   assert.deepEqual(pending.token_hash, createHash('sha256').update(token).digest())
   assert.equal((await db.query('SELECT id FROM users')).rowCount, 1)
-  assert.equal((await post(SIGNUP_VERIFY_PATH, { token })).json().email, mail.to)
+  assert.equal(json<{ email: string }>(await post(SIGNUP_VERIFY_PATH, { token })).email, mail.to)
   assert.equal((await post(SIGNUP_VERIFY_PATH, { token })).headers['cache-control'], 'no-store')
   const body = { ...account, token }
   assert.equal((await post(SIGNUP_COMPLETE_PATH, { ...body, orgNodeId: company.id })).statusCode, 400)
@@ -121,26 +116,26 @@ test('verified registration is atomic, private, case-insensitive and separate fr
   const cookie = extractSessionCookie(created.headers)
   assert.match(cookie, /^__Host-/)
   const get = (path: string) => app.inject({ method: 'GET', url: '/wiki' + path, headers: { cookie } })
-  const session = (await get(SESSION_PATH)).json<Session>()
+  const session = json<Session>(await get(SESSION_PATH))
   assert.equal(session.user?.email, mail.to)
   assert.deepEqual(session.abilities.organization, [])
-  assert(!session.abilities.global.includes('people.read'))
-  const spaces = (await get('/api/spaces')).json().spaces
+  assert.equal(session.abilities.global.includes('people.read'), false)
+  const { spaces } = json<{ spaces: SpaceSummary[] }>(await get(SPACES_PATH))
   assert.equal(spaces.length, 1)
-  assert.equal(spaces[0].kind, 'personal')
-  assert.equal(spaces[0].ownerId, session.user?.id)
-  assert.equal((await post('/api/docs', { spaceId: spaces[0].id, title: 'Only me' }, { cookie })).statusCode, 201)
+  assert.equal(spaces[0]!.kind, 'personal')
+  assert.equal(spaces[0]!.ownerId, session.user?.id)
+  assert.equal((await post(DOCS_PATH, { spaceId: spaces[0]!.id, title: 'Only me' }, { cookie })).statusCode, 201)
   for (const id of [company.id, other.id]) {
-    assert.equal((await get('/api/spaces/' + id)).statusCode, 404)
-    assert.equal((await post('/api/docs', { spaceId: id, title: 'Forbidden' }, { cookie })).statusCode, 403)
+    assert.equal((await get(spacePath(id))).statusCode, 404)
+    assert.equal((await post(DOCS_PATH, { spaceId: id, title: 'Forbidden' }, { cookie })).statusCode, 403)
   }
-  assert.deepEqual((await get('/api/search?q=handbook')).json().hits, [])
-  assert.equal((await get('/api/access/people?q=staff')).statusCode, 403)
-  assert.equal((await get('/api/access/users')).statusCode, 403)
+  assert.deepEqual(json<SearchResults>(await get(searchPath({ q: 'handbook' }))).hits, [])
+  assert.equal((await get(PEOPLE_PATH + '?q=staff')).statusCode, 403)
+  assert.equal((await get(USERS_PATH)).statusCode, 403)
   assert.equal((await post(SIGNUP_REQUEST_PATH, request, { cookie })).statusCode, 409)
   assert.equal((await post(SIGNUP_VERIFY_PATH, { token })).statusCode, 400)
   assert.equal((await post(PASSWORD_SESSION_PATH, { username: 'PRIVATE@EXAMPLE.ORG', password: account.password })).statusCode, 200)
-  assert.equal((await post(PASSWORD_SESSION_PATH, { username: 'staff@example.org', password: 'Staff password' })).statusCode, 401)
+  assert.equal((await post(PASSWORD_SESSION_PATH, { username: 'staff@example.org', password: TEST_PASSWORD })).statusCode, 401)
   await assert.rejects(accounts.provision({
     tenantId: '11111111-1111-4111-8111-111111111111', objectId: '22222222-2222-4222-8222-222222222222',
     name: 'Another user', username: account.username, email: 'another@example.org', givenName: null,
@@ -148,8 +143,8 @@ test('verified registration is atomic, private, case-insensitive and separate fr
   assert.equal((await db.query('SELECT * FROM user_identities WHERE user_id=$1', [session.user?.id])).rowCount, 0)
   const audit = (await db.query("SELECT * FROM audit_log WHERE action = 'auth.signup'")).rows
   assert.equal(audit.length, 1)
-  assert(!JSON.stringify(audit).includes(token))
-  assert(!JSON.stringify(audit).includes(account.password))
+  assert.equal(JSON.stringify(audit).includes(token), false)
+  assert.equal(JSON.stringify(audit).includes(account.password), false)
   assert.equal(messages.length, 1)
   assert.equal((await db.query("SELECT id FROM users WHERE self_registered AND email_verified_at IS NOT NULL")).rowCount, 1)
 })
@@ -166,14 +161,14 @@ test('expired links, resend invalidation, request limits and recovery of queued 
   const send = () => app.inject({ method: 'POST', url: SIGNUP_REQUEST_PATH, payload: { email: 'test@example.org' } })
   const verify = (mail: MailMessage) => app.inject({ method: 'POST', url: SIGNUP_VERIFY_PATH, payload: { token: tokenOf(mail) } })
   assert.equal((await send()).statusCode, 202)
-  await waitFor(async () => (await db.query("SELECT 1 FROM signup_requests WHERE attempts=1 AND next_attempt_at < now()+interval '1 min'")).rowCount === 1)
+  await eventually(async () => (await db.query("SELECT 1 FROM signup_requests WHERE attempts=1 AND next_attempt_at < now()+interval '1 min'")).rowCount === 1, 'the failed send')
   await db.query('UPDATE signup_requests SET next_attempt_at=now()')
   await send()
-  await waitFor(() => received.length === 1)
+  await eventually(() => received.length === 1, 'the retried mail')
   assert.equal((await verify(received[0])).statusCode, 200)
   await db.query("UPDATE signup_requests SET requested_at=now()-interval '2 minutes'")
   await send()
-  await waitFor(() => received.length === 2)
+  await eventually(() => received.length === 2, 'the second mail')
   assert.equal((await verify(received[0])).statusCode, 400)
   await db.query("UPDATE signup_requests SET expires_at=now()-interval '1 minute'")
   assert.equal((await verify(received[1])).statusCode, 400)

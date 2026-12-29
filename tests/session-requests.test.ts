@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { SETTINGS_PATH } from '#shared/settings.ts'
 import { frontendServer } from './frontend.ts'
 
 for (const status of [200, 401]) {
@@ -16,7 +17,7 @@ for (const status of [200, 401]) {
     t.mock.method(globalThis, 'fetch', async () => response)
     const unauthorized = t.mock.fn()
     t.after(onUnauthorized(unauthorized))
-    await assert.rejects(api('/api/settings'), isAbortError)
+    await assert.rejects(api(SETTINGS_PATH), isAbortError)
     assert.equal(unauthorized.mock.callCount(), 0)
   })
 }

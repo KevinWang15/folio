@@ -12,9 +12,11 @@ import {
   resolveHelpLink,
   slugifyHeading,
   type HelpCatalog,
-} from '../shared/help.ts'
-import { hookLocation, PLUGIN_HOOK_NAMES, validatePluginManifest } from '../shared/plugins.ts'
+} from '#shared/help.ts'
+import { hookLocation, PLUGIN_HOOK_NAMES, validatePluginManifest } from '#shared/plugins.ts'
 import { exampleZipName } from '../scripts/build-example-plugins.ts'
+import { frontendServer } from './frontend.ts'
+import { createTestHarness } from './helpers.ts'
 
 const root = new URL('../docs/help/', import.meta.url).pathname
 
@@ -109,10 +111,10 @@ test('the hook reference documents exactly the hooks Folio has', () => {
   assert.deepEqual(documented, PLUGIN_HOOK_NAMES)
 })
 
-test('the @folio/host list matches what the module exports', () => {
-  const source = readFileSync(new URL('../frontend/plugins/host.ts', import.meta.url), 'utf8')
-  const body = source.slice(source.indexOf('export const hostModule = {'), source.indexOf('} as const'))
-  const exported = [...body.matchAll(/^ {2}([A-Za-z]+)[,:]/gm)].map(m => m[1]).sort()
+test('the @folio/host list matches what the module exports', async t => {
+  const vite = await frontendServer(t)
+  const { hostModule } = await vite.ssrLoadModule('/frontend/plugins/host.ts')
+  const exported = Object.keys(hostModule).sort()
   // Each bullet starts with the names it documents, such as "- `useLocale()`, `getLocale()`: …".
   const documented = [...section('plugins/api', '### `@folio/host`').matchAll(/^- (.+?): /gm)]
     .flatMap(m => [...m[1].matchAll(/`([A-Za-z]+)/g)].map(n => n[1])).sort()
@@ -161,8 +163,12 @@ test('pages as Markdown have absolute links, and llms.txt lists every page', () 
   for (const p of catalog.pages) assert.ok(index.includes(`${site}/help/${p.slug || 'index'}.md`), `llms.txt lists ${p.sourcePath}`)
 })
 
+test('the API page documents the MCP tools, the REST routes and the capabilities', () => {
+  const api = page('api').body
+  for (const term of ['patch_document', 'GET /api/docs/:id', 'doc.review']) assert.ok(api.includes(term), term)
+})
+
 test('the server answers Help as text for scripts and as the app for browsers', async t => {
-  const { createTestHarness } = await import('./helpers.ts')
   const harness = await createTestHarness({ site: 'https://folio.test' })
   t.after(() => harness.close())
   const { app } = harness.folio

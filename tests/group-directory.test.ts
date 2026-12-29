@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { GroupView } from '../shared/access.ts'
+import type { GroupView } from '#shared/access.ts'
 import { groupDirectory } from '../frontend/pages/admin/groupDirectory.ts'
 
 const team: GroupView = {

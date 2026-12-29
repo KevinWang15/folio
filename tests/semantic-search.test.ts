@@ -1,28 +1,63 @@
-import '../backend/env.ts'
 import assert from 'node:assert/strict'
-import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import test from 'node:test'
-import { ADMINISTRATOR, bindSystemRole } from '../backend/access/roles.ts'
-import { createAccounts } from '../backend/auth/accounts.ts'
-import { transaction } from '../backend/db.ts'
-import { createEmbedder } from '../backend/search/embeddings.ts'
-import { createFolioSearch } from '../backend/search/index.ts'
-import { ORG_PATH, type OrgTreeView } from '../shared/access.ts'
-import { DOCS_PATH, type DocumentDetail } from '../shared/documents.ts'
-import { SEARCH_PATH, type SearchResults } from '../shared/search.ts'
-import { PASSWORD_SESSION_PATH } from '../shared/session.ts'
-import { SPACES_PATH, type SpaceSummary } from '../shared/spaces.ts'
-import { createTestHarness, extractSessionCookie } from './helpers.ts'
+import { DOCS_PATH, type DocumentDetail } from '#shared/documents.ts'
+import { searchPath, type SearchResults } from '#shared/search.ts'
+import { defaultQueryPrefixForModel } from '../backend/config.ts'
+import { chunkMarkdownForEmbedding, chunkTextForEmbedding, estimateTokens } from '../backend/search/index.ts'
+import { createTestHarness, json, privateSpace } from './helpers.ts'
 
-const MEILI_URL = process.env.MEILI_URL ?? 'http://127.0.0.1:7701'
-const MEILI_API_KEY = process.env.MEILI_API_KEY ?? 'folio-development-master-key'
+test('long pages split into several chunks, each with the page title', () => {
+  const short = chunkTextForEmbedding('Title', 'Engineering', 'Short body.')
+  assert.equal(short.length, 1)
+  assert.match(short[0]!, /Short body\./)
+  const sections = Array.from({ length: 24 }, (_, i) => `## Section ${i + 1}\n\n${'word '.repeat(260)}`).join('\n\n')
+  const chunks = chunkTextForEmbedding('Long Architecture RFC', 'Engineering / Core', sections)
+  assert.ok(chunks.length >= 2 && chunks.length <= 16)
+  for (const chunk of chunks) assert.match(chunk, /Long Architecture RFC/)
+})
 
-/**
- * Deterministic multilingual mock embedding vector generator:
- * Maps English "remote work reimbursement" and Chinese "远程办公与报销" to the same dense
- * semantic subspace, while mapping unrelated text to an orthogonal axis.
- */
+test('Markdown chunks name their section path and ignore # lines in code', () => {
+  const markdown = [
+    '# Release Pipeline',
+    '',
+    '## Overview',
+    'Intro text '.repeat(90),
+    '',
+    '## Rollback Gates',
+    '```bash',
+    '# Not a heading inside fence',
+    'echo ok',
+    '```',
+    '',
+    '### Latency Threshold',
+    'Auto-rollback triggers when p99 exceeds 450ms for 3 consecutive minutes. '.repeat(25),
+  ].join('\n')
+  const chunks = chunkMarkdownForEmbedding('Release Pipeline', 'Engineering', markdown)
+  assert.ok(chunks.some(c => c.includes('Section: Release Pipeline > Rollback Gates > Latency Threshold')))
+  assert.equal(chunks.some(c => c.includes('Not a heading inside fence >')), false)
+})
+
+test('chunks fit bge-m3\'s 512-token input in Chinese and Japanese too', () => {
+  // Estimates err high against the model's tokenizer (English 4.3, Chinese 1.6, Japanese 2.0 characters a token).
+  assert.ok(estimateTokens('新员工入职指南与协作规范') >= 12 * 0.62)
+  assert.ok(estimateTokens('Folio is a collaborative Markdown document') <= 43 / 3)
+  const zh = Array.from({ length: 12 }, (_, i) => `## 第${i + 1}节\n\n${'本节介绍团队协作的基本约定，包括代码评审、发布流程和值班安排。'.repeat(12)}`).join('\n\n')
+  const ja = Array.from({ length: 6 }, () => 'チームでの協力の基本的なルールとコードレビューの流れを説明します。'.repeat(40)).join('\n\n')
+  for (const chunks of [chunkMarkdownForEmbedding('协作规范', '公司手册', zh), chunkTextForEmbedding('協力のルール', 'ハンドブック', ja)]) {
+    assert.ok(chunks.length >= 2)
+    for (const chunk of chunks) assert.ok(estimateTokens(chunk) <= 512, `a chunk of about ${estimateTokens(chunk)} tokens would be cut off`)
+  }
+})
+
+test('asymmetric multilingual embedding models get their query prefix', () => {
+  assert.match(defaultQueryPrefixForModel('Qwen3-Embedding-8B'), /^Instruct:/)
+  assert.equal(defaultQueryPrefixForModel('intfloat/multilingual-e5-large'), 'query: ')
+  assert.equal(defaultQueryPrefixForModel('bge-m3-int8'), '')
+})
+
+/** Puts remote work and expenses in one direction, deployment in another and everything else in a third, in any language. */
 function vectorFor(text: string): number[] {
   const lower = text.toLowerCase()
   if (/remote|reimburse|远程办公|报销/.test(lower)) return [0.98, 0.14, 0.08, 0.05]
@@ -30,173 +65,76 @@ function vectorFor(text: string): number[] {
   return [0.05, 0.08, 0.98, 0.14]
 }
 
-test('cross-language semantic search retrieves Chinese docs from English query with RBAC + graceful fallback', async t => {
-  let failEmbedder = false
-
-  const mockEmbedderServer = createServer(async (req, res) => {
+test('semantic search finds pages across languages for readers only, and recovers from an embedder outage', async t => {
+  let embedderDown = false
+  const embedder = createServer(async (req, res) => {
     if (req.method !== 'POST' || req.url !== '/v1/embeddings') {
       res.writeHead(404).end()
       return
     }
     const chunks: Buffer[] = []
     for await (const chunk of req) chunks.push(chunk as Buffer)
-    if (failEmbedder) {
+    if (embedderDown) {
       res.writeHead(503, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: 'embedder down' }))
       return
     }
-    const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { input: string[] }
-    const data = parsed.input.map((text, index) => ({ index, embedding: vectorFor(text) }))
-    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ data }))
+    const { input } = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { input: string[] }
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ data: input.map((text, index) => ({ index, embedding: vectorFor(text) })) }))
   })
-
-  await new Promise<void>(resolve => mockEmbedderServer.listen(0, '127.0.0.1', () => resolve()))
-  const addr = mockEmbedderServer.address()
-  assert.ok(addr && typeof addr === 'object')
-
-  const embedder = createEmbedder({
-    url: new URL(`http://127.0.0.1:${addr.port}/v1/embeddings`),
-    model: 'bge-m3-mock',
-    queryPrefix: '',
-    dimensions: 4,
-    semanticRatio: 0.6,
-    minSimilarity: 0.55,
-    semanticSpread: 0.1,
-    distribution: { mean: 0.74, sigma: 0.06 },
-    queryTimeoutMs: 2000,
-  })
-
-  const indexName = `folio_sem_${randomBytes(4).toString('hex')}`
-  const search = createFolioSearch({ url: MEILI_URL, apiKey: MEILI_API_KEY, index: indexName, embedder })
-  const harness = await createTestHarness({ searchOverride: search })
-
-  t.after(async () => {
-    await harness.close()
-    await new Promise<void>(resolve => mockEmbedderServer.close(() => resolve()))
-    await fetch(`${MEILI_URL}/indexes/${indexName}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${MEILI_API_KEY}` },
-    }).catch(() => undefined)
-  })
-
-  const { db, folio } = harness
-  const { app } = folio
-  const accounts = createAccounts(db)
-  const ada = await accounts.setPassword({ username: 'ada', password: 'Password123!', name: 'Ada Admin' })
-  await accounts.setPassword({ username: 'sam', password: 'Password123!', name: 'Sam Outsider' })
-
-  await transaction(db, async client => {
-    for (const grant of ADMINISTRATOR) {
-      await bindSystemRole(client, { type: 'user', id: ada.id }, grant.role, grant.place)
-    }
-  })
-
-  const login = async (username: string) => {
-    const res = await app.inject({
-      method: 'POST',
-      url: PASSWORD_SESSION_PATH,
-      payload: { username, password: 'Password123!' },
-    })
-    return extractSessionCookie(res.headers)
-  }
-
-  const adaCookie = await login('ada')
-  const samCookie = await login('sam')
-
-  const orgTree = (await app.inject({ method: 'GET', url: ORG_PATH, headers: { cookie: adaCookie } })).json<OrgTreeView>()
-  const hrOrg = (await app.inject({
-    method: 'POST',
-    url: `${ORG_PATH}/nodes`,
-    headers: { cookie: adaCookie },
-    payload: { parentId: orgTree.rootId, name: 'PeopleOps' },
-  })).json<OrgTreeView>().nodes.find(n => n.name === 'PeopleOps')!
-
-  const hrSpace = (await app.inject({
-    method: 'POST',
-    url: SPACES_PATH,
-    headers: { cookie: adaCookie },
-    payload: { name: 'HR Policies', orgNodeId: hrOrg.id },
-  })).json<SpaceSummary>()
-
-  // Create a Chinese-only policy document (zero English words in title or body!)
-  const zhDoc = (await app.inject({
-    method: 'POST',
-    url: DOCS_PATH,
-    headers: { cookie: adaCookie },
-    payload: {
-      spaceId: hrSpace.id,
-      title: '员工远程办公与差旅报销规范',
-      markdown: '员工每周可申请两天远程办公，办公设备与差旅报销请在每月二十五日前提交审批。',
+  await new Promise<void>(resolve => embedder.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise<void>(resolve => embedder.close(() => resolve())))
+  const harness = await createTestHarness({
+    meilisearch: true,
+    embeddings: {
+      url: new URL(`http://127.0.0.1:${(embedder.address() as AddressInfo).port}/v1/embeddings`),
+      model: 'bge-m3-mock',
+      queryPrefix: '',
+      dimensions: 4,
+      semanticRatio: 0.6,
+      minSimilarity: 0.55,
+      semanticSpread: 0.1,
+      distribution: { mean: 0.74, sigma: 0.06 },
+      queryTimeoutMs: 2000,
     },
-  })).json<DocumentDetail>()
-
-  const enDoc = (await app.inject({
-    method: 'POST',
-    url: DOCS_PATH,
-    headers: { cookie: adaCookie },
-    payload: { spaceId: hrSpace.id, title: 'Kubernetes deploy checklist', markdown: 'Roll out the new release to the cluster, then watch the error rate.' },
-  })).json<DocumentDetail>()
-
-  await folio.sync.reindexAll()
-  assert.equal(search.semanticEnabled, true)
-  assert.equal(search.vectorsIncomplete, false)
-  const query = async (q: string, cookie = adaCookie) => (await app.inject({
-    method: 'GET', url: `${SEARCH_PATH}?q=${encodeURIComponent(q)}`, headers: { cookie },
-  })).json<SearchResults>()
-
-  // Chinese query finds the English document by meaning alone.
-  const zhToEn = await query('容器部署流程')
-  assert.equal(zhToEn.hits[0]?.id, enDoc.id)
-  assert.equal(zhToEn.hits[0]?.semanticMatch, true)
-
-  // An unrelated query matches nothing: weak semantic neighbours are filtered out.
-  assert.deepEqual((await query('banana smoothie recipe')).hits.map(h => h.title), [])
-
-  // 1. English query retrieves Chinese document semantically for authorized admin!
-  const crossLangRes = (await app.inject({
-    method: 'GET',
-    url: `${SEARCH_PATH}?q=${encodeURIComponent('remote work reimbursement policy')}`,
-    headers: { cookie: adaCookie },
-  })).json<SearchResults>()
-
-  assert.equal(crossLangRes.semanticEnabled, true)
-  const hit = crossLangRes.hits.find(h => h.id === zhDoc.id)
-  assert.ok(hit, 'Expected English query to recall Chinese remote work policy doc via hybrid vector search')
-  assert.equal(hit.semanticMatch, true)
-
-  // 2. Unauthorized user gets 0 hits even semantically (RBAC enforced inside Meilisearch filter!)
-  const outsiderRes = (await app.inject({
-    method: 'GET',
-    url: `${SEARCH_PATH}?q=${encodeURIComponent('remote work reimbursement policy')}`,
-    headers: { cookie: samCookie },
-  })).json<SearchResults>()
-  assert.equal(outsiderRes.hits.some(h => h.id === zhDoc.id), false)
-
-  // 3. Graceful degradation: when embedder goes down, lexical search STILL works with HTTP 200!
-  failEmbedder = true
-  const fallbackRes = await app.inject({
-    method: 'GET',
-    url: `${SEARCH_PATH}?q=${encodeURIComponent('差旅报销')}`,
-    headers: { cookie: adaCookie },
   })
-  assert.equal(fallbackRes.statusCode, 200)
-  assert.ok(fallbackRes.json<SearchResults>().hits.some(h => h.id === zhDoc.id))
+  t.after(() => harness.close())
+  const { app, search, sync } = harness.folio
+  const ada = await harness.user('ada', { admin: true })
+  const sam = await harness.user('sam')
+  const space = await privateSpace(app, ada.cookie, 'HR Policies')
+  const create = async (title: string, markdown: string) => json<DocumentDetail>(await app.inject({
+    method: 'POST', url: DOCS_PATH, headers: { cookie: ada.cookie }, payload: { spaceId: space.id, title, markdown },
+  }), 201).id
+  // No English word in the title or body.
+  const policy = await create('员工远程办公与差旅报销规范', '员工每周可申请两天远程办公，办公设备与差旅报销请在每月二十五日前提交审批。')
+  const checklist = await create('Kubernetes deploy checklist', 'Roll out the new release to the cluster, then watch the error rate.')
+  const query = async (q: string, cookie = ada.cookie) =>
+    json<SearchResults>(await app.inject({ url: searchPath({ q }), headers: { cookie } }))
 
-  // A page written while the embedder is down is indexed without vectors (unchanged pages reuse cached
-  // ones); once the embedder answers again, the reconcile tick fills them in.
-  const lateDoc = (await app.inject({
-    method: 'POST',
-    url: DOCS_PATH,
-    headers: { cookie: adaCookie },
-    payload: { spaceId: hrSpace.id, title: 'Deploy rollback runbook', markdown: 'How to roll a bad release back.' },
-  })).json<DocumentDetail>()
-  await folio.sync.reindexAll()
-  assert.equal(search.vectorsIncomplete, true)
-  await folio.sync.reconcileIfNeeded()
-  assert.equal(search.vectorsIncomplete, true, 'no reindex while the embedder is still down')
-  failEmbedder = false
-  await folio.sync.reconcileIfNeeded()
+  await sync.reindexAll()
   assert.equal(search.semanticEnabled, true)
   assert.equal(search.vectorsIncomplete, false)
-  const repaired = await query('容器部署流程')
-  assert.ok(repaired.hits.some(h => h.id === lateDoc.id && h.semanticMatch), 'the page written during the outage is found by meaning')
+  const deployment = await query('容器部署流程')
+  assert.equal(deployment.hits[0]?.id, checklist)
+  assert.equal(deployment.hits[0]?.semanticMatch, true)
+  assert.deepEqual((await query('banana smoothie recipe')).hits.map(h => h.title), [], 'weak semantic neighbours are filtered out')
+  const remote = await query('remote work reimbursement policy')
+  assert.equal(remote.semanticEnabled, true)
+  assert.equal(remote.hits.find(h => h.id === policy)?.semanticMatch, true)
+  assert.equal((await query('remote work reimbursement policy', sam.cookie)).hits.some(h => h.id === policy), false)
+
+  embedderDown = true
+  assert.ok((await query('差旅报销')).hits.some(h => h.id === policy), 'keyword search keeps working')
+  // A page written while the embedder is down goes into the index without vectors. Once the embedder
+  // answers again, the reconcile tick fills them in.
+  const runbook = await create('Deploy rollback runbook', 'How to roll a bad release back.')
+  await sync.reindexAll()
+  assert.equal(search.vectorsIncomplete, true)
+  await sync.reconcileIfNeeded()
+  assert.equal(search.vectorsIncomplete, true, 'no reindex while the embedder is still down')
+  embedderDown = false
+  await sync.reconcileIfNeeded()
+  assert.equal(search.semanticEnabled, true)
+  assert.equal(search.vectorsIncomplete, false)
+  assert.ok((await query('容器部署流程')).hits.some(h => h.id === runbook && h.semanticMatch), 'the page written during the outage is found by meaning')
 })

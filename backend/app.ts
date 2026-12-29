@@ -104,7 +104,7 @@ export async function createApp(options: {
   frontendRoot?: string
   logger?: boolean
   searchOverride?: FolioSearch
-  webPushOverride?: WebPushService | null
+  webPushOverride?: WebPushService
   collabSaveRetryMs?: number
 }): Promise<FolioApp> {
   const { config, db, frontendRoot, logger = false, searchOverride, webPushOverride, collabSaveRetryMs } = options
@@ -174,10 +174,8 @@ export async function createApp(options: {
     },
   })
 
-  let webPush: WebPushService | undefined
-  if (webPushOverride !== undefined) {
-    webPush = webPushOverride ?? undefined
-  } else if (config.webPushEnabled) {
+  let webPush = webPushOverride
+  if (!webPush && config.webPushEnabled) {
     const vapid = await ensureVapidKeypair(db)
     webPush = createWebPushService({
       db,

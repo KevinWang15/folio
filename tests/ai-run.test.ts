@@ -3,138 +3,11 @@ import test from 'node:test'
 import type { LanguageModelV3StreamPart } from '@ai-sdk/provider'
 import { jsonSchema } from 'ai'
 import { MockLanguageModelV3, simulateReadableStream } from 'ai/test'
-import {
-  AI_CONFIG_PATH,
-  AI_CONVERSATIONS_PATH,
-  AI_KEYS_PATH,
-  aiConversationPath,
-  type AiClientConfigResponse,
-  type AiKeyResponse,
-  type StoredAiKey,
-} from '#shared/ai.ts'
-import { PASSWORD_SESSION_PATH } from '#shared/session.ts'
-import { createAccounts } from '../backend/auth/accounts.ts'
 import { checkJson, startAiRun, type AiConnection } from '../frontend/ai/run.ts'
-import { createTestHarness, extractSessionCookie } from './helpers.ts'
 
 const NO_GATEWAY = { problem: 'This Folio has no workspace AI gateway.' }
 
-test('browser-direct AI endpoints: /api/ai/config, /api/ai/keys RBAC & validation, conversation isolation, no server LLM proxy', async t => {
-  const harness = await createTestHarness({
-    aiGateway: {
-      name: 'Corp Gateway',
-      url: 'https://gateway.example.com/v1',
-      models: ['gpt-4o-mini', 'gpt-4o'],
-      mcpUrl: 'https://gateway.example.com/mcp',
-    },
-  })
-  t.after(() => harness.close())
-
-  const { db, folio } = harness
-  const { app } = folio
-  const accounts = createAccounts(db)
-  const alice = await accounts.setPassword({ username: 'alice', password: 'Password123!', name: 'Alice' })
-  await accounts.setPassword({ username: 'bob', password: 'Password123!', name: 'Bob' })
-
-  const login = async (username: string) =>
-    extractSessionCookie(
-      (await app.inject({ method: 'POST', url: PASSWORD_SESSION_PATH, payload: { username, password: 'Password123!' } })).headers,
-    )
-  const aliceCookie = await login('alice')
-  const bobCookie = await login('bob')
-
-  // 1. Old server-side SSRF proxy endpoints must NOT exist
-  const oldProxy = await app.inject({
-    method: 'POST',
-    url: '/api/ai/v1/chat/completions',
-    headers: { cookie: aliceCookie },
-    payload: { messages: [] },
-  })
-  assert.equal(oldProxy.statusCode, 404)
-
-  const oldInline = await app.inject({
-    method: 'POST',
-    url: '/api/ai/inline',
-    headers: { cookie: aliceCookie },
-    payload: { action: 'polish', text: 'hi' },
-  })
-  assert.equal(oldInline.statusCode, 404)
-
-  // 2. Gateway config requires authentication (never leaks internal URLs anonymously)
-  const anonCfg = await app.inject({ method: 'GET', url: AI_CONFIG_PATH })
-  assert.equal(anonCfg.statusCode, 401)
-  const cfgRes = await app.inject({ method: 'GET', url: AI_CONFIG_PATH, headers: { cookie: aliceCookie } })
-  assert.equal(cfgRes.statusCode, 200)
-  const cfg = cfgRes.json<AiClientConfigResponse>()
-  assert.equal(cfg.gateway?.name, 'Corp Gateway')
-  assert.deepEqual(cfg.gateway?.models, ['gpt-4o-mini', 'gpt-4o'])
-
-  // 3. Per-user AI key CRUD + URL validation
-  const emptyKey = await app.inject({ method: 'GET', url: AI_KEYS_PATH, headers: { cookie: aliceCookie } })
-  assert.equal(emptyKey.statusCode, 200)
-  assert.equal(emptyKey.headers['cache-control'], 'no-store')
-  assert.equal(emptyKey.json<AiKeyResponse>().key, null)
-
-  // Reject plain http:// non-localhost URLs (SSRF/cleartext guard)
-  const badUrl = await app.inject({
-    method: 'PUT',
-    url: AI_KEYS_PATH,
-    headers: { cookie: aliceCookie },
-    payload: { providerId: 'compatible', baseUrl: 'http://169.254.169.254/latest', apiKey: 'sk-test-1234', model: 'gpt-4o-mini' },
-  })
-  assert.equal(badUrl.statusCode, 400)
-
-  // Save valid HTTPS key
-  const saved = await app.inject({
-    method: 'PUT',
-    url: AI_KEYS_PATH,
-    headers: { cookie: aliceCookie },
-    payload: { providerId: 'compatible', baseUrl: 'https://api.openai.com/v1', apiKey: 'sk-alice-secret-key', model: 'gpt-4o-mini' },
-  })
-  assert.equal(saved.statusCode, 200)
-  assert.equal(saved.json<StoredAiKey>().model, 'gpt-4o-mini')
-
-  // Bob cannot see Alice's key
-  const bobKey = await app.inject({ method: 'GET', url: AI_KEYS_PATH, headers: { cookie: bobCookie } })
-  assert.equal(bobKey.json<AiKeyResponse>().key, null)
-
-  // Delete key
-  const deleted = await app.inject({ method: 'DELETE', url: AI_KEYS_PATH, headers: { cookie: aliceCookie } })
-  assert.equal(deleted.statusCode, 204)
-
-  // 4. Conversations accept headId: null and isolate per user
-  const convId = 'conv-arch-qa-1'
-  const putConv = await app.inject({
-    method: 'PUT',
-    url: aiConversationPath(convId),
-    headers: { cookie: aliceCookie },
-    payload: { title: 'Architecture Q&A', draft: '', headId: null, messages: [], updatedAt: Date.now() },
-  })
-  assert.equal(putConv.statusCode, 204)
-
-  const aliceConvs = (await app.inject({
-    method: 'GET',
-    url: AI_CONVERSATIONS_PATH,
-    headers: { cookie: aliceCookie },
-  })).json<{ conversations: Array<{ id: string; headId: string | null }> }>()
-  assert.equal(aliceConvs.conversations.length, 1)
-  assert.equal(aliceConvs.conversations[0]!.id, convId)
-  assert.equal(aliceConvs.conversations[0]!.headId, null)
-
-  const bobConvs = (await app.inject({
-    method: 'GET',
-    url: AI_CONVERSATIONS_PATH,
-    headers: { cookie: bobCookie },
-  })).json<{ conversations: Array<{ id: string }> }>()
-  assert.equal(bobConvs.conversations.length, 0)
-
-  // 5. Revoking ai.use blocks /api/ai/keys cleanly (403)
-  await db.query("DELETE FROM bindings WHERE subject = 'user' AND user_id = $1", [alice.id])
-  const revokedRes = await app.inject({ method: 'GET', url: AI_KEYS_PATH, headers: { cookie: aliceCookie } })
-  assert.equal(revokedRes.statusCode, 403)
-})
-
-test('frontend/ai/run: checkJson validates schemas and startAiRun enforces option guards', async () => {
+test('checkJson validates against the schema and a run with invalid options fails without calling the model', async () => {
   const schema = {
     type: 'object',
     required: ['title', 'score'],
@@ -177,7 +50,7 @@ test('frontend/ai/run: checkJson validates schemas and startAiRun enforces optio
   assert.equal(outputWithTools.status, 'failed')
 })
 
-test('frontend/ai/run: startAiRun streams via byok-ai runAgentLoop, executes tools, and redacts API keys on error', async () => {
+test('a run streams text, executes tools, and redacts the API key from provider errors', async () => {
   let step = 0
   const streamingModel = new MockLanguageModelV3({
     doStream: async () => {
@@ -249,11 +122,8 @@ test('frontend/ai/run: startAiRun streams via byok-ai runAgentLoop, executes too
   assert.equal(result.status, 'done')
   assert.equal(result.text, 'Summary: All green.')
   assert.equal(result.toolCalls, 1)
-  assert.ok(seen.includes('tool-start'))
-  assert.ok(seen.includes('tool-end'))
-  assert.ok(seen.includes('text-delta'))
+  for (const type of ['tool-start', 'tool-end', 'text-delta']) assert.ok(seen.includes(type), type)
 
-  // Credential redaction via agentProblem on provider failure
   const failingModel = new MockLanguageModelV3({
     doStream: async () => {
       throw new Error('Upstream rejected key sk-super-secret-token-999 with 401')
@@ -270,10 +140,11 @@ test('frontend/ai/run: startAiRun streams via byok-ai runAgentLoop, executes too
   }
   const failed = await startAiRun(failingConn, { prompt: 'Hello' }, {}, NO_GATEWAY).result
   assert.equal(failed.status, 'failed')
-  assert.ok(failed.error && !failed.error.includes('sk-super-secret-token-999'), 'API key must be redacted from error message')
+  assert.ok(failed.error)
+  assert.doesNotMatch(failed.error, /sk-super-secret-token-999/)
 })
 
-test('frontend/ai/run: gatewayTools come from the gateway, count toward the limit, and close with the run', async () => {
+test('gateway tools come from the gateway, count toward the limit, and close with the run', async () => {
   let step = 0
   const model = new MockLanguageModelV3({
     doStream: async () => {

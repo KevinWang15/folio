@@ -40,7 +40,7 @@ test('discovery preserves HTTP failures and redacts keys from provider messages'
     assert.ok('problem' in failure)
     assert.equal(failure.problem, problem)
     assert.equal(failure.detail, 'Check [redacted] and [redacted]')
-    assert.ok(!formatKeyProblem(failure, 'example.invalid').includes(apiKey))
+    assert.equal(formatKeyProblem(failure, 'example.invalid').includes(apiKey), false)
     request.mock.restore()
   }
 })

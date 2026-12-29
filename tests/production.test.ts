@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync } from 'node:fs'
 import { copyFile, cp, mkdir, mkdtemp, readdir, readFile, rm, symlink } from 'node:fs/promises'
@@ -9,28 +8,16 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import pg from 'pg'
+import { createTestDatabase } from './helpers.ts'
 
 const projectRoot = fileURLToPath(new URL('../', import.meta.url))
-const BASE_DB_URL =
-  process.env.TEST_DATABASE_URL
-  ?? process.env.DATABASE_URL
-  ?? 'postgresql://folio:folio@127.0.0.1:5433/folio'
 
 test('relocated production dist/ bundle runs without source files, serves static SPA & health, hides maps, and exits cleanly on SIGTERM', { timeout: 60_000 }, async t => {
   const distDir = join(projectRoot, 'dist')
   assert.ok(existsSync(join(distDir, 'server/server.js')), 'Run npm run build before running production.test.ts')
   assert.ok(existsSync(join(distDir, 'client/index.html')), 'Run npm run build before running production.test.ts')
 
-  const dbName = `folio_prod_${randomBytes(5).toString('hex')}`
-  const adminUrl = new URL(BASE_DB_URL)
-  const adminPool = new pg.Pool({ connectionString: adminUrl.toString() })
-  await adminPool.query(`CREATE DATABASE "${dbName}"`)
-  await adminPool.end()
-
-  const testUrl = new URL(BASE_DB_URL)
-  testUrl.pathname = `/${dbName}`
-
+  const database = await createTestDatabase()
   const releaseRoot = await mkdtemp(join(tmpdir(), 'folio-prod-release-'))
   const attachmentsDir = join(releaseRoot, 'attachments')
   await mkdir(attachmentsDir, { recursive: true })
@@ -43,7 +30,7 @@ test('relocated production dist/ bundle runs without source files, serves static
     NODE_ENV: 'production',
     PORT: '0',
     HOST: '127.0.0.1',
-    DATABASE_URL: testUrl.toString(),
+    DATABASE_URL: database.url,
     ATTACHMENTS_DIR: attachmentsDir,
     APP_COMMIT: 'prod-smoke-sha',
   }
@@ -69,9 +56,7 @@ test('relocated production dist/ bundle runs without source files, serves static
       try { await completion } finally { clearTimeout(timer) }
     }
     await rm(releaseRoot, { recursive: true, force: true })
-    const dropPool = new pg.Pool({ connectionString: adminUrl.toString() })
-    await dropPool.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`)
-    await dropPool.end()
+    await database.drop()
   })
 
   const deadline = Date.now() + 15_000
@@ -84,7 +69,6 @@ test('relocated production dist/ bundle runs without source files, serves static
 
   const req = (path: string) => fetch(`${address}${path}`, { signal: AbortSignal.timeout(5_000) })
 
-  // 1. Liveness & Readiness
   const health = await req('/health')
   assert.equal(health.status, 200)
   assert.equal(health.headers.get('x-app-commit'), 'prod-smoke-sha')
@@ -96,7 +80,7 @@ test('relocated production dist/ bundle runs without source files, serves static
   assert.equal(ready.status, 200)
   assert.equal((await ready.json() as { status: string }).status, 'ready')
 
-  // 2. SPA HTML + immutable hashed JS/CSS assets + no-cache HTML + noindex on /login & /plugins
+  // The app shell is never cached; hashed assets are cached for good.
   const home = await req('/')
   assert.equal(home.status, 200)
   assert.match(home.headers.get('content-type') ?? '', /text\/html/)
@@ -128,7 +112,8 @@ test('relocated production dist/ bundle runs without source files, serves static
     const text = await readFile(join(projectRoot, 'docs/help/plugins', page), 'utf8')
     for (const [, href] of text.matchAll(/\]\((\/help\/files\/[^)\s]+)\)/g)) offered.add(href!)
   }
-  assert.ok([...offered].filter(href => href.endsWith('.zip')).length >= 3, 'the examples page links every example ZIP')
+  const examples = await readdir(join(projectRoot, 'examples/plugins'))
+  assert.equal([...offered].filter(href => href.endsWith('.zip')).length, examples.length, 'the examples page links every example ZIP')
   for (const href of offered) {
     const res = await req(href)
     assert.equal(res.status, 200, `Help download ${href} should be served`)
@@ -139,13 +124,11 @@ test('relocated production dist/ bundle runs without source files, serves static
   assert.equal(loginPage.status, 200)
   assert.equal(loginPage.headers.get('x-robots-tag'), 'noindex, nofollow')
 
-  // 3. Missing API/assets and server source maps return 404
   for (const missing of ['/api/missing', '/assets/missing.js', '/server/server.js.map']) {
     const res = await req(missing)
     assert.equal(res.status, 404, `Expected 404 for ${missing}`)
   }
 
-  // 4. Graceful SIGTERM exit
   child.kill('SIGTERM')
   const result = await Promise.race([completion, delay(5_000, 'timeout' as const, { ref: false })])
   assert.notEqual(result, 'timeout', 'Production server must shut down cleanly on SIGTERM')

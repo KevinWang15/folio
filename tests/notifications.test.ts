@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { BINDINGS_PATH, GROUPS_PATH, type GroupView } from '#shared/access.ts'
 import { DOCS_PATH, docCommentsPath, type CommentThreadView, type DocumentDetail } from '#shared/documents.ts'
 import {
@@ -10,226 +10,107 @@ import {
   notificationReadPath,
   type NotificationsResponse,
 } from '#shared/notifications.ts'
-import { PASSWORD_SESSION_PATH } from '#shared/session.ts'
 import { SPACES_PATH, type SpaceSummary } from '#shared/spaces.ts'
 import { TOKENS_PATH, type CreatedTokenResponse } from '#shared/tokens.ts'
-import { ADMINISTRATOR, bindSystemRole, systemRoleId } from '../backend/access/roles.ts'
-import { createAccounts } from '../backend/auth/accounts.ts'
-import { transaction } from '../backend/db.ts'
-import { createTestHarness, extractSessionCookie } from './helpers.ts'
+import { systemRoleId } from '../backend/access/roles.ts'
+import { createTestHarness, eventually, json } from './helpers.ts'
 
-test('notifications end-to-end: share, comment, reply, mention deduplication, deep links, unread/delete APIs, and RBAC/PAT enforcement', async t => {
-  const harness = await createTestHarness({ site: 'http://127.0.0.1:3000' })
+/** Ada's page, shared with Bob and with Carol's group as DocCommenter once both share notifications arrived. */
+async function sharedPage(t: TestContext) {
+  const harness = await createTestHarness()
   t.after(() => harness.close())
+  const { db, folio: { app } } = harness
+  const ada = await harness.user('ada', { admin: true })
+  const bob = await harness.user('bob')
+  const carol = await harness.user('carol')
+  const asAda = { cookie: ada.cookie }
+  const space = json<SpaceSummary>(await app.inject({ url: `${SPACES_PATH}/personal`, headers: asAda }))
+  const page = json<DocumentDetail>(await app.inject({ method: 'POST', url: DOCS_PATH, headers: asAda, payload: { spaceId: space.id, title: 'Architecture Spec', markdown: '# Spec' } }), 201)
+  const roleId = await systemRoleId(db, 'DocCommenter')
+  const share = async (subject: object) => json(await app.inject({
+    method: 'POST', url: BINDINGS_PATH, headers: asAda, payload: { subject, roleId, scope: { kind: 'document', documentId: page.id, reach: 'self' } },
+  }), 201)
+  await share({ type: 'user', id: bob.id })
+  const group = json<GroupView>(await app.inject({ method: 'POST', url: GROUPS_PATH, headers: asAda, payload: { name: 'Reviewers', description: 'Spec reviewers' } }), 201)
+  json(await app.inject({ method: 'PUT', url: `${GROUPS_PATH}/${group.id}/members/${carol.id}`, headers: asAda }))
+  await share({ type: 'group', id: group.id })
+  const inbox = async (cookie: string, query = '') => json<NotificationsResponse>(await app.inject({ url: NOTIFICATIONS_PATH + query, headers: { cookie } }))
+  // Share notifications are sent after the binding is saved.
+  for (const person of [bob, carol]) await eventually(async () => (await inbox(person.cookie)).unreadCount === 1, 'the share notification')
+  return { harness, app, ada, bob, carol, page, inbox }
+}
 
-  const { db, folio } = harness
-  const { app } = folio
-  const accounts = createAccounts(db)
+/** Bob comments on Ada's page and Carol replies, mentioning Ada. */
+async function discussion(t: TestContext) {
+  const fixture = await sharedPage(t)
+  const { app, bob, carol, page } = fixture
+  const thread = json<CommentThreadView>(await app.inject({
+    method: 'POST', url: docCommentsPath(page.id), headers: { cookie: bob.cookie }, payload: { body: 'Should we include failover latency numbers?' },
+  }), 201)
+  json(await app.inject({
+    method: 'POST', url: `${docCommentsPath(page.id)}/${thread.id}/replies`, headers: { cookie: carol.cookie }, payload: { body: 'Good point! @ada can you confirm the p99 budget?' },
+  }), 201)
+  return { ...fixture, thread }
+}
 
-  const ada = await accounts.setPassword({ username: 'ada', password: 'Password123!', name: 'Ada Owner' })
-  const bob = await accounts.setPassword({ username: 'bob', password: 'Password123!', name: 'Bob Reviewer' })
-  const carol = await accounts.setPassword({ username: 'carol', password: 'Password123!', name: 'Carol Teammate' })
+test('sharing a page notifies the person and the members of the group, with a link to the page', async t => {
+  const { app, bob, carol, page } = await sharedPage(t)
+  const response = await app.inject({ url: NOTIFICATIONS_PATH, headers: { cookie: bob.cookie } })
+  assert.equal(response.headers['cache-control'], 'no-store')
+  const [notification] = json<NotificationsResponse>(response).notifications
+  assert.equal(notification?.kind, 'share')
+  assert.equal(notification?.roleName, 'DocCommenter')
+  assert.equal(notification?.href, `/docs/${page.id}`)
+  assert.equal(notification?.read, false)
+  const forCarol = json<NotificationsResponse>(await app.inject({ url: NOTIFICATIONS_PATH, headers: { cookie: carol.cookie } }))
+  assert.equal(forCarol.notifications[0]?.kind, 'share')
+})
 
-  await transaction(db, async client => {
-    for (const grant of ADMINISTRATOR) {
-      await bindSystemRole(client, { type: 'user', id: ada.id }, grant.role, grant.place)
-    }
-  })
+test('a comment notifies the page owner, a reply the thread\'s author, and a mention replaces the reply notification', async t => {
+  const { ada, bob, page, thread, inbox } = await discussion(t)
+  const link = `/docs/${page.id}?comment=${thread.id}`
+  const forAda = await inbox(ada.cookie)
+  assert.equal(forAda.unreadCount, 2)
+  assert.deepEqual(forAda.notifications.map(n => [n.kind, n.threadId]), [['mention', thread.id], ['comment', thread.id]])
+  assert.equal(forAda.notifications[1]?.href, link)
+  const forBob = await inbox(bob.cookie)
+  assert.equal(forBob.unreadCount, 2)
+  assert.equal(forBob.notifications[0]?.kind, 'reply')
+  assert.equal(forBob.notifications[0]?.href, link)
+})
 
-  const login = async (username: string) => {
-    const res = await app.inject({
-      method: 'POST',
-      url: PASSWORD_SESSION_PATH,
-      payload: { username, password: 'Password123!' },
-    })
-    assert.equal(res.statusCode, 200)
-    return extractSessionCookie(res.headers)
-  }
+test('people mark their own notifications read or unread and delete them', async t => {
+  const { app, ada, bob, inbox } = await discussion(t)
+  const [mention, comment] = (await inbox(ada.cookie)).notifications
+  const asAda = { cookie: ada.cookie }
+  const asBob = { cookie: bob.cookie }
+  assert.equal((await app.inject({ method: 'PUT', url: notificationReadPath(mention!.id), headers: asBob })).statusCode, 404)
+  assert.equal((await app.inject({ method: 'DELETE', url: notificationPath(mention!.id), headers: asBob })).statusCode, 404)
 
-  const adaCookie = await login('ada')
-  const bobCookie = await login('bob')
-  const carolCookie = await login('carol')
+  assert.equal((await app.inject({ method: 'PUT', url: notificationReadPath(mention!.id), headers: asAda })).statusCode, 204)
+  const unread = await inbox(ada.cookie, '?unread=1&limit=1')
+  assert.equal(unread.unreadCount, 1)
+  assert.deepEqual(unread.notifications.map(n => n.id), [comment!.id])
+  assert.equal((await app.inject({ method: 'DELETE', url: notificationReadPath(mention!.id), headers: asAda })).statusCode, 204)
+  assert.equal((await inbox(ada.cookie)).unreadCount, 2)
+  assert.equal((await app.inject({ method: 'POST', url: NOTIFICATIONS_READ_ALL_PATH, headers: asAda })).statusCode, 204)
+  assert.equal((await inbox(ada.cookie)).unreadCount, 0)
 
-  const personalSpace = (await app.inject({
-    method: 'GET',
-    url: `${SPACES_PATH}/personal`,
-    headers: { cookie: adaCookie },
-  })).json<SpaceSummary>()
+  assert.equal((await app.inject({ method: 'DELETE', url: notificationPath(mention!.id), headers: asAda })).statusCode, 204)
+  assert.equal((await app.inject({ method: 'DELETE', url: notificationPath(mention!.id), headers: asAda })).statusCode, 404)
+  assert.equal((await app.inject({ method: 'POST', url: NOTIFICATIONS_DELETE_PATH, headers: asAda, payload: { ids: [comment!.id] } })).statusCode, 204)
+  assert.deepEqual((await inbox(ada.cookie)).notifications, [])
+})
 
-  const doc = (await app.inject({
-    method: 'POST',
-    url: DOCS_PATH,
-    headers: { cookie: adaCookie },
-    payload: { spaceId: personalSpace.id, title: 'Architecture Spec', markdown: '# Spec' },
-  })).json<DocumentDetail>()
-
-  // 1. Direct document share to Bob notifies Bob with kind='share' and deep-link href
-  const commenterRoleId = await systemRoleId(db, 'DocCommenter')
-  const bindBob = await app.inject({
-    method: 'POST',
-    url: BINDINGS_PATH,
-    headers: { cookie: adaCookie },
-    payload: {
-      subject: { type: 'user', id: bob.id },
-      roleId: commenterRoleId,
-      scope: { kind: 'document', documentId: doc.id, reach: 'self' },
-    },
-  })
-  assert.equal(bindBob.statusCode, 201)
-
-  // Group share notifies group members (Carol) excluding actor (Ada)
-  const teamGroup = (await app.inject({
-    method: 'POST',
-    url: GROUPS_PATH,
-    headers: { cookie: adaCookie },
-    payload: { name: 'Reviewers', description: 'Spec reviewers' },
-  })).json<GroupView>()
-  assert.equal((await app.inject({
-    method: 'PUT',
-    url: `${GROUPS_PATH}/${teamGroup.id}/members/${carol.id}`,
-    headers: { cookie: adaCookie },
-  })).statusCode, 200)
-  assert.equal((await app.inject({
-    method: 'POST',
-    url: BINDINGS_PATH,
-    headers: { cookie: adaCookie },
-    payload: {
-      subject: { type: 'group', id: teamGroup.id },
-      roleId: commenterRoleId,
-      scope: { kind: 'document', documentId: doc.id, reach: 'self' },
-    },
-  })).statusCode, 201)
-
-  // Wait briefly for fire-and-forget onDocumentShared hook
-  await new Promise(r => setTimeout(r, 80))
-
-  const bobShareInbox = (await app.inject({
-    method: 'GET',
-    url: NOTIFICATIONS_PATH,
-    headers: { cookie: bobCookie },
-  }))
-  assert.equal(bobShareInbox.statusCode, 200)
-  assert.equal(bobShareInbox.headers['cache-control'], 'no-store')
-  const bobShares = bobShareInbox.json<NotificationsResponse>()
-  assert.equal(bobShares.unreadCount, 1)
-  assert.equal(bobShares.notifications[0]?.kind, 'share')
-  assert.equal(bobShares.notifications[0]?.roleName, 'DocCommenter')
-  assert.equal(bobShares.notifications[0]?.href, `/docs/${doc.id}`)
-  assert.equal(bobShares.notifications[0]?.read, false)
-
-  const carolShares = (await app.inject({
-    method: 'GET',
-    url: NOTIFICATIONS_PATH,
-    headers: { cookie: carolCookie },
-  })).json<NotificationsResponse>()
-  assert.equal(carolShares.unreadCount, 1)
-  assert.equal(carolShares.notifications[0]?.kind, 'share')
-
-  // 2. Bob comments on Ada's doc -> Ada gets kind='comment' with `?comment=<threadId>` deep link
-  const commentRes = await app.inject({
-    method: 'POST',
-    url: docCommentsPath(doc.id),
-    headers: { cookie: bobCookie },
-    payload: { body: 'Should we include failover latency numbers?' },
-  })
-  assert.equal(commentRes.statusCode, 201)
-  const thread = commentRes.json<CommentThreadView>()
-
-  const adaInbox1 = (await app.inject({
-    method: 'GET',
-    url: NOTIFICATIONS_PATH,
-    headers: { cookie: adaCookie },
-  })).json<NotificationsResponse>()
-  assert.equal(adaInbox1.unreadCount, 1)
-  assert.equal(adaInbox1.notifications[0]?.kind, 'comment')
-  assert.equal(adaInbox1.notifications[0]?.threadId, thread.id)
-  assert.equal(adaInbox1.notifications[0]?.href, `/docs/${doc.id}?comment=${thread.id}`)
-
-  // 3. Carol replies and @mentions Ada -> Ada gets ONE 'mention' (deduplicated, not mention + reply),
-  //    Bob (thread creator) gets ONE 'reply'!
-  const replyRes = await app.inject({
-    method: 'POST',
-    url: `${docCommentsPath(doc.id)}/${thread.id}/replies`,
-    headers: { cookie: carolCookie },
-    payload: { body: 'Good point! @ada can you confirm the p99 budget?' },
-  })
-  assert.equal(replyRes.statusCode, 201)
-
-  const adaInbox2 = (await app.inject({
-    method: 'GET',
-    url: NOTIFICATIONS_PATH,
-    headers: { cookie: adaCookie },
-  })).json<NotificationsResponse>()
-  assert.equal(adaInbox2.unreadCount, 2)
-  assert.equal(adaInbox2.notifications[0]?.kind, 'mention')
-  assert.equal(adaInbox2.notifications[0]?.threadId, thread.id)
-  assert.equal(adaInbox2.notifications[1]?.kind, 'comment')
-
-  const bobInbox2 = (await app.inject({
-    method: 'GET',
-    url: NOTIFICATIONS_PATH,
-    headers: { cookie: bobCookie },
-  })).json<NotificationsResponse>()
-  assert.equal(bobInbox2.unreadCount, 2)
-  assert.equal(bobInbox2.notifications[0]?.kind, 'reply')
-  assert.equal(bobInbox2.notifications[0]?.href, `/docs/${doc.id}?comment=${thread.id}`)
-
-  // 4. Inbox filtering (?unread=1&limit=1), mark read (PUT), mark unread (DELETE /:id/read), mark all read, single & batch delete
-  const n1 = adaInbox2.notifications[0]!
-  const n2 = adaInbox2.notifications[1]!
-
-  // Cross-user isolation: Bob cannot mark or delete Ada's notification
-  assert.equal((await app.inject({ method: 'PUT', url: notificationReadPath(n1.id), headers: { cookie: bobCookie } })).statusCode, 404)
-  assert.equal((await app.inject({ method: 'DELETE', url: notificationPath(n1.id), headers: { cookie: bobCookie } })).statusCode, 404)
-
-  // Mark n1 read via PUT
-  assert.equal((await app.inject({ method: 'PUT', url: notificationReadPath(n1.id), headers: { cookie: adaCookie } })).statusCode, 204)
-  const unreadFiltered = (await app.inject({
-    method: 'GET',
-    url: `${NOTIFICATIONS_PATH}?unread=1&limit=1`,
-    headers: { cookie: adaCookie },
-  })).json<NotificationsResponse>()
-  assert.equal(unreadFiltered.unreadCount, 1)
-  assert.equal(unreadFiltered.notifications.length, 1)
-  assert.equal(unreadFiltered.notifications[0]?.id, n2.id)
-
-  // Mark n1 unread again via DELETE /:id/read
-  assert.equal((await app.inject({ method: 'DELETE', url: notificationReadPath(n1.id), headers: { cookie: adaCookie } })).statusCode, 204)
-  const afterUnread = (await app.inject({ method: 'GET', url: NOTIFICATIONS_PATH, headers: { cookie: adaCookie } })).json<NotificationsResponse>()
-  assert.equal(afterUnread.unreadCount, 2)
-
-  // Mark all read
-  assert.equal((await app.inject({ method: 'POST', url: NOTIFICATIONS_READ_ALL_PATH, headers: { cookie: adaCookie } })).statusCode, 204)
-  assert.equal((await app.inject({ method: 'GET', url: NOTIFICATIONS_PATH, headers: { cookie: adaCookie } })).json<NotificationsResponse>().unreadCount, 0)
-
-  // Delete one via DELETE /:id
-  assert.equal((await app.inject({ method: 'DELETE', url: notificationPath(n1.id), headers: { cookie: adaCookie } })).statusCode, 204)
-  assert.equal((await app.inject({ method: 'DELETE', url: notificationPath(n1.id), headers: { cookie: adaCookie } })).statusCode, 404)
-
-  // Batch delete remaining via POST /delete
-  assert.equal((await app.inject({
-    method: 'POST',
-    url: NOTIFICATIONS_DELETE_PATH,
-    headers: { cookie: adaCookie },
-    payload: { ids: [n2.id] },
-  })).statusCode, 204)
-  assert.equal((await app.inject({ method: 'GET', url: NOTIFICATIONS_PATH, headers: { cookie: adaCookie } })).json<NotificationsResponse>().notifications.length, 0)
-
-  // 5. PAT scope enforcement: read-only notifications PAT can GET, cannot PUT/DELETE
-  const readOnlyPat = (await app.inject({
-    method: 'POST',
-    url: TOKENS_PATH,
-    headers: { cookie: bobCookie },
-    payload: { name: 'Notif Reader', permissions: { notifications: 'read' } },
-  })).json<CreatedTokenResponse>()
-  assert.equal((await app.inject({
-    method: 'GET',
-    url: NOTIFICATIONS_PATH,
-    headers: { authorization: `Bearer ${readOnlyPat.secret}` },
-  })).statusCode, 200)
-  assert.equal((await app.inject({
-    method: 'POST',
-    url: NOTIFICATIONS_READ_ALL_PATH,
-    headers: { authorization: `Bearer ${readOnlyPat.secret}` },
-  })).statusCode, 403)
+test('a token with notifications:read can read notifications but not change them', async t => {
+  const harness = await createTestHarness()
+  t.after(() => harness.close())
+  const { app } = harness.folio
+  const bob = await harness.user('bob')
+  const { secret } = json<CreatedTokenResponse>(await app.inject({
+    method: 'POST', url: TOKENS_PATH, headers: { cookie: bob.cookie }, payload: { name: 'Notif Reader', permissions: { notifications: 'read' } },
+  }), 201)
+  const headers = { authorization: `Bearer ${secret}` }
+  assert.equal((await app.inject({ url: NOTIFICATIONS_PATH, headers })).statusCode, 200)
+  assert.equal((await app.inject({ method: 'POST', url: NOTIFICATIONS_READ_ALL_PATH, headers })).statusCode, 403)
 })

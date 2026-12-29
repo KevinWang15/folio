@@ -4,22 +4,11 @@
 // Meilisearch index, runs golden queries (same language, cross-language, paraphrases, and unrelated
 // queries that should find nothing) and reports recall@1, recall@3 and noise for several semantic
 // similarity thresholds. Needs EMBEDDINGS_URL (docker compose --profile embeddings up -d) and Meilisearch.
-import '../backend/env.ts'
-import { randomBytes } from 'node:crypto'
-import { ADMINISTRATOR, bindSystemRole } from '../backend/access/roles.ts'
-import { createAccounts } from '../backend/auth/accounts.ts'
+import { DOCS_PATH, type DocumentDetail } from '#shared/documents.ts'
+import { searchPath, type SearchResults } from '#shared/search.ts'
+import { SPACES_PATH, type SpaceSummary } from '#shared/spaces.ts'
 import { readEmbeddingsConfig } from '../backend/config.ts'
-import { transaction } from '../backend/db.ts'
-import { createEmbedder } from '../backend/search/embeddings.ts'
-import { createFolioSearch } from '../backend/search/index.ts'
-import { DOCS_PATH, type DocumentDetail } from '../shared/documents.ts'
-import { SEARCH_PATH, type SearchResults } from '../shared/search.ts'
-import { PASSWORD_SESSION_PATH } from '../shared/session.ts'
-import { SPACES_PATH, type SpaceSummary } from '../shared/spaces.ts'
-import { createTestHarness, extractSessionCookie } from './helpers.ts'
-
-const MEILI_URL = process.env.MEILI_URL ?? 'http://127.0.0.1:7701'
-const MEILI_API_KEY = process.env.MEILI_API_KEY ?? 'folio-development-master-key'
+import { createTestHarness, json } from './helpers.ts'
 
 const CORPUS: Record<string, { title: string; markdown: string }> = {
   remote: { title: '员工远程办公规范', markdown: '员工每周可申请两天远程办公。远程办公期间需保持即时通讯在线，并参加每日站会。' },
@@ -79,30 +68,23 @@ const THRESHOLDS = (process.env.EVAL_THRESHOLDS ?? '0.45,0.5,0.55,0.6,0.65').spl
 async function evaluate(minSimilarity: number) {
   const base = readEmbeddingsConfig()
   if (!base) throw new Error('Set EMBEDDINGS_URL to run the search evaluation')
-  const embedder = createEmbedder({ ...base, minSimilarity })
-  const indexName = `folio_eval_${randomBytes(4).toString('hex')}`
-  const search = createFolioSearch({ url: MEILI_URL, apiKey: MEILI_API_KEY, index: indexName, embedder })
-  const harness = await createTestHarness({ searchOverride: search })
+  const harness = await createTestHarness({ meilisearch: true, embeddings: { ...base, minSimilarity } })
   try {
-    const { app } = harness.folio
-    const admin = await createAccounts(harness.db).setPassword({ username: 'eval', password: 'Password123!', name: 'Eval' })
-    await transaction(harness.db, async client => {
-      for (const grant of ADMINISTRATOR) await bindSystemRole(client, { type: 'user', id: admin.id }, grant.role, grant.place)
-    })
-    const cookie = extractSessionCookie((await app.inject({ method: 'POST', url: PASSWORD_SESSION_PATH, payload: { username: 'eval', password: 'Password123!' } })).headers)
-    const space = (await app.inject({ method: 'GET', url: `${SPACES_PATH}/personal`, headers: { cookie } })).json<SpaceSummary>()
+    const { app, search, sync } = harness.folio
+    const { cookie } = await harness.user('eval', { admin: true })
+    const space = json<SpaceSummary>(await app.inject({ url: `${SPACES_PATH}/personal`, headers: { cookie } }))
     const ids = new Map<string, string>()
     for (const [key, doc] of Object.entries(CORPUS)) {
-      const created = (await app.inject({ method: 'POST', url: DOCS_PATH, headers: { cookie }, payload: { spaceId: space.id, ...doc } })).json<DocumentDetail>()
+      const created = json<DocumentDetail>(await app.inject({ method: 'POST', url: DOCS_PATH, headers: { cookie }, payload: { spaceId: space.id, ...doc } }), 201)
       ids.set(created.id, key)
     }
-    await harness.folio.sync.reindexAll()
+    await sync.reindexAll()
     if (!search.semanticEnabled) throw new Error('Semantic search did not turn on; is the embedder running?')
 
     let top1 = 0, top3 = 0, expected = 0, noise = 0, unrelatedWithHits = 0, unrelated = 0
     const misses: string[] = []
     for (const { q, expect } of QUERIES) {
-      const res = (await app.inject({ method: 'GET', url: `${SEARCH_PATH}?q=${encodeURIComponent(q)}&type=document&limit=10`, headers: { cookie } })).json<SearchResults>()
+      const res = json<SearchResults>(await app.inject({ url: searchPath({ q, type: 'document', limit: 10 }), headers: { cookie } }))
       const keys = res.hits.map(hit => ids.get(hit.id) ?? '?')
       if (expect === null) {
         unrelated++
@@ -120,7 +102,6 @@ async function evaluate(minSimilarity: number) {
     return { minSimilarity, recall1: top1 / expected, recall3: top3 / expected, unrelatedWithHits: `${unrelatedWithHits}/${unrelated}`, extraHitsPerQuery: noise / QUERIES.length, misses }
   } finally {
     await harness.close()
-    await fetch(`${MEILI_URL}/indexes/${indexName}`, { method: 'DELETE', headers: { Authorization: `Bearer ${MEILI_API_KEY}` } }).catch(() => undefined)
   }
 }
 
