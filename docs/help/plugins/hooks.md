@@ -1,8 +1,9 @@
 ---
 title: Plugin hooks
-summary: How hook middleware runs, orders, replaces and fails, list and render hooks, and a reference for every hook.
+navTitle: Hooks
 section: Plugins
-order: 21
+order: 42
+summary: How hook middleware runs, orders, replaces and fails, list and render hooks, and a reference for every hook.
 ---
 
 # Plugin hooks

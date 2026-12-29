@@ -68,7 +68,7 @@ function PluginCard({ entry, index, count, onSettings }: {
     void reorderActivePlugins(ids)
   }
   return (
-    // The data attributes are read by folio-plugin.mjs (docs/plugin-agents.md, served at /help/plugin-agents); keep them stable.
+    // The data attributes are read by folio-plugin.mjs (docs/help/plugins/agents.md); keep them stable.
     <li className="fl-card fl-plugin" data-plugin-id={entry.id} data-plugin-status={entry.status}>
       <div className="fl-plugin__head">
         {entry.iconUrl

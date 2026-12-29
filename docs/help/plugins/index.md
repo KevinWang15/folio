@@ -1,8 +1,9 @@
 ---
 title: Plugins
-summary: What plugins are, the trust model and safe mode, the example plugins, the package layout and manifest, and the plugin lifecycle.
+navTitle: Overview
 section: Plugins
-order: 20
+order: 40
+summary: What plugins are, the trust model and safe mode, the package layout and manifest, and the plugin lifecycle.
 ---
 
 # Plugins
@@ -11,21 +12,16 @@ Plugins change how Folio looks and works in one browser. A plugin is a ZIP of ES
 
 Plugins run in the page with your session. They can read and change anything you can, so install only plugins you trust. They are not sandboxed.
 
+![The Plugins page with an installed plugin above the examples](../images/plugins-page.webp)
+
 If a plugin breaks Folio, open `/plugins?safeMode=1`. Safe mode starts Folio without plugins, so you can turn the broken one off or uninstall it. No plugin can replace the Plugins page itself.
 
-## Try the examples
+## Start here
 
-The Plugins page lists five example plugins with an Install button. Their source is in `examples/plugins/`, and `npm run plugins:build` builds them into `public/examples/plugins/`. Dev and production builds run that script too.
-
-| Example | What it shows |
-| --- | --- |
-| Writer's Toolkit | A document side panel with live stats, editor actions, a setting that changes Ask AI's prompt, `plugin.settings` and `usePluginStorage`. |
-| Folio Shell | A new route and sidebar item, the `workspace` data client, a keyboard shortcut in `activate`, and `request.intercept`. |
-| Reading Room | Changing Folio's own `/` route while keeping the original, and reordering search results. |
-| Typewriter | Turning Folio's fonts off at start-up, re-theming with design tokens, `editor.configure`, and a `shell.layout` that only sometimes replaces the layout. |
-| Inkling | An overlay, `ctx.ai`, reading the open page, and a `notices.toast` hook declared in `replaces`. |
-
-To build your own, copy an example, give it a new `id` and `name`, and run `npm run plugins:build`.
+- [Quick start](quick-start.md): write a small plugin, package it and install it, in a few minutes.
+- [Example plugins](examples.md): five complete plugins to install and read, one for each part of the plugin system.
+- [Plugin hooks](hooks.md) and [Plugin API](api.md): the reference.
+- [Developing plugins with AI agents](agents.md): let a coding agent build and test a plugin for you.
 
 ## Package layout
 
@@ -77,7 +73,6 @@ export async function activate(ctx) {
 
 `activate` runs after the hook files are loaded. Return a function to undo what it did; Folio calls it when the plugin stops. Hooks, `ctx.events` listeners and `ctx.storage.watch` listeners are removed for you.
 
-The hooks a plugin can use are in [Plugin hooks](plugin-hooks.md), and what it can import and use is in [Plugin API](plugin-api.md). To have a coding agent build and test a plugin for you, see [Developing plugins with AI agents](plugin-agents.md).
 
 ## Lifecycle
 

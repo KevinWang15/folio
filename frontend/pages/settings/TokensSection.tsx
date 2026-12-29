@@ -79,7 +79,7 @@ export function TokensSection() {
       title={msg('Access tokens')}
       description={<>
         {msg('A personal access token acts as you, with only the permissions you give it, for scripts, MCP clients and coding agents.')}{' '}
-        <Link to="/help/api">{msg('API and MCP docs')}</Link> · <Link to="/help/plugin-agents">{msg('Building plugins with AI agents')}</Link>
+        <Link to="/help/api">{msg('API and MCP docs')}</Link> · <Link to="/help/plugins/agents">{msg('Building plugins with AI agents')}</Link>
         <br />{msg('MCP endpoint:')} <code>{mcpUrl()}</code>
       </>}
       actions={canWrite && <Button size="sm" variant="primary" icon="plus" onClick={() => setDialog('new')}>{msg('New token')}</Button>}

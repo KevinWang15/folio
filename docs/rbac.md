@@ -1,11 +1,4 @@
----
-title: Access control
-summary: How Folio decides who may read, comment on, change and share pages: roles, bindings, scopes, inheritance, share links and how tokens fit in.
-section: API
-order: 11
----
-
-# Access control
+# Authorization and sharing in Folio
 
 ## How a request gets permission
 

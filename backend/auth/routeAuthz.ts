@@ -40,7 +40,8 @@ function needsPolicy(path: string): boolean {
     || path === '/health'
     || path === '/llms.txt'
     || path === '/llms-full.txt'
-    || (path.startsWith('/help/') && path.endsWith('.md'))
+    || path === '/help'
+    || path === '/help/*'
   )
 }
 

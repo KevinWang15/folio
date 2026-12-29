@@ -24,5 +24,5 @@ const migrationsDst = fileURLToPath(new URL('../dist/server/migrations/', import
 await mkdir(migrationsDst, { recursive: true })
 await cp(migrationsSrc, migrationsDst, { recursive: true })
 
-// The docs pages are served as Markdown (/llms.txt, /help/<slug>.md) by the bundled server.
-await cp(fileURLToPath(new URL('../docs/', import.meta.url)), fileURLToPath(new URL('../dist/server/docs/', import.meta.url)), { recursive: true })
+// The bundled server serves Help as Markdown (/llms.txt, /help/<slug>.md) and its images.
+await cp(fileURLToPath(new URL('../docs/help/', import.meta.url)), fileURLToPath(new URL('../dist/server/help/', import.meta.url)), { recursive: true })

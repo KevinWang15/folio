@@ -1,6 +1,6 @@
 // folio-plugin.mjs: pack a Folio plugin and test it in a headless browser signed in with a personal access
 // token. Built into public/help/files/folio-plugin.mjs by scripts/build-plugin-harness.ts, so the manifest
-// checks are Folio's own. Usage and the report format: docs/plugin-agents.md.
+// checks are Folio's own. Usage and the report format: docs/help/plugins/agents.md.
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
@@ -25,7 +25,7 @@ const HELP = `folio-plugin: pack a Folio plugin and test it in a headless browse
 test signs in with the personal access token in FOLIO_TOKEN (without one it runs signed out) on the site in
 --site or FOLIO_SITE. It needs Playwright: npm i -D playwright && npx playwright install chromium, or set
 CHROME_PATH to a Chrome or Chromium to use with playwright-core.
-Docs: <site>/help/plugin-agents.md`
+Help: <site>/help/plugins/agents`
 
 const HOST_MODULES = new Set(HOST_MODULE_LIST)
 

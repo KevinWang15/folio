@@ -1,8 +1,9 @@
 ---
 title: Developing plugins with AI agents
-summary: Let a coding agent build, install and check a plugin by itself, with these docs as Markdown, a personal access token, and a script that packs the plugin, installs it in a headless browser signed in as you, takes screenshots and reports what failed.
+navTitle: AI agents
 section: Plugins
-order: 23
+order: 44
+summary: Let a coding agent build, install and check a plugin by itself, with Help as Markdown, a personal access token, and a script that tests the plugin in a headless browser signed in as you.
 ---
 
 # Developing plugins with AI agents
@@ -31,7 +32,7 @@ Nothing the agent does touches your own browser: every test run uses a new one, 
 | --- | --- |
 | `/llms.txt` | An index of every page with a one-line summary, in the [llmstxt.org](https://llmstxt.org) format. |
 | `/llms-full.txt` | Every page in one file, for an agent that reads everything at once. |
-| `/help/<page>.md` | One page, such as `/help/plugin-hooks.md`. Links point to other pages' Markdown. |
+| `/help/<page>.md` | One page, such as `/help/plugins/hooks.md`. Links point to other pages' Markdown. |
 
 In the app the same pages are at `/help/<page>`, with a Markdown link at the top of each.
 
@@ -59,7 +60,7 @@ export FOLIO_SITE=https://folio.example.com
 > [!WARNING]
 > The token acts as you. Anyone who has it can do what its permissions and your access allow until it expires or you revoke it. Keep it out of the repository, chat logs and screenshots, give it as little as works, and revoke it when you're done.
 
-A token can never list, create, change or revoke tokens, change your password or impersonate anyone, so it can't make itself or another token more powerful. Details are in [API, MCP and access tokens](api.md).
+A token can never list, create, change or revoke tokens, change your password or impersonate anyone, so it can't make itself or another token more powerful. Details are in [API, MCP and access tokens](../api/index.md).
 
 ## 3. Run the plugin script
 
@@ -194,8 +195,8 @@ Put this in the plugin repository's `AGENTS.md` or `CLAUDE.md`:
 ```markdown
 ## Building this Folio plugin
 
-- Read $FOLIO_SITE/llms-full.txt before changing the plugin. Hooks are in /help/plugin-hooks.md and the
-  modules you can import in /help/plugin-api.md.
+- Read $FOLIO_SITE/llms-full.txt before changing the plugin. Hooks are in /help/plugins/hooks.md and the
+  modules you can import in /help/plugins/api.md.
 - The plugin is in this folder: manifest.json plus src/ (bundled by the script) or hooks/ and index.js.
 - After each change run:
   node folio-plugin.mjs test . --visit <pages to check> --theme both
@@ -211,4 +212,4 @@ Put this in the plugin repository's `AGENTS.md` or `CLAUDE.md`:
 - *`signing in with FOLIO_TOKEN failed: 401`.* The token is wrong, expired or revoked; make a new one.
 - *The plugin did not appear on /plugins.* The ZIP was refused; run `pack` to see why.
 - *Pages show errors about missing permissions.* `failedRequests[].why` names them; add them to the token in Settings.
-- *Both themes look the same.* The script sets each theme on the page itself, so check that the plugin's styles use Folio's tokens ([Plugin API](plugin-api.md)).
+- *Both themes look the same.* The script sets each theme on the page itself, so check that the plugin's styles use Folio's tokens ([Plugin API](api.md)).

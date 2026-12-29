@@ -1,8 +1,9 @@
 ---
 title: Plugin API
-summary: The modules Folio provides to plugins, every @folio/host export, the plugin context (storage, events, AI, assets, logs) and styling with design tokens.
+navTitle: Plugin API
 section: Plugins
-order: 22
+order: 43
+summary: The modules Folio provides to plugins, every @folio/host export, the plugin context and styling with design tokens.
 ---
 
 # Plugin API

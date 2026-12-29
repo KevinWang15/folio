@@ -20,8 +20,8 @@ export default defineConfig({
       '/health': apiTarget,
       '/llms.txt': apiTarget,
       '/llms-full.txt': apiTarget,
-      // Docs pages as Markdown come from the API server; /help/<slug> itself is the app's docs page.
-      '^/help/[a-z0-9-]+\\.md$': apiTarget,
+      // Help as text and its images come from the API server; the pages themselves are the app's.
+      '^/help/(?:.+\\.md|images/.+)$': apiTarget,
       '/ws': {
         target: apiTarget,
         ws: true,

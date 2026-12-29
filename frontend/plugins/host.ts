@@ -1,5 +1,5 @@
 /**
- * `@folio/host`: what plugins can use from Folio. Everything here is documented in docs/plugins.md;
+ * `@folio/host`: what plugins can use from Folio. Everything here is documented in docs/help/plugins/api.md;
  * a test keeps the two in step.
  */
 import { useEffect, useRef, useState } from 'react'

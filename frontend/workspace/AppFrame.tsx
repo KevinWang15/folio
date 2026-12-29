@@ -619,6 +619,7 @@ export function AppFrame({
               { kind: 'item', id: 'settings', icon: 'settings', label: msg('Settings'), onSelect: () => { setMobileNavOpen(false); navigate('/settings') } },
               { kind: 'item', id: 'plugins', icon: 'puzzle', label: msg('Plugins'), onSelect: () => { setMobileNavOpen(false); navigate('/plugins') } },
               { kind: 'item', id: 'shortcuts', icon: 'info', label: msg('Keyboard shortcuts'), onSelect: () => setShortcutsOpen(true) },
+              { kind: 'item', id: 'help', icon: 'book', label: msg('Help'), onSelect: () => { setMobileNavOpen(false); navigate('/help') } },
               { kind: 'sep', id: 'sep' },
               { kind: 'item', id: 'sign-out', icon: 'logout', label: msg('Sign out'), actionKey: 'sign-out', onSelect: signOut },
             ]} />

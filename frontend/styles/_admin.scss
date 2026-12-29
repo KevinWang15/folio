@@ -234,38 +234,6 @@
     &__actions { width: 100%; justify-content: flex-start; }
   }
 }
-.fl-docs {
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 40px;
-  max-width: 1120px;
-  margin: 0 auto;
-  padding-bottom: 48px;
-  &__nav { position: sticky; top: 0; align-self: start; display: flex; flex-direction: column; gap: 18px; font-size: 0.88rem; }
-  &__section {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    > span { padding: 0 10px 4px; color: var(--fl-text-faint); font-size: 0.74rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
-    > a { padding: 6px 10px; border-radius: var(--fl-radius-sm); color: var(--fl-text-muted); }
-    > a:hover { background: var(--fl-bg-hover); color: var(--fl-text); text-decoration: none; }
-    > a.is-active { background: var(--fl-accent-soft); color: var(--fl-accent-text); font-weight: 560; }
-  }
-  &__page {
-    position: relative;
-    min-width: 0;
-    .fl-md { gap: 12px; font-size: 0.92rem; }
-    .fl-md__h1 { font-size: 1.6rem; padding-right: 110px; }
-    .fl-md__h2 { margin-top: 18px; font-size: 1.2rem; }
-    .fl-md__h3 { margin-top: 8px; font-size: 1rem; }
-    .fl-md__pre { overflow-x: auto; }
-  }
-  &__markdown { position: absolute; top: 4px; right: 0; display: inline-flex; align-items: center; gap: 6px; font-size: 0.82rem; }
-  @media (max-width: 860px) {
-    grid-template-columns: minmax(0, 1fr);
-    &__nav { position: static; flex-direction: row; flex-wrap: wrap; }
-  }
-}
 .fl-plugin-example { display: flex; flex-direction: column; gap: 8px; padding: 16px; > p { flex: 1; } }
 
 // Audit log

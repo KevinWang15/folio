@@ -1,8 +1,9 @@
 ---
 title: API, MCP and access tokens
-summary: Personal access tokens and their permissions, signing a headless browser in with a token, the MCP server and its tools, the REST endpoints and the error format.
+navTitle: API, MCP and tokens
 section: API
-order: 10
+order: 60
+summary: Personal access tokens and their permissions, signing a headless browser in with a token, the MCP server and its tools, the REST endpoints and the error format.
 ---
 
 # API, MCP and access tokens
@@ -33,7 +34,7 @@ A token has a name, an optional description, an expiry (or none) and a permissio
 | `settings` | Your preferences. |
 | `access` | Users, groups, roles, organizations, bindings and the audit log. |
 
-Each permission is *No access*, *Read* or *Read and write*. A request is allowed when the token has the permission for what it touches **and** the token's owner may do it under Folio's access control ([Access control](rbac.md)). A token never grants more than its owner has.
+Each permission is *No access*, *Read* or *Read and write*. A request is allowed when the token has the permission for what it touches **and** the token's owner may do it under Folio's access control ([Sharing and access](../sharing.md)). A token never grants more than its owner has.
 
 What a token can't do, whatever its permissions: list, create, change, regenerate or revoke tokens, change the password, or impersonate someone. Those answer **403 `sessionRequired`**. Do them in Settings yourself.
 
@@ -55,7 +56,7 @@ Folio answers with the session (who you are, and the token's permissions) and se
 - It can't manage tokens, like the token itself.
 - It ends when the token expires, is regenerated or is revoked, or after 30 days.
 
-The token itself stays with the script: the page's JavaScript never sees it, and it is never sent anywhere but Folio. [Developing plugins with AI agents](plugin-agents.md) uses this to test plugins.
+The token itself stays with the script: the page's JavaScript never sees it, and it is never sent anywhere but Folio. [Developing plugins with AI agents](../plugins/agents.md) uses this to test plugins.
 
 ## MCP server
 
@@ -87,7 +88,7 @@ Requests and responses are JSON. A request that changes something and carries a 
 - Notifications: `GET /api/notifications`
 - Access and audit: `GET /api/org`, `GET /api/access/users`, `GET /api/access/roles`, `GET /api/access/groups`, `GET /api/access/bindings`, `GET /api/access/explain`, `GET /api/audit`
 
-Reading a page needs `doc.read` on it. Its history, comments and live collaboration also need `doc.review`. [Access control](rbac.md) explains where those come from.
+Reading a page needs `doc.read` on it. Its history, comments and live collaboration also need `doc.review`. [Sharing and access](../sharing.md) explains where those come from.
 
 ## Errors
 

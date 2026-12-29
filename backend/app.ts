@@ -20,7 +20,7 @@ import { createAccounts, type Accounts } from './auth/accounts.ts'
 import { createAuthentication, type Authentication } from './auth/authentication.ts'
 import { createOidcSignIn } from './auth/oidc.ts'
 import { registerRouteAuthz, routeAccess, type RegisteredRouteRecord } from './auth/routeAuthz.ts'
-import { defaultDocsDir, docsRoutes } from './docs/routes.ts'
+import { defaultHelpDir, helpRoutes } from './help/routes.ts'
 import { authRoutes } from './auth/routes.ts'
 import { signupRoutes } from './auth/signup.ts'
 import { createCollabHub, type CollabHub } from './collab/server.ts'
@@ -117,8 +117,8 @@ export async function createApp(options: {
   searchOverride?: FolioSearch
   plainHttpOidc?: boolean
   webPushOverride?: WebPushService | null
-  /** Where the docs pages are; defaults to the bundled or repository docs/ folder. */
-  docsDir?: string
+  /** Where the Help pages are; defaults to the bundled or repository docs/help/ folder. */
+  helpDir?: string
 }): Promise<FolioApp> {
   const { config, db, frontendRoot, logger = false, searchOverride, plainHttpOidc = false, webPushOverride } = options
   const prefix = config.basePath
@@ -397,8 +397,8 @@ export async function createApp(options: {
       semanticSearch: search.semanticEnabled,
     }))
 
-    // The public docs as Markdown for scripts and LLMs: /llms.txt, /llms-full.txt and /help/<slug>.md.
-    docsRoutes(scope, { dir: options.docsDir ?? defaultDocsDir(), site: config.site, live: process.env.NODE_ENV !== 'production' })
+    // Help as Markdown for scripts and LLMs: /llms.txt, /llms-full.txt, /help/<slug>.md and its images.
+    helpRoutes(scope, { dir: options.helpDir ?? defaultHelpDir(), site: config.site, live: process.env.NODE_ENV !== 'production' })
 
     // Readiness probe verifying live PostgreSQL connectivity (cached 5s + in-flight deduplicated)
     scope.get('/api/health/ready', { config: routeAccess.public() }, async (_request, reply) => {
