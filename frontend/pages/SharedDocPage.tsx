@@ -15,6 +15,7 @@ import { Backdrop } from '../ui/Backdrop.tsx'
 import { Alert, LoadingStatus, Button, Field, FolioMark, Icon } from '../ui/index.ts'
 import { MarkdownText } from '../ui/MarkdownText.tsx'
 import { usePendingForm } from '../ui/usePendingAction.ts'
+import { AppFrame } from '../workspace/AppFrame.tsx'
 import { DocumentPage } from './lazyPages.ts'
 
 interface SharedView {
@@ -91,8 +92,11 @@ function SharedDocView({ token, root, path, pageId }: {
           onChange={e => navigate(path + '/' + e.target.value)}>
           {pageRows(view.pages).map(p => <option key={p.id} value={p.id}>{'— '.repeat(p.depth)}{p.title}</option>)}
         </select>
-      return <DocumentPage forcedDocId={view.document.id} shareRef={editGrant.id}
-        sharedNavigation={navigation} allowExport={editGrant.allowExport} />
+      // Editing through a link happens in Folio's frame; the link's route itself has the whole screen.
+      return <AppFrame>
+        <DocumentPage forcedDocId={view.document.id} shareRef={editGrant.id}
+          sharedNavigation={navigation} allowExport={editGrant.allowExport} />
+      </AppFrame>
     }
     return <Reader view={view} path={path} />
   }

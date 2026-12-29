@@ -612,6 +612,9 @@ button[aria-busy='true']:disabled { cursor: progress; opacity: 0.85; }
 
 // Impersonation Banner
 .fl-impersonation-banner {
+  // Above any layout, including one that covers the window, so it is always seen.
+  position: relative;
+  z-index: var(--fl-layer-banner);
   display: flex;
   align-items: center;
   justify-content: space-between;

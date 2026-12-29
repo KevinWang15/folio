@@ -5,7 +5,7 @@ import { Invitations } from './InvitationsPage.tsx'
 import { useSession } from '../session/SessionProvider.tsx'
 import { NewPageButton } from '../workspace/NewPageButton.tsx'
 import { usePageImport } from '../workspace/usePageImport.ts'
-import { AppFrame } from '../workspace/AppFrame.tsx'
+import { Topbar } from '../workspace/AppFrame.tsx'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 
 export function HomePage() {
@@ -19,10 +19,8 @@ export function HomePage() {
   const defaultSpace = spaces.find(s => s.kind === 'personal' && s.canCreateDoc) ?? spaces.find(s => s.canCreateDoc)
 
   return (
-    <AppFrame
-      topbarLeft={<h1 className="fl-topbar__title fl-home-title">{msg('Home')}</h1>}
-      topbarRight={<NewPageButton space={defaultSpace} importing={importing} />}
-    >
+    <>
+      <Topbar title={<h1 className="fl-topbar__title fl-home-title">{msg('Home')}</h1>} actions={<NewPageButton space={defaultSpace} importing={importing} />} />
       {importing.ui}
       <div className="fl-page fl-drive" {...importing.bind(defaultSpace)}>
         <div className="fl-page__inner">
@@ -31,6 +29,6 @@ export function HomePage() {
           <DocumentList view="home" />
         </div>
       </div>
-    </AppFrame>
+    </>
   )
 }

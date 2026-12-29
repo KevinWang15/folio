@@ -2,7 +2,7 @@ import { msg } from '../../i18n/messages.ts'
 import { Navigate, useParams } from 'react-router'
 import { useSession } from '../../session/SessionProvider.tsx'
 import type { IconName } from '../../ui/index.ts'
-import { AppFrame } from '../../workspace/AppFrame.tsx'
+import { Topbar } from '../../workspace/AppFrame.tsx'
 import { SectionLayout } from '../../workspace/Sections.tsx'
 import { AiSection, NotificationsSection, PreferencesSection, ProfileSection } from './AccountSections.tsx'
 import { TokensSection } from './TokensSection.tsx'
@@ -31,10 +31,11 @@ export default function SettingsPage() {
   if (!current) return <Navigate to={'/settings/' + sections[0]!.id} replace />
   const View = VIEWS[current.id]
   return (
-    <AppFrame topbarLeft={<h1 className="fl-topbar__title">{msg('Settings')}</h1>}>
+    <>
+      <Topbar title={<h1 className="fl-topbar__title">{msg('Settings')}</h1>} />
       <SectionLayout basePath="/settings" sections={sections} label={msg('Settings sections')}>
         <View key={current.id} />
       </SectionLayout>
-    </AppFrame>
+    </>
   )
 }

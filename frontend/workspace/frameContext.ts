@@ -1,11 +1,11 @@
 import { createContext } from 'react'
 
 /**
- * What a page inside a frame talks to. Folio's own frame (`shell`) shows the page's document in the sidebar
- * and owns the navigation drawer; a page view (`view`, see PageView.tsx) shows the page on its own.
+ * Where a page's top bar is drawn: in Folio's frame (`shell`), which owns the navigation drawer, or in a page
+ * view (`view`, see PageView.tsx), which shows the page on its own.
  */
 export type FrameApi =
-  | { kind: 'shell'; setActiveDocId: (id: string | undefined) => void; mobileNavOpen: boolean; toggleMobileNav: () => void }
+  | { kind: 'shell'; mobileNavOpen: boolean; toggleMobileNav: () => void }
   | { kind: 'view' }
 
 export const FrameContext = createContext<FrameApi | null>(null)

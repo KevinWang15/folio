@@ -3,7 +3,7 @@
  * a test keeps the two in step.
  */
 import { useEffect, useRef, useState } from 'react'
-import { DOCS_PATH, docPath, SIDEBAR_PINS_PATH, type CreateDocumentRequest, type DocumentDetail, type DocumentTreeNode, type SidebarPin } from '#shared/documents.ts'
+import { DOCS_PATH, docPath, type CreateDocumentRequest, type DocumentDetail, type DocumentTreeNode, type SidebarPin } from '#shared/documents.ts'
 import type { DriveDocument, DriveResult } from '#shared/drive.ts'
 import { searchPath, type SearchResults, type SearchType } from '#shared/search.ts'
 import { SPACES_PATH, spaceTreePath, type SpaceSummary } from '#shared/spaces.ts'
@@ -14,28 +14,30 @@ import { withBase } from '../lib/base.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
 import { notify } from '../lib/notify.ts'
 import { usePageTitle } from '../lib/usePageTitle.ts'
-import { RequireAuth } from '../session/RequireAuth.tsx'
 import { useSession } from '../session/SessionProvider.tsx'
 import { confirm } from '../ui/index.ts'
 import { MarkdownText } from '../ui/MarkdownText.tsx'
 import { getActiveDocument, useActiveDocument, useActiveMarkdown } from '../workspace/activeDocument.ts'
-import { AppFrame } from '../workspace/AppFrame.tsx'
+import { Topbar } from '../workspace/AppFrame.tsx'
 import { useAppRoutes } from '../workspace/appRoutes.tsx'
 import { PageView } from '../workspace/PageView.tsx'
 import { documentChanged } from '../workspace/documentActions.ts'
 import { openSearch } from '../workspace/searchOpener.ts'
+import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 import { useListHook } from './registry.ts'
 import type { PluginContext } from './types.ts'
 
-let routerNavigate: ((to: string) => void) | null = null
+type Navigate = (to: string, options?: { replace?: boolean }) => void
+let routerNavigate: Navigate | null = null
 
-export function setPluginNavigate(fn: ((to: string) => void) | null): void {
+export function setPluginNavigate(fn: Navigate | null): void {
   routerNavigate = fn
 }
 
-/** Opens an app path such as `/docs/<id>` without reloading the page. */
-export function navigate(to: string): void {
-  if (routerNavigate) routerNavigate(to)
+/** Opens an app path such as `/docs/<id>` without reloading the page; `replace` takes the current entry's place. */
+export function navigate(to: string, options: { replace?: boolean } = {}): void {
+  if (routerNavigate) routerNavigate(to, options)
+  else if (options.replace) window.location.replace(withBase(to))
   else window.location.assign(withBase(to))
 }
 
@@ -56,8 +58,6 @@ export const workspace = {
     (await api<DriveResult>(`${DOCS_PATH}?${new URLSearchParams({ view: 'recent', sort: 'activity', limit: String(limit) })}`)).documents,
   search: (q: string, options: { type?: SearchType; spaceId?: string; limit?: number } = {}): Promise<SearchResults> =>
     api<SearchResults>(searchPath({ q, ...options })),
-  /** The pages pinned to the sidebar, in the sidebar's order. */
-  pins: async (): Promise<SidebarPin[]> => (await api<{ pins: SidebarPin[] }>(SIDEBAR_PINS_PATH)).pins,
   /** Creates a page and refreshes the sidebar. Returns the new page. */
   createPage: async (request: CreateDocumentRequest): Promise<DocumentDetail> => {
     const created = await api<DocumentDetail>(DOCS_PATH, { method: 'POST', body: request })
@@ -82,6 +82,11 @@ export function usePluginStorage<T>(ctx: PluginContext, key: string, fallback: T
     return () => { alive = false; off() }
   }, [ctx, key])
   return [state.value, value => ctx.storage.set(key, value), state.loaded]
+}
+
+/** The pages pinned to the sidebar, in its order, kept up to date; `undefined` until they have loaded. */
+export function usePinnedPages(): readonly SidebarPin[] | undefined {
+  return useWorkspace().pins
 }
 
 /** The interface language, re-rendering when the user changes it. */
@@ -110,8 +115,8 @@ export const hostModule = {
   useListHook,
   usePageTitle,
   useAppRoutes,
-  AppFrame,
+  usePinnedPages,
+  Topbar,
   PageView,
-  RequireAuth,
   MarkdownText,
 } as const

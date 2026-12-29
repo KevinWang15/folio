@@ -1,7 +1,7 @@
 import { msg, useLanguage } from './i18n/messages.ts'
 import { Suspense, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { BrowserRouter, matchRoutes, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router'
+import { BrowserRouter, Navigate, Outlet, useLocation, useNavigate, useRoutes } from 'react-router'
 import { Toaster } from 'sonner'
 import { onAppUpdate } from './api.ts'
 import { AskHostProvider } from './assistant/AskHost.tsx'
@@ -24,8 +24,8 @@ import { NotificationsProvider } from './notifications/NotificationsProvider.tsx
 import { SessionProvider, useSession } from './session/SessionProvider.tsx'
 import { Button, ConfirmHost } from './ui/index.ts'
 import { ErrorBoundary } from './ui/ErrorBoundary.tsx'
-import { AppRoutesContext, routeElement } from './workspace/appRoutes.tsx'
-import { ShellFrame } from './workspace/AppFrame.tsx'
+import { AppRoutesContext, isSignedInPage, routeTree } from './workspace/appRoutes.tsx'
+import { AppFrame } from './workspace/AppFrame.tsx'
 import { WorkspaceProvider } from './workspace/WorkspaceProvider.tsx'
 import { RouteFallback } from './session/RequireAuth.tsx'
 
@@ -71,19 +71,11 @@ function AppRoutes() {
   ]
 
   const routes = useListHook('router.routes', { items: baseRoutes })
+  const page = useRoutes(routeTree(routes, <FramedPages routes={routes} />))
 
   return (
     <AppRoutesContext value={routes}>
-      <Suspense fallback={<RouteFallback>{msg('Loading page…')}</RouteFallback>}>
-        <Routes>
-          {routes.filter(r => r.frame === false).map(r => <Route key={r.path} path={r.path} element={routeElement(r)} />)}
-          {/* One frame for every framed page, so it stays mounted from page to page. */}
-          <Route element={<FramedPages routes={routes} />}>
-            {routes.filter(r => r.frame !== false).map(r => <Route key={r.path} path={r.path} element={routeElement(r)} />)}
-          </Route>
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </Suspense>
+      <Suspense fallback={<RouteFallback>{msg('Loading page…')}</RouteFallback>}>{page}</Suspense>
     </AppRoutesContext>
   )
 }
@@ -92,22 +84,21 @@ function AppRoutes() {
 // people, while nobody is, goes without the frame: RequireAuth sends the visitor to sign in.
 function FramedPages({ routes }: { routes: readonly RouteDefinition[] }) {
   const { session } = useSession()
-  const location = useLocation()
-  const page = matchRoutes(routes.filter(r => r.frame !== false).map(r => ({ path: r.path, handle: r })), location)?.at(-1)
-  if (page?.route.handle.signedIn && !session?.user) return <Outlet />
+  const { pathname } = useLocation()
+  if (!session?.user && isSignedInPage(routes, pathname)) return <Outlet />
   return (
-    <ShellFrame>
+    <AppFrame>
       <Suspense fallback={<RouteFallback>{msg('Loading page…')}</RouteFallback>}>
         <Outlet />
       </Suspense>
-    </ShellFrame>
+    </AppFrame>
   )
 }
 
 function PluginNavigateBridge() {
   const navigate = useNavigate()
   useEffect(() => {
-    setPluginNavigate(to => navigate(to))
+    setPluginNavigate((to, options) => navigate(to, options))
     return () => setPluginNavigate(null)
   }, [navigate])
   return null

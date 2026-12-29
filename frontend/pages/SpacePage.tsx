@@ -11,7 +11,7 @@ import { formatRelativeTime } from '../lib/utils.ts'
 import { Alert, LoadingStatus, Badge, Button, confirm, EmptyState, Field, Icon, MenuButton, Modal } from '../ui/index.ts'
 import { usePageImport } from '../workspace/usePageImport.ts'
 import { NewPageButton } from '../workspace/NewPageButton.tsx'
-import { AppFrame } from '../workspace/AppFrame.tsx'
+import { Topbar } from '../workspace/AppFrame.tsx'
 import { DocumentMenuButton } from '../workspace/DocumentMenu.tsx'
 import { useDocumentContextMenu } from '../workspace/documentMenuContext.ts'
 import { useCreatePage } from '../workspace/documentCommands.ts'
@@ -116,12 +116,10 @@ export function SpacePage() {
   }
 
   return (
-    <AppFrame
-      topbarLeft={<span className="fl-topbar__title">{spaceTitle}</span>}
-      topbarRight={
+    <>
+      <Topbar title={<span className="fl-topbar__title">{spaceTitle}</span>} actions={
         space?.canCreateDoc ? <NewPageButton space={space} importing={importing} /> : null
-      }
-    >
+      } />
       {importing.ui}
       <div className="fl-page" {...importing.bind(space ?? undefined)}>
         <div className="fl-page__inner" {...(space ? pageDataContext(`Space: ${space.name}`, spaceContextKey) : {})}>
@@ -210,6 +208,6 @@ export function SpacePage() {
           <textarea className="fl-textarea" value={editDesc} onChange={e => setEditDesc(e.target.value)} />
         </Field>
       </Modal>
-    </AppFrame>
+    </>
   )
 }

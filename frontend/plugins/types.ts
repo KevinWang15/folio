@@ -80,17 +80,13 @@ export interface PluginSettingsProps {
 
 /** What the stock app frame is made of, for plugins that replace `shell.layout`. */
 export interface ShellLayoutProps {
-  /** The stock frame: sidebar, page area and dialogs. Render it to keep Folio's layout. */
+  /** The stock frame: sidebar and page area. Render it to keep Folio's layout. */
   children: ReactNode
   /** Folio's page area, holding the current page. */
   main: ReactNode
   /** The current page, with its top bar. */
   page: ReactNode
   sidebar: ReactNode
-  /** Search, dialogs, plugin overlays and import progress. A replacement layout must render these too. */
-  dialogs: ReactNode
-  /** Says so while an administrator views Folio as someone else. A replacement layout must render it too. */
-  banner: ReactNode
   pathname: string
 }
 

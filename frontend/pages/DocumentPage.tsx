@@ -26,7 +26,7 @@ import { useSession } from '../session/SessionProvider.tsx'
 import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
 import { AvatarGroup, Badge, Button, confirm, Icon, IconButton, LoadingStatus, Modal, Segmented, SyncBadge, type MenuEntry } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
-import { AppFrame } from '../workspace/AppFrame.tsx'
+import { Topbar } from '../workspace/AppFrame.tsx'
 import { DocumentToolsMenu } from '../editor/DocumentToolsMenu.tsx'
 import { FavoriteButton, ShareDocumentButton } from '../workspace/DocumentMenu.tsx'
 import { documentChanged, useDocumentChange } from '../workspace/documentActions.ts'
@@ -448,7 +448,7 @@ export default function DocumentPage({
     kind: 'item', id: 'cover', label: doc.coverUrl ? msg('Change cover image') : msg('Add cover image'), icon: 'image', onSelect: () => setCoverOpen(true),
   })
 
-  const topbarLeft = doc ? (
+  const topbarTitle = doc ? (
     <div className="fl-breadcrumbs">
       {sharedNavigation ?? <span className="fl-breadcrumbs__ancestors">
         <Link to={`/spaces/${doc.spaceId}`}>{doc.spaceName}</Link>
@@ -468,7 +468,7 @@ export default function DocumentPage({
     <span className="fl-muted fl-small">{msg('Document')}</span>
   )
 
-  const topbarRight = doc && editorReady ? (
+  const topbarActions = doc && editorReady ? (
     <>
       {peers.length > 0 && (
         <span className="fl-hide-tablet">
@@ -566,17 +566,19 @@ export default function DocumentPage({
 
   if (doc && !doc.capabilities.canReview
     && !doc.capabilities.canWrite && !doc.capabilities.canShare && !doc.capabilities.canManageAccess && !doc.capabilities.canDelete) {
-    return <AppFrame activeDocId={docId} topbarLeft={topbarLeft} topbarRight={<DocumentToolsMenu key={doc.id} doc={doc} shareRef={shareRef} allowExport={allowExport} />}>
+    return <>
+      <Topbar title={topbarTitle} actions={<DocumentToolsMenu key={doc.id} doc={doc} shareRef={shareRef} allowExport={allowExport} />} />
       <div className="fl-page"><article className="fl-reader__article">
         <h1>{doc.title}</h1>
         <MarkdownText content={doc.markdown} resolveUrl={url => attachmentHref(url, shareRef)} />
         {attachmentsStatus ?? docAttachments?.map(file => <p key={file.id}><a href={attachmentHref(file.url, shareRef)}>{file.filename}</a></p>)}
       </article></div>
-    </AppFrame>
+    </>
   }
 
   return (
-    <AppFrame activeDocId={docId} topbarLeft={topbarLeft} topbarRight={topbarRight}>
+    <>
+      <Topbar title={topbarTitle} actions={topbarActions} />
       {!doc && !error ? (
         <div className="fl-studio" data-compact={compactStudio || undefined}>
           <div className="fl-studio__canvas-scroll" ref={canvasScrollRef}>
@@ -938,6 +940,6 @@ export default function DocumentPage({
           </Modal>
         </>
       )}
-    </AppFrame>
+    </>
   )
 }

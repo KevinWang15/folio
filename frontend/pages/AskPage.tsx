@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react'
 import { useAskHost } from '../assistant/askHost.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { EmptyState, LoadingStatus } from '../ui/index.ts'
-import { AppFrame } from '../workspace/AppFrame.tsx'
+import { Topbar } from '../workspace/AppFrame.tsx'
 
 export function AskPage() {
   const { session } = useSession()
@@ -20,9 +20,8 @@ export function AskPage() {
   }, [canUseAi, acquireEmbeddedSlot])
 
   return (
-    <AppFrame
-      topbarLeft={<h1 className="fl-topbar__title">{msg('Ask AI')}</h1>}
-    >
+    <>
+      <Topbar title={<h1 className="fl-topbar__title">{msg('Ask AI')}</h1>} />
       {canUseAi ? (
         <div ref={slotRef} className="fl-ai-slot">
           <LoadingStatus>{msg('Loading Folio AI…')}</LoadingStatus>
@@ -36,6 +35,6 @@ export function AskPage() {
           />
         </div>
       )}
-    </AppFrame>
+    </>
   )
 }

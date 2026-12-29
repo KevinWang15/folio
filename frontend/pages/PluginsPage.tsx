@@ -18,7 +18,7 @@ import {
 import type { PluginRuntimeEntry, PluginStatus } from '../plugins/types.ts'
 import { Alert, Badge, Button, confirm, Icon, IconButton, LoadingStatus, Modal } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
-import { AppFrame } from '../workspace/AppFrame.tsx'
+import { Topbar } from '../workspace/AppFrame.tsx'
 
 const STATUS: Record<PluginStatus, { tone: 'neutral' | 'success' | 'warning' | 'danger'; label: () => string }> = {
   active: { tone: 'success', label: () => msg('Running') },
@@ -131,9 +131,8 @@ export default function PluginsPage() {
   })
 
   return (
-    <AppFrame
-      topbarLeft={<h1 className="fl-topbar__title">{msg('Plugins')}</h1>}
-      topbarRight={
+    <>
+      <Topbar title={<h1 className="fl-topbar__title">{msg('Plugins')}</h1>} actions={
         snapshot.entries.some(e => e.enabled) && (
           <Button size="sm" variant="ghost" onClick={async () => {
             const ok = await confirm({
@@ -147,8 +146,7 @@ export default function PluginsPage() {
           }}>
             {msg('Turn off all')}</Button>
         )
-      }
-    >
+      } />
       <div className="fl-page" data-plugins-page="true">
         <div className="fl-page__inner fl-page__inner--narrow fl-plugins">
           <p className="fl-muted">
@@ -220,6 +218,6 @@ export default function PluginsPage() {
       >
         {settingsFor && renderScopedHook(settingsFor.id, 'plugin.settings', { onClose: () => setSettingsFor(null) })}
       </Modal>
-    </AppFrame>
+    </>
   )
 }

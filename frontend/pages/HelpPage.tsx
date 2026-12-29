@@ -6,7 +6,7 @@ import { HELP_PATH, helpMarkdownPath, helpPageMarkdown, helpPath, LLMS_FULL_PATH
 import { basePath, withBase } from '../lib/base.ts'
 import { cx } from '../lib/utils.ts'
 import { CopyButton, EmptyState, Icon } from '../ui/index.ts'
-import { AppFrame } from '../workspace/AppFrame.tsx'
+import { Topbar } from '../workspace/AppFrame.tsx'
 import { helpCatalog } from '../help/catalog.ts'
 import { HelpMarkdown } from '../help/HelpMarkdown.tsx'
 import { HelpSearch } from '../help/HelpSearch.tsx'
@@ -179,21 +179,23 @@ export default function HelpPage() {
 
   if (!page) {
     return (
-      <AppFrame topbarLeft={<h1 className="fl-topbar__title">{msg('Help')}</h1>}>
+      <>
+      <Topbar title={<h1 className="fl-topbar__title">{msg('Help')}</h1>} />
         <div className="fl-page">
           <EmptyState icon="info" title={msg('This Help page doesn’t exist')}
             action={<Link to={HELP_PATH} className="fl-btn fl-btn--primary">{msg('Open Help')}</Link>} />
         </div>
-      </AppFrame>
+      </>
     )
   }
 
   return (
-    <AppFrame topbarLeft={
+    <>
+      <Topbar title={
       <nav className="fl-breadcrumbs fl-help-crumbs" aria-label={msg('Breadcrumb')}>
         <Link to={HELP_PATH}>{msg('Help')}</Link><span>/</span><span>{page.section}</span><span>/</span><strong>{page.navTitle}</strong>
       </nav>
-    }>
+    } />
       <div className="fl-page fl-help-scroller" ref={setScroller} data-plugins-page="true">
         <div className="fl-help">
           <aside className="fl-help__side">
@@ -222,6 +224,6 @@ export default function HelpPage() {
           </aside>
         </div>
       </div>
-    </AppFrame>
+    </>
   )
 }

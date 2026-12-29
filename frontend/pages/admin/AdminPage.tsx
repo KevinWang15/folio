@@ -2,7 +2,7 @@ import { msg } from '../../i18n/messages.ts'
 import { Navigate, useLocation, useParams } from 'react-router'
 import { usePageTitle } from '../../lib/usePageTitle.ts'
 import { EmptyState } from '../../ui/index.ts'
-import { AppFrame } from '../../workspace/AppFrame.tsx'
+import { Topbar } from '../../workspace/AppFrame.tsx'
 import { SectionLayout } from '../../workspace/Sections.tsx'
 import { AuditSection } from './AuditSection.tsx'
 import { BindingsSection } from './BindingsSection.tsx'
@@ -33,12 +33,13 @@ export default function AdminPage() {
   const title = <h1 className="fl-topbar__title">{msg('Admin')}</h1>
 
   if (!sections.length) return (
-    <AppFrame topbarLeft={title}>
+    <>
+      <Topbar title={title} />
       <div className="fl-page">
         <EmptyState icon="lock" title={msg('No admin access')}
           description={msg('Your role does not include managing people, groups, organizations or access.')} />
       </div>
-    </AppFrame>
+    </>
   )
 
   const current = sections.find(s => s.id === section)
@@ -54,10 +55,11 @@ export default function AdminPage() {
 
   const View = SECTION_VIEWS[current.id]
   return (
-    <AppFrame topbarLeft={title}>
+    <>
+      <Topbar title={title} />
       <SectionLayout basePath="/admin" sections={sections} label={msg('Admin sections')}>
         <View key={current.id} />
       </SectionLayout>
-    </AppFrame>
+    </>
   )
 }

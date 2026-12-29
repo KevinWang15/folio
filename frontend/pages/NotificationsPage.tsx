@@ -12,7 +12,7 @@ import { cx } from '../lib/utils.ts'
 import { NotificationRow } from '../notifications/NotificationRow.tsx'
 import { useNotifications } from '../notifications/notifications.ts'
 import { Alert, Button, EmptyState, LoadingStatus } from '../ui/index.ts'
-import { AppFrame } from '../workspace/AppFrame.tsx'
+import { Topbar } from '../workspace/AppFrame.tsx'
 
 const STATUS_TABS = ['all', 'unread'] as const
 const CATEGORY_TABS: readonly { id: NotificationCategory; label: string }[] = [
@@ -98,9 +98,8 @@ export function NotificationsPage() {
   }
 
   return (
-    <AppFrame
-      topbarLeft={<h1 className="fl-topbar__title">{msg('Notifications')}</h1>}
-      topbarRight={
+    <>
+      <Topbar title={<h1 className="fl-topbar__title">{msg('Notifications')}</h1>} actions={
         <div className="fl-row">
           <Button size="sm" icon="settings" onClick={() => void navigate('/settings/notifications')}>{msg('Settings')}</Button>
           {canWrite && unreadCount > 0 && (
@@ -108,8 +107,7 @@ export function NotificationsPage() {
               {msg('Mark all read')}</Button>
           )}
         </div>
-      }
-    >
+      } />
       <div className="fl-page">
         <div className="fl-page__inner fl-page__inner--narrow">
           {status === 'loading' ? (
@@ -226,6 +224,6 @@ export function NotificationsPage() {
           )}
         </div>
       </div>
-    </AppFrame>
+    </>
   )
 }

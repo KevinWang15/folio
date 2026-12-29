@@ -1,7 +1,7 @@
 import { msg } from '../i18n/messages.ts'
-import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Link, useLinkClickHandler, useLocation, useNavigate, type LinkProps } from 'react-router'
+import { Link, matchPath, useLinkClickHandler, useLocation, useNavigate, type LinkProps } from 'react-router'
 import type { DocumentTreeNode } from '#shared/documents.ts'
 import type { SpaceSummary } from '#shared/spaces.ts'
 import { preventFileNavigation } from '../components/useFileDrop.tsx'
@@ -170,39 +170,21 @@ function DocTreeBranch({
 
 
 /**
- * A page's place in Folio's frame: its title and actions go in the top bar above it. Inside the frame
- * (every page Folio routes with `frame` on) this draws only the page; anywhere else, such as the shared
- * editor, it draws the whole frame around the page.
+ * A page's top bar: its title on the left and its actions on the right, drawn through `shell.topbar`. In
+ * Folio's frame the bar also holds the app's actions (Ask AI, theme, notifications) and, on small screens,
+ * the menu button; in a page view it holds only the page's own.
  */
-export function AppFrame(props: { topbarLeft?: ReactNode; topbarRight?: ReactNode; activeDocId?: string; children: ReactNode }) {
+export function Topbar({ title, actions }: { title?: ReactNode; actions?: ReactNode }) {
   const frame = useContext(FrameContext)
-  return frame ? <PageChrome {...props} frame={frame} /> : <ShellFrame><AppFrame {...props} /></ShellFrame>
-}
-
-function PageChrome({ topbarLeft, topbarRight, activeDocId, children, frame }: {
-  topbarLeft?: ReactNode
-  topbarRight?: ReactNode
-  activeDocId?: string
-  children: ReactNode
-  frame: FrameApi
-}) {
-  const shell = frame.kind === 'shell' ? frame : null
+  const shell = frame?.kind === 'shell' ? frame : null
   const { session, canGlobal } = useSession()
   const askHost = useAskHost()
   const location = useLocation()
-  const setActiveDocId = shell?.setActiveDocId
-  useLayoutEffect(() => {
-    if (!setActiveDocId) return
-    setActiveDocId(activeDocId)
-    return () => setActiveDocId(undefined)
-  }, [setActiveDocId, activeDocId])
-
   usePluginRegistryVersion()
   const extraTopbarActions = useListHook('shell.topbarActions', shell ? { items: [], pathname: location.pathname } : null)
   const showAskFloatingButton = Boolean(shell && session?.user && canGlobal('ai.use') && location.pathname !== '/ask')
 
-  // In a page view, the top bar holds only what the page put there; Folio's app actions stay in its frame.
-  const topbarInner = (
+  const contents = (
     <>
       <div className="fl-topbar__left">
         {shell && (
@@ -215,10 +197,10 @@ function PageChrome({ topbarLeft, topbarRight, activeDocId, children, frame }: {
             onClick={shell.toggleMobileNav}
           />
         )}
-        {topbarLeft}
+        {title}
       </div>
       <div className="fl-topbar__right">
-        {topbarRight}
+        {actions}
         {extraTopbarActions.map(item => <Fragment key={item.id}>{item.render()}</Fragment>)}
         {showAskFloatingButton && (
           <IconButton
@@ -240,23 +222,18 @@ function PageChrome({ topbarLeft, topbarRight, activeDocId, children, frame }: {
     </>
   )
 
-  return (
-    <>
-      {renderHook('shell.topbar', { children: topbarInner, title: topbarLeft, actions: topbarRight }, props => (
-        <header className="fl-topbar">{props.children}</header>
-      ))}
-      {children}
-    </>
-  )
+  return renderHook('shell.topbar', { children: contents, title, actions }, props => (
+    <header className="fl-topbar">{props.children}</header>
+  ))
 }
 
 /**
- * Folio's frame: sidebar, the page area and the app's dialogs. It stays mounted while you move between the
- * pages inside it, and it is what `shell.layout` replaces.
+ * Folio's frame around its pages: the sidebar and the page area, which `shell.layout` can replace, with the
+ * app's dialogs and the impersonation banner, which it can't. It stays mounted while people move between the
+ * pages inside it.
  */
-export function ShellFrame({ children }: { children: ReactNode }) {
+export function AppFrame({ children }: { children: ReactNode }) {
   const { session, loading: sessionLoading, signOut, canGlobal, canAnyOrg, settings, updateSettings } = useSession()
-  const [activeDocId, setActiveDocId] = useState<string>()
   const {
     pins, setPinned,
     spaces,
@@ -279,6 +256,8 @@ export function ShellFrame({ children }: { children: ReactNode }) {
   const askHost = useAskHost()
   const importing = usePageImport()
   const location = useLocation()
+  // The sidebar marks the page whose address is open.
+  const activeDocId = matchPath('/docs/:id', location.pathname)?.params.id
   // Pinned pages sit above the spaces, so both sections show once both have loaded: nothing jumps.
   const sidebarSettled = !loadingSpaces && pinsSettled
 
@@ -295,7 +274,6 @@ export function ShellFrame({ children }: { children: ReactNode }) {
   }
   const frameApi = useMemo<FrameApi>(() => ({
     kind: 'shell',
-    setActiveDocId,
     mobileNavOpen,
     toggleMobileNav: () => setMobileNavOpenPath(prev => prev === location.pathname ? null : location.pathname),
   }), [mobileNavOpen, location.pathname])
@@ -727,7 +705,7 @@ export function ShellFrame({ children }: { children: ReactNode }) {
   )
 
   const sidebar = renderHook('shell.sidebar', { collapsed }, () => defaultSidebar)
-  // Dialogs, overlays and import progress: everything a replacement layout must still render.
+  // Dialogs, plugin overlays and import progress, drawn whatever the layout.
   const dialogs = (
     <>
       {importing.ui}
@@ -759,8 +737,6 @@ export function ShellFrame({ children }: { children: ReactNode }) {
     </>
   )
 
-  const banner = <ImpersonationBanner />
-
   const main = (
     <main id="main" tabIndex={-1} className="fl-main">
       {children}
@@ -770,7 +746,6 @@ export function ShellFrame({ children }: { children: ReactNode }) {
   const frame = (
     <div className="fl-shell" onDragOver={preventFileNavigation} onDrop={preventFileNavigation}>
       <a href="#main" className="fl-skip-link">{msg('Skip to content')}</a>
-      {banner}
       <div className="fl-shell__body">
         {mobileNavOpen && (
           <div
@@ -803,15 +778,15 @@ export function ShellFrame({ children }: { children: ReactNode }) {
 
         {main}
       </div>
-
-      {dialogs}
     </div>
   )
 
   return (
     <FrameContext value={frameApi}>
       <DocumentMenuProvider>
-        {renderHook('shell.layout', { children: frame, main, page: children, sidebar, dialogs, banner, pathname: location.pathname }, props => props.children)}
+        <ImpersonationBanner />
+        {renderHook('shell.layout', { children: frame, main, page: children, sidebar, pathname: location.pathname }, props => props.children)}
+        {dialogs}
       </DocumentMenuProvider>
     </FrameContext>
   )
