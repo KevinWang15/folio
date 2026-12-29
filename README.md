@@ -51,8 +51,7 @@ View, Markdown source and comments.
 includes every matching page, even when the list spans multiple screens.
 Use **New Doc** in the header, or open its menu to start from a template,
 import Markdown or create a space. Trash and Permissions have their own
-pages in the sidebar. Old `/recent`, `/favorites` and `/shared` links open
-the matching Home tab.
+pages in the sidebar.
 
 Search by title, owner, space or visible parent page. Use the star to save a
 document to Favorites. The list and grid buttons remember your choice in
@@ -121,7 +120,7 @@ A document has one live Yjs room per editing epoch. Run one Folio server instanc
 - WebSocket binary frames carry Yjs and presence. An editor sends a text `checkpoint:<id>` after its updates. The server replies with a JSON `saved` event for that ID only after a commit covering the checkpoint. On failure it sends `save-error` and retries. A reconnect resends pending changes and requests a new acknowledgement.
 - Renames use a separate metadata PATCH and propagate to peers. Named versions capture committed state. Restoring a version or replacing the whole document through REST or MCP starts a new epoch and disconnects the old room. The editor sends no HTTP body snapshots.
 
-When adding a persisted editor extension, register its schema and Markdown contributions in both `frontend/editor/FolioEditor.tsx` and `backend/collab/markdown.ts`. Keep browser behavior separate, as in `shared/attachmentSchema.ts`. Run `npm run check` and verify a round trip with `tests/room-markdown.test.ts`.
+When adding a persisted editor extension, register its schema and Markdown contributions in both `frontend/editor/FolioEditor.tsx` and `backend/markdown.ts`. Keep browser behavior separate, as in `shared/attachmentSchema.ts`. Run `npm run check` and verify a round trip with `tests/room-markdown.test.ts`.
 
 ## Drag and drop
 
@@ -155,7 +154,7 @@ npm run services
 npm run db:seed
 ```
 
-### 2. Run Dev Servers (API + Vite Client + Mock OIDC IdP)
+### 2. Run Dev Servers (API + Vite Client + Mock OIDC IdP + Mock AI Gateway)
 
 ```bash
 npm run dev
@@ -164,6 +163,7 @@ npm run dev
 - **Web App:** `http://127.0.0.1:5173`
 - **API & WebSocket Server:** `http://127.0.0.1:3000`
 - **Mock OIDC IdP:** `http://127.0.0.1:3010`
+- **Mock AI Gateway:** `http://127.0.0.1:3011` (a scripted model and MCP tools; connect Ask AI to it with any key)
 
 ### Demo Accounts (Seeded)
 
@@ -183,8 +183,11 @@ Run CI manually on `main` to rebuild. For a local build, use
 
 Run one replica behind HTTPS on port 3000. Set `DATABASE_URL` to a PostgreSQL 18
 database and `SITE_URL` to the public HTTPS origin. Set `TRUST_PROXY` only for
-trusted proxy addresses. Mount persistent storage writable by UID 1000 at
-`/data/attachments`. Set `MEILI_URL` and `MEILI_API_KEY` to enable Meilisearch.
+trusted proxy addresses, and list any other browser origins that send changes in
+`APP_ORIGINS`. Mount persistent storage writable by UID 1000 at
+`/data/attachments`, or keep attachments in an S3-compatible bucket with the
+`ATTACHMENTS_S3_*` settings in `.env.example`. Set `MEILI_URL` and
+`MEILI_API_KEY` to enable Meilisearch.
 Start with an empty PostgreSQL database. Folio applies the schema
 files in `backend/migrations` and synchronizes built-in roles on startup.
 A database with unrecognized migration records is rejected. Use `/health` for liveness and
@@ -252,7 +255,7 @@ EMBEDDINGS_MODEL=bge-m3-int8
 ```bash
 npm run check       # ESLint (--max-warnings 0) + TypeScript + client/server build + test suite
 npm run lint        # ESLint
-npm run typecheck   # TypeScript across client, backend, and tests
+npm run typecheck   # TypeScript across client, backend, scripts, and tests
 npm run build       # Production client (dist/client) and server (dist/server) bundles
 npm test            # Node.js test runner (tests/**/*.test.ts)
 npm start           # Run production bundle (node --enable-source-maps dist/server/server.js)
