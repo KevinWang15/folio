@@ -1648,4 +1648,5 @@ export default {
   "Sets every permission below at once.": "下のすべての権限をまとめて設定します。",
   "Mixed. Choose one to set every permission below.": "権限ごとに異なります。選ぶと下のすべての権限に適用されます。",
   "This page doesn’t exist.": "このページはありません。",
+  "Translating needs an AI model connected in this browser.": "翻訳には、このブラウザーで AI モデルを接続する必要があります。",
 } as const

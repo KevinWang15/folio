@@ -117,8 +117,8 @@ export function AddMemberDialog({ group, ...dialog }: DialogProps & { group: Gro
       <SearchField value={query} onChange={search} placeholder={msg('Search by name or username')} maxLength={120} />
       <div className="fl-group-picker" aria-live="polite">
         {lookupError ? (
-          <Alert tone="danger">
-            {lookupError} <Button size="sm" icon="refresh" onClick={() => { search(query); setAttempt(n => n + 1) }}>{msg('Retry')}</Button>
+          <Alert tone="danger" action={<Button size="sm" icon="refresh" onClick={() => { search(query); setAttempt(n => n + 1) }}>{msg('Retry')}</Button>}>
+            {lookupError}
           </Alert>
         ) : !results ? <LoadingStatus>{msg('Looking for people…')}</LoadingStatus>
           : results.length === 0 ? (

@@ -147,19 +147,18 @@ function InlineAICopilotBody({
   return (
     <>
       {!keysLoading && !hasSavedModel && (
-        <Alert tone="info">
-          <div className="fl-between">
-            <span>{msg('Connect a model once in Folio AI Setup to power Ask AI, Inline Copilot, and plugins directly from your browser.')}</span>
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={() => {
-                onClose()
-                openFloating({ page: 'settings' })
-              }}
-            >
-              {msg('Connect model')}</Button>
-          </div>
+        <Alert tone="info" action={
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={() => {
+              onClose()
+              openFloating({ page: 'settings' })
+            }}
+          >
+            {msg('Connect model')}</Button>
+        }>
+          {msg('Connect a model once in Folio AI Setup to power Ask AI, Inline Copilot, and plugins directly from your browser.')}
         </Alert>
       )}
 
@@ -210,14 +209,11 @@ function InlineAICopilotBody({
       </div>
 
       {error && (
-        <Alert tone="danger">
-          <div className="fl-between">
-            <span>{error}</span>
-            {lastRun && (
-              <Button size="sm" onClick={() => runAction(lastRun.action, lastRun.prompt)}>
-                {msg('Retry')}</Button>
-            )}
-          </div>
+        <Alert tone="danger" action={lastRun && (
+          <Button size="sm" onClick={() => runAction(lastRun.action, lastRun.prompt)}>
+            {msg('Retry')}</Button>
+        )}>
+          {error}
         </Alert>
       )}
 

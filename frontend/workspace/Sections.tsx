@@ -65,7 +65,7 @@ export function Loaded({ error, loading, retry, children }: {
   retry: () => void
   children: () => ReactNode
 }) {
-  if (error) return <Alert tone="danger">{error} <Button size="sm" icon="refresh" onClick={retry}>{msg('Retry')}</Button></Alert>
+  if (error) return <Alert tone="danger" action={<Button size="sm" icon="refresh" onClick={retry}>{msg('Retry')}</Button>}>{error}</Alert>
   if (loading) return <LoadingStatus>{msg('Loading…')}</LoadingStatus>
   return <>{children()}</>
 }

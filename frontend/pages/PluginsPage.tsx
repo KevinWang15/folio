@@ -157,20 +157,14 @@ export default function PluginsPage() {
           </p>
 
           {snapshot.safeMode && (
-            <Alert tone="warning">
-              <div className="fl-between">
-                <span>{msg('Safe mode: plugins are paused until you leave it.')}</span>
-                <Button size="sm" onClick={() => { window.location.href = withBase('/plugins') }}>{msg('Exit safe mode')}</Button>
-              </div>
+            <Alert tone="warning" action={<Button size="sm" onClick={() => { window.location.href = withBase('/plugins') }}>{msg('Exit safe mode')}</Button>}>
+              {msg('Safe mode: plugins are paused until you leave it.')}
             </Alert>
           )}
 
           {snapshot.needsReload && (
-            <Alert tone="info">
-              <div className="fl-between">
-                <span>{msg('Reload to finish: a plugin that changes how Folio starts was added, changed or turned off.')}</span>
-                <Button size="sm" variant="primary" onClick={() => window.location.reload()}>{msg('Reload now')}</Button>
-              </div>
+            <Alert tone="info" action={<Button size="sm" variant="primary" onClick={() => window.location.reload()}>{msg('Reload now')}</Button>}>
+              {msg('Reload to finish: a plugin that changes how Folio starts was added, changed or turned off.')}
             </Alert>
           )}
 

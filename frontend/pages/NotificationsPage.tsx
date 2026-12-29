@@ -121,11 +121,8 @@ export function NotificationsPage() {
               description={msg('Your current role does not include notification access.')}
             />
           ) : status === 'failed' && error ? (
-            <Alert tone="danger">
-              <div className="fl-between">
-                <span>{error.message}</span>
-                <Button size="sm" onClick={refresh}>{msg('Retry')}</Button>
-              </div>
+            <Alert tone="danger" action={<Button size="sm" onClick={refresh}>{msg('Retry')}</Button>}>
+              {error.message}
             </Alert>
           ) : (
             <>

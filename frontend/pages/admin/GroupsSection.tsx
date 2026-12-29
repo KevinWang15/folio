@@ -62,8 +62,8 @@ export function GroupsSection() {
             <SearchField value={search} onChange={setSearch} placeholder={msg('Search groups or members')} />
           </div>}
 
-          {error && <Alert tone="danger">
-            {error} <Button icon="refresh" size="sm" onClick={load}>{msg('Retry')}</Button>
+          {error && <Alert tone="danger" action={<Button icon="refresh" size="sm" onClick={load}>{msg('Retry')}</Button>}>
+            {error}
           </Alert>}
           {!groups && !error && <LoadingStatus>{msg('Loading groups…')}</LoadingStatus>}
           {groups?.length === 0 && !error && (

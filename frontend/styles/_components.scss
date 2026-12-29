@@ -406,7 +406,17 @@ button[aria-busy='true']:disabled { cursor: progress; opacity: 0.85; }
   &--info { background: var(--fl-accent-soft); border-color: color-mix(in srgb, var(--fl-accent) 28%, transparent); color: var(--fl-accent-text); }
   &--warning { background: var(--fl-warning-soft); border-color: color-mix(in srgb, var(--fl-warning) 30%, transparent); color: var(--fl-warning); }
   &--danger { background: var(--fl-danger-soft); border-color: color-mix(in srgb, var(--fl-danger) 30%, transparent); color: var(--fl-danger); }
+  // The icon and the action each take the height of one line of text and centre on it, so both line up with
+  // the first line however far the text wraps. A taller action, such as a button, overhangs that line evenly
+  // above and below instead of pushing the text down.
+  &__icon, &__action { flex: none; display: flex; align-items: center; height: 1lh; }
+  &__action { gap: 6px; }
   &__body { flex: 1; min-width: 0; }
+  // On a narrow screen the action goes under the text, lined up with it.
+  @media (max-width: 560px) {
+    flex-wrap: wrap;
+    &__action { flex-basis: 100%; height: auto; margin-top: 4px; padding-left: 26px; }
+  }
 }
 .fl-loading { padding: 32px; justify-content: center; }
 

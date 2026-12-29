@@ -403,18 +403,22 @@ export function EmptyState({
   )
 }
 
+/** A message with an icon, and optionally an action such as Retry, both lined up with its first line. */
 export function Alert({
   tone = 'info',
+  action,
   children,
 }: {
   tone?: 'info' | 'warning' | 'danger'
+  action?: ReactNode
   children: ReactNode
 }) {
   const isError = tone === 'danger' || tone === 'warning'
   return (
     <div role={isError ? 'alert' : 'status'} className={cx('fl-alert', `fl-alert--${tone}`)}>
-      <Icon name={tone === 'info' ? 'info' : 'alert'} size={16} />
+      <span className="fl-alert__icon"><Icon name={tone === 'info' ? 'info' : 'alert'} size={16} /></span>
       <div className="fl-alert__body">{children}</div>
+      {action && <div className="fl-alert__action">{action}</div>}
     </div>
   )
 }

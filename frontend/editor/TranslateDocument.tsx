@@ -68,8 +68,8 @@ export function TranslateDocument({ page, close }: { page: DocumentSnapshot; clo
           </select>
         </Field>
         <p className="fl-small fl-muted">{msg('Translation sends Markdown and links to your connected AI provider in {count, plural, one {# request} other {# requests}}. The original stays unchanged.', { count: parts.length })}</p>
-        {needsModel && <Alert tone="info">
-          <Button size="sm" icon="sparkles" onClick={() => { close(); openFloating({ page: 'settings' }) }}>{msg('Connect a model')}</Button>
+        {needsModel && <Alert tone="info" action={<Button size="sm" icon="sparkles" onClick={() => { close(); openFloating({ page: 'settings' }) }}>{msg('Connect a model')}</Button>}>
+          {msg('Translating needs an AI model connected in this browser.')}
         </Alert>}
         {error && <Alert tone="danger">{error}</Alert>}
         {output && <textarea className="fl-input fl-translation" aria-label={msg('Translated Markdown')} readOnly value={output} />}

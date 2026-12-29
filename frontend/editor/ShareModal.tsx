@@ -178,7 +178,7 @@ export function ShareModal({ onClose, documentId, documentTitle, canShare, canMa
       setScope({})
       setRole('viewer')
     }} />
-    {loadError && <Alert tone="danger">{loadError} <Button size="sm" busy={busy} onClick={() => run(() => load())}>{msg('Retry')}</Button></Alert>}
+    {loadError && <Alert tone="danger" action={<Button size="sm" busy={busy} onClick={() => run(() => load())}>{msg('Retry')}</Button>}>{loadError}</Alert>}
     {created && tab === 'links' && <div className="fl-share__row fl-card">
       <QRCode value={created.url} size={88} />
       <div>

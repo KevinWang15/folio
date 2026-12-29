@@ -1648,4 +1648,5 @@ export default {
   "Sets every permission below at once.": "一次设置下面的每一项权限。",
   "Mixed. Choose one to set every permission below.": "各项不同。选择一项即可设置下面的每一项权限。",
   "This page doesn’t exist.": "此页面不存在。",
+  "Translating needs an AI model connected in this browser.": "翻译需要在此浏览器中连接 AI 模型。",
 } as const

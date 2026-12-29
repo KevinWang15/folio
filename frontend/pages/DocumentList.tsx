@@ -169,7 +169,7 @@ export function DocumentList({ view: route }: { view: 'home' | 'trash' }) {
           </div>
         </div>
       </div>}
-      {error ? <Alert tone="danger">{error} <Button size="sm" onClick={retry}>{msg('Retry')}</Button></Alert> : (!data ? <LoadingStatus>{msg('Loading documents…')}</LoadingStatus>
+      {error ? <Alert tone="danger" action={<Button size="sm" onClick={retry}>{msg('Retry')}</Button>}>{error}</Alert> : (!data ? <LoadingStatus>{msg('Loading documents…')}</LoadingStatus>
         : !data.documents.length ? filtered ? <EmptyState icon="search" title={msg('No matching documents')}
           action={<Button onClick={() => { setPage(0); setSearch(''); setOwner('all') }}>{msg('Reset filters')}</Button>} />
           : <EmptyState icon={driveViews[view].icon} title={empty[selected][0]} description={empty[selected][1]} />

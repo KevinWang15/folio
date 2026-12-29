@@ -120,10 +120,10 @@ export function MoveDocument({ doc, onClose }: DialogProps) {
         <input className="fl-input" type="search" placeholder={msg('Find a page or folder')} value={search}
           onChange={e => { setSearch(e.target.value); setSelected(undefined) }} />
       </Field>
-      {failed ? <Alert tone="danger">{msg('Could not load destinations.')} <Button size="sm" onClick={() => {
+      {failed ? <Alert tone="danger" action={<Button size="sm" onClick={() => {
         setFailed(false)
         setRetry(n => n + 1)
-      }}>{msg('Retry')}</Button></Alert> : !options ? <LoadingStatus>{msg('Loading destinations…')}</LoadingStatus> :
+      }}>{msg('Retry')}</Button>}>{msg('Could not load destinations.')}</Alert> : !options ? <LoadingStatus>{msg('Loading destinations…')}</LoadingStatus> :
         !options.length ? <p className="fl-muted">{msg('No matching destinations')}</p> :
           <div className="fl-move-options" role="radiogroup" aria-label={msg('Move under')}>
             {options.map(option => {

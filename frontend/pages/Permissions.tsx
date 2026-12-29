@@ -51,7 +51,7 @@ export function Permissions() {
   }
   const top = useRef<HTMLDivElement>(null)
   const { busy, run } = usePendingAction('restrict-document-access')
-  if (error) return <Alert tone="danger">{error} <Button size="sm" onClick={retry}>{msg('Retry')}</Button></Alert>
+  if (error) return <Alert tone="danger" action={<Button size="sm" onClick={retry}>{msg('Retry')}</Button>}>{error}</Alert>
   if (!data) return <LoadingStatus>{msg('Loading permissions…')}</LoadingStatus>
   const { documents } = data
   const byId = new Map(documents.map(doc => [doc.id, doc]))
