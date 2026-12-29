@@ -35,6 +35,7 @@
   --fl-danger: light-dark(#c4262e, #ff7a7f);
   --fl-danger-soft: light-dark(#fdeeee, #331517);
   --fl-on-danger: light-dark(#ffffff, #0b0d12);
+  --fl-important: light-dark(#8250df, #a371f7);
 
   --fl-shadow: 0 1px 2px light-dark(rgb(16 24 40 / 4%), rgb(0 0 0 / 30%));
   --fl-shadow-lg: 0 18px 48px light-dark(rgb(16 24 40 / 10%), rgb(0 0 0 / 50%)), 0 2px 8px light-dark(rgb(16 24 40 / 5%), rgb(0 0 0 / 22%));
@@ -70,7 +71,6 @@
 
   --fl-font: 'Inter Variable', 'Noto Sans SC', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --fl-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
-  --fl-sidebar: 272px;
   --fl-topbar: 56px;
 }
 

@@ -42,8 +42,8 @@
   --mdw-document-line-height: 1.8;
   --mdw-code-active-line-background: var(--fl-bg-hover);
   --mdw-image-status-background: var(--fl-bg-subtle);
-  --mdw-upload-overlay-bg: color-mix(in srgb, var(--fl-bg-elevated) 88%, transparent);
-  --mdw-upload-overlay-text: var(--fl-text);
+  --mdw-upload-overlay-background: color-mix(in srgb, var(--fl-bg-elevated) 88%, transparent);
+  --mdw-upload-overlay-color: var(--fl-text);
   --mdw-syntax-comment: var(--fl-text-faint);
   --mdw-syntax-keyword: var(--fl-accent-text);
   --mdw-syntax-literal: var(--fl-warning);

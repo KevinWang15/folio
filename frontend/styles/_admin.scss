@@ -1,7 +1,6 @@
 @use 'mixins';
 
 .fl-badges { display: flex; flex-wrap: wrap; gap: 4px; }
-.fl-row--wrap { flex-wrap: wrap; }
 
 .fl-check {
   display: flex;
@@ -243,8 +242,7 @@
 .fl-plugins {
   gap: 24px;
   &__section { display: flex; flex-direction: column; gap: 12px; h2 { font-size: 1rem; } }
-  &__list, &__examples { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-  &__examples { grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); }
+  &__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
   .fl-dropzone { gap: 6px; > .fl-icon { color: var(--fl-accent); } }
 }
 .fl-plugin {
@@ -276,7 +274,6 @@
     &__actions { width: 100%; justify-content: flex-start; }
   }
 }
-.fl-plugin-example { display: flex; flex-direction: column; gap: 8px; padding: 16px; > p { flex: 1; } }
 
 // Audit log
 .fl-audit-filters {

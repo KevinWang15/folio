@@ -1,7 +1,7 @@
 @use 'mixins';
 @use 'markora';
 
-// App Shell & Feishu-style multi-pane workspace layout
+// Folio's frame: sidebar, resize handle and page area
 .fl-shell {
   display: flex;
   flex-direction: column;
@@ -19,7 +19,7 @@
 }
 
 .fl-sidebar {
-  width: var(--fl-sidebar);
+  // AppFrame sets its width inline; the collapsed and phone layouts set their own.
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -486,7 +486,7 @@
   }
 }
 
-// Document Studio (Feishu Docs Canvas + Right Rail)
+// The document page: the writing canvas and the panel on its right
 .fl-studio {
   position: relative;
   flex: 1;
@@ -715,7 +715,7 @@
   box-shadow: 0 0 0 1px var(--fl-warning);
 }
 
-// Diff viewer (Version History Show Changes)
+// Line diffs: version history and Ask AI's proposed edits
 .fl-diff {
   font-family: var(--fl-mono);
   font-size: 0.81rem;
@@ -736,6 +736,15 @@
   }
   &__ln { color: var(--fl-text-faint); user-select: none; text-align: right; padding-right: 8px; }
   &__sigil { font-weight: 700; user-select: none; }
+  &__gap {
+    padding: 3px 10px;
+    color: var(--fl-text-faint);
+    background: var(--fl-bg-subtle);
+    font-family: var(--fl-font);
+    font-size: 0.74rem;
+    text-align: center;
+  }
+  &--short { max-height: 220px; }
 }
 
 // Outline TOC
@@ -823,6 +832,7 @@
     a { color: var(--fl-accent-text); font-weight: 600; }
   }
   &__hint { color: var(--fl-text-faint); font-size: 0.76rem; text-align: center; }
+  &__title { font-size: 1.2rem; font-weight: 680; }
 }
 
 // Pin search and formatting together, even when jumping between matches.
@@ -957,13 +967,6 @@
   gap: 16px;
 }
 
-.fl-grid-pat {
-  display: grid;
-  grid-template-columns: 1fr 1fr 130px auto;
-  gap: 12px;
-  align-items: end;
-}
-
 .fl-org-branch { margin-top: 8px; &[data-root] { margin-top: 0; } }
 .fl-org-node {
   display: flex;
@@ -1035,73 +1038,6 @@
   border-radius: 3px;
   padding: 0 2px;
   font-weight: 600;
-}
-
-// Settings preference groups (label + segmented control)
-.fl-appearance {
-  &__group {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  &__head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  &__label {
-    font-size: 0.78rem;
-    font-weight: 560;
-    color: var(--fl-text-muted);
-  }
-}
-
-.fl-theme-seg {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--fl-bg-subtle);
-  border: 1px solid var(--fl-border);
-
-  &__btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    height: 30px;
-    padding: 0 10px;
-    border: 1px solid transparent;
-    border-radius: 7px;
-    background: transparent;
-    color: var(--fl-text-muted);
-    font: inherit;
-    font-size: 0.82rem;
-    font-weight: 520;
-    cursor: pointer;
-    transition: background 0.14s, color 0.14s, border-color 0.14s, box-shadow 0.14s;
-
-    &:hover:not([aria-checked='true']) {
-      color: var(--fl-text);
-    }
-
-    &[aria-checked='true'] {
-      background: var(--fl-bg-elevated);
-      color: var(--fl-text);
-      border-color: var(--fl-border);
-      box-shadow: var(--fl-shadow);
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--fl-focus);
-      outline-offset: -1px;
-    }
-  }
 }
 
 // A narrow document header shows the Edit, Suggest and View switch as icons.
@@ -1183,10 +1119,6 @@
   .fl-studio__canvas-scroll {
     --fl-canvas-pad-top: 20px;
     padding: var(--fl-canvas-pad-top) 16px 84px;
-  }
-
-  .fl-grid-pat {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -1342,7 +1274,7 @@
     &:hover {
       border-color: var(--fl-border-strong);
       background: var(--fl-bg-elevated);
-      box-shadow: var(--fl-shadow-sm);
+      box-shadow: var(--fl-shadow);
     }
 
     > .mdw-atom-content {
@@ -1591,14 +1523,6 @@
   &__same { padding: 18px; border-radius: var(--fl-radius); background: var(--fl-bg-subtle); color: var(--fl-text-muted); font-size: 0.86rem; text-align: center; }
   &__preview { max-height: 420px; overflow-y: auto; }
   .fl-diff { max-height: 420px; }
-}
-.fl-diff__gap {
-  padding: 3px 10px;
-  color: var(--fl-text-faint);
-  background: var(--fl-bg-subtle);
-  font-family: var(--fl-font);
-  font-size: 0.74rem;
-  text-align: center;
 }
 
 // A row in a side panel that leads somewhere else.

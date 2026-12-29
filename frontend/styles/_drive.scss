@@ -163,7 +163,7 @@
 }
 .fl-drive-table.is-grid {
   @include cards;
-  tbody tr { grid-template-areas: 'name actions' 'where where' 'access access' 'owner date'; align-items: start; }
+  tbody tr { align-items: start; }
   .fl-drive-name a { min-height: 28px; }
   .fl-drive-excerpt {
     display: -webkit-box;
