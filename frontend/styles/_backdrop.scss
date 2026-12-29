@@ -11,62 +11,102 @@
   &__probe { position: absolute; width: 0; height: 0; overflow: hidden; }
 
   // Canvas designs fade out towards the edges instead of stopping at them.
-  &--pages, &--tide { mask-image: radial-gradient(135% 100% at 50% 45%, #000 40%, transparent 100%); }
+  &--threads, &--tide { mask-image: radial-gradient(135% 100% at 50% 45%, #000 40%, transparent 100%); }
+
+  // A fine grain over every design keeps soft gradients from banding.
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0.9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    opacity: 0.05;
+    mix-blend-mode: soft-light;
+  }
 }
 
-// Aurora: three soft lights drift and breathe under faint ruled lines, like light across a notebook page.
+// Aurora: a curtain of light sways across the top while three soft lights drift and breathe.
 .fl-backdrop__light {
   position: absolute;
-  width: 74vmax;
+  width: 70vmax;
   aspect-ratio: 1;
   border-radius: 50%;
-  background: radial-gradient(closest-side, var(--light), color-mix(in srgb, var(--light) 42%, transparent) 52%, transparent);
+  background: radial-gradient(closest-side, var(--light), color-mix(in srgb, var(--light) 40%, transparent) 55%, transparent);
   will-change: transform;
 
   &--a {
-    --light: light-dark(color-mix(in srgb, var(--fl-accent) 26%, transparent), color-mix(in srgb, var(--fl-accent) 34%, transparent));
-    left: -24vmax;
-    top: -34vmax;
-    animation: fl-aurora-a 44s ease-in-out infinite alternate;
+    --light: light-dark(color-mix(in srgb, var(--fl-accent) 24%, transparent), color-mix(in srgb, var(--fl-accent) 34%, transparent));
+    left: -22vmax;
+    top: -30vmax;
+    animation: fl-aurora-a 26s ease-in-out infinite alternate;
   }
   &--b {
-    --light: light-dark(color-mix(in srgb, var(--fl-accent-2) 26%, transparent), color-mix(in srgb, var(--fl-accent-2) 24%, transparent));
-    right: -30vmax;
-    bottom: -38vmax;
-    animation: fl-aurora-b 56s ease-in-out infinite alternate;
+    --light: light-dark(color-mix(in srgb, var(--fl-accent-2) 28%, transparent), color-mix(in srgb, var(--fl-accent-2) 24%, transparent));
+    right: -28vmax;
+    bottom: -36vmax;
+    animation: fl-aurora-b 32s ease-in-out infinite alternate;
   }
   &--c {
-    --light: light-dark(rgb(88 86 214 / 18%), rgb(94 92 230 / 26%));
-    width: 58vmax;
-    left: 38%;
-    top: 18%;
-    animation: fl-aurora-c 38s ease-in-out infinite alternate;
+    --light: light-dark(rgb(88 86 214 / 17%), rgb(94 92 230 / 28%));
+    width: 56vmax;
+    left: 40%;
+    top: 22%;
+    animation: fl-aurora-c 22s ease-in-out infinite alternate;
   }
 }
 
-.fl-backdrop__rules {
+.fl-backdrop__veil {
   position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(to right, transparent calc(12% - 1px), light-dark(rgb(0 113 227 / 14%), rgb(10 132 255 / 16%)) calc(12% - 1px) 12%, transparent 12%),
-    repeating-linear-gradient(to bottom, transparent 0 31px, light-dark(rgb(16 24 40 / 5.5%), rgb(255 255 255 / 4.5%)) 31px 32px);
-  mask-image: linear-gradient(to bottom, transparent, #000 18%, #000 78%, transparent);
+  left: -25%;
+  right: -25%;
+  top: -12%;
+  height: 72%;
+  background: linear-gradient(104deg,
+    transparent 16%,
+    light-dark(color-mix(in srgb, var(--fl-accent-2) 30%, transparent), color-mix(in srgb, var(--fl-accent-2) 34%, transparent)) 34%,
+    light-dark(color-mix(in srgb, var(--fl-accent) 26%, transparent), color-mix(in srgb, var(--fl-accent) 40%, transparent)) 50%,
+    light-dark(rgb(88 86 214 / 18%), rgb(94 92 230 / 30%)) 64%,
+    transparent 84%);
+  // Rays: fine vertical streaks that fade out above and below, like a curtain of light.
+  mask-image:
+    linear-gradient(to bottom, transparent 4%, #000 38%, #000 52%, transparent 96%),
+    repeating-linear-gradient(90deg, #000 0, rgb(0 0 0 / 62%) 11px, rgb(0 0 0 / 90%) 19px, rgb(0 0 0 / 55%) 31px, #000 43px, rgb(0 0 0 / 70%) 57px, #000 71px);
+  mask-composite: intersect;
+  filter: blur(10px);
+  transform-origin: 50% 0;
+  will-change: transform, opacity;
+  animation: fl-aurora-veil 14s ease-in-out infinite alternate;
 }
 
 @keyframes fl-aurora-a {
   0% { transform: translate(0, 0) scale(1); }
-  50% { transform: translate(22vw, 14vh) scale(1.16); }
-  100% { transform: translate(8vw, 34vh) scale(0.94); }
+  50% { transform: translate(24vw, 16vh) scale(1.18); }
+  100% { transform: translate(10vw, 36vh) scale(0.94); }
 }
 
 @keyframes fl-aurora-b {
   0% { transform: translate(0, 0) scale(1.05); }
-  50% { transform: translate(-26vw, -10vh) scale(0.92); }
-  100% { transform: translate(-12vw, -30vh) scale(1.12); }
+  50% { transform: translate(-28vw, -12vh) scale(0.9); }
+  100% { transform: translate(-12vw, -32vh) scale(1.12); }
 }
 
 @keyframes fl-aurora-c {
   0% { transform: translate(0, 0) scale(0.9); opacity: 0.7; }
-  50% { transform: translate(-30vw, 20vh) scale(1.08); opacity: 1; }
-  100% { transform: translate(-48vw, -8vh) scale(0.96); opacity: 0.8; }
+  50% { transform: translate(-30vw, 18vh) scale(1.1); opacity: 1; }
+  100% { transform: translate(-50vw, -6vh) scale(0.96); opacity: 0.8; }
+}
+
+@keyframes fl-aurora-veil {
+  0% { transform: translateX(-6%) skewX(-10deg) scaleY(0.9); opacity: 0.75; }
+  35% { transform: translateX(-1%) skewX(4deg) scaleY(1.04); opacity: 1; }
+  70% { transform: translateX(4%) skewX(-3deg) scaleY(0.96); opacity: 0.85; }
+  100% { transform: translateX(7%) skewX(8deg) scaleY(1.06); opacity: 1; }
+}
+
+// Reduced motion: the backdrop still lives, just slower. This wins over the site-wide rule that stops
+// animations, which matches any element with no more specificity than `*`.
+@media (prefers-reduced-motion: reduce) {
+  .fl-backdrop__light--a { animation: fl-aurora-a 70s ease-in-out infinite alternate !important; }
+  .fl-backdrop__light--b { animation: fl-aurora-b 84s ease-in-out infinite alternate !important; }
+  .fl-backdrop__light--c { animation: fl-aurora-c 60s ease-in-out infinite alternate !important; }
+  .fl-backdrop__veil { animation: fl-aurora-veil 40s ease-in-out infinite alternate !important; }
 }

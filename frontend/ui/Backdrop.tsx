@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 
 /**
  * Moving backdrops for a page's background. Three designs take turns, one per page load: Aurora (soft
- * light drifting under ruled lines), Linked pages (pages joined by links, with a light following them) and
- * Tide (a field of dots that swells in slow waves). They take Folio's colour tokens, so they follow the
- * light and dark themes; they hold still for reduced motion and pause while the tab is hidden.
+ * lights and a swaying band of colour), Threads (bundles of fine lines that undulate and twist like silk)
+ * and Tide (a field of dots under slow swells). They take Folio's colour tokens, so they follow the light
+ * and dark themes. With reduced motion they keep moving, slowly and in place; they pause while the tab is
+ * hidden.
  *
- * `?backdrop=aurora|pages|tide` shows one design without moving the turn on.
+ * `?backdrop=aurora|threads|tide` shows one design without moving the turn on.
  */
-const BACKDROPS = ['aurora', 'pages', 'tide'] as const
+const BACKDROPS = ['aurora', 'threads', 'tide'] as const
 type BackdropDesign = typeof BACKDROPS[number]
 
 const TURN_KEY = 'folio.backdrop'
@@ -62,138 +63,92 @@ interface Scene {
   draw(ctx: CanvasRenderingContext2D, width: number, height: number, time: number, dt: number, palette: Palette): void
 }
 
-// Linked pages: small pages drift at three depths. Nearby pages are joined by a link; now and then a light
-// leaves a page, runs along a link, lights up the page it reaches and sometimes carries on to the next.
-function pagesScene(): Scene {
-  interface Page { x: number; y: number; vx: number; vy: number; depth: number; lit: number }
-  interface Pulse { from: number; to: number; start: number; hops: number }
-  const LINK = 190
-  let pages: Page[] = []
-  let pulses: Pulse[] = []
-  let nextPulse = 0.4
-  let size = { width: 0, height: 0 }
-  const makePage = (width: number, height: number): Page => {
-    const depth = [0.55, 0.78, 1][Math.floor(Math.random() * 3)]!
-    const angle = Math.random() * Math.PI * 2
-    const speed = (2 + Math.random() * 4) * depth
-    return { x: Math.random() * width, y: Math.random() * height, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, depth, lit: -10 }
+// Threads: two bundles of fine lines cross the page, one above and one below the middle, drifting in
+// opposite directions. Each bundle undulates, fans out and pinches together, which twists it like a silk
+// ribbon; now and then a bead of light runs along one of its lines.
+function threadsScene(): Scene {
+  const STRANDS = 26
+  const STEP = 16
+  interface Bead { ribbon: number; strand: number; start: number; speed: number }
+  const ribbons = [
+    { y: 0.27, amp: 0.085, spread: 0.11, twist: 0.0026, pace: 1, phase: 0.4, tint: 'accent' as const },
+    { y: 0.75, amp: 0.075, spread: 0.095, twist: 0.0021, pace: -0.8, phase: 2.6, tint: 'accent2' as const },
+  ]
+  let beads: Bead[] = []
+  let nextBead = 0.8
+  // Each strand's colour runs along x only, so its gradient is made once per size and theme.
+  let strokes: { palette: Palette; width: number; styles: CanvasGradient[][] } | null = null
+  const strokeStyles = (ctx: CanvasRenderingContext2D, width: number, palette: Palette) => {
+    if (strokes?.palette === palette && strokes.width === width) return strokes.styles
+    const peak = palette.dark ? 0.55 : 0.46
+    const styles = ribbons.map(r => {
+      const main = r.tint === 'accent' ? palette.accent : palette.accent2
+      const other = r.tint === 'accent' ? palette.accent2 : palette.accent
+      return Array.from({ length: STRANDS }, (_, i) => {
+        // Middle strands are the brightest, so the bundle looks rounded rather than flat.
+        const weight = (1 - Math.abs(i / (STRANDS - 1) - 0.5) * 2) ** 0.7 * 0.8 + 0.2
+        const gradient = ctx.createLinearGradient(0, 0, width, 0)
+        gradient.addColorStop(0, rgba(main, 0))
+        gradient.addColorStop(0.18, rgba(main, peak * weight))
+        gradient.addColorStop(0.55, rgba(other, peak * weight * 0.85))
+        gradient.addColorStop(0.85, rgba(main, peak * weight * 0.7))
+        gradient.addColorStop(1, rgba(main, 0))
+        return gradient
+      })
+    })
+    strokes = { palette, width, styles }
+    return styles
+  }
+  // The line's height at x: the bundle's centre line plus this strand's share of how far it fans out.
+  const strandY = (r: typeof ribbons[number], x: number, s: number, height: number, time: number) => {
+    const t = time * 0.16 * r.pace
+    const centre = height * r.y
+      + Math.sin(x * 0.0031 + t * 2.2 + r.phase) * height * r.amp
+      + Math.sin(x * 0.0067 - t * 1.4 + r.phase * 2) * height * r.amp * 0.32
+    const fan = Math.sin(x * r.twist + t * 1.8 + r.phase) * (0.65 + 0.35 * Math.sin(x * 0.0011 - t * 0.9))
+    return centre + s * fan * height * r.spread * 2
   }
   return {
-    resize(width, height) {
-      const count = Math.round(Math.min(90, Math.max(26, (width * height) / 15_000)))
-      // Keep the pages where they were, relative to the new size, so a resize doesn't reshuffle them.
-      if (size.width && size.height) {
-        for (const page of pages) { page.x *= width / size.width; page.y *= height / size.height }
-      }
-      size = { width, height }
-      while (pages.length < count) pages.push(makePage(width, height))
-      if (pages.length > count) { pages = pages.slice(0, count); pulses = [] }
-    },
-    draw(ctx, width, height, time, dt, palette) {
-      const margin = 24
-      for (const page of pages) {
-        page.x += page.vx * dt
-        page.y += page.vy * dt
-        if (page.x < -margin) page.x += width + margin * 2
-        else if (page.x > width + margin) page.x -= width + margin * 2
-        if (page.y < -margin) page.y += height + margin * 2
-        else if (page.y > height + margin) page.y -= height + margin * 2
-      }
-
-      const neighbours: number[][] = pages.map(() => [])
-      ctx.lineWidth = 1
-      for (let i = 0; i < pages.length; i++) {
-        for (let j = i + 1; j < pages.length; j++) {
-          const a = pages[i]!, b = pages[j]!
-          const d = Math.hypot(a.x - b.x, a.y - b.y)
-          if (d > LINK) continue
-          neighbours[i]!.push(j)
-          neighbours[j]!.push(i)
-          const fade = (1 - d / LINK) ** 1.2 * Math.min(a.depth, b.depth)
-          ctx.strokeStyle = rgba(palette.faint, (palette.dark ? 0.5 : 0.42) * fade)
+    resize() {},
+    draw(ctx, width, height, time, _dt, palette) {
+      ctx.lineCap = 'round'
+      const styles = strokeStyles(ctx, width, palette)
+      ribbons.forEach((r, index) => {
+        for (let i = 0; i < STRANDS; i++) {
+          const s = i / (STRANDS - 1) - 0.5
+          ctx.strokeStyle = styles[index]![i]!
+          ctx.lineWidth = i === Math.floor(STRANDS / 2) ? 1.4 : 0.9
           ctx.beginPath()
-          ctx.moveTo(a.x, a.y)
-          ctx.lineTo(b.x, b.y)
+          for (let x = -STEP; x <= width + STEP; x += STEP) {
+            const y = strandY(r, x, s, height, time)
+            if (x === -STEP) ctx.moveTo(x, y)
+            else ctx.lineTo(x, y)
+          }
           ctx.stroke()
         }
-      }
+      })
 
-      // Lights along links. Arriving lights up the page and may hop on, never straight back.
-      if (time >= nextPulse) {
-        const starts = pages.map((_, i) => i).filter(i => neighbours[i]!.length)
-        const from = starts[Math.floor(Math.random() * starts.length)]
-        if (from !== undefined) {
-          const options = neighbours[from]!
-          pulses.push({ from, to: options[Math.floor(Math.random() * options.length)]!, start: time, hops: 0 })
-        }
-        nextPulse = time + 0.45 + Math.random() * 0.7
+      if (time >= nextBead) {
+        const ribbon = Math.floor(Math.random() * ribbons.length)
+        beads.push({ ribbon, strand: Math.floor(STRANDS * (0.3 + Math.random() * 0.4)), start: time, speed: 150 + Math.random() * 90 })
+        nextBead = time + 1.6 + Math.random() * 2.4
       }
-      const travel = 1.3
-      const arrived: Pulse[] = []
-      const running: Pulse[] = []
-      for (const pulse of pulses) {
-        const t = (time - pulse.start) / travel
-        if (t >= 1) { arrived.push(pulse); continue }
-        const a = pages[pulse.from]!, b = pages[pulse.to]!
-        if (Math.hypot(a.x - b.x, a.y - b.y) > LINK * 1.15) continue // the pages drifted apart
-        running.push(pulse)
-        const eased = t * t * (3 - 2 * t)
-        const x = a.x + (b.x - a.x) * eased, y = a.y + (b.y - a.y) * eased
-        // The link it runs along brightens behind it.
-        ctx.strokeStyle = rgba(palette.accent, (palette.dark ? 0.42 : 0.34) * Math.sin(Math.PI * t))
-        ctx.lineWidth = 1.25
-        ctx.beginPath()
-        ctx.moveTo(a.x, a.y)
-        ctx.lineTo(x, y)
-        ctx.stroke()
-        const glow = ctx.createRadialGradient(x, y, 0, x, y, 12)
-        glow.addColorStop(0, rgba(palette.accent, palette.dark ? 0.9 : 0.75))
-        glow.addColorStop(0.35, rgba(palette.accent, palette.dark ? 0.32 : 0.24))
-        glow.addColorStop(1, rgba(palette.accent, 0))
+      beads = beads.filter(bead => (time - bead.start) * bead.speed < width + 80)
+      for (const bead of beads) {
+        const r = ribbons[bead.ribbon]!
+        const travelled = (time - bead.start) * bead.speed
+        const x = r.pace > 0 ? travelled - 40 : width + 40 - travelled
+        const y = strandY(r, x, bead.strand / (STRANDS - 1) - 0.5, height, time)
+        const fade = Math.sin(Math.PI * Math.min(1, Math.max(0, (x + 40) / (width + 80))))
+        const tint = r.tint === 'accent' ? palette.accent : palette.accent2
+        const glow = ctx.createRadialGradient(x, y, 0, x, y, 16)
+        glow.addColorStop(0, rgba(tint, (palette.dark ? 0.95 : 0.8) * fade))
+        glow.addColorStop(0.3, rgba(tint, (palette.dark ? 0.35 : 0.25) * fade))
+        glow.addColorStop(1, rgba(tint, 0))
         ctx.fillStyle = glow
         ctx.beginPath()
-        ctx.arc(x, y, 12, 0, Math.PI * 2)
+        ctx.arc(x, y, 16, 0, Math.PI * 2)
         ctx.fill()
-      }
-      pulses = running
-      for (const pulse of arrived) {
-        if (pulse.hops > 6) continue
-        pages[pulse.to]!.lit = time
-        const options = neighbours[pulse.to]!.filter(i => i !== pulse.from)
-        if (options.length && Math.random() < 0.8) {
-          pulses.push({ from: pulse.to, to: options[Math.floor(Math.random() * options.length)]!, start: time, hops: pulse.hops + 1 })
-        }
-      }
-
-      // A page: a sheet with a folded corner and a few lines of text, dimmer and smaller further back.
-      for (const page of pages) {
-        const w = 8 + page.depth * 7, h = w * 1.3, fold = w * 0.3
-        const left = page.x - w / 2, top = page.y - h / 2
-        const lit = Math.max(0, 1 - (time - page.lit) / 2.2)
-        ctx.fillStyle = rgba(palette.bg, 1)
-        ctx.strokeStyle = lit > 0
-          ? rgba(palette.accent, 0.35 + 0.55 * lit)
-          : rgba(palette.ink, (palette.dark ? 0.5 : 0.42) * page.depth)
-        ctx.lineWidth = 1
-        ctx.beginPath()
-        ctx.moveTo(left, top)
-        ctx.lineTo(left + w - fold, top)
-        ctx.lineTo(left + w, top + fold)
-        ctx.lineTo(left + w, top + h)
-        ctx.lineTo(left, top + h)
-        ctx.closePath()
-        ctx.fill()
-        if (lit > 0) {
-          ctx.fillStyle = rgba(palette.accent, (palette.dark ? 0.24 : 0.14) * lit)
-          ctx.fill()
-        }
-        ctx.stroke()
-        ctx.fillStyle = lit > 0 ? rgba(palette.accent, 0.3 + 0.5 * lit) : rgba(palette.faint, (palette.dark ? 0.5 : 0.42) * page.depth)
-        const line = Math.max(1, w * 0.09)
-        for (let k = 0; k < 3; k++) {
-          const lineWidth = (w - 5) * [0.7, 1, 0.55][k]!
-          ctx.fillRect(left + 2.5, top + h * (0.34 + k * 0.2), lineWidth, line)
-        }
       }
     },
   }
@@ -248,7 +203,7 @@ function tideScene(): Scene {
   }
 }
 
-const SCENES = { pages: pagesScene, tide: tideScene }
+const SCENES = { threads: threadsScene, tide: tideScene }
 
 function CanvasScene({ scene }: { scene: keyof typeof SCENES }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -260,8 +215,9 @@ function CanvasScene({ scene }: { scene: keyof typeof SCENES }) {
     const current = SCENES[scene]()
     let palette = readPalette(probeRef.current!)
     let width = 0, height = 0
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    let frame = 0, last = 0, time = 0
+    // Reduced motion slows the scene down rather than stopping it.
+    const pace = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.35 : 1
+    let frame = 0, last = 0, time = 4 // start a few seconds in, when the scene has settled
     const paint = (dt: number) => {
       ctx.clearRect(0, 0, width, height)
       current.draw(ctx, width, height, time, dt, palette)
@@ -269,7 +225,7 @@ function CanvasScene({ scene }: { scene: keyof typeof SCENES }) {
     const render = (now: number) => {
       frame = requestAnimationFrame(render)
       if (last && now - last < 1000 / 30 - 2) return // 30 frames a second is plenty for slow drift
-      const dt = last ? Math.min(0.1, (now - last) / 1000) : 1 / 30
+      const dt = (last ? Math.min(0.1, (now - last) / 1000) : 1 / 30) * pace
       last = now
       time += dt
       paint(dt)
@@ -284,8 +240,7 @@ function CanvasScene({ scene }: { scene: keyof typeof SCENES }) {
       current.resize(width, height)
       paint(0)
     }
-    const start = () => { last = 0; cancelAnimationFrame(frame); if (!still && !document.hidden) frame = requestAnimationFrame(render) }
-    if (still) time = 14 // a settled moment rather than the first frame
+    const start = () => { last = 0; cancelAnimationFrame(frame); if (!document.hidden) frame = requestAnimationFrame(render) }
     resize()
     start()
 
@@ -325,7 +280,7 @@ export function Backdrop() {
       <span className="fl-backdrop__light fl-backdrop__light--a" />
       <span className="fl-backdrop__light fl-backdrop__light--b" />
       <span className="fl-backdrop__light fl-backdrop__light--c" />
-      <span className="fl-backdrop__rules" />
+      <span className="fl-backdrop__veil" />
     </> : <CanvasScene scene={design} />}
   </div>
 }
