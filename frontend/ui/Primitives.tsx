@@ -261,12 +261,16 @@ export function Segmented<T extends string>({
   options,
   ariaLabel,
 }: {
-  value: T
+  /** `null` selects nothing, as when a choice stands for several values that differ. */
+  value: T | null
   onChange: (next: T) => void
   options: ReadonlyArray<{ value: T; label: string; icon?: IconName; disabled?: boolean }>
   ariaLabel?: string
 }) {
   const btnRefs = useRef<Array<HTMLButtonElement | null>>([])
+  // With nothing selected, Tab still reaches the group through its first option.
+  const selected = options.findIndex(opt => opt.value === value && !opt.disabled)
+  const tabStop = selected >= 0 ? selected : options.findIndex(opt => !opt.disabled)
 
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const enabled = options.map((opt, idx) => ({ opt, idx })).filter(item => !item.opt.disabled)
@@ -303,7 +307,7 @@ export function Segmented<T extends string>({
             aria-checked={checked}
             aria-label={opt.icon ? opt.label : undefined}
             title={opt.icon ? opt.label : undefined}
-            tabIndex={checked ? 0 : -1}
+            tabIndex={idx === tabStop ? 0 : -1}
             className="fl-segmented__btn"
             disabled={opt.disabled}
             onClick={() => onChange(opt.value)}

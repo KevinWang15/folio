@@ -247,6 +247,9 @@ function TokenDialog({ token, onClose, onSaved }: { token: TokenSummary | null; 
   const days = expiryDays(expiration, customDay)
   const granted = TOKEN_RESOURCES.filter(r => permissions[r]).length
   const setAll = (access: Access) => setPermissions(access === 'none' ? {} : Object.fromEntries(TOKEN_RESOURCES.map(r => [r, access])))
+  // The level every permission shares, or null while they differ.
+  const levels = new Set(TOKEN_RESOURCES.map(r => permissions[r] ?? 'none'))
+  const shared = levels.size === 1 ? [...levels][0]! : null
 
   const save = async () => {
     if (!name.trim() || (!token && days === undefined)) return
@@ -306,13 +309,14 @@ function TokenDialog({ token, onClose, onSaved }: { token: TokenSummary | null; 
       )}
       <fieldset className="fl-token-perms">
         <legend>{msg('Permissions')}</legend>
-        <div className="fl-between">
-          <span className="fl-faint fl-small">{msg('{granted} of {total} granted. Every token can check who it belongs to; everything else needs a permission below.', { granted, total: TOKEN_RESOURCES.length })}</span>
-          <div className="fl-row" role="group" aria-label={msg('Quick permission presets')}>
-            <Button size="sm" variant="ghost" onClick={() => setAll('none')}>{msg('Clear')}</Button>
-            <Button size="sm" variant="ghost" onClick={() => setAll('read')}>{msg('All read')}</Button>
-            <Button size="sm" variant="ghost" onClick={() => setAll('write')}>{msg('All write')}</Button>
+        <span className="fl-faint fl-small">{msg('{granted} of {total} granted. Every token can check who it belongs to; everything else needs a permission below.', { granted, total: TOKEN_RESOURCES.length })}</span>
+        <div className="fl-token-perms__row fl-token-perms__row--all">
+          <div>
+            <strong>{msg('All permissions')}</strong>
+            <span className="fl-muted fl-small">{shared ? msg('Sets every permission below at once.') : msg('Mixed. Choose one to set every permission below.')}</span>
           </div>
+          <Segmented<Access> ariaLabel={msg('All permissions')} value={shared} onChange={setAll}
+            options={[{ value: 'none', label: msg('None') }, { value: 'read', label: msg('Read') }, { value: 'write', label: msg('Write') }]} />
         </div>
         {TOKEN_RESOURCES.map(resource => (
           <div key={resource} className="fl-token-perms__row">
