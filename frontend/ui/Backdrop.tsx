@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 
 /**
  * Moving backdrops for a page's background. Three designs take turns, one per page load: Aurora (soft
- * lights and a swaying band of colour), Threads (bundles of fine lines that undulate and twist like silk)
- * and Tide (a field of dots under slow swells). They take Folio's colour tokens, so they follow the light
- * and dark themes. With reduced motion they keep moving, slowly and in place; they pause while the tab is
- * hidden.
+ * lights under a swaying curtain of light), Text cloud (characters from many scripts billowing like a cloud,
+ * changing into one another and catching the light) and Tide (a field of dots under slow swells). They take
+ * Folio's colour tokens, so they follow the light and dark themes. With reduced motion they keep moving,
+ * slowly; they pause while the tab is hidden.
  *
- * `?backdrop=aurora|threads|tide` shows one design without moving the turn on.
+ * `?backdrop=aurora|text-cloud|tide` shows one design without moving the turn on.
  */
-const BACKDROPS = ['aurora', 'threads', 'tide'] as const
+const BACKDROPS = ['aurora', 'text-cloud', 'tide'] as const
 type BackdropDesign = typeof BACKDROPS[number]
 
 const TURN_KEY = 'folio.backdrop'
@@ -27,7 +27,7 @@ function chooseDesign() {
   return (chosen = { design: BACKDROPS[index]!, next: (index + 1) % BACKDROPS.length })
 }
 
-interface Palette { bg: string; ink: string; faint: string; accent: string; accent2: string; dark: boolean }
+interface Palette { bg: string; ink: string; faint: string; accent: string; accent2: string; dark: boolean; sans: string; mono: string }
 
 const channels = (color: string) => {
   const [r = 0, g = 0, b = 0] = color.match(/[\d.]+/g)?.map(Number) ?? []
@@ -49,6 +49,8 @@ function readPalette(probe: HTMLElement): Palette {
     accent: read('--fl-accent'),
     accent2: read('--fl-accent-2'),
     dark: (r * 299 + g * 587 + b * 114) / 1000 < 128,
+    sans: getComputedStyle(probe).getPropertyValue('--fl-font').trim() || 'sans-serif',
+    mono: getComputedStyle(probe).getPropertyValue('--fl-mono').trim() || 'monospace',
   }
 }
 
@@ -63,93 +65,135 @@ interface Scene {
   draw(ctx: CanvasRenderingContext2D, width: number, height: number, time: number, dt: number, palette: Palette): void
 }
 
-// Threads: two bundles of fine lines cross the page, one above and one below the middle, drifting in
-// opposite directions. Each bundle undulates, fans out and pinches together, which twists it like a silk
-// ribbon; now and then a bead of light runs along one of its lines.
-function threadsScene(): Scene {
-  const STRANDS = 26
-  const STEP = 16
-  interface Bead { ribbon: number; strand: number; start: number; speed: number }
-  const ribbons = [
-    { y: 0.27, amp: 0.085, spread: 0.11, twist: 0.0026, pace: 1, phase: 0.4, tint: 'accent' as const },
-    { y: 0.75, amp: 0.075, spread: 0.095, twist: 0.0021, pace: -0.8, phase: 2.6, tint: 'accent2' as const },
-  ]
-  let beads: Bead[] = []
-  let nextBead = 0.8
-  // Each strand's colour runs along x only, so its gradient is made once per size and theme.
-  let strokes: { palette: Palette; width: number; styles: CanvasGradient[][] } | null = null
-  const strokeStyles = (ctx: CanvasRenderingContext2D, width: number, palette: Palette) => {
-    if (strokes?.palette === palette && strokes.width === width) return strokes.styles
-    const peak = palette.dark ? 0.55 : 0.46
-    const styles = ribbons.map(r => {
-      const main = r.tint === 'accent' ? palette.accent : palette.accent2
-      const other = r.tint === 'accent' ? palette.accent2 : palette.accent
-      return Array.from({ length: STRANDS }, (_, i) => {
-        // Middle strands are the brightest, so the bundle looks rounded rather than flat.
-        const weight = (1 - Math.abs(i / (STRANDS - 1) - 0.5) * 2) ** 0.7 * 0.8 + 0.2
-        const gradient = ctx.createLinearGradient(0, 0, width, 0)
-        gradient.addColorStop(0, rgba(main, 0))
-        gradient.addColorStop(0.18, rgba(main, peak * weight))
-        gradient.addColorStop(0.55, rgba(other, peak * weight * 0.85))
-        gradient.addColorStop(0.85, rgba(main, peak * weight * 0.7))
-        gradient.addColorStop(1, rgba(main, 0))
-        return gradient
-      })
-    })
-    strokes = { palette, width, styles }
-    return styles
+// Text cloud: characters from many scripts, large and small, carried by a slow swirling current. They
+// gather into drifting cloud banks, turn into other characters now and then, and a few at a time shine.
+const GLYPHS = [
+  ...'AaBbEeGgKkMmQRrSsWwxyz&?!',
+  ...'#*>`~@/|{}[]()§¶',
+  ...'0123456789',
+  ...'λΣπΩβδφ∞',
+  ...'ЖДЯфж',
+  ...'文字書知识页写读想光云言語読思',
+  ...'あかさなまやらんアカナノミ',
+  ...'한글말',
+]
+const SERIF = '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Noto Serif SC", "Songti SC", serif'
+
+function textCloudScene(): Scene {
+  interface Glyph {
+    x: number; y: number; depth: number; family: number; tint: number; outline: boolean
+    char: string; next: string; morphAt: number; phase: number; shineAt: number
   }
-  // The line's height at x: the bundle's centre line plus this strand's share of how far it fans out.
-  const strandY = (r: typeof ribbons[number], x: number, s: number, height: number, time: number) => {
-    const t = time * 0.16 * r.pace
-    const centre = height * r.y
-      + Math.sin(x * 0.0031 + t * 2.2 + r.phase) * height * r.amp
-      + Math.sin(x * 0.0067 - t * 1.4 + r.phase * 2) * height * r.amp * 0.32
-    const fan = Math.sin(x * r.twist + t * 1.8 + r.phase) * (0.65 + 0.35 * Math.sin(x * 0.0011 - t * 0.9))
-    return centre + s * fan * height * r.spread * 2
+  const LAYERS = 4
+  const glyphs: Glyph[] = []
+  let size = { width: 0, height: 0 }
+  let nextShine = 0.5
+  const pick = () => GLYPHS[Math.floor(Math.random() * GLYPHS.length)]!
+  const makeGlyph = (width: number, height: number, time: number): Glyph => {
+    const depth = Math.random() ** 1.8 // mostly small and far, a few large and near
+    const roll = Math.random()
+    return {
+      x: Math.random() * width, y: Math.random() * height, depth,
+      family: roll < 0.55 ? 0 : roll < 0.8 ? 1 : 2,
+      tint: Math.random() < 0.2 ? 1 : Math.random() < 0.08 ? 2 : 0,
+      outline: depth > 0.62 && Math.random() < 0.6,
+      char: pick(), next: pick(), morphAt: time + 2 + Math.random() * 12, phase: Math.random() * Math.PI * 2, shineAt: -10,
+    }
+  }
+  // A divergence-free current (the curl of a few moving waves) swirls the glyphs without bunching them up,
+  // while a slow breeze carries everything to the right.
+  const current = (x: number, y: number, t: number) => {
+    const a = 0.0021 * x + t * 0.05, b = 0.0027 * y - t * 0.04, c = 0.0016 * (x + y) - t * 0.03
+    return {
+      vx: 7 - 18 * Math.sin(a) * Math.sin(b) + 10 * Math.cos(c),
+      vy: -14 * Math.cos(a) * Math.cos(b) - 10 * Math.cos(c),
+    }
+  }
+  // Where the cloud banks are: glyphs inside them show, those in the gaps fade nearly away.
+  const cloud = (x: number, y: number, t: number) => {
+    const n = Math.sin(x * 0.0042 + t * 0.045) * Math.cos(y * 0.0051 - t * 0.035)
+      + 0.65 * Math.sin((x + y) * 0.0031 - t * 0.05 + 1.3)
+      + 0.35 * Math.sin(x * 0.0093 - y * 0.0071 + t * 0.07)
+    const k = Math.min(1, Math.max(0, (n + 0.05) / 1.05))
+    return k * k * (3 - 2 * k)
   }
   return {
-    resize() {},
-    draw(ctx, width, height, time, _dt, palette) {
-      ctx.lineCap = 'round'
-      const styles = strokeStyles(ctx, width, palette)
-      ribbons.forEach((r, index) => {
-        for (let i = 0; i < STRANDS; i++) {
-          const s = i / (STRANDS - 1) - 0.5
-          ctx.strokeStyle = styles[index]![i]!
-          ctx.lineWidth = i === Math.floor(STRANDS / 2) ? 1.4 : 0.9
-          ctx.beginPath()
-          for (let x = -STEP; x <= width + STEP; x += STEP) {
-            const y = strandY(r, x, s, height, time)
-            if (x === -STEP) ctx.moveTo(x, y)
-            else ctx.lineTo(x, y)
-          }
-          ctx.stroke()
-        }
-      })
+    resize(width, height) {
+      if (size.width && size.height) {
+        for (const glyph of glyphs) { glyph.x *= width / size.width; glyph.y *= height / size.height }
+      }
+      size = { width, height }
+      const count = Math.round(Math.min(320, Math.max(90, (width * height) / 4800)))
+      while (glyphs.length < count) glyphs.push(makeGlyph(width, height, 0))
+      glyphs.length = count
+      // Far layers first; within a layer, one font change per family.
+      glyphs.sort((p, q) => Math.floor(p.depth * LAYERS) - Math.floor(q.depth * LAYERS) || p.family - q.family)
+    },
+    draw(ctx, width, height, time, dt, palette) {
+      const base = ctx.getTransform()
+      const families = [palette.sans, SERIF, palette.mono]
+      const tints = [palette.faint, palette.accent, palette.accent2]
+      const margin = 70
+      if (time >= nextShine) {
+        const visible = glyphs.filter(g => g.depth > 0.18 && g.depth < 0.8 && cloud(g.x, g.y, time) > 0.6)
+        const glyph = visible[Math.floor(Math.random() * visible.length)]
+        if (glyph) glyph.shineAt = time
+        nextShine = time + 0.35 + Math.random() * 0.6
+      }
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      let font = ''
+      for (const g of glyphs) {
+        const flow = current(g.x, g.y, time)
+        const pace = 0.45 + g.depth * 0.9 // nearer glyphs move faster, which gives the cloud depth
+        g.x += flow.vx * pace * dt
+        g.y += flow.vy * pace * dt
+        if (g.x < -margin) g.x += width + margin * 2
+        else if (g.x > width + margin) g.x -= width + margin * 2
+        if (g.y < -margin) g.y += height + margin * 2
+        else if (g.y > height + margin) g.y -= height + margin * 2
 
-      if (time >= nextBead) {
-        const ribbon = Math.floor(Math.random() * ribbons.length)
-        beads.push({ ribbon, strand: Math.floor(STRANDS * (0.3 + Math.random() * 0.4)), start: time, speed: 150 + Math.random() * 90 })
-        nextBead = time + 1.6 + Math.random() * 2.4
+        const presence = 0.05 + 0.95 * cloud(g.x, g.y, time)
+        const shine = Math.max(0, Math.sin(Math.PI * Math.min(1, (time - g.shineAt) / 2.2)))
+        // Large glyphs stay faint so they read as depth, not as words.
+        const strength = (palette.dark ? 0.5 : 0.42) * (1 - g.depth * 0.72) * presence
+        const glyphSize = 11 + g.depth * g.depth * 92
+        const nextFont = `${g.family === 2 ? 500 : 400} 48px ${families[g.family]}`
+        if (nextFont !== font) { ctx.font = nextFont; font = nextFont }
+
+        // Changing character: the old one shrinks away as the new one grows in.
+        let morph = 0
+        if (time >= g.morphAt) {
+          morph = Math.min(1, (time - g.morphAt) / 1.4)
+          if (morph >= 1) { g.char = g.next; g.next = pick(); g.morphAt = time + 6 + Math.random() * 12; morph = 0 }
+        }
+        const sway = Math.sin(time * 0.32 + g.phase) * 0.14
+        const breathe = 1 + Math.sin(time * 0.5 + g.phase * 1.7) * 0.06
+        const layers: Array<[string, number, number]> = morph > 0
+          ? [[g.char, 1 - morph, 1 - 0.35 * morph], [g.next, morph, 0.7 + 0.3 * morph]]
+          : [[g.char, 1, 1]]
+        for (const [char, alpha, grow] of layers) {
+          const scale = (glyphSize / 48) * breathe * grow
+          const cos = Math.cos(sway) * scale, sin = Math.sin(sway) * scale
+          ctx.setTransform(base.a * cos, base.a * sin, -base.a * sin, base.a * cos, base.e + base.a * g.x, base.f + base.a * g.y)
+          const tint = shine > 0 ? (g.tint === 2 ? palette.accent2 : palette.accent) : tints[g.tint]!
+          const a = Math.min(1, strength * alpha + shine * alpha * (palette.dark ? 0.85 : 0.7))
+          if (shine > 0.05) {
+            ctx.shadowColor = rgba(tint, 0.9 * shine)
+            ctx.shadowBlur = 16 * shine * base.a
+          }
+          if (g.outline && shine === 0) {
+            ctx.strokeStyle = rgba(tint, a * 0.9)
+            ctx.lineWidth = 1.1 / scale
+            ctx.strokeText(char, 0, 0)
+          } else {
+            ctx.fillStyle = rgba(tint, a)
+            ctx.fillText(char, 0, 0)
+          }
+          if (shine > 0.05) { ctx.shadowBlur = 0; ctx.shadowColor = 'transparent' }
+        }
       }
-      beads = beads.filter(bead => (time - bead.start) * bead.speed < width + 80)
-      for (const bead of beads) {
-        const r = ribbons[bead.ribbon]!
-        const travelled = (time - bead.start) * bead.speed
-        const x = r.pace > 0 ? travelled - 40 : width + 40 - travelled
-        const y = strandY(r, x, bead.strand / (STRANDS - 1) - 0.5, height, time)
-        const fade = Math.sin(Math.PI * Math.min(1, Math.max(0, (x + 40) / (width + 80))))
-        const tint = r.tint === 'accent' ? palette.accent : palette.accent2
-        const glow = ctx.createRadialGradient(x, y, 0, x, y, 16)
-        glow.addColorStop(0, rgba(tint, (palette.dark ? 0.95 : 0.8) * fade))
-        glow.addColorStop(0.3, rgba(tint, (palette.dark ? 0.35 : 0.25) * fade))
-        glow.addColorStop(1, rgba(tint, 0))
-        ctx.fillStyle = glow
-        ctx.beginPath()
-        ctx.arc(x, y, 16, 0, Math.PI * 2)
-        ctx.fill()
-      }
+      ctx.setTransform(base)
     },
   }
 }
@@ -203,7 +247,7 @@ function tideScene(): Scene {
   }
 }
 
-const SCENES = { threads: threadsScene, tide: tideScene }
+const SCENES = { 'text-cloud': textCloudScene, tide: tideScene }
 
 function CanvasScene({ scene }: { scene: keyof typeof SCENES }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)

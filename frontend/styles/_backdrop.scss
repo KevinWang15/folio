@@ -11,7 +11,7 @@
   &__probe { position: absolute; width: 0; height: 0; overflow: hidden; }
 
   // Canvas designs fade out towards the edges instead of stopping at them.
-  &--threads, &--tide { mask-image: radial-gradient(135% 100% at 50% 45%, #000 40%, transparent 100%); }
+  &--text-cloud, &--tide { mask-image: radial-gradient(135% 100% at 50% 45%, #000 40%, transparent 100%); }
 
   // A fine grain over every design keeps soft gradients from banding.
   &::after {
