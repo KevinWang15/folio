@@ -513,7 +513,7 @@ button[aria-busy='true']:disabled { cursor: progress; opacity: 0.85; }
   animation: fl-pop-in 0.16s mixins.$ease-out;
 
   &::backdrop {
-    background: var(--fl-backdrop);
+    background: var(--fl-scrim);
     backdrop-filter: blur(4px);
     animation: fl-fade-in 0.16s ease;
   }

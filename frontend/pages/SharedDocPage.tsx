@@ -11,6 +11,7 @@ import { withBase } from '../lib/base.ts'
 import { exportDocument } from '../lib/exportDocument.ts'
 import { pageRows } from '../lib/sharedPages.ts'
 import { formatDateTime } from '../lib/utils.ts'
+import { Backdrop } from '../ui/Backdrop.tsx'
 import { Alert, LoadingStatus, Button, Field, FolioMark, Icon } from '../ui/index.ts'
 import { MarkdownText } from '../ui/MarkdownText.tsx'
 import { usePendingForm } from '../ui/usePendingAction.ts'
@@ -96,6 +97,7 @@ function SharedDocView({ token, root, path, pageId }: {
     return <Reader view={view} path={path} />
   }
   return <div className="fl-auth-page">
+    <Backdrop />
     <div className="fl-auth-page__theme"><LanguageSelect /></div>
     <div className="fl-auth-page__card">
       <FolioMark size={30} />

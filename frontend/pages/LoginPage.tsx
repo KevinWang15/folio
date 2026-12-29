@@ -9,6 +9,7 @@ import { ApiError } from '../api.ts'
 import { withBase } from '../lib/base.ts'
 import { sameSitePath } from '../lib/safeHref.ts'
 import { useSession } from '../session/SessionProvider.tsx'
+import { Backdrop } from '../ui/Backdrop.tsx'
 import { Alert, Button, Field, FolioMark } from '../ui/index.ts'
 import { ThemeToggle } from '../workspace/ThemeToggle.tsx'
 
@@ -37,6 +38,7 @@ export function LoginPage() {
 
   return (
     <main className="fl-auth-page">
+      <Backdrop />
       <div className="fl-auth-page__theme">
         <LanguageSelect />
         <ThemeToggle size="md" />

@@ -7,6 +7,7 @@ import { api } from '../api.ts'
 import { coverageLabel } from '../lib/sharedPages.ts'
 import { formatDateTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
+import { Backdrop } from '../ui/Backdrop.tsx'
 import { Alert, Button, FolioMark, LoadingStatus } from '../ui/index.ts'
 
 const proofKey = 'folio:invitation'
@@ -22,6 +23,7 @@ export function InvitationsPage() {
     }
   }, [])
   return <div className="fl-auth-page">
+    <Backdrop />
     <div className="fl-auth-page__card">
       <FolioMark size={30} />
       <h1>{msg('Document invitations')}</h1>

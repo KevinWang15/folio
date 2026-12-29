@@ -769,6 +769,8 @@
     var(--fl-bg);
 
   &__card {
+    position: relative;
+    z-index: 1;
     width: min(420px, 100%);
     min-width: 0;
     overflow-wrap: anywhere;
@@ -782,7 +784,7 @@
     gap: 22px;
   }
 
-  &__theme { display: flex; align-items: center; gap: 8px; position: absolute; top: 14px; right: 14px; }
+  &__theme { display: flex; align-items: center; gap: 8px; position: absolute; z-index: 1; top: 14px; right: 14px; }
   &__brand { display: flex; gap: 10px; align-items: center; font-size: 1.1rem; font-weight: 700; }
   &__form {
     display: grid;
@@ -1108,8 +1110,8 @@
   }
 }
 
-// Mobile backdrop for collapsible drawer sidebar
-.fl-mobile-backdrop {
+// Mobile scrim behind collapsible drawer sidebar
+.fl-mobile-scrim {
   display: none;
 }
 
@@ -1155,12 +1157,12 @@
     }
   }
 
-  .fl-mobile-backdrop {
+  .fl-mobile-scrim {
     display: block;
     position: fixed;
     inset: 0;
     z-index: calc(var(--fl-layer-drawer) - 1);
-    background: var(--fl-backdrop);
+    background: var(--fl-scrim);
   }
 
   .fl-page {

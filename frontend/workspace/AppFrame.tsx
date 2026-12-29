@@ -726,7 +726,7 @@ export function AppFrame({
       <div className="fl-shell__body">
         {mobileNavOpen && (
           <div
-            className="fl-mobile-backdrop"
+            className="fl-mobile-scrim"
             aria-hidden="true"
             onClick={() => setMobileNavOpen(false)}
           />
