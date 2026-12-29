@@ -6,6 +6,7 @@ import fastifyCookie from '@fastify/cookie'
 import fastifyStatic from '@fastify/static'
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
 import type { ErrorAnswer } from '#shared/errors.ts'
+import { CROSS_ORIGIN_ISOLATION } from '#shared/isolation.ts'
 import type { Config } from './config.ts'
 import type { Database } from './db.ts'
 import { auditRoutes } from './audit.ts'
@@ -296,6 +297,7 @@ export async function createApp(options: {
   app.addHook('onSend', async (request, reply, payload) => {
     reply.header('X-Content-Type-Options', 'nosniff')
     reply.header('Referrer-Policy', 'strict-origin-when-cross-origin')
+    for (const [name, value] of Object.entries(CROSS_ORIGIN_ISOLATION)) reply.header(name, value)
     reply.header('X-App-Commit', commit)
     reply.header('X-Request-Id', request.id)
     if (!reply.hasHeader('Content-Security-Policy')) reply.header('Content-Security-Policy', csp)

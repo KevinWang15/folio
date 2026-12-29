@@ -3,7 +3,7 @@ import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { hookLocation, validatePluginManifest } from '../shared/plugins.ts'
-import { createStoredZip, extractPluginZip } from '../frontend/plugins/zip.ts'
+import { createZip, extractPluginZip } from '../frontend/plugins/zip.ts'
 import { rewritePluginModuleSpecifiers } from '../frontend/plugins/rewrite.ts'
 import { buildExamplePlugin } from '../scripts/build-example-plugins.ts'
 
@@ -19,7 +19,7 @@ function exportedNames(source: string): string[] {
 for (const name of readdirSync(examplesDir).sort()) {
   test(`example plugin ${name} builds into a package Folio accepts`, async () => {
     const { manifest, files } = await buildExamplePlugin(join(examplesDir, name))
-    const extracted = await extractPluginZip(createStoredZip(files).buffer)
+    const extracted = await extractPluginZip((await createZip(files)).buffer)
     const validation = validatePluginManifest(JSON.parse(new TextDecoder().decode(extracted.get('manifest.json')!.bytes)), new Set(extracted.keys()))
     assert.ok(validation.ok, validation.ok ? '' : validation.message)
     assert.equal(manifest.id, validation.manifest.id)

@@ -241,12 +241,18 @@ export async function extractPluginZip(buffer: ArrayBuffer): Promise<Map<string,
   return files
 }
 
+async function deflateRaw(data: Uint8Array): Promise<Uint8Array> {
+  const stream = new Blob([data as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new CompressionStream('deflate-raw'))
+  return new Uint8Array(await new Response(stream).arrayBuffer())
+}
+
 /**
- * Builds a valid uncompressed (Stored, method 0) ZIP archive from `{ path -> string | Uint8Array }`.
+ * Builds a ZIP archive from `{ path -> string | Uint8Array }`. Each file is deflated (method 8), unless that
+ * wouldn't make it smaller, in which case it is stored as is (method 0).
  */
-export function createStoredZip(entries: Record<string, string | Uint8Array>): Uint8Array<ArrayBuffer> {
+export async function createZip(entries: Record<string, string | Uint8Array>): Promise<Uint8Array<ArrayBuffer>> {
   const encoder = new TextEncoder()
-  const records: Array<{ nameBytes: Uint8Array; data: Uint8Array; crc: number; offset: number }> = []
+  const records: Array<{ nameBytes: Uint8Array; method: number; size: number; packed: number; crc: number; offset: number }> = []
   const localParts: Uint8Array[] = []
   let offset = 0
 
@@ -254,21 +260,24 @@ export function createStoredZip(entries: Record<string, string | Uint8Array>): U
     const nameBytes = encoder.encode(path)
     const data = typeof raw === 'string' ? encoder.encode(raw) : raw
     const checksum = crc32(data)
+    const deflated = await deflateRaw(data)
+    const method = deflated.byteLength < data.byteLength ? 8 : 0
+    const body = method === 8 ? deflated : data
     const header = new Uint8Array(30 + nameBytes.length)
     const view = new DataView(header.buffer)
     view.setUint32(0, SIG_LOCAL, true)
     view.setUint16(4, 20, true)
     view.setUint16(6, 0x0800, true)
-    view.setUint16(8, 0, true)
+    view.setUint16(8, method, true)
     view.setUint32(14, checksum, true)
-    view.setUint32(18, data.byteLength, true)
+    view.setUint32(18, body.byteLength, true)
     view.setUint32(22, data.byteLength, true)
     view.setUint16(26, nameBytes.length, true)
     header.set(nameBytes, 30)
 
-    records.push({ nameBytes, data, crc: checksum, offset })
-    localParts.push(header, data)
-    offset += header.byteLength + data.byteLength
+    records.push({ nameBytes, method, size: data.byteLength, packed: body.byteLength, crc: checksum, offset })
+    localParts.push(header, body)
+    offset += header.byteLength + body.byteLength
   }
 
   const cdParts: Uint8Array[] = []
@@ -280,10 +289,10 @@ export function createStoredZip(entries: Record<string, string | Uint8Array>): U
     view.setUint16(4, 20, true)
     view.setUint16(6, 20, true)
     view.setUint16(8, 0x0800, true)
-    view.setUint16(10, 0, true)
+    view.setUint16(10, rec.method, true)
     view.setUint32(16, rec.crc, true)
-    view.setUint32(20, rec.data.byteLength, true)
-    view.setUint32(24, rec.data.byteLength, true)
+    view.setUint32(20, rec.packed, true)
+    view.setUint32(24, rec.size, true)
     view.setUint16(28, rec.nameBytes.length, true)
     view.setUint32(42, rec.offset, true)
     entry.set(rec.nameBytes, 46)

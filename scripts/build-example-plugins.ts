@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join, relative } from 'node:path'
 import { packageFiles } from './plugin-harness/bundle.ts'
 import { validatePluginManifest, type PluginManifest } from '../shared/plugins.ts'
-import { createStoredZip } from '../frontend/plugins/zip.ts'
+import { createZip } from '../frontend/plugins/zip.ts'
 
 const root = new URL('..', import.meta.url).pathname
 const examplesDir = join(root, 'examples/plugins')
@@ -31,7 +31,7 @@ export async function buildExamplePlugins(): Promise<string[]> {
     if (!existsSync(join(dir, 'manifest.json'))) continue
     const { manifest, files } = await buildExamplePlugin(dir)
     const file = exampleZipName(name, manifest.version)
-    writeFileSync(join(outDir, file), createStoredZip(files))
+    writeFileSync(join(outDir, file), await createZip(files))
     built.push(file)
   }
   // Remove ZIPs of examples that were renamed or got a new version.

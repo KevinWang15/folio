@@ -3,7 +3,7 @@
  * a test keeps the two in step.
  */
 import { useEffect, useRef, useState } from 'react'
-import { DOCS_PATH, docPath, FAVORITES_PATH, type CreateDocumentRequest, type DocumentDetail, type DocumentTreeNode, type SidebarPin } from '#shared/documents.ts'
+import { DOCS_PATH, docContentPath, docPath, FAVORITES_PATH, type CreateDocumentRequest, type DocumentDetail, type DocumentTreeNode, type SidebarPin } from '#shared/documents.ts'
 import type { DriveDocument, DriveResult, DriveView } from '#shared/drive.ts'
 import { searchPath, type SearchResults, type SearchType } from '#shared/search.ts'
 import { SPACES_PATH, spaceTreePath, type SpaceSummary } from '#shared/spaces.ts'
@@ -65,6 +65,19 @@ export const workspace = {
   setFavorite: async (page: { id: string; spaceId: string }, favorite: boolean): Promise<void> => {
     await api(`${FAVORITES_PATH}/doc/${page.id}`, { method: favorite ? 'PUT' : 'DELETE' })
     await documentChanged({ type: 'favorite', id: page.id, spaceId: page.spaceId, isFavorite: favorite })
+  },
+  /**
+   * Replaces a page's Markdown, and its title if given, as a whole: people editing it live reload into the
+   * new text. Pass the `yjsEpoch` of the page you read; if the page was replaced since then, this fails with
+   * a `conflict` ApiError and changes nothing. Returns the page's new `yjsEpoch` and `updatedAt`, and
+   * refreshes Folio's lists when the title changed.
+   */
+  savePage: async (id: string, { markdown, title, yjsEpoch }: { markdown: string; title?: string; yjsEpoch: number }): Promise<{ yjsEpoch: number; updatedAt: string }> => {
+    const saved = await api<{ yjsEpoch: number; updatedAt: string }>(docContentPath(id), {
+      method: 'PUT', body: { markdown, ...(title !== undefined && { title }), source: 'api', yjsEpoch },
+    })
+    if (title !== undefined) await documentChanged()
+    return { yjsEpoch: saved.yjsEpoch, updatedAt: saved.updatedAt }
   },
   /** Creates a page and refreshes the sidebar. Returns the new page. */
   createPage: async (request: CreateDocumentRequest): Promise<DocumentDetail> => {

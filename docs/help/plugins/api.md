@@ -21,7 +21,7 @@ Import these by name; Folio supplies them at run time, so don't bundle them.
 
 - `navigate(path, { replace })`: opens an app path without reloading; `replace` takes the current history entry's place.
 - `paths`: `home`, `plugins`, `doc(id)`, `space(id)` and `signIn(returnTo)` for links.
-- `workspace`: data as the signed-in user. `spaces()`, `tree(spaceId)`, `document(id)`, `documents(view, limit)` for `recent`, `favorites`, `shared` or `trash` pages, `search(query, { type, spaceId, limit })`, `setFavorite({ id, spaceId }, favorite)`, and `createPage({ spaceId, parentId, title, markdown })`. The last two also refresh Folio's lists.
+- `workspace`: data as the signed-in user. `spaces()`, `tree(spaceId)`, `document(id)`, `documents(view, limit)` for `recent`, `favorites`, `shared` or `trash` pages, `search(query, { type, spaceId, limit })`, `setFavorite({ id, spaceId }, favorite)`, `createPage({ spaceId, parentId, title, markdown })`, which both refresh Folio's lists, and `savePage(id, { markdown, title, yjsEpoch })`, which replaces a page's Markdown, and its title if given, as a whole. Pass the `yjsEpoch` of the page you read (`document(id)` has it): if the page was replaced since, `savePage` fails with a `conflict` ApiError and changes nothing; people editing the page live reload into the new text.
 - `openSearch()`: opens global search, as Ctrl K does.
 - `notify`: `notify.success(message)`, and likewise `info`, `warning` and `error`. Goes through `notices.toast`.
 - `confirm({ title, message, confirmLabel, tone })`: Folio's confirmation dialog; resolves to `true` or `false`.
@@ -60,3 +60,7 @@ Most hooks run while Folio renders and must return at once; only `boot.*`, `requ
 Folio's colours, radii, shadows and fonts are CSS variables such as `--fl-bg`, `--fl-bg-elevated`, `--fl-text`, `--fl-text-muted`, `--fl-border`, `--fl-accent`, `--fl-radius`, `--fl-shadow`, `--fl-font` and `--fl-mono`. They use `light-dark()`, so styles built on them follow the light and dark themes. A theme plugin overrides them on `:root`.
 
 Give your own markup your own class names. Folio's class names (`fl-…`) change without notice; style through tokens and `@folio/ui` components instead.
+
+## Workers and WebAssembly
+
+Folio is cross-origin isolated, so `SharedArrayBuffer` and `Atomics` are available, for WebAssembly threads or a worker that shares memory with the page. Start workers from a `blob:` URL or from a package file through `ctx.assets.url(path)`. Images and other files from other sites still load, without cookies. Browsers that can't isolate a page leave `self.crossOriginIsolated` false; check it before relying on shared memory.

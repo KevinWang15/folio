@@ -12,7 +12,7 @@ import {
   validatePluginManifest,
   type DiscoveredHookFile,
 } from '../../shared/plugins.ts'
-import { createStoredZip, extractPluginZip } from '../../frontend/plugins/zip.ts'
+import { createZip, extractPluginZip } from '../../frontend/plugins/zip.ts'
 import { HOST_MODULES as HOST_MODULE_LIST, packageFiles } from './bundle.ts'
 
 const HELP = `folio-plugin: pack a Folio plugin and test it in a headless browser.
@@ -104,7 +104,7 @@ async function pack(target: string, out?: string) {
   if (!existsSync(join(dir, 'manifest.json'))) fail(`${dir} has no manifest.json`)
   const files = await packageFiles(dir).catch(error => fail((error as Error).message))
   const { manifest, hookFiles, count, bytes } = check(files)
-  const zip = createStoredZip(files)
+  const zip = await createZip(files)
   const path = resolve(out ?? `${basename(dir)}.zip`)
   writeFileSync(path, zip)
   return {
