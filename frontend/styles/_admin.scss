@@ -163,21 +163,59 @@
 .fl-badges--wrap { flex-wrap: wrap !important; }
 
 .fl-token-perms {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
-  gap: 4px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   margin: 0;
   padding: 0;
   border: 0;
   legend { margin-bottom: 8px; font-size: 0.82rem; font-weight: 600; }
+  > .fl-between { margin-bottom: 6px; }
   &__row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    min-height: 36px;
+    gap: 16px;
+    padding: 8px 0;
+    border-top: 1px solid var(--fl-border);
     font-size: 0.86rem;
+    > div:first-child { display: grid; gap: 2px; min-width: 0; }
+    @media (max-width: 560px) { flex-direction: column; align-items: stretch; }
   }
+}
+
+// Access tokens list and the guides under it.
+.fl-tokens {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  > li {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius);
+    background: var(--fl-bg-elevated);
+  }
+  > li.is-expired { opacity: 0.75; }
+  &__main { display: grid; gap: 6px; min-width: 0; }
+  &__actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+}
+.fl-token-guides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+  gap: 12px;
+  > .fl-card { display: grid; align-content: start; gap: 8px; padding: 16px; min-width: 0; }
+  h3 { font-size: 0.92rem; }
+  h3 + p { margin-top: -2px; }
+  &__steps { margin: 0; padding-left: 20px; display: grid; gap: 10px; font-size: 0.86rem; > li { min-width: 0; } li > .fl-mcp-snippets { margin-top: 8px; } }
+  // Long commands scroll inside their box instead of widening the card.
+  .fl-mcp-snippets > div, .fl-card > div { min-width: 0; }
+  pre { max-width: 100%; overflow-x: auto; white-space: pre; }
 }
 
 .fl-secret {
@@ -190,11 +228,6 @@
   code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 0.82rem; }
 }
 
-.fl-mcp-help {
-  padding: 12px 16px;
-  summary { cursor: pointer; font-size: 0.86rem; font-weight: 600; }
-  &[open] summary { margin-bottom: 12px; }
-}
 .fl-mcp-snippets { display: flex; flex-direction: column; gap: 12px; .fl-between { margin-bottom: 4px; } }
 
 // Plugins page

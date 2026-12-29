@@ -33,6 +33,11 @@ export function formatRelativeTime(iso: string): string {
   return date.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric', year: date.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined })
 }
 
+/** A day such as "Jan 28, 2027", in the interface language. */
+export function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString(getLocale(), { year: 'numeric', month: 'short', day: 'numeric' })
+}
+
 export function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString(getLocale(), {
     month: 'short',

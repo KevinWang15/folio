@@ -16,7 +16,7 @@ A coding agent (Claude Code, Codex, Cursor and the like) writes good plugins whe
 
 ## The loop
 
-1. **You:** in Settings → Access tokens (`/settings/tokens`), create a token that expires in 7 days with the permissions the plugin's pages need (see below). Give it to the agent as `FOLIO_TOKEN`, and the site's address as `FOLIO_SITE`.
+1. **You:** in Settings → Access tokens (`/settings/tokens`), create a token that expires in 7 days with the permissions the plugin's pages need (see below). Each permission there says what Read and Write allow. Give it to the agent as `FOLIO_TOKEN`, and the site's address as `FOLIO_SITE`.
 2. **You:** add the instructions at the end of this page to the plugin repository's `AGENTS.md` or `CLAUDE.md`, and download the script into it.
 3. **The agent:** reads `/llms-full.txt`, then writes or changes the plugin.
 4. **The agent:** runs `node folio-plugin.mjs test . --visit <pages> --theme both`. The script packs the plugin, checks it, installs it in a new headless browser signed in with the token, opens the pages and takes screenshots.
@@ -42,8 +42,8 @@ A token's permissions decide what the test browser can do; a missing permission 
 
 | To test | Give the token |
 | --- | --- |
-| Pages and the sidebar | *Docs* read and *Spaces* read |
-| Editing pages, live collaboration, editor actions | *Docs* read and write |
+| Pages and the sidebar | *Pages* read and *Spaces* read |
+| Editing pages, live collaboration, editor actions | *Pages* read and write |
 | Comments, version history | *Comments*, *Versions* read |
 | Home, recent pages, favorites | add *Favorites* read |
 | The notification bell | *Notifications* read |
