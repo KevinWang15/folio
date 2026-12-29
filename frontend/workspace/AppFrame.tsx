@@ -3,6 +3,7 @@ import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState
 import { flushSync } from 'react-dom'
 import { Link, matchPath, useLinkClickHandler, useLocation, useNavigate, type LinkProps } from 'react-router'
 import type { DocumentTreeNode } from '#shared/documents.ts'
+import { docPage, spacePage } from '#shared/pages.ts'
 import type { SpaceSummary } from '#shared/spaces.ts'
 import { preventFileNavigation } from '../components/useFileDrop.tsx'
 import { useAskHost } from '../assistant/askHostContext.ts'
@@ -25,12 +26,12 @@ import { NewSpaceDialog } from './NewSpaceDialog.tsx'
 import { ThemeToggle } from './ThemeToggle.tsx'
 import { usePageImport } from './usePageImport.ts'
 import { sidebarPinKey } from './useSidebarPins.ts'
-import { opensByDefault } from './sidebarSpaces.ts'
+import { opensByDefault, SIDEBAR_WIDTH } from './sidebarSpaces.ts'
 import { FrameContext, type FrameApi } from './frameContext.ts'
 import { useWorkspace } from './WorkspaceProvider.tsx'
 import { useAdminSections } from '../pages/admin/sections.ts'
 
-const IS_APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
+const IS_APPLE = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
 const SEARCH_KBD = IS_APPLE ? '⌘K' : 'Ctrl K'
 const ASK_KBD = IS_APPLE ? '⌘⇧A' : 'Ctrl+Shift+A'
 const FIND_KBD = IS_APPLE ? '⌘F' : 'Ctrl+F'
@@ -134,7 +135,7 @@ function DocTreeBranch({
               </button>
               <Icon name={node.docType === 'folder' ? 'folder' : 'file'} size={14} />
               <TreeLink
-                to={`/docs/${node.id}`}
+                to={docPage(node.id)}
                 aria-current={active ? 'page' : undefined}
                 title={hasChildren ? treeHint(node.title, isOpen) : node.title}
                 onNavigate={onNavigate}
@@ -366,12 +367,12 @@ export function AppFrame({ children }: { children: ReactNode }) {
     const step = e.shiftKey ? 32 : 12
     if (e.key === 'ArrowLeft') { e.preventDefault(); setSidebarWidth(sidebarWidth - step) }
     else if (e.key === 'ArrowRight') { e.preventDefault(); setSidebarWidth(sidebarWidth + step) }
-    else if (e.key === 'Home') { e.preventDefault(); setSidebarWidth(200) }
-    else if (e.key === 'End') { e.preventDefault(); setSidebarWidth(420) }
+    else if (e.key === 'Home') { e.preventDefault(); setSidebarWidth(SIDEBAR_WIDTH.min) }
+    else if (e.key === 'End') { e.preventDefault(); setSidebarWidth(SIDEBAR_WIDTH.max) }
     else if (e.key === 'Enter') { e.preventDefault(); toggleCollapsed() }
   }
 
-  // WAI-ARIA TreeView keyboard navigation (ArrowUp/Down/Left/Right/Home/End) on Knowledge Spaces tree.
+  // Tree keyboard navigation in the spaces tree: arrow keys, Home and End, as the ARIA tree pattern describes.
   const onTreeKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const root = treeRef.current
     if (!root) return
@@ -535,7 +536,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
               {pins.map(pin => (
                 <div key={pin.id} className={cx('fl-tree__row', activeDocId === pin.id && 'is-active')}>
                   <Icon name="pin" size={14} />
-                  <Link className="fl-tree__label" to={'/docs/' + pin.id} title={pin.title}
+                  <Link className="fl-tree__label" to={docPage(pin.id)} title={pin.title}
                     aria-current={activeDocId === pin.id ? 'page' : undefined} onClick={() => setMobileNavOpen(false)}>
                     {pin.title}
                   </Link>
@@ -571,7 +572,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
               {sidebarSettled && spaces.map((sp, index) => {
                 const open = isSpaceOpen(sp, index)
                 const nodes = treesBySpace[sp.id] ?? []
-                const active = location.pathname === `/spaces/${sp.id}`
+                const active = location.pathname === spacePage(sp.id)
                 return (
                   <div key={sp.id} role="treeitem" aria-expanded={open} aria-selected={active}>
                     <div
@@ -591,7 +592,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
                       </button>
                       <Icon name={sp.kind === 'personal' ? 'folder' : 'book'} size={15} />
                       <TreeLink
-                        to={`/spaces/${sp.id}`}
+                        to={spacePage(sp.id)}
                         aria-current={active ? 'page' : undefined}
                         title={treeHint(sp.name, open)}
                         onNavigate={() => setMobileNavOpen(false)}
@@ -765,15 +766,15 @@ export function AppFrame({ children }: { children: ReactNode }) {
             aria-orientation="vertical"
             aria-label={msg('Resize sidebar')}
             aria-valuenow={sidebarWidth}
-            aria-valuemin={200}
-            aria-valuemax={420}
+            aria-valuemin={SIDEBAR_WIDTH.min}
+            aria-valuemax={SIDEBAR_WIDTH.max}
             className={cx('fl-resize-handle', dragging && 'is-dragging')}
             onPointerDown={onResizePointerDown}
             onPointerMove={onResizePointerMove}
             onPointerUp={onResizePointerUp}
             onPointerCancel={onResizePointerUp}
             onKeyDown={onResizeKeyDown}
-            onDoubleClick={() => setSidebarWidth(264)}
+            onDoubleClick={() => setSidebarWidth(SIDEBAR_WIDTH.initial)}
           />
         )}
 

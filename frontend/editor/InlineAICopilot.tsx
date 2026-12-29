@@ -2,6 +2,7 @@ import { msg } from '../i18n/messages.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { InlineAiAction } from '#shared/ai.ts'
 import { mayUseAi } from '#shared/session.ts'
+import { errorMessage } from '../api.ts'
 import type { AiRun } from '../ai/run.ts'
 import { useAskHost } from '../assistant/askHostContext.ts'
 import { loadSavedConnection, useAiKeyStore } from '../assistant/keyStore.ts'
@@ -134,7 +135,7 @@ function InlineAICopilotBody({
       }
     } catch (err) {
       if (!controller.signal.aborted) {
-        setError(err instanceof Error ? err.message : msg('Inline AI request failed.'))
+        setError(errorMessage(err, msg('Inline AI request failed.')))
         notify.error(msg('Inline AI request failed. See Copilot for details.'))
       }
     } finally {

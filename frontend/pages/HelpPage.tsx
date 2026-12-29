@@ -5,7 +5,7 @@ import { Link, useLocation, useParams } from 'react-router'
 import { HELP_PATH, helpMarkdownPath, helpPageMarkdown, helpPath, LLMS_FULL_PATH, LLMS_PATH, type HelpHeading, type HelpPage as Page } from '#shared/help.ts'
 import { basePath, withBase } from '../lib/base.ts'
 import { cx, prefersReducedMotion } from '../lib/utils.ts'
-import { CopyButton, EmptyState, Icon } from '../ui/index.ts'
+import { Button, CopyButton, EmptyState, Icon } from '../ui/index.ts'
 import { Topbar } from '../workspace/AppFrame.tsx'
 import { helpCatalog } from '../help/catalog.ts'
 import { HelpMarkdown } from '../help/HelpMarkdown.tsx'
@@ -199,9 +199,9 @@ export default function HelpPage() {
         <div className="fl-help">
           <aside className="fl-help__side">
             <HelpSearch onOpen={() => setMenuOpen(false)} />
-            <button type="button" className="fl-btn fl-btn--sm fl-help__menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)}>
-              <Icon name="menu" size={15} />{msg('All Help pages')}
-            </button>
+            <Button size="sm" icon="menu" className="fl-help__menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)}>
+              {msg('All Help pages')}
+            </Button>
             <div className={cx('fl-help__nav', menuOpen && 'is-open')}>
               <Nav page={page} headings={headings} active={active} onJump={id => jump(id)} onOpen={() => setMenuOpen(false)} />
             </div>

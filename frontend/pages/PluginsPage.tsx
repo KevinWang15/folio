@@ -123,8 +123,6 @@ export default function PluginsPage() {
       notify.success(result.upgraded
         ? msg('Updated {name}', { name: result.record.manifest.name })
         : msg('Installed {name}', { name: result.record.manifest.name }))
-    } catch (err) {
-      notify.error(err instanceof Error ? err.message : msg('Plugin installation failed'))
     } finally {
       if (fileRef.current) fileRef.current.value = ''
     }

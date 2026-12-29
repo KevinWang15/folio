@@ -1,19 +1,21 @@
 import { msg } from '../../i18n/messages.ts'
 import { useMemo, useState } from 'react'
 import { ORG_PATH, USERS_PATH, type ManagedUserView, type OrgTreeView } from '#shared/access.ts'
-import { api, ApiError } from '../../api.ts'
+import { PASSWORD_LOGIN_LIMITS } from '#shared/session.ts'
+import { api } from '../../api.ts'
 import { notify } from '../../lib/notify.ts'
 import { useResource } from '../../lib/useResource.ts'
 import { formatRelativeTime } from '../../lib/utils.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
-import { Alert, Avatar, Badge, Button, confirm, EmptyState, Field, MenuButton, Modal, SearchField } from '../../ui/index.ts'
+import { Avatar, Badge, Button, confirm, EmptyState, Field, MenuButton, SearchField } from '../../ui/index.ts'
+import { FormDialog } from '../../workspace/FormDialog.tsx'
+import { OrgSelect } from '../../workspace/OrgSelect.tsx'
 import { Loaded, PageSection } from '../../workspace/Sections.tsx'
 
 export function UsersSection() {
   const { session, impersonate, canGlobal } = useSession()
   const users = useResource<{ users: ManagedUserView[] }>(USERS_PATH)
   const org = useResource<OrgTreeView>(ORG_PATH)
-  const orgTree = org.data ?? null
   const [search, setSearch] = useState('')
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<ManagedUserView | null>(null)
@@ -33,11 +35,7 @@ export function UsersSection() {
       confirmLabel: msg('Impersonate'),
     })
     if (!ok) return
-    try {
-      await impersonate(user.id)
-    } catch (err) {
-      notify.error(err instanceof Error ? err.message : msg('Could not impersonate user'))
-    }
+    await impersonate(user.id)
   }
 
   const toggleAdmin = async (user: ManagedUserView) => {
@@ -50,13 +48,9 @@ export function UsersSection() {
       tone: user.isFullAdmin ? 'danger' : 'default',
     })
     if (!ok) return
-    try {
-      await api(`${USERS_PATH}/${user.id}/admin`, { method: 'PUT', body: { admin: !user.isFullAdmin } })
-      notify.success(user.isFullAdmin ? msg('Revoked admin from {name}', { name: user.name }) : msg('Promoted {name} to full admin', { name: user.name }))
-      users.reload()
-    } catch (err) {
-      notify.error(err instanceof Error ? err.message : msg('Failed to update admin status'))
-    }
+    await api(`${USERS_PATH}/${user.id}/admin`, { method: 'PUT', body: { admin: !user.isFullAdmin } })
+    notify.success(user.isFullAdmin ? msg('Revoked admin from {name}', { name: user.name }) : msg('Promoted {name} to full admin', { name: user.name }))
+    users.reload()
   }
 
   return (
@@ -139,60 +133,40 @@ export function UsersSection() {
         )}
       </>}</Loaded>
 
-      {creating && <CreateUserDialog orgTree={orgTree} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); users.reload() }} />}
-      {editing && <EditUserDialog user={editing} users={all} orgTree={orgTree}
+      {creating && <CreateUserDialog orgTree={org.data} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); users.reload() }} />}
+      {editing && <EditUserDialog user={editing} users={all} orgTree={org.data}
         onClose={() => setEditing(null)} onSaved={() => { setEditing(null); users.reload() }} onChanged={users.reload} />}
     </PageSection>
   )
 }
 
-function OrgSelect({ orgTree, value, onChange }: { orgTree: OrgTreeView | null; value: string; onChange: (id: string) => void }) {
-  if (!orgTree) return null
-  return (
-    <Field label={msg('Department / org node')}>
-      <select className="fl-select" value={value || orgTree.rootId} onChange={e => onChange(e.target.value)}>
-        {orgTree.nodes.map(n => <option key={n.id} value={n.id}>{n.path.join(' / ')}</option>)}
-      </select>
-    </Field>
-  )
-}
+const passwordMin = PASSWORD_LOGIN_LIMITS.passwordMin
 
-function CreateUserDialog({ orgTree, onClose, onSaved }: { orgTree: OrgTreeView | null; onClose: () => void; onSaved: () => void }) {
+function CreateUserDialog({ orgTree, onClose, onSaved }: { orgTree: OrgTreeView | undefined; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState('')
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [orgNodeId, setOrgNodeId] = useState('')
-  const [error, setError] = useState<string | null>(null)
   const submit = async () => {
-    setError(null)
-    if (password && password.length < 8) {
-      setError(msg('Initial password must be at least 8 characters.'))
-      return
-    }
-    try {
-      await api(USERS_PATH, {
-        method: 'POST',
-        body: {
-          name: name.trim(),
-          username: username.trim(),
-          ...(email.trim() && { email: email.trim() }),
-          ...(password && { password }),
-          ...((orgNodeId || orgTree?.rootId) && { orgNodeId: orgNodeId || orgTree?.rootId }),
-        },
-      })
-      notify.success(msg('User account created'))
-      onSaved()
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : msg('Could not create user.'))
-    }
+    if (password && password.length < passwordMin) throw new Error(msg('Initial password must be at least {passwordMin} characters.', { passwordMin }))
+    const node = orgNodeId || orgTree?.rootId
+    await api(USERS_PATH, {
+      method: 'POST',
+      body: {
+        name: name.trim(),
+        username: username.trim(),
+        ...(email.trim() && { email: email.trim() }),
+        ...(password && { password }),
+        ...(node && { orgNodeId: node }),
+      },
+    })
+    notify.success(msg('User account created'))
+    onSaved()
   }
   return (
-    <Modal open onClose={onClose} title={msg('Create user account')} footer={<>
-      <Button onClick={onClose}>{msg('Cancel')}</Button>
-      <Button variant="primary" disabled={!name.trim() || !username.trim()} actionKey="new-user" onClick={submit}>{msg('Create user')}</Button>
-    </>}>
-      {error && <Alert tone="danger">{error}</Alert>}
+    <FormDialog title={msg('Create user account')} submitLabel={msg('Create user')} actionKey="new-user"
+      disabled={!name.trim() || !username.trim()} submit={submit} onClose={onClose}>
       <Field label={msg('Full name')}>
         <input className="fl-input" value={name} onChange={e => setName(e.target.value)} placeholder="Lin Mei" />
       </Field>
@@ -202,18 +176,18 @@ function CreateUserDialog({ orgTree, onClose, onSaved }: { orgTree: OrgTreeView 
       <Field label={msg('Email (optional)')}>
         <input className="fl-input" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="linmei@company.local" />
       </Field>
-      <Field label={msg('Initial password (optional)')} hint={msg('At least 8 characters. Leave empty for single sign-on only.')}>
+      <Field label={msg('Initial password (optional)')} hint={msg('At least {passwordMin} characters. Leave empty for single sign-on only.', { passwordMin })}>
         <input className="fl-input" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
       </Field>
-      <OrgSelect orgTree={orgTree} value={orgNodeId} onChange={setOrgNodeId} />
-    </Modal>
+      <OrgSelect tree={orgTree} label={msg('Department / org node')} value={orgNodeId || orgTree?.rootId || ''} onChange={setOrgNodeId} />
+    </FormDialog>
   )
 }
 
 function EditUserDialog({ user, users, orgTree, onClose, onSaved, onChanged }: {
   user: ManagedUserView
   users: ManagedUserView[]
-  orgTree: OrgTreeView | null
+  orgTree: OrgTreeView | undefined
   onClose: () => void
   onSaved: () => void
   onChanged: () => void
@@ -224,68 +198,50 @@ function EditUserDialog({ user, users, orgTree, onClose, onSaved, onChanged }: {
   const [orgNodeId, setOrgNodeId] = useState(user.orgNodeId)
   const [password, setPassword] = useState('')
   const [transferTo, setTransferTo] = useState('')
-  const [error, setError] = useState<string | null>(null)
   const key = `user:${user.id}`
   const self = user.id === session?.user?.id
 
   // Each account action confirms, calls the API, and either closes or refreshes the list.
   const act = async (options: {
     title: string; message: string; confirmLabel: string; danger?: boolean
-    run: () => Promise<unknown>; done: string | ((result: unknown) => string); close?: boolean; failure: string
+    run: () => Promise<unknown>; done: string | ((result: unknown) => string); close?: boolean
   }) => {
     if (!await confirm({ title: options.title, message: options.message, confirmLabel: options.confirmLabel, tone: options.danger ? 'danger' : undefined })) return
-    try {
-      const result = await options.run()
-      notify.success(typeof options.done === 'function' ? options.done(result) : options.done)
-      if (options.close) onSaved()
-      else onChanged()
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : options.failure)
-    }
+    const result = await options.run()
+    notify.success(typeof options.done === 'function' ? options.done(result) : options.done)
+    if (options.close) onSaved()
+    else onChanged()
   }
 
   const save = async () => {
-    if (!name.trim()) return
-    setError(null)
-    if (password && password.length < 8) {
-      setError(msg('Replacement password must be at least 8 characters.'))
-      return
-    }
-    try {
-      await api(`${USERS_PATH}/${user.id}`, {
-        method: 'PATCH',
-        body: {
-          name: name.trim(),
-          email: email.trim() || null,
-          ...(orgNodeId && { orgNodeId }),
-          ...(password && { password }),
-        },
-      })
-      notify.success(msg('User account updated'))
-      onSaved()
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : msg('Could not update user.'))
-    }
+    if (password && password.length < passwordMin) throw new Error(msg('Replacement password must be at least {passwordMin} characters.', { passwordMin }))
+    await api(`${USERS_PATH}/${user.id}`, {
+      method: 'PATCH',
+      body: {
+        name: name.trim(),
+        email: email.trim() || null,
+        ...(orgNodeId && { orgNodeId }),
+        ...(password && { password }),
+      },
+    })
+    notify.success(msg('User account updated'))
+    onSaved()
   }
 
   const recipient = users.find(u => u.id === transferTo)
   return (
-    <Modal open onClose={onClose} title={msg('Edit user: @{username}', { username: user.username })} footer={<>
-      <Button onClick={onClose}>{msg('Cancel')}</Button>
-      <Button variant="primary" disabled={!name.trim()} actionKey={key} onClick={save}>{msg('Save changes')}</Button>
-    </>}>
-      {error && <Alert tone="danger">{error}</Alert>}
+    <FormDialog title={msg('Edit user: @{username}', { username: user.username })} submitLabel={msg('Save changes')} actionKey={key}
+      disabled={!name.trim()} submit={save} onClose={onClose}>
       <Field label={msg('Full name')}>
         <input className="fl-input" value={name} onChange={e => setName(e.target.value)} />
       </Field>
       <Field label={msg('Email')}>
         <input className="fl-input" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="user@company.local" />
       </Field>
-      <OrgSelect orgTree={orgTree} value={orgNodeId} onChange={setOrgNodeId} />
-      <Field label={msg('Set or reset password (optional)')} hint={msg('Leave empty to keep current password. Minimum 8 characters.')}>
+      <OrgSelect tree={orgTree} label={msg('Department / org node')} value={orgNodeId || orgTree?.rootId || ''} onChange={setOrgNodeId} />
+      <Field label={msg('Set or reset password (optional)')} hint={msg('Leave empty to keep current password. Minimum {passwordMin} characters.', { passwordMin })}>
         <input className="fl-input" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
       </Field>
-
       <div className="fl-sections__danger">
         {!self && !!user.ownedDocCount && (
           <Field label={msg('Transfer owned documents ({count})', { count: user.ownedDocCount })}>
@@ -302,7 +258,7 @@ function EditUserDialog({ user, users, orgTree, onClose, onSaved, onChanged }: {
                 confirmLabel: msg('Transfer ownership'),
                 run: () => api<{ transferredDocuments: number }>(`${USERS_PATH}/${user.id}/transfer-ownership`, { method: 'POST', body: { toUserId: recipient.id } }),
                 done: result => msg('Transferred {count, plural, one {# document} other {# documents}}', { count: (result as { transferredDocuments: number }).transferredDocuments }),
-                close: true, failure: msg('Ownership transfer failed.'),
+                close: true,
               })}>{msg('Transfer')}</Button>
             </div>
           </Field>
@@ -313,7 +269,7 @@ function EditUserDialog({ user, users, orgTree, onClose, onSaved, onChanged }: {
             message: msg('Sign out all active browser sessions and WebSockets for @{username}?', { username: user.username }),
             confirmLabel: msg('Revoke sessions'), danger: true,
             run: () => api(`${USERS_PATH}/${user.id}/revoke-sessions`, { method: 'POST' }),
-            done: msg('Active sessions revoked'), failure: msg('Failed to revoke sessions.'),
+            done: msg('Active sessions revoked'),
           })}>{msg('Revoke sessions ({count})', { count: user.activeSessions ?? 0 })}</Button>
           {user.hasPassword && user.hasOidc && (
             <Button size="sm" actionKey={key} onClick={() => act({
@@ -321,7 +277,7 @@ function EditUserDialog({ user, users, orgTree, onClose, onSaved, onChanged }: {
               message: msg('Disable password login for @{username}? They will still be able to sign in via SSO.', { username: user.username }),
               confirmLabel: msg('Remove password'), danger: true,
               run: () => api(`${USERS_PATH}/${user.id}/password`, { method: 'DELETE' }),
-              done: msg('Local password removed'), close: true, failure: msg('Failed to remove password.'),
+              done: msg('Local password removed'), close: true,
             })}>{msg('Remove password')}</Button>
           )}
           {!self && (
@@ -330,13 +286,13 @@ function EditUserDialog({ user, users, orgTree, onClose, onSaved, onChanged }: {
               message: msg('Re-enable @{username} so they can sign in again?', { username: user.username }),
               confirmLabel: msg('Re-enable account'),
               run: () => api(`${USERS_PATH}/${user.id}/status`, { method: 'PATCH', body: { disabled: false } }),
-              done: msg('Re-enabled @{username}', { username: user.username }), close: true, failure: msg('Could not update account status.'),
+              done: msg('Re-enabled @{username}', { username: user.username }), close: true,
             } : {
               title: msg('Disable user account'),
               message: msg('Disable @{username}? This immediately revokes all sessions, PATs, and sign-in access while preserving authored documents.', { username: user.username }),
               confirmLabel: msg('Disable account'), danger: true,
               run: () => api(`${USERS_PATH}/${user.id}/status`, { method: 'PATCH', body: { disabled: true } }),
-              done: msg('Disabled @{username}', { username: user.username }), close: true, failure: msg('Could not update account status.'),
+              done: msg('Disabled @{username}', { username: user.username }), close: true,
             })}>{user.disabledAt ? msg('Re-enable account') : msg('Disable account')}</Button>
           )}
           {!self && (
@@ -345,11 +301,11 @@ function EditUserDialog({ user, users, orgTree, onClose, onSaved, onChanged }: {
               message: msg('Permanently delete user @{username}? This cannot be undone.', { username: user.username }),
               confirmLabel: msg('Delete user'), danger: true,
               run: () => api(`${USERS_PATH}/${user.id}`, { method: 'DELETE' }),
-              done: msg('Deleted @{username}', { username: user.username }), close: true, failure: msg('Could not delete user.'),
+              done: msg('Deleted @{username}', { username: user.username }), close: true,
             })}>{msg('Delete user')}</Button>
           )}
         </div>
       </div>
-    </Modal>
+    </FormDialog>
   )
 }

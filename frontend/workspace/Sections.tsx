@@ -5,7 +5,7 @@ import { cx } from '../lib/utils.ts'
 import { usePageTitle } from '../lib/usePageTitle.ts'
 import { Alert, Button, Icon, LoadingStatus, type IconName } from '../ui/index.ts'
 
-export interface SectionLink {
+interface SectionLink {
   id: string
   label: string
   icon: IconName
@@ -58,14 +58,16 @@ export function PageSection({ title, description, actions, children }: {
   )
 }
 
-// Shared loading and failure states for section data.
-export function Loaded({ error, loading, retry, children }: {
+// Shared loading and failure states for a screen's data.
+export function Loaded({ error, loading, retry, label, children }: {
   error?: string
   loading: boolean
   retry: () => void
+  /** What the loading status says; "Loading…" by default. */
+  label?: string
   children: () => ReactNode
 }) {
   if (error) return <Alert tone="danger" action={<Button size="sm" icon="refresh" onClick={retry}>{msg('Retry')}</Button>}>{error}</Alert>
-  if (loading) return <LoadingStatus>{msg('Loading…')}</LoadingStatus>
+  if (loading) return <LoadingStatus>{label ?? msg('Loading…')}</LoadingStatus>
   return <>{children()}</>
 }

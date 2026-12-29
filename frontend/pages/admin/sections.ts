@@ -27,8 +27,3 @@ export function useAdminSections() {
   if (!session.session?.user) return []
   return SECTIONS.filter(section => section.visible(session)).map(({ id, label, icon }) => ({ id, label: label(), icon }))
 }
-
-// Earlier admin URLs and Access tabs.
-export const LEGACY_SECTIONS: Record<string, AdminSectionId> = {
-  access: 'users', org: 'organizations', explain: 'policy',
-}

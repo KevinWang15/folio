@@ -11,10 +11,9 @@ import {
 import { cx } from '../lib/utils.ts'
 import { NotificationRow } from '../notifications/NotificationRow.tsx'
 import { useNotifications } from '../notifications/notifications.ts'
-import { Alert, Button, EmptyState, LoadingStatus } from '../ui/index.ts'
+import { Alert, Button, EmptyState, LoadingStatus, Tabs } from '../ui/index.ts'
 import { Topbar } from '../workspace/AppFrame.tsx'
 
-const STATUS_TABS = ['all', 'unread'] as const
 const CATEGORY_TABS: readonly { id: NotificationCategory; label: string }[] = [
   { id: 'all', get label() { return msg('All types') } },
   { id: 'mentions', get label() { return msg('Mentions') } },
@@ -28,7 +27,6 @@ export function NotificationsPage() {
   const [tab, setTab] = useState<'all' | 'unread'>('all')
   const [category, setCategory] = useState<NotificationCategory>('all')
   const [rawSelected, setRawSelected] = useState<ReadonlySet<string>>(() => new Set())
-  const [deletingBatch, setDeletingBatch] = useState(false)
   const lastClickedIdRef = useRef<string | null>(null)
 
   usePageTitle(msg('Notifications'))
@@ -87,14 +85,8 @@ export function NotificationsPage() {
   }, [allSelected, filtered])
 
   const handleBatchDelete = async () => {
-    if (selectedIds.length === 0 || deletingBatch) return
-    setDeletingBatch(true)
-    try {
-      await removeMany(selectedIds)
-      setRawSelected(new Set())
-    } finally {
-      setDeletingBatch(false)
-    }
+    await removeMany(selectedIds)
+    setRawSelected(new Set())
   }
 
   return (
@@ -119,33 +111,16 @@ export function NotificationsPage() {
               description={msg('Your current role does not include notification access.')}
             />
           ) : status === 'failed' && error ? (
-            <Alert tone="danger" action={<Button size="sm" onClick={refresh}>{msg('Retry')}</Button>}>
+            <Alert tone="danger" action={<Button size="sm" icon="refresh" onClick={refresh}>{msg('Retry')}</Button>}>
               {error.message}
             </Alert>
           ) : (
             <>
+              <Tabs ariaLabel={msg('Read state')} value={tab} onChange={setTab} items={[
+                { value: 'all', label: msg('All') },
+                { value: 'unread', label: msg('Unread'), count: unreadCount > 0 ? unreadCount : undefined },
+              ]} />
               <div className="fl-notif-bar">
-                <div className="fl-notif-bar__group" role="tablist" aria-label={msg('Read state')}>
-                  {STATUS_TABS.map(item => {
-                    const active = tab === item
-                    return (
-                      <button
-                        key={item}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        className={cx('fl-notif-tab', active && 'is-active')}
-                        onClick={() => setTab(item)}
-                      >
-                        <span>{item === 'all' ? msg('All') : msg('Unread')}</span>
-                        {item === 'unread' && unreadCount > 0 && (
-                          <span className="fl-notif-tab__count">{unreadCount}</span>
-                        )}
-                      </button>
-                    )
-                  })}
-                </div>
-
                 <div className="fl-notif-bar__group" role="group" aria-label={msg('Category filter')}>
                   {CATEGORY_TABS.map(cat => {
                     const active = category === cat.id
@@ -184,8 +159,7 @@ export function NotificationsPage() {
                       size="sm"
                       variant="danger"
                       icon="trash"
-                      busy={deletingBatch}
-                      onClick={() => void handleBatchDelete()}
+                      onClick={handleBatchDelete}
                     >
                       {msg('Delete selected')}</Button>
                   )}
@@ -210,9 +184,8 @@ export function NotificationsPage() {
                         key={item.id}
                         item={item}
                         canWrite={canWrite}
-                        selectable={canWrite}
                         selected={selectedSet.has(item.id)}
-                        onToggleSelect={toggleSelect}
+                        onToggleSelect={canWrite ? toggleSelect : undefined}
                         onMarkRead={markRead}
                         onDelete={remove}
                       />

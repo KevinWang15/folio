@@ -1,7 +1,8 @@
 import { msg } from '../i18n/messages.ts'
 import { useCallback, useState, type RefObject } from 'react'
 import type { MarkdownEditor, MarkdownEditorAssetUploadSnapshot } from 'markora'
-import { ATTACHMENT_FILE_MAX_BYTES, ATTACHMENT_MAX_FILES } from '#shared/attachments.ts'
+import { ATTACHMENT_FILE_MAX_BYTES, ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_FILES } from '#shared/attachments.ts'
+import { formatBytes } from '../lib/formatBytes.ts'
 import { cx } from '../lib/utils.ts'
 import { Button, Icon } from '../ui/index.ts'
 
@@ -21,10 +22,12 @@ export function useEditorUploads(editorRef: RefObject<MarkdownEditor | null>) {
             setUploadAlert(msg('You can upload at most {ATTACHMENT_MAX_FILES} files at once.', { ATTACHMENT_MAX_FILES }))
             break
           case 'file-too-large':
-            setUploadAlert(`"${name}" exceeds the inline upload size limit (${Math.round(ATTACHMENT_FILE_MAX_BYTES / (1024 * 1024))} MB). Use the Attachments panel for files up to 500 MB.`)
+            setUploadAlert(msg('“{name}” exceeds the inline upload limit of {limit}. Use the Attachments panel for files up to {max}.', {
+              name, limit: formatBytes(ATTACHMENT_FILE_MAX_BYTES), max: formatBytes(ATTACHMENT_MAX_BYTES),
+            }))
             break
           default:
-            setUploadAlert(event.upload.error.message || msg('Could not upload "{name}".', { name }))
+            setUploadAlert(event.upload.error.message || msg('Could not upload “{name}”.', { name }))
             break
         }
       }

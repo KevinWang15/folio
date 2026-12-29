@@ -3,7 +3,7 @@ import { Alert, Badge, Button, Icon, Switch } from '../ui/index.ts'
 import { useDesktopPush } from './useDesktopPush.ts'
 
 interface DesktopPushControlProps {
-  /** `card` for Settings & `/notifications`; `footer` for the inline toggle inside the Bell popover footer. */
+  /** `card` for Settings; `footer` for the inline switch in the bell popover's footer. */
   variant: 'card' | 'footer'
 }
 
@@ -66,7 +66,7 @@ export function DesktopPushControl({ variant }: DesktopPushControlProps) {
             <div className="fl-row fl-row--wrap">
               <strong className="fl-push-card__title">{msg('Desktop notifications')}</strong>
               {push.subscribed && push.pushService && (
-                <Badge tone="success">{msg('On via')} {push.pushService}</Badge>
+                <Badge tone="success">{msg('On via {service}', { service: push.pushService })}</Badge>
               )}
               {!push.subscribed && push.permission === 'denied' && (
                 <Badge tone="warning">{msg('Blocked in browser')}</Badge>

@@ -43,9 +43,8 @@ function positionNear(popover: HTMLElement, anchor: HTMLElement, preferAbove = f
 }
 
 /**
- * Lightweight, Folio-native Markora UI controllers for links, images, fenced code block
- * languages, and floating table editing — replacing blocking `window.prompt()` calls and
- * Markora's default no-op overlays with accessible floating popovers styled via `--fl-*` tokens.
+ * Folio's Markora UI: floating popovers for editing links, images, code block languages and tables,
+ * styled with the `--fl-*` tokens.
  */
 export function createFolioMarkoraUi(tableControls?: 'inline' | (() => boolean)): {
   ui: EditorUiFactory

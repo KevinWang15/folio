@@ -1,11 +1,11 @@
 import { msg } from '../i18n/messages.ts'
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { DocumentActionTarget, DocumentTreeNode } from '#shared/documents.ts'
 import { ApiError, isAbortError } from '../api.ts'
-import { Alert, Button, Field, Icon, LoadingStatus, Modal } from '../ui/index.ts'
-import { usePendingForm } from '../ui/usePendingAction.ts'
+import { Alert, Button, Field, Icon, LoadingStatus } from '../ui/index.ts'
 import { documentMenuKey, moveDestinations, type Destination } from './documentActions.ts'
 import { moveDocument, renameDocument } from './documentCommands.ts'
+import { FormDialog } from './FormDialog.tsx'
 import { useWorkspace } from './WorkspaceProvider.tsx'
 
 interface DialogProps {
@@ -13,34 +13,12 @@ interface DialogProps {
   onClose: () => void
 }
 
-function ActionDialog({ doc, onClose, title, submit, label, disabled, children }: DialogProps & {
-  title: string
-  submit: () => Promise<void>
-  label: string
-  disabled: boolean
-  children: ReactNode
-}) {
-  const formId = useId()
-  const { busy, onSubmit } = usePendingForm(async () => {
-    if (disabled) return
-    await submit()
-  }, documentMenuKey(doc.id))
-  return <Modal open title={title} onClose={() => { if (!busy) onClose() }} footer={<>
-    <Button disabled={busy} onClick={onClose}>{msg('Cancel')}</Button>
-    <Button variant="primary" type="submit" form={formId} disabled={disabled} busy={busy}>{label}</Button>
-  </>}>
-    <form id={formId} onSubmit={onSubmit}>
-      <fieldset className="fl-doc-action-fields" disabled={busy}>{children}</fieldset>
-    </form>
-  </Modal>
-}
-
 export function RenameDocument({ doc, onClose, shareRef }: DialogProps & { shareRef?: string }) {
   const [title, setTitle] = useState(doc.title)
   const input = useRef<HTMLInputElement>(null)
   useLayoutEffect(() => { input.current?.focus(); input.current?.select() }, [])
-  return <ActionDialog doc={doc} onClose={onClose} title={msg('Rename document')} label={msg('Rename')}
-    disabled={!title.trim() || title.trim() === doc.title}
+  return <FormDialog title={msg('Rename document')} submitLabel={msg('Rename')} actionKey={documentMenuKey(doc.id)}
+    disabled={!title.trim() || title.trim() === doc.title} onClose={onClose}
     submit={async () => {
       await renameDocument(doc.id, title, shareRef)
       onClose()
@@ -48,7 +26,7 @@ export function RenameDocument({ doc, onClose, shareRef }: DialogProps & { share
     <Field label={msg('Document name')}>
       <input ref={input} className="fl-input" value={title} maxLength={240} required onChange={e => setTitle(e.target.value)} />
     </Field>
-  </ActionDialog>
+  </FormDialog>
 }
 
 export function MoveDocument({ doc, onClose }: DialogProps) {
@@ -94,8 +72,8 @@ export function MoveDocument({ doc, onClose }: DialogProps) {
     }
   }
 
-  return <ActionDialog doc={doc} onClose={onClose} title={msg('Move document')} submit={submit}
-    label={warning ? msg('Move and change access') : msg('Move')} disabled={!selected || (!!warning && !accepted)}>
+  return <FormDialog title={msg('Move document')} submit={submit} actionKey={documentMenuKey(doc.id)} onClose={onClose}
+    submitLabel={warning ? msg('Move and change access') : msg('Move')} disabled={!selected || (!!warning && !accepted)}>
     <p className="fl-small fl-doc-location">{selected
       ? msg('Move “{title}” and its subpages to “{destination}”.', { title: doc.title, destination: (selected.id ? selected.path + ' / ' : '') + selected.title })
       : msg('Move “{title}” and its subpages to a space or under another page.', { title: doc.title })}</p>
@@ -137,5 +115,5 @@ export function MoveDocument({ doc, onClose }: DialogProps) {
             })}
           </div>}
     </>}
-  </ActionDialog>
+  </FormDialog>
 }

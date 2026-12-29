@@ -1,5 +1,6 @@
 import { getLocale, msg } from '../i18n/messages.ts'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { errorMessage } from '../api.ts'
 import { useAskHost } from '../assistant/askHostContext.ts'
 import { downloadFile } from '../lib/exportDocument.ts'
 import { Alert, Button, CopyButton, Field, Modal } from '../ui/index.ts'
@@ -53,7 +54,7 @@ export function TranslateDocument({ page, close }: { page: DocumentSnapshot; clo
       }
       setOutput(translated.join('\n\n'))
     } catch (err) {
-      if (!signal.aborted) setError(err instanceof Error ? err.message : msg('Translation failed.'))
+      if (!signal.aborted) setError(errorMessage(err, msg('Translation failed.')))
     }
   })
   return (
@@ -75,7 +76,7 @@ export function TranslateDocument({ page, close }: { page: DocumentSnapshot; clo
         {output && <textarea className="fl-input fl-translation" aria-label={msg('Translated Markdown')} readOnly value={output} />}
         <div className="fl-btn-row">
           {busy && <>
-            <span className="fl-small fl-muted" role="status">{msg('Translating')} {part} {msg('of')} {parts.length}…</span>
+            <span className="fl-small fl-muted" role="status">{msg('Translating part {part} of {total}…', { part, total: parts.length })}</span>
             <Button onClick={() => controller.current?.abort()}>{msg('Stop')}</Button>
           </>}
           {output && <>

@@ -1,8 +1,8 @@
 import { msg } from '../i18n/messages.ts'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { TEMPLATES_PATH, type DocumentTemplateView } from '#shared/documents.ts'
 import type { SpaceSummary } from '#shared/spaces.ts'
-import { api } from '../api.ts'
+import { useResource } from '../lib/useResource.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { ActionButton, Badge, Button, FloatingMenu, IconButton, Modal } from '../ui/index.ts'
 import { useCreatePage } from './documentCommands.ts'
@@ -13,21 +13,13 @@ import type { usePageImport } from './usePageImport.ts'
 export function NewPageButton({ space, importing }: { space?: SpaceSummary; importing: ReturnType<typeof usePageImport> }) {
   const { session, canGlobal } = useSession()
   const { create } = useCreatePage()
-  const [templates, setTemplates] = useState<DocumentTemplateView[]>([])
   const [menu, setMenu] = useState<HTMLButtonElement | null>(null)
   const [picking, setPicking] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const userId = session?.user?.id ?? null
-  const canReadTemplates = canGlobal('template.read')
-
-  useEffect(() => {
-    if (!userId || !canReadTemplates) return
-    const abort = new AbortController()
-    void api<{ templates: DocumentTemplateView[] }>(TEMPLATES_PATH, { signal: abort.signal })
-      .then(res => { if (!abort.signal.aborted) setTemplates(res.templates) })
-      .catch(() => undefined)
-    return () => abort.abort()
-  }, [userId, canReadTemplates])
+  // Without templates, the menu only offers importing.
+  const templates = useResource<{ templates: DocumentTemplateView[] }>(userId && canGlobal('template.read') ? TEMPLATES_PATH : null)
+    .data?.templates ?? []
 
   if (!userId) return null
   const spaceId = space?.canCreateDoc ? space.id : undefined

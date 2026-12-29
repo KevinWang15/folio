@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent } from 'react'
 import type { DocumentDetail, DocumentTreeNode } from '#shared/documents.ts'
+import { msg } from '../i18n/messages.ts'
 
 export const newPageKey = (spaceId: string, parentId?: string) => `new-page:${spaceId}:${parentId ?? ''}`
 export const documentMenuKey = (id: string) => `document-menu:${id}`
@@ -66,7 +67,7 @@ export interface Destination {
 // Prune the whole moving branch. Only the server can see all ancestors and
 // decide whether the resulting hierarchy changes anybody's access.
 export function moveDestinations(nodes: DocumentTreeNode[], moving: string, spaceName: string) {
-  const result: Destination[] = [{ id: null, title: spaceName, path: 'Top level', folder: true }]
+  const result: Destination[] = [{ id: null, title: spaceName, path: msg('Top level'), folder: true }]
   function visit(pages: DocumentTreeNode[], path: string) {
     for (const page of pages) {
       if (page.id === moving) continue

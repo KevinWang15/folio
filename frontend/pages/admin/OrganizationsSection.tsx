@@ -1,13 +1,16 @@
 import { msg } from '../../i18n/messages.ts'
-import { cx } from '../../lib/utils.ts'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { notify } from '../../lib/notify.ts'
 import { ORG_PATH, type OrgNodeView, type OrgTreeView } from '#shared/access.ts'
-import { api, ApiError } from '../../api.ts'
+import { api } from '../../api.ts'
+import { notify } from '../../lib/notify.ts'
+import { useResource } from '../../lib/useResource.ts'
+import { cx } from '../../lib/utils.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
-import { Alert, Badge, Button, confirm, Field, Icon, IconButton, LoadingStatus, MenuButton, Modal } from '../../ui/index.ts'
-import { PageSection } from '../../workspace/Sections.tsx'
+import { Badge, confirm, Field, Icon, IconButton, MenuButton } from '../../ui/index.ts'
+import { FormDialog } from '../../workspace/FormDialog.tsx'
+import { OrgSelect } from '../../workspace/OrgSelect.tsx'
+import { Loaded, PageSection } from '../../workspace/Sections.tsx'
 
 interface OrgBranch {
   node: OrgNodeView
@@ -32,64 +35,37 @@ function collectDescendantIds(branch: OrgBranch, out = new Set<string>()): Set<s
   return out
 }
 
+type Dialog =
+  | { kind: 'create' | 'rename'; node: OrgNodeView }
+  | { kind: 'move'; branch: OrgBranch }
+
+/** Where a branch can move: anywhere outside itself, except where it already is. */
+function moveTargets(tree: OrgTreeView, branch: OrgBranch) {
+  const blocked = collectDescendantIds(branch)
+  return tree.nodes.filter(n => !blocked.has(n.id) && n.id !== branch.node.parentId)
+}
+
 export function OrganizationsSection() {
   const { canAnyOrg } = useSession()
   const [searchParams] = useSearchParams()
   const highlightNodeId = searchParams.get('node')
-
-  const [tree, setTree] = useState<OrgTreeView | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  const [createParent, setCreateParent] = useState<OrgNodeView | null>(null)
-  const [newName, setNewName] = useState('')
-  const [createError, setCreateError] = useState<string | null>(null)
-
-  const [renameNode, setRenameNode] = useState<OrgNodeView | null>(null)
-  const [renameVal, setRenameVal] = useState('')
-  const [renameError, setRenameError] = useState<string | null>(null)
-
-  const [moveBranch, setMoveBranch] = useState<OrgBranch | null>(null)
-  const [moveTargetId, setMoveTargetId] = useState('')
-  const [moveError, setMoveError] = useState<string | null>(null)
-
+  const org = useResource<OrgTreeView>(ORG_PATH, { failure: msg('Failed to load organization tree') })
+  const tree = org.data
+  const [dialog, setDialog] = useState<Dialog | null>(null)
   const canWriteAny = canAnyOrg('org.write')
-
-
-  const load = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const data = await api<OrgTreeView>(ORG_PATH, { signal })
-      if (!signal?.aborted) {
-        setTree(data)
-        setError(null)
-      }
-    } catch (err) {
-      if (!signal?.aborted) {
-        setError(err instanceof Error ? err.message : msg('Failed to load organization tree'))
-      }
-    }
-  }, [])
-
-  useEffect(() => {
-    const abort = new AbortController()
-    void Promise.resolve().then(() => { if (!abort.signal.aborted) void load(abort.signal) })
-    return () => abort.abort()
-  }, [load])
 
   useEffect(() => {
     if (!highlightNodeId || !tree) return
-    const el = document.getElementById(`org-node-${highlightNodeId}`)
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    }
+    document.getElementById(`org-node-${highlightNodeId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }, [highlightNodeId, tree])
 
   const branches = useMemo(() => (tree ? buildOrgHierarchy(tree.nodes) : []), [tree])
-
-  const validMoveParents = useMemo(() => {
-    if (!moveBranch || !tree) return []
-    const blocked = collectDescendantIds(moveBranch)
-    return tree.nodes.filter(n => !blocked.has(n.id) && n.id !== moveBranch.node.parentId)
-  }, [moveBranch, tree])
+  const close = () => setDialog(null)
+  const saved = (message: string) => {
+    close()
+    notify.success(message)
+    org.reload()
+  }
 
   const renderBranch = (branch: OrgBranch, depth = 0) => {
     const canEditNode = canWriteAny && branch.node.writable !== false
@@ -109,48 +85,27 @@ export function OrganizationsSection() {
                 size="sm"
                 icon="plus"
                 label={msg('Add sub-department to {name}', { name: branch.node.name })}
-                onClick={() => {
-                  setCreateParent(branch.node)
-                  setNewName('')
-                  setCreateError(null)
-                }}
+                onClick={() => setDialog({ kind: 'create', node: branch.node })}
               />
               <MenuButton size="sm" label={msg('Actions for {name}', { name: branch.node.name })} actionKey={'org:' + branch.node.id} entries={[
-                {
-                  kind: 'item', id: 'rename', icon: 'edit', label: msg('Rename'),
-                  onSelect: () => {
-                    setRenameNode(branch.node)
-                    setRenameVal(branch.node.name)
-                    setRenameError(null)
-                  },
-                },
+                { kind: 'item', id: 'rename', icon: 'edit', label: msg('Rename'), onSelect: () => setDialog({ kind: 'rename', node: branch.node }) },
                 ...(branch.node.parentId ? [{
                   kind: 'item' as const, id: 'move', icon: 'move' as const, label: msg('Move to…'),
-                  onSelect: () => {
-                    const blocked = collectDescendantIds(branch)
-                    const candidates = (tree?.nodes ?? []).filter(n => !blocked.has(n.id) && n.id !== branch.node.parentId)
-                    setMoveBranch(branch)
-                    setMoveTargetId(candidates[0]?.id ?? '')
-                    setMoveError(null)
-                  },
+                  onSelect: () => setDialog({ kind: 'move', branch }),
                 }] : []),
                 ...(branch.node.parentId && !branch.children.length ? [{ kind: 'sep' as const, id: 'sep' }, {
                   kind: 'item' as const, id: 'delete', icon: 'trash' as const, label: msg('Delete'), danger: true,
                   onSelect: async () => {
                     const ok = await confirm({
                       title: msg('Delete department'),
-                      message: msg('Delete organization node "{name}"? Nodes with members or spaces must be reassigned first.', { name: branch.node.name }),
+                      message: msg('Delete organization node “{name}”? Nodes with members or spaces must be reassigned first.', { name: branch.node.name }),
                       confirmLabel: msg('Delete'),
                       tone: 'danger',
                     })
                     if (!ok) return
-                    try {
-                      await api(`${ORG_PATH}/nodes/${branch.node.id}`, { method: 'DELETE' })
-                      notify.success(msg('Deleted {name}', { name: branch.node.name }))
-                      await load()
-                    } catch (err) {
-                      notify.error(err instanceof Error ? err.message : msg('Cannot delete org node'))
-                    }
+                    await api(`${ORG_PATH}/nodes/${branch.node.id}`, { method: 'DELETE' })
+                    notify.success(msg('Deleted {name}', { name: branch.node.name }))
+                    org.reload()
                   },
                 }] : []),
               ]} />
@@ -169,127 +124,63 @@ export function OrganizationsSection() {
   return (
     <PageSection title={msg('Organizations')}
       description={msg('Users and spaces belong to departments. Role bindings can apply to a department, its descendants or its ancestors.')}>
-      {error && <Alert tone="danger">{error}</Alert>}
-      {!tree && !error ? <LoadingStatus>{msg('Loading departments…')}</LoadingStatus> : <div>{branches.map(b => renderBranch(b))}</div>}
-
-      <Modal
-        open={Boolean(createParent)}
-        onClose={() => setCreateParent(null)}
-        title={createParent ? msg('Add sub-department under {name}', { name: createParent.name }) : msg('Add department')}
-        footer={
-          <>
-            <Button onClick={() => setCreateParent(null)}>{msg('Cancel')}</Button>
-            <Button
-              variant="primary"
-              disabled={!newName.trim()}
-              actionKey={`new-department:${createParent?.id}`}
-              onClick={async () => {
-                if (!createParent) return
-                setCreateError(null)
-                try {
-                  await api(`${ORG_PATH}/nodes`, {
-                    method: 'POST',
-                    body: { parentId: createParent.id, name: newName.trim() },
-                  })
-                  setCreateParent(null)
-                  notify.success(msg('Department created'))
-                  await load()
-                } catch (err) {
-                  setCreateError(err instanceof ApiError ? err.message : msg('Failed to create department.'))
-                }
-              }}
-            >
-              {msg('Create')}</Button>
-          </>
-        }
-      >
-        {createError && <Alert tone="danger">{createError}</Alert>}
-        <Field label={msg('Department name')}>
-          <input className="fl-input" value={newName} onChange={e => setNewName(e.target.value)} placeholder={msg('e.g. AI Research')} autoFocus />
-        </Field>
-      </Modal>
-
-      <Modal
-        open={Boolean(renameNode)}
-        onClose={() => setRenameNode(null)}
-        title={msg('Rename department')}
-        footer={
-          <>
-            <Button onClick={() => setRenameNode(null)}>{msg('Cancel')}</Button>
-            <Button
-              variant="primary"
-              disabled={!renameVal.trim()}
-              actionKey={`edit-department:${renameNode?.id}`}
-              onClick={async () => {
-                if (!renameNode) return
-                setRenameError(null)
-                try {
-                  await api(`${ORG_PATH}/nodes/${renameNode.id}`, {
-                    method: 'PATCH',
-                    body: { name: renameVal.trim() },
-                  })
-                  setRenameNode(null)
-                  notify.success(msg('Department renamed'))
-                  await load()
-                } catch (err) {
-                  setRenameError(err instanceof ApiError ? err.message : msg('Rename failed.'))
-                }
-              }}
-            >
-              {msg('Save')}</Button>
-          </>
-        }
-      >
-        {renameError && <Alert tone="danger">{renameError}</Alert>}
-        <Field label={msg('Name')}>
-          <input className="fl-input" value={renameVal} onChange={e => setRenameVal(e.target.value)} autoFocus />
-        </Field>
-      </Modal>
-
-      <Modal
-        open={Boolean(moveBranch)}
-        onClose={() => setMoveBranch(null)}
-        title={moveBranch ? msg('Move "{name}"', { name: moveBranch.node.name }) : msg('Move department')}
-        footer={
-          <>
-            <Button onClick={() => setMoveBranch(null)}>{msg('Cancel')}</Button>
-            <Button
-              variant="primary"
-              disabled={!moveTargetId}
-              actionKey={`edit-department:${moveBranch?.node.id}`}
-              onClick={async () => {
-                if (!moveBranch || !moveTargetId) return
-                setMoveError(null)
-                try {
-                  await api(`${ORG_PATH}/nodes/${moveBranch.node.id}`, {
-                    method: 'PATCH',
-                    body: { parentId: moveTargetId },
-                  })
-                  setMoveBranch(null)
-                  notify.success(msg('Department moved'))
-                  await load()
-                } catch (err) {
-                  setMoveError(err instanceof ApiError ? err.message : msg('Move failed.'))
-                }
-              }}
-            >
-              {msg('Move department')}</Button>
-          </>
-        }
-      >
-        {moveError && <Alert tone="danger">{moveError}</Alert>}
-        {validMoveParents.length === 0 ? (
-          <p className="fl-muted fl-small">{msg('No other valid parent nodes available.')}</p>
-        ) : (
-          <Field label={msg('New parent organization node')}>
-            <select className="fl-select" value={moveTargetId} onChange={e => setMoveTargetId(e.target.value)}>
-              {validMoveParents.map(n => (
-                <option key={n.id} value={n.id}>{n.path.join(' / ')}</option>
-              ))}
-            </select>
-          </Field>
-        )}
-      </Modal>
+      <Loaded error={org.error} loading={!tree} retry={org.reload} label={msg('Loading departments…')}>
+        {() => <div>{branches.map(b => renderBranch(b))}</div>}
+      </Loaded>
+      {dialog?.kind === 'create' && <CreateDepartment parent={dialog.node} onClose={close} onSaved={saved} />}
+      {dialog?.kind === 'rename' && <RenameDepartment node={dialog.node} onClose={close} onSaved={saved} />}
+      {dialog?.kind === 'move' && tree && <MoveDepartment tree={tree} branch={dialog.branch} onClose={close} onSaved={saved} />}
     </PageSection>
+  )
+}
+
+interface DepartmentDialogProps {
+  onClose: () => void
+  onSaved: (message: string) => void
+}
+
+function CreateDepartment({ parent, onClose, onSaved }: DepartmentDialogProps & { parent: OrgNodeView }) {
+  const [name, setName] = useState('')
+  return (
+    <FormDialog title={msg('Add sub-department under {name}', { name: parent.name })} submitLabel={msg('Create')}
+      actionKey={`new-department:${parent.id}`} disabled={!name.trim()} onClose={onClose} submit={async () => {
+        await api(`${ORG_PATH}/nodes`, { method: 'POST', body: { parentId: parent.id, name: name.trim() } })
+        onSaved(msg('Department created'))
+      }}>
+      <Field label={msg('Department name')}>
+        <input className="fl-input" value={name} onChange={e => setName(e.target.value)} placeholder={msg('e.g. AI Research')} />
+      </Field>
+    </FormDialog>
+  )
+}
+
+function RenameDepartment({ node, onClose, onSaved }: DepartmentDialogProps & { node: OrgNodeView }) {
+  const [name, setName] = useState(node.name)
+  return (
+    <FormDialog title={msg('Rename department')} submitLabel={msg('Save')}
+      actionKey={`edit-department:${node.id}`} disabled={!name.trim()} onClose={onClose} submit={async () => {
+        await api(`${ORG_PATH}/nodes/${node.id}`, { method: 'PATCH', body: { name: name.trim() } })
+        onSaved(msg('Department renamed'))
+      }}>
+      <Field label={msg('Name')}>
+        <input className="fl-input" value={name} onChange={e => setName(e.target.value)} />
+      </Field>
+    </FormDialog>
+  )
+}
+
+function MoveDepartment({ tree, branch, onClose, onSaved }: DepartmentDialogProps & { tree: OrgTreeView; branch: OrgBranch }) {
+  const targets = moveTargets(tree, branch)
+  const [parentId, setParentId] = useState(targets[0]?.id ?? '')
+  return (
+    <FormDialog title={msg('Move “{name}”', { name: branch.node.name })} submitLabel={msg('Move department')}
+      actionKey={`edit-department:${branch.node.id}`} disabled={!parentId} onClose={onClose} submit={async () => {
+        await api(`${ORG_PATH}/nodes/${branch.node.id}`, { method: 'PATCH', body: { parentId } })
+        onSaved(msg('Department moved'))
+      }}>
+      {targets.length === 0
+        ? <p className="fl-muted fl-small">{msg('No other valid parent nodes available.')}</p>
+        : <OrgSelect tree={tree} nodes={targets} label={msg('New parent organization node')} value={parentId} onChange={setParentId} />}
+    </FormDialog>
   )
 }

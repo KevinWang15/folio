@@ -1,5 +1,4 @@
 import { msg } from '../../i18n/messages.ts'
-import { useState } from 'react'
 import { SEARCH_PATH } from '#shared/search.ts'
 import { api } from '../../api.ts'
 import { notify } from '../../lib/notify.ts'
@@ -9,22 +8,14 @@ import { Loaded, PageSection } from '../../workspace/Sections.tsx'
 
 export function SearchSection() {
   const status = useResource<{ configured: boolean; semanticEnabled: boolean }>(`${SEARCH_PATH}/status`)
-  const [busy, setBusy] = useState(false)
   const reindex = async () => {
-    setBusy(true)
-    try {
-      await api(`${SEARCH_PATH}/reindex`, { method: 'POST' })
-      notify.success(msg('Search index rebuilt'))
-      status.reload()
-    } catch (err) {
-      notify.error(err instanceof Error ? err.message : msg('Reindex failed'))
-    } finally {
-      setBusy(false)
-    }
+    await api(`${SEARCH_PATH}/reindex`, { method: 'POST' })
+    notify.success(msg('Search index rebuilt'))
+    status.reload()
   }
   return (
     <PageSection title={msg('Search index')} description={msg('Search reads documents, spaces and comments from this index.')}
-      actions={<Button size="sm" icon="refresh" busy={busy} onClick={reindex}>{msg('Rebuild index')}</Button>}>
+      actions={<Button size="sm" icon="refresh" onClick={reindex}>{msg('Rebuild index')}</Button>}>
       <Loaded error={status.error} loading={!status.data} retry={status.reload}>{() => (
         <dl className="fl-card fl-facts">
           <div>

@@ -11,7 +11,7 @@ import {
   type NotificationsResponse,
   type NotificationView,
 } from '#shared/notifications.ts'
-import { api, isAbortError } from '../api.ts'
+import { api, errorMessage, isAbortError } from '../api.ts'
 import { notify } from '../lib/notify.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { NotificationsContext, type NotificationsContextValue } from './notifications.ts'
@@ -81,12 +81,13 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     generation.current++
     controllerRef.current?.abort()
+    let active = true
     if (!canRead) {
-      const clearTimer = window.setTimeout(() => setState(EMPTY), 0)
-      return () => window.clearTimeout(clearTimer)
+      queueMicrotask(() => { if (active) setState(EMPTY) })
+      return () => { active = false }
     }
 
-    const startTimer = window.setTimeout(() => { void load(false) }, 0)
+    queueMicrotask(() => { if (active) void load(false) })
 
     const onReturn = () => {
       if (document.visibilityState === 'visible' && Date.now() - lastLoadAt.current >= FOCUS_COOLDOWN_MS) {
@@ -100,7 +101,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     window.addEventListener('focus', onReturn)
     document.addEventListener('visibilitychange', onReturn)
     return () => {
-      window.clearTimeout(startTimer)
+      active = false
       window.clearInterval(poll)
       window.removeEventListener('focus', onReturn)
       document.removeEventListener('visibilitychange', onReturn)
@@ -110,7 +111,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
 
   // Refresh the bell immediately when `/sw.js` receives a wake-up push, and handle SPA deep-link clicks.
   useEffect(() => {
-    if (!canRead || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
+    if (!canRead || !('serviceWorker' in navigator)) return
     const onMessage = (event: MessageEvent) => {
       const data = event.data as { type?: unknown; href?: unknown } | null
       if (!data || typeof data !== 'object') return
@@ -149,7 +150,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       await api<void>(notificationReadPath(id), { method: nextRead ? 'PUT' : 'DELETE' })
     } catch (error) {
       if (isAbortError(error)) return
-      notify.error(error instanceof Error ? error.message : msg('Could not update notification status.'))
+      notify.error(errorMessage(error, msg('Could not update notification status.')))
       setState(prev => {
         const item = prev.notifications.find(n => n.id === id)
         if (!item || item.read === prevRead) return prev
@@ -182,7 +183,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       await api<void>(NOTIFICATIONS_READ_ALL_PATH, { method: 'POST' })
     } catch (error) {
       if (isAbortError(error)) return
-      notify.error(error instanceof Error ? error.message : msg('Could not mark notifications as read.'))
+      notify.error(errorMessage(error, msg('Could not mark notifications as read.')))
       setState(prev => ({
         ...prev,
         notifications: prev.notifications.map(item => (unreadIds.has(item.id) ? { ...item, read: false, readAt: null } : item)),
@@ -210,7 +211,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       await api<void>(notificationPath(id), { method: 'DELETE' })
     } catch (error) {
       if (isAbortError(error)) return
-      notify.error(error instanceof Error ? error.message : msg('Could not delete notification.'))
+      notify.error(errorMessage(error, msg('Could not delete notification.')))
       setState(snapshot)
       void load(true)
     }
@@ -241,7 +242,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       notify.success(msg('Deleted {count, plural, one {# notification} other {# notifications}}', { count: unique.length }))
     } catch (error) {
       if (isAbortError(error)) return
-      notify.error(error instanceof Error ? error.message : msg('Could not delete notifications.'))
+      notify.error(errorMessage(error, msg('Could not delete notifications.')))
       setState(snapshot)
       void load(true)
     }

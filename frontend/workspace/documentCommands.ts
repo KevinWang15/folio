@@ -4,6 +4,7 @@ import {
   DOCS_PATH, docPath, FAVORITES_PATH, type CreateDocumentRequest, type DocumentActionTarget as Target,
   type DocumentDetail, type MoveDocumentRequest,
 } from '#shared/documents.ts'
+import { docPage } from '#shared/pages.ts'
 import { api } from '../api.ts'
 import { withBase } from '../lib/base.ts'
 import { notify } from '../lib/notify.ts'
@@ -12,7 +13,7 @@ import { confirm } from '../ui/confirm.ts'
 import { documentChanged } from './documentActions.ts'
 
 export function documentLink(id: string) {
-  return new URL(withBase('/docs/' + encodeURIComponent(id)), location.origin).href
+  return new URL(withBase(docPage(id)), location.origin).href
 }
 
 export async function copyDocumentLink(id: string) {
@@ -27,9 +28,10 @@ export async function toggleFavorite(doc: Target) {
   notify.success(isFavorite ? msg('Added to favorites') : msg('Removed from favorites'))
 }
 
+/** Renames a page. The server names a page with an empty title "Untitled". */
 export async function renameDocument(id: string, title: string, shareRef?: string) {
   const updated = await api<DocumentDetail>(docPath(id), {
-    method: 'PATCH', shareRef, body: { title: title.trim() || 'Untitled' },
+    method: 'PATCH', shareRef, body: { title: title.trim() },
   })
   await documentChanged({ type: 'renamed', id, spaceId: updated.spaceId, title: updated.title,
     updatedByName: updated.updatedByName, updatedAt: updated.updatedAt })
@@ -55,7 +57,7 @@ export function useCreatePage() {
   const navigate = useNavigate()
   const open = async (created: DocumentDetail) => {
     await documentChanged({ type: 'created', id: created.id, spaceId: created.spaceId })
-    navigate('/docs/' + created.id)
+    navigate(docPage(created.id))
   }
   return {
     async create(request: CreateDocumentRequest) {

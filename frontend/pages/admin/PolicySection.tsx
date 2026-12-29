@@ -2,15 +2,14 @@ import { msg } from '../../i18n/messages.ts'
 import { useState } from 'react'
 import { EXPLAIN_PATH, ORG_PATH, type ExplainResponse, type OrgTreeView, type PersonLookupItem } from '#shared/access.ts'
 import { ALL_CAPABILITIES, scopeOf, type BindingScope, type Capability } from '#shared/capabilities.ts'
-import { api, ApiError } from '../../api.ts'
+import { api, errorMessage } from '../../api.ts'
 import { useResource } from '../../lib/useResource.ts'
 import { Alert, Badge, Button, Field } from '../../ui/index.ts'
+import { OrgSelect } from '../../workspace/OrgSelect.tsx'
 import { useWorkspace } from '../../workspace/WorkspaceProvider.tsx'
 import { PageSection } from '../../workspace/Sections.tsx'
-import { SCOPE_LABELS } from './labels.ts'
+import { SCOPE_LABELS, SCOPES } from './labels.ts'
 import { DocumentPicker, SubjectPicker } from './shared.tsx'
-
-const SCOPES = ['global', 'organization', 'space', 'document'] as const
 
 export function PolicySection() {
   const { spaces } = useWorkspace()
@@ -21,7 +20,6 @@ export function PolicySection() {
   const [target, setTarget] = useState('')
   const [result, setResult] = useState<ExplainResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
   // The capability's scope decides what kind of target it is checked on.
   const kind = scopeOf(capability)
   const tree = org.data
@@ -39,7 +37,6 @@ export function PolicySection() {
   }
 
   const run = async () => {
-    setBusy(true)
     setError(null)
     try {
       const params = new URLSearchParams({ capability, kind })
@@ -48,9 +45,7 @@ export function PolicySection() {
       setResult(await api<ExplainResponse>(`${EXPLAIN_PATH}?${params}`))
     } catch (err) {
       setResult(null)
-      setError(err instanceof ApiError ? err.message : msg('Explain failed.'))
-    } finally {
-      setBusy(false)
+      setError(errorMessage(err, msg('Explain failed.')))
     }
   }
 
@@ -72,11 +67,7 @@ export function PolicySection() {
               </optgroup>)}
             </select>
           </Field>
-          {kind === 'organization' && tree && <Field label={msg('Organization')}>
-            <select className="fl-select" value={targetId} onChange={e => setTarget(e.target.value)}>
-              {tree.nodes.map(n => <option key={n.id} value={n.id}>{n.path.join(' / ')}</option>)}
-            </select>
-          </Field>}
+          {kind === 'organization' && <OrgSelect tree={tree} label={msg('Organization')} value={targetId} onChange={setTarget} />}
           {kind === 'space' && <Field label={msg('Space')}>
             <select className="fl-select" value={targetId} onChange={e => setTarget(e.target.value)}>
               {spaces.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -85,7 +76,7 @@ export function PolicySection() {
         </div>
         {kind === 'document' && <DocumentPicker value={target} onChange={setTarget} label={msg('Target document')} />}
         <div>
-          <Button variant="primary" icon="shield" busy={busy} disabled={(!anonymous && !person) || (kind === 'document' && !target)} onClick={run}>
+          <Button variant="primary" icon="shield" disabled={(!anonymous && !person) || (kind === 'document' && !target)} onClick={run}>
             {msg('Explain decision')}</Button>
         </div>
         {result && (
@@ -99,10 +90,10 @@ export function PolicySection() {
               <ul>
                 {result.grants.map(g => (
                   <li key={g.bindingId} className="fl-small">
-                    <strong>{g.roleName}</strong> {msg('via')}{' '}
-                    <code>{g.via.type === 'group' ? `group:${g.via.name}` : g.via.type}</code>{' '}
-                    · <Badge>{describe(g.scope)}</Badge>
-                    {g.conditions.length > 0 && ` [conditions: ${g.conditions.map(c => c.type).join(', ')}]`}
+                    <strong>{g.roleName}</strong>{' · '}
+                    <code>{g.via.type === 'group' ? `group:${g.via.name}` : g.via.type}</code>{' · '}
+                    <Badge>{describe(g.scope)}</Badge>
+                    {g.conditions.length > 0 && ' · ' + msg('Conditions: {conditions}', { conditions: g.conditions.map(c => c.type).join(', ') })}
                   </li>
                 ))}
               </ul>

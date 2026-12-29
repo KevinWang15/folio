@@ -10,7 +10,8 @@ import {
 } from '#shared/attachments.ts'
 import { countWords } from '#shared/markdown.ts'
 import { docPath, type CommentThreadView, type DocumentDetail } from '#shared/documents.ts'
-import { api, ApiError, isAbortError } from '../api.ts'
+import { docPage, spacePage } from '#shared/pages.ts'
+import { api, errorMessage, isAbortError } from '../api.ts'
 import { MarkdownText } from '../ui/MarkdownText.tsx'
 import { useFileDrop } from '../components/useFileDrop.tsx'
 import { FileUploadField } from '../components/FileUploadField.tsx'
@@ -24,7 +25,7 @@ import { useListHook } from '../plugins/registry.ts'
 import { setActiveDocument, setActiveMarkdown, useActiveDocument } from '../workspace/activeDocument.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { ErrorBoundary } from '../ui/ErrorBoundary.tsx'
-import { AvatarGroup, Badge, Button, confirm, Icon, IconButton, LoadingStatus, Modal, Segmented, SyncBadge, type MenuEntry } from '../ui/index.ts'
+import { Alert, AvatarGroup, Badge, Button, confirm, EmptyState, Icon, IconButton, LoadingStatus, Modal, Segmented, SyncBadge, type MenuEntry } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
 import { Topbar } from '../workspace/AppFrame.tsx'
 import { DocumentToolsMenu } from '../editor/DocumentToolsMenu.tsx'
@@ -105,7 +106,7 @@ export default function DocumentPage({
   const syncState = (['error', 'saving', 'saved'] as const).find(s => bodySync === s || titleSync === s) ?? 'idle'
   const [mode, setMode] = useState<EditorMode>('editing')
   const [sourceMode, setSourceMode] = useState(false)
-  const uploadDestination = [doc?.spaceName, title || doc?.title || 'Untitled'].filter(Boolean).join(' / ')
+  const uploadDestination = [doc?.spaceName, title || doc?.title || msg('Untitled')].filter(Boolean).join(' / ')
   const canEditBody = !!doc?.capabilities.canWrite && doc.capabilities.canReview
   const acceptsFiles = editorReady && canEditBody && mode === 'editing' && !sourceMode
   const acceptsCommentFiles = editorReady && canEditBody && !!doc?.capabilities.canComment
@@ -116,9 +117,7 @@ export default function DocumentPage({
   const [compactStudio, setCompactStudio] = useState(false)
   const canvasScrollRef = useRef<HTMLDivElement>(null)
   const titleInputRef = useRef<HTMLTextAreaElement>(null)
-  const [rail, setRail] = useState<RightRail>(() =>
-    typeof window !== 'undefined' && window.innerWidth <= 1024 ? null : 'outline',
-  )
+  const [rail, setRail] = useState<RightRail>(() => window.innerWidth <= 1024 ? null : 'outline')
   const [commentsEl, setCommentsEl] = useState<HTMLDivElement | null>(null)
   const [suggestionsEl, setSuggestionsEl] = useState<HTMLDivElement | null>(null)
 
@@ -227,14 +226,14 @@ export default function DocumentPage({
       setMode(data.capabilities.canWrite && data.capabilities.canReview ? 'editing' : data.capabilities.canSuggest ? 'suggesting' : 'viewing')
     } catch (err) {
       if (!abort.signal.aborted) {
-        setFailure({ docId, message: err instanceof Error ? err.message : msg('Document not found') })
+        setFailure({ docId, message: errorMessage(err, msg('Document not found')) })
       }
     }
   }, [docId, shareRef, setHistoryOpen, setCoverOpen])
 
   useEffect(() => {
     let active = true
-    void Promise.resolve().then(() => { if (active) void loadDocument() })
+    queueMicrotask(() => { if (active) void loadDocument() })
     return () => {
       active = false
       loadAbortRef.current?.abort()
@@ -345,7 +344,7 @@ export default function DocumentPage({
     if (!editingTitle.current) return
     editingTitle.current = false
     if (!doc || !doc.capabilities.canWrite) return
-    const next = title.trim() || 'Untitled'
+    const next = title.trim()
     if (next === doc.title) {
       setTitle(next)
       setTitleSync('idle')
@@ -413,25 +412,22 @@ export default function DocumentPage({
   const attachmentsStatus = docAttachments === undefined
     ? <LoadingStatus>{msg('Loading attachments…')}</LoadingStatus>
     : docAttachments === null
-      ? <div className="fl-row">{msg('Couldn’t load attachments.')} <Button size="sm" onClick={reloadAttachments}>{msg('Retry')}</Button></div>
+      ? <Alert tone="danger" action={<Button size="sm" icon="refresh" onClick={reloadAttachments}>{msg('Retry')}</Button>}>{msg('Couldn’t load attachments.')}</Alert>
       : null
 
   const coverKey = `cover:${docId}`
   const coverAction = usePendingAction(coverKey)
+  // Runs through the cover buttons' shared pending action, which reports a failure.
   const updateCover = useCallback(async (coverUrl: string | null) => {
     if (!doc || !doc.capabilities.canWrite) return
-    try {
-      await api(docPath(doc.id), {
-        method: 'PATCH', shareRef,
-        body: { coverUrl },
-      })
-      setDoc(prev => (prev?.id === doc.id ? { ...prev, coverUrl } : prev))
-      setCoverOpen(false)
-      notify.success(coverUrl ? msg('Cover image updated') : msg('Cover image removed'))
-      reloadAttachments()
-    } catch (err) {
-      notify.error(err instanceof ApiError ? err.message : msg('Failed to update cover image.'))
-    }
+    await api(docPath(doc.id), {
+      method: 'PATCH', shareRef,
+      body: { coverUrl },
+    })
+    setDoc(prev => (prev?.id === doc.id ? { ...prev, coverUrl } : prev))
+    setCoverOpen(false)
+    notify.success(coverUrl ? msg('Cover image updated') : msg('Cover image removed'))
+    reloadAttachments()
   }, [doc, shareRef, reloadAttachments, setCoverOpen])
 
   const activeDocument = useActiveDocument()
@@ -451,11 +447,11 @@ export default function DocumentPage({
   const topbarTitle = doc ? (
     <div className="fl-breadcrumbs">
       {sharedNavigation ?? <span className="fl-breadcrumbs__ancestors">
-        <Link to={`/spaces/${doc.spaceId}`}>{doc.spaceName}</Link>
+        <Link to={spacePage(doc.spaceId)}>{doc.spaceName}</Link>
         {doc.breadcrumbs.map(b => (
           <span key={b.id} className="fl-breadcrumbs__crumb">
             <span>/</span>
-            <Link to={`/docs/${b.id}`}>{b.title}</Link>
+            <Link to={docPage(b.id)}>{b.title}</Link>
           </span>
         ))}
         <span>/</span>
@@ -591,11 +587,8 @@ export default function DocumentPage({
       ) : error || !doc ? (
         <div className="fl-page">
           <div className="fl-page__inner">
-            <div className="fl-empty">
-              <Icon name="alert" size={32} />
-              <div className="fl-empty__title">{error ?? msg('Document not found')}</div>
-              <Button onClick={() => navigate('/')}>{msg('Back to Home')}</Button>
-            </div>
+            <EmptyState icon="alert" title={error ?? msg('Document not found')}
+              action={<Button onClick={() => navigate('/')}>{msg('Back to Home')}</Button>} />
           </div>
         </div>
       ) : (
@@ -608,7 +601,7 @@ export default function DocumentPage({
           >
             <div
               className={`fl-studio__doc ${wideCanvas ? 'fl-studio__doc--wide' : ''}`}
-              {...pageDataContext(`Document: ${title || doc.title}`, docContextKey)}
+              {...pageDataContext(msg('Document: {title}', { title: title || doc.title }), docContextKey)}
             >
               {doc.coverUrl && (
                 <div className="fl-doc-cover">
@@ -649,7 +642,7 @@ export default function DocumentPage({
               />
 
               <div className="fl-studio__meta">
-                <span>{msg('Owner:')} <strong>{doc.ownerName}</strong></span>
+                <span>{msg('Owner: {name}', { name: doc.ownerName })}</span>
                 <span>{msg('Updated {time} by {author}', { time: formatRelativeTime(doc.updatedAt), author: doc.updatedByName })}</span>
                 <span>{msg('{count, plural, one {# word} other {# words}}', { count: liveWordCount })}</span>
                 {mode !== 'editing' && (
@@ -658,15 +651,11 @@ export default function DocumentPage({
                   </Badge>
                 )}
                 {doc.capabilities.canReview && wsStatus === 'disconnected' && <Badge tone="warning">{msg('Offline · reconnecting…')}</Badge>}
-                {doc.capabilities.canReview && wsStatus === 'connected' && peers.length > 0 && <Badge tone="success">{peers.length + 1} {msg('live')}</Badge>}
-                <button
-                  type="button"
-                  className="fl-btn fl-btn--sm fl-btn--ghost fl-push-end"
-                  disabled={!editorReady}
-                  onClick={() => setSourceMode(s => !s)}
-                >
-                  <Icon name="code" size={14} /> {sourceMode ? msg('Visual') : msg('Source')}
-                </button>
+                {doc.capabilities.canReview && wsStatus === 'connected' && peers.length > 0 && <Badge tone="success">{msg('{count} live', { count: peers.length + 1 })}</Badge>}
+                <Button size="sm" variant="ghost" icon="code" className="fl-push-end" disabled={!editorReady}
+                  onClick={() => setSourceMode(s => !s)}>
+                  {sourceMode ? msg('Visual') : msg('Source')}
+                </Button>
               </div>
 
               <ErrorBoundary label="editor">
@@ -690,7 +679,7 @@ export default function DocumentPage({
                   shareRef={shareRef}
                   currentUser={{
                     id: session?.user?.id,
-                    name: session?.user?.name ?? 'Guest Reviewer',
+                    name: session?.user?.name ?? msg('Guest Reviewer'),
                     username: session?.user?.username ?? 'guest',
                     avatar: session?.user?.avatar,
                   }}
@@ -759,7 +748,7 @@ export default function DocumentPage({
                     destination={uploadDestination}
                     documentId={doc.id}
                     shareRef={shareRef}
-                    prompt="Upload file, HTML, PDF, or media"
+                    prompt={msg('Upload file, HTML, PDF, or media')}
                     onUploaded={() => {
                       notify.success(msg('Attachment uploaded'))
                       reloadAttachments()
@@ -798,7 +787,7 @@ export default function DocumentPage({
                               href={openHref}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="fl-icon-btn fl-icon-btn--sm"
+                              className="fl-btn fl-btn--icon fl-btn--sm fl-btn--ghost"
                               title={msg('Open in new tab')}
                               aria-label={msg('Open {filename}', { filename: item.filename })}
                             >
@@ -807,7 +796,7 @@ export default function DocumentPage({
                             <a
                               href={dlHref}
                               download={item.filename}
-                              className="fl-icon-btn fl-icon-btn--sm"
+                              className="fl-btn fl-btn--icon fl-btn--sm fl-btn--ghost"
                               title={msg('Download')}
                               aria-label={msg('Download {filename}', { filename: item.filename })}
                             >
@@ -832,21 +821,17 @@ export default function DocumentPage({
                                 onClick={async () => {
                                   const ok = await confirm({
                                     title: msg('Delete attachment'),
-                                    message: msg('Permanently delete "{filename}"? Any Markdown links referencing it will stop loading.', { filename: item.filename }),
+                                    message: msg('Permanently delete “{filename}”? Any Markdown links referencing it will stop loading.', { filename: item.filename }),
                                     confirmLabel: msg('Delete'),
                                     tone: 'danger',
                                   })
                                   if (!ok) return
-                                  try {
-                                    await deleteAttachment(item.id, { shareRef })
-                                    if (doc.coverUrl === item.url) {
-                                      setDoc(prev => (prev ? { ...prev, coverUrl: null } : prev))
-                                    }
-                                    notify.success(msg('Deleted {filename}', { filename: item.filename }))
-                                    reloadAttachments()
-                                  } catch (err) {
-                                    notify.error(err instanceof ApiError ? err.message : msg('Could not delete attachment.'))
+                                  await deleteAttachment(item.id, { shareRef })
+                                  if (doc.coverUrl === item.url) {
+                                    setDoc(prev => (prev ? { ...prev, coverUrl: null } : prev))
                                   }
+                                  notify.success(msg('Deleted {filename}', { filename: item.filename }))
+                                  reloadAttachments()
                                 }}
                               />
                             )}
@@ -933,7 +918,7 @@ export default function DocumentPage({
               shareRef={shareRef}
               kind="image"
               accept={ATTACHMENT_IMAGE_ACCEPT}
-              prompt="Drop a cover image or click to browse"
+              prompt={msg('Drop a cover image or click to browse')}
               disabled={coverAction.busy}
               onUploaded={uploaded => coverAction.run(() => updateCover(uploaded.url))}
             />

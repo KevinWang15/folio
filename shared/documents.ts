@@ -232,6 +232,9 @@ export interface ShareLinkView extends SharingScope {
   createdAt: string
 }
 
+/** A share link's optional password, in characters once trimmed. */
+export const SHARE_PASSWORD_LIMITS = { min: 8, max: 128 } as const
+
 export interface CreateShareLinkRequest extends SharingScope {
   role: SharingRole
   accessScope: ShareLinkScope

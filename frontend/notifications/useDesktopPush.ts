@@ -11,7 +11,7 @@ import {
   type UpsertPushSubscriptionBody,
   type UpsertPushSubscriptionResponse,
 } from '#shared/push.ts'
-import { api, ApiError } from '../api.ts'
+import { api, ApiError, errorMessage } from '../api.ts'
 import { notify } from '../lib/notify.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import {
@@ -26,7 +26,7 @@ import {
   urlBase64ToUint8Array,
 } from './desktopPush.ts'
 
-export interface DesktopPushState {
+interface DesktopPushState {
   supported: boolean
   /** `null` while loading server capability; `false` if disabled via WEB_PUSH_ENABLED=false. */
   serverEnabled: boolean | null
@@ -195,7 +195,7 @@ export function useDesktopPush(options: { toastErrors?: boolean } = {}): Desktop
       notifyDesktopPushChanged()
       notify.success(msg('Desktop notifications turned off for this browser'))
     } catch (err) {
-      reportError(err instanceof Error ? err.message : msg('Failed to turn off desktop notifications.'))
+      reportError(errorMessage(err, msg('Failed to turn off desktop notifications.')))
     } finally {
       setBusy(false)
     }
@@ -232,7 +232,7 @@ export function useDesktopPush(options: { toastErrors?: boolean } = {}): Desktop
         reportError(msg('Push delivery failed ({value}).', { value: res.error ?? (res.status !== null ? `HTTP ${res.status}` : msg('Network error')) }))
       }
     } catch (err) {
-      reportError(err instanceof Error ? err.message : msg('Could not send test notification.'))
+      reportError(errorMessage(err, msg('Could not send test notification.')))
     } finally {
       setTesting(false)
     }

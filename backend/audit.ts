@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import { AUDIT_PATH, type AuditAction, type AuditEntryView, type AuditLogResponse } from '#shared/audit.ts'
+import { AUDIT_PATH, type AuditAction, type AuditTargetType, type AuditEntryView, type AuditLogResponse } from '#shared/audit.ts'
 import { isUuid } from '#shared/ids.ts'
 import type { Client, Database } from './db.ts'
 import type { Access } from './access/access.ts'
@@ -35,7 +35,7 @@ export function actorFromRequest(
 
 export interface AuditWrite {
   action: AuditAction
-  targetType: string
+  targetType: AuditTargetType
   targetId?: string | null
   before?: unknown
   after?: unknown
@@ -136,7 +136,7 @@ export function auditRoutes(
         impName: string | null
         impUsername: string | null
         action: AuditAction
-        targetType: string
+        targetType: AuditTargetType
         targetId: string | null
         beforeState: unknown
         afterState: unknown

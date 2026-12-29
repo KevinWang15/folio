@@ -1,5 +1,4 @@
 import { msg } from '../i18n/messages.ts'
-import type { MouseEvent } from 'react'
 import { useNavigate } from 'react-router'
 import type { NotificationKind, NotificationView } from '#shared/notifications.ts'
 import { cx, formatRelativeTime } from '../lib/utils.ts'
@@ -18,7 +17,6 @@ export function NotificationRow({
   item,
   compact = false,
   canWrite,
-  selectable = false,
   selected = false,
   onToggleSelect,
   onMarkRead,
@@ -28,23 +26,20 @@ export function NotificationRow({
   item: NotificationView
   compact?: boolean
   canWrite: boolean
-  selectable?: boolean
   selected?: boolean
+  /** Shows a checkbox that selects the row. */
   onToggleSelect?: (id: string, shiftKey: boolean) => void
   onMarkRead: (id: string, read: boolean) => Promise<void>
   onDelete: (id: string) => Promise<void>
   onOpen?: () => void
 }) {
   const navigate = useNavigate()
-  const meta = KIND_META[item.kind] ?? KIND_META.comment
+  const meta = KIND_META[item.kind]
 
-  const handleOpen = (e: MouseEvent) => {
-    if ((e.target as HTMLElement).closest('button, input, label')) return
+  const open = () => {
     if (!item.read && canWrite) void onMarkRead(item.id, true)
     onOpen?.()
-    if (item.href && item.href !== '/notifications') {
-      void navigate(item.href)
-    }
+    if (item.href && item.href !== '/notifications') void navigate(item.href)
   }
 
   return (
@@ -56,7 +51,7 @@ export function NotificationRow({
         selected && 'is-selected',
       )}
     >
-      {selectable && onToggleSelect && (
+      {onToggleSelect && (
         <label className="fl-notif-row__check" onClick={e => e.stopPropagation()}>
           <input
             type="checkbox"
@@ -72,13 +67,11 @@ export function NotificationRow({
         role="button"
         tabIndex={0}
         className="fl-notif-row__main"
-        onClick={handleOpen}
+        onClick={e => { if (!(e.target as HTMLElement).closest('button, input, label')) open() }}
         onKeyDown={e => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault()
-            if (!item.read && canWrite) void onMarkRead(item.id, true)
-            onOpen?.()
-            if (item.href && item.href !== '/notifications') void navigate(item.href)
+            open()
           }
         }}
       >

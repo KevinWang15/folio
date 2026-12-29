@@ -541,6 +541,8 @@ button[aria-busy='true']:disabled { cursor: progress; opacity: 0.85; }
   }
   &__title { font-size: 1.04rem; font-weight: 620; }
   &__body { padding: 8px 24px 22px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 18px; }
+  // FormDialog's form: its fields lay out as the body's own children.
+  .fl-form-dialog { display: contents; overflow-wrap: anywhere; }
   &__foot {
     display: flex;
     align-items: center;
@@ -1163,13 +1165,7 @@ button[aria-busy='true']:disabled { cursor: progress; opacity: 0.85; }
     &:hover { background: var(--fl-accent-soft); }
   }
 
-  &__tabs {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 8px 14px;
-    border-bottom: 1px solid var(--fl-border);
-  }
+  &__tabs { padding: 0 8px; }
 
   &__list {
     max-height: 380px;
@@ -1233,12 +1229,6 @@ button[aria-busy='true']:disabled { cursor: progress; opacity: 0.85; }
     background: var(--fl-accent-soft);
     color: var(--fl-accent-text);
     font-weight: 580;
-  }
-
-  &__count {
-    font-size: 0.72rem;
-    font-variant-numeric: tabular-nums;
-    opacity: 0.85;
   }
 }
 

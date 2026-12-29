@@ -1,9 +1,11 @@
 import { msg } from '../i18n/messages.ts'
 import { useCallback, useEffect, useState } from 'react'
-import { BINDINGS_PATH, PEOPLE_PATH, ROLES_PATH, type BindingView, type PersonLookupItem, type RoleView } from '#shared/access.ts'
-import { docSharesPath, type CreatedShareLinkResponse, type SharingRole, type ShareLinkScope, type ShareLinkView,
-  type SharingDetails, type SharingScope } from '#shared/documents.ts'
-import { api } from '../api.ts'
+import { BINDINGS_PATH, ROLES_PATH, type BindingView, type PersonLookupItem, type RoleView } from '#shared/access.ts'
+import {
+  docInvitationsPath, docPublishPath, docSharesPath, docSharingPath, invitationPath, SHARE_PASSWORD_LIMITS,
+  type CreatedShareLinkResponse, type SharingRole, type ShareLinkScope, type ShareLinkView, type SharingDetails, type SharingScope,
+} from '#shared/documents.ts'
+import { api, errorMessage } from '../api.ts'
 import { withBase } from '../lib/base.ts'
 import { notify } from '../lib/notify.ts'
 import { coverageLabel } from '../lib/sharedPages.ts'
@@ -11,6 +13,9 @@ import { formatDateTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { Alert, Avatar, Badge, Button, confirm, CopyButton, Field, Icon, LoadingStatus, Modal, QRCode, Tabs } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
+import { subjectKey, subjectName } from '../workspace/bindingSubjects.ts'
+import { usePeopleLookup } from '../workspace/usePeopleLookup.ts'
+import { SHARING_ROLE_LABELS } from './sharingRoles.ts'
 import { SharingScopePicker } from './SharingScopePicker.tsx'
 
 type Tab = 'people' | 'links' | 'publish'
@@ -22,7 +27,7 @@ interface ShareProps {
   canManageAccess: boolean
 }
 
-const roles = { get viewer() { return msg('Can view') }, get reviewer() { return msg('Can review') }, get commenter() { return msg('Can comment & suggest') }, get editor() { return msg('Can edit') } }
+const roles = SHARING_ROLE_LABELS
 
 // Built-in document roles read as permissions. Custom roles keep their names.
 function roleLabel(name: string) {
@@ -40,7 +45,7 @@ function roleLabel(name: string) {
 function bySubject(bindings: BindingView[]) {
   const subjects = new Map<string, { subject: BindingView['subject']; grants: BindingView[] }>()
   for (const b of bindings) {
-    const key = b.subject.type === 'anyone' ? 'anyone' : b.subject.type + ':' + b.subject.id
+    const key = subjectKey(b)
     const entry = subjects.get(key) ?? { subject: b.subject, grants: [] }
     entry.grants.push(b)
     subjects.set(key, entry)
@@ -66,24 +71,14 @@ function Directory({ roles, grant, busy }: {
 }) {
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<PersonLookupItem>()
-  const [people, setPeople] = useState<PersonLookupItem[]>([])
   const [role, setRole] = useState(roles.find(r => r.name === 'DocViewer')?.id ?? '')
-  useEffect(() => {
-    if (!query.trim() || selected) return
-    const abort = new AbortController()
-    const timer = setTimeout(() => {
-      void api<{ items: PersonLookupItem[] }>(PEOPLE_PATH + '?q=' + encodeURIComponent(query), { signal: abort.signal })
-        .then(res => { if (!abort.signal.aborted) setPeople(res.items) })
-        .catch(err => { if (!abort.signal.aborted) notify.error(err.message) })
-    }, 180)
-    return () => { clearTimeout(timer); abort.abort() }
-  }, [query, selected])
+  const lookup = usePeopleLookup(query.trim() && !selected ? query : null)
   return <details>
     <summary>{msg('Add from the directory')}</summary>
     <div className="fl-share__fields">
       <Field label={msg('Person or group')}>
         <input className="fl-input" placeholder={msg('Search directory…')} value={selected?.name ?? query}
-          onChange={e => { setSelected(undefined); setPeople([]); setQuery(e.target.value) }} />
+          onChange={e => { setSelected(undefined); setQuery(e.target.value) }} />
       </Field>
       <Field label={msg('Document role')}>
         <select className="fl-select" value={role} onChange={e => setRole(e.target.value)}>
@@ -93,7 +88,8 @@ function Directory({ roles, grant, busy }: {
       </Field>
       <Button disabled={busy || !selected || !role} onClick={() => selected && grant(selected, role)}>{msg('Grant')}</Button>
     </div>
-    {!selected && people.map(person => (
+    {lookup.error && <p className="fl-muted fl-small">{lookup.error}</p>}
+    {!selected && lookup.items?.map(person => (
       <button key={person.id} type="button" className="fl-menu__item" onClick={() => setSelected(person)}>
         <Badge>{person.kind}</Badge> {person.name} <span className="fl-muted">{person.subtitle}</span>
       </button>
@@ -120,13 +116,12 @@ export function ShareModal({ onClose, documentId, documentTitle, canShare, canMa
   const [allowExport, setAllowExport] = useState(true)
   const [created, setCreated] = useState<CreatedShareLinkResponse>()
   const { busy, run } = usePendingAction('sharing:' + documentId)
-  const base = '/api/docs/' + documentId
   const publicUrl = new URL(withBase('/p/' + documentId), window.location.origin).href
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
       const [data, b, r, l] = await Promise.all([
-        api<SharingDetails>(base + '/sharing', { signal }),
+        api<SharingDetails>(docSharingPath(documentId), { signal }),
         canManageAccess && api<{ bindings: BindingView[] }>(BINDINGS_PATH + '?kind=document&targetId=' + documentId, { signal }),
         directory && api<{ roles: RoleView[] }>(ROLES_PATH, { signal }),
         canShare && api<{ links: ShareLinkView[] }>(docSharesPath(documentId), { signal }),
@@ -138,13 +133,13 @@ export function ShareModal({ onClose, documentId, documentTitle, canShare, canMa
       if (l) setLinks(l.links)
       setLoadError('')
     } catch (err) {
-      if (!signal?.aborted) setLoadError(err instanceof Error ? err.message : msg('Unable to load access settings.'))
+      if (!signal?.aborted) setLoadError(errorMessage(err, msg('Unable to load access settings.')))
     }
-  }, [base, canManageAccess, canShare, directory, documentId])
+  }, [canManageAccess, canShare, directory, documentId])
 
   useEffect(() => {
     const abort = new AbortController()
-    void Promise.resolve().then(() => { if (!abort.signal.aborted) void load(abort.signal) })
+    queueMicrotask(() => { if (!abort.signal.aborted) void load(abort.signal) })
     return () => abort.abort()
   }, [load])
 
@@ -195,7 +190,7 @@ export function ShareModal({ onClose, documentId, documentTitle, canShare, canMa
           {details.mailEnabled && <form className="fl-share__stack" onSubmit={e => {
             e.preventDefault()
             change(async () => {
-              await api(base + '/invitations', { method: 'POST', body: { email, role, ...scope } })
+              await api(docInvitationsPath(documentId), { method: 'POST', body: { email, role, ...scope } })
               setEmail('')
             }, msg('Invitation sent'))
           }}>
@@ -219,13 +214,13 @@ export function ShareModal({ onClose, documentId, documentTitle, canShare, canMa
         {details.invitations.length > 0 && <strong>{msg('Pending invitations')}</strong>}
         {details.invitations.map(item => <div key={item.id} className="fl-share__row">
           <div>{item.email} · {roles[item.role]}
-            <p>{coverageLabel(item)} {msg('· Expires')} {formatDateTime(item.expiresAt)}</p>
+            <p>{coverageLabel(item)} · {msg('Expires {date}', { date: formatDateTime(item.expiresAt) })}</p>
           </div>
-          <Button size="sm" onClick={() => remove('/api/invitations/' + item.id, msg('Cancel invitation'), msg('{email} will no longer be able to accept it.', { email: item.email }))}>{msg('Cancel')}</Button>
+          <Button size="sm" onClick={() => remove(invitationPath(item.id), msg('Cancel invitation'), msg('{email} will no longer be able to accept it.', { email: item.email }))}>{msg('Cancel')}</Button>
         </div>)}
         <strong>{msg('Who has access')}</strong>
         {bySubject(bindings).map(({ key, subject, grants }) => {
-          const name = subject.type === 'anyone' ? msg('Anyone') : subject.name
+          const name = subjectName(grants[0]!)
           return <div key={key} className="fl-share__row fl-share__person">
             {subject.type === 'anyone' ? <span className="fl-share__anyone"><Icon name="globe" size={15} /></span>
               : <Avatar name={name} size={28} shape={subject.type === 'group' ? 'square' : 'circle'} />}
@@ -264,14 +259,14 @@ export function ShareModal({ onClose, documentId, documentTitle, canShare, canMa
             <SharingPermission value={role} onChange={setRole} />
             <Field label={msg('Expires')}>
               <select className="fl-select" value={expires} onChange={e => setExpires(e.target.value)}>
-                {[7, 30, 90].map(days => <option key={days} value={days}>{days} {msg('days')}</option>)}
+                {[7, 30, 90].map(count => <option key={count} value={count}>{msg('{count, plural, one {# day} other {# days}}', { count })}</option>)}
                 <option value="">{msg('Never')}</option>
               </select>
             </Field>
           </div>
           <Field label={msg('Password (optional)')}>
-            <input className="fl-input" type="password" autoComplete="new-password" placeholder={msg('At least 8 characters')}
-              minLength={8} maxLength={128} value={password} onChange={e => setPassword(e.target.value)} />
+            <input className="fl-input" type="password" autoComplete="new-password" placeholder={msg('At least {passwordMin} characters.', { passwordMin: SHARE_PASSWORD_LIMITS.min })}
+              minLength={SHARE_PASSWORD_LIMITS.min} maxLength={SHARE_PASSWORD_LIMITS.max} value={password} onChange={e => setPassword(e.target.value)} />
           </Field>
           <label><input type="checkbox" checked={allowExport} onChange={e => setAllowExport(e.target.checked)} /> {msg('Allow Markdown and HTML export')}</label>
           <Button type="submit" variant="primary" icon="link" busy={busy}>{msg('Create link')}</Button>
@@ -302,8 +297,8 @@ export function ShareModal({ onClose, documentId, documentTitle, canShare, canMa
         </> : <div className="fl-card fl-share__stack">
           {picker}
           <Button variant="primary" busy={busy} onClick={async () => {
-            if (await confirm({ title: msg('Publish to the web?'), message: coverageLabel(scope) + msg('. Anyone can read these pages and download all their files.'), confirmLabel: msg('Publish') })) {
-              await change(() => api<void>(base + '/publish', { method: 'POST', body: scope }), msg('Published to the web'))
+            if (await confirm({ title: msg('Publish to the web?'), message: msg('{pages}. Anyone can read these pages and download all their files.', { pages: coverageLabel(scope) }), confirmLabel: msg('Publish') })) {
+              await change(() => api<void>(docPublishPath(documentId), { method: 'POST', body: scope }), msg('Published to the web'))
             }
           }}>{msg('Publish to the web')}</Button>
         </div>}

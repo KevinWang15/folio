@@ -11,6 +11,10 @@ type AuditEvents = {
 }
 
 export type AuditCategory = keyof AuditEvents
+/** What an audit entry is about, as the backend records it. */
+export type AuditTargetType =
+  | 'User' | 'Document' | 'Space' | 'Binding' | 'Role' | 'Group' | 'OrgNode' | 'ShareLink' | 'Invitation'
+  | 'PersonalAccessToken' | 'UserAiKey' | 'Settings'
 export type AuditAction = { [K in AuditCategory]: `${K}.${AuditEvents[K]}` }[AuditCategory]
 
 interface AuditActorView {
@@ -25,7 +29,7 @@ export interface AuditEntryView {
   actor: AuditActorView | null
   impersonator: AuditActorView | null
   action: AuditAction
-  targetType: string
+  targetType: AuditTargetType
   targetId: string | null
   before: unknown
   after: unknown

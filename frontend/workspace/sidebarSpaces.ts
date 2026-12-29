@@ -1,5 +1,8 @@
 import type { SpaceSummary } from '#shared/spaces.ts'
 
+/** The sidebar's width in pixels: what it starts at, and how narrow and wide it can be dragged. */
+export const SIDEBAR_WIDTH = { initial: 264, min: 210, max: 420 } as const
+
 /** The sidebar loads the trees of the first spaces up front, so they open without waiting. */
 export const PRELOADED_TREES = 6
 

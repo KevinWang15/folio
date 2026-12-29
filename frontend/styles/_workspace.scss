@@ -1239,11 +1239,6 @@
     align-items: center;
     gap: 2px;
     flex-shrink: 0;
-    a.fl-icon-btn {
-      color: var(--fl-text-muted);
-      text-decoration: none;
-      &:hover { color: var(--fl-text); text-decoration: none; }
-    }
   }
 }
 

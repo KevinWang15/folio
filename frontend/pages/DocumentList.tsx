@@ -1,21 +1,23 @@
-import { getLocale, msg } from '../i18n/messages.ts'
+import { msg } from '../i18n/messages.ts'
 import { useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { DOCS_PATH, docPath } from '#shared/documents.ts'
 import type { DriveDocument, DriveQuery, DriveResult, DriveView, HomeCounts } from '#shared/drive.ts'
+import { docPage } from '#shared/pages.ts'
 import { api } from '../api.ts'
 import { readStored, writeStored } from '../lib/browserStorage.ts'
 import { notify } from '../lib/notify.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
-import { cx, formatRelativeTime } from '../lib/utils.ts'
+import { useResource } from '../lib/useResource.ts'
+import { cx, formatDateTime, formatRelativeTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Avatar, Alert, Button, confirm, EmptyState, Icon, IconButton, LoadingStatus, SearchField, Tabs } from '../ui/index.ts'
+import { Avatar, Alert, Button, confirm, EmptyState, Icon, IconButton, SearchField, Tabs } from '../ui/index.ts'
 import { useDocumentContextMenu } from '../workspace/documentMenuContext.ts'
 import { DocumentMenuButton, FavoriteButton } from '../workspace/DocumentMenu.tsx'
-import { documentChanged } from '../workspace/documentActions.ts'
+import { documentChanged, useDocumentChange } from '../workspace/documentActions.ts'
 import { driveViews } from '../workspace/driveViews.ts'
-import { useDriveData } from './useDriveData.ts'
-import { DrivePager } from './DriveControls.tsx'
+import { Loaded } from '../workspace/Sections.tsx'
+import { DrivePager } from './DrivePager.tsx'
 
 const homeTabs = ['recent', 'owned', 'shared', 'favorites'] as const satisfies readonly (keyof HomeCounts)[]
 const labelFor = (key: DriveView | 'owned') => key === 'owned' ? msg('Owned by me') : driveViews[key].label
@@ -84,14 +86,14 @@ function DocumentRow({ doc, view, updated }: { doc: DriveDocument; view: DriveVi
       if (!trash && !(e.target as HTMLElement).closest('a, button')) contextMenu(e, doc)
     }}>
       <td className="fl-drive-name">
-        {trash ? <strong title={doc.title}>{name}</strong> : <Link to={'/docs/' + doc.id} title={doc.title}>{name}</Link>}
+        {trash ? <strong title={doc.title}>{name}</strong> : <Link to={docPage(doc.id)} title={doc.title}>{name}</Link>}
         {doc.excerpt && <div className="fl-drive-excerpt">{doc.excerpt}</div>}
         {doc.needsParentRestore && <small>{msg('Restore the parent page first')}</small>}
       </td>
       <td className="fl-drive-location"><div title={location}><Icon name="folder" size={14} /><span>{location}</span></div></td>
       <td className="fl-drive-owner"><div title={doc.ownerName}><Avatar name={doc.ownerName} size={22} /><span>{doc.ownerName}</span></div></td>
       {!trash && <td className="fl-drive-access">{sources[doc.accessSource]} · {access}</td>}
-      <td className="fl-drive-date"><time dateTime={date} title={new Date(date).toLocaleString(getLocale())}>{formatRelativeTime(date)}</time></td>
+      <td className="fl-drive-date"><time dateTime={date} title={formatDateTime(date)}>{formatRelativeTime(date)}</time></td>
       <td className="fl-drive-actions"><DriveActions doc={doc} trash={trash} /></td>
     </tr>
   )
@@ -116,7 +118,10 @@ export function DocumentList({ view: route }: { view: 'home' | 'trash' }) {
     q: search.trim(), limit: String(limit), offset: String(page * limit),
   })
   if (route === 'home') query.set('counts', 'home')
-  const { data, settled, error, retry } = useDriveData<DriveResult>(DOCS_PATH + '?' + query, !!search.trim())
+  const { data, error, reload } = useResource<DriveResult>(DOCS_PATH + '?' + query, {
+    debounce: search.trim() ? 200 : undefined, timeout: 15_000, failure: msg('Could not load documents. Check your connection.'),
+  })
+  useDocumentChange(reload)
   const docsKey = pageKey('home-docs', selected)
   usePageData(docsKey, () => ({
     view: selected, documents: data?.documents.map(({ id, title, spaceName, ownerName, wordCount, updatedAt }) =>
@@ -125,9 +130,8 @@ export function DocumentList({ view: route }: { view: 'home' | 'trash' }) {
   const filtered = !!search.trim() || owner !== 'all' || page > 0
   const trash = view === 'trash'
   // An empty Trash needs no tools or warning, only the empty state. Until the first answer says whether
-  // Trash is empty, show neither; a refresh keeps what the last answer said.
-  const known = data ?? settled
-  const hideTrashTools = trash && !filtered && (known === undefined || known.documents.length === 0)
+  // Trash is empty, show neither.
+  const hideTrashTools = trash && !filtered && !data?.documents.length
   return (
     <section className="fl-drive-list" ref={top} {...pageDataContext(labelFor(selected), docsKey)}>
       {route === 'home' && (
@@ -168,17 +172,17 @@ export function DocumentList({ view: route }: { view: 'home' | 'trash' }) {
           </div>
         </div>
       </div>}
-      {error ? <Alert tone="danger" action={<Button size="sm" onClick={retry}>{msg('Retry')}</Button>}>{error}</Alert> : (!data ? <LoadingStatus>{msg('Loading documents…')}</LoadingStatus>
-        : !data.documents.length ? filtered ? <EmptyState icon="search" title={msg('No matching documents')}
+      <Loaded error={error} loading={!data} retry={reload} label={msg('Loading documents…')}>{() => !data!.documents.length
+        ? filtered ? <EmptyState icon="search" title={msg('No matching documents')}
           action={<Button onClick={() => { setPage(0); setSearch(''); setOwner('all') }}>{msg('Reset filters')}</Button>} />
           : <EmptyState icon={driveViews[view].icon} title={empty[selected][0]} description={empty[selected][1]} />
-          : <table aria-label={labelFor(selected)} className={cx('fl-drive-table', grid && 'is-grid', trash && 'is-trash')}>
-            <thead><tr>
-              <th>{msg('Name')}</th><th>{msg('Location')}</th><th>{msg('Owner')}</th>{!trash && <th>{msg('Your access')}</th>}
-              <th>{sort === 'updated' ? msg('Updated') : activity[view]}</th><th>{msg('Actions')}</th>
-            </tr></thead>
-            <tbody>{data.documents.map(doc => <DocumentRow key={doc.id} doc={doc} view={view} updated={sort === 'updated'} />)}</tbody>
-          </table>)}
+        : <table aria-label={labelFor(selected)} className={cx('fl-drive-table', grid && 'is-grid', trash && 'is-trash')}>
+          <thead><tr>
+            <th>{msg('Name')}</th><th>{msg('Location')}</th><th>{msg('Owner')}</th>{!trash && <th>{msg('Your access')}</th>}
+            <th>{sort === 'updated' ? msg('Updated') : activity[view]}</th><th>{msg('Actions')}</th>
+          </tr></thead>
+          <tbody>{data!.documents.map(doc => <DocumentRow key={doc.id} doc={doc} view={view} updated={sort === 'updated'} />)}</tbody>
+        </table>}</Loaded>
       {data && <DrivePager page={page} hasMore={data.hasMore} onChange={next => {
         setPage(next)
         top.current?.scrollIntoView({ block: 'start' })

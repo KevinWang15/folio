@@ -4,14 +4,16 @@ import { Link } from 'react-router'
 import { BINDINGS_PATH } from '#shared/access.ts'
 import { docSharesPath } from '#shared/documents.ts'
 import { MANAGED_DOCUMENTS_PATH, type ManagedDocument } from '#shared/drive.ts'
+import { docPage } from '#shared/pages.ts'
 import { api } from '../api.ts'
 import { useDocumentActions } from '../workspace/documentMenuContext.ts'
 import { notify } from '../lib/notify.ts'
-import { Badge, Alert, Button, confirm, EmptyState, Icon, LoadingStatus, SearchField, type IconName } from '../ui/index.ts'
+import { useResource } from '../lib/useResource.ts'
+import { Badge, Button, confirm, EmptyState, Icon, SearchField, type IconName } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
-import { documentChanged } from '../workspace/documentActions.ts'
-import { useDriveData } from './useDriveData.ts'
-import { DrivePager } from './DriveControls.tsx'
+import { documentChanged, useDocumentChange } from '../workspace/documentActions.ts'
+import { Loaded } from '../workspace/Sections.tsx'
+import { DrivePager } from './DrivePager.tsx'
 
 function isPrivate(doc: ManagedDocument) {
   return !(doc.workspace || doc.inherited || doc.published || doc.links || doc.collaborators.length)
@@ -30,7 +32,7 @@ function Audience({ doc }: { doc: ManagedDocument }) {
   return (
     <div className="fl-permissions-badges">
       {doc.published && <Badge tone="accent"><Icon name="globe" size={12} /> {msg('Public')}</Badge>}
-      {!!doc.links && <Badge><Icon name="link" size={12} /> {doc.links} {doc.links === 1 ? 'link' : 'links'}</Badge>}
+      {!!doc.links && <Badge><Icon name="link" size={12} /> {msg('{count, plural, one {# link} other {# links}}', { count: doc.links })}</Badge>}
       {!!doc.collaborators.length && <Badge>{msg('Invited')}</Badge>}
       {isPrivate(doc) && <Badge><Icon name="lock" size={12} /> {msg('Private')}</Badge>}
       {(doc.workspace || doc.inherited) && <Badge>{msg('Inherited')}</Badge>}
@@ -39,7 +41,16 @@ function Audience({ doc }: { doc: ManagedDocument }) {
 }
 
 export function Permissions() {
-  const { data, error, retry } = useDriveData<{ documents: ManagedDocument[] }>(MANAGED_DOCUMENTS_PATH)
+  const { data, error, reload } = useResource<{ documents: ManagedDocument[] }>(MANAGED_DOCUMENTS_PATH, {
+    timeout: 15_000, failure: msg('Could not load documents. Check your connection.'),
+  })
+  useDocumentChange(reload)
+  return <Loaded error={error} loading={!data} retry={reload} label={msg('Loading permissions…')}>
+    {() => <ManagedDocuments documents={data!.documents} />}
+  </Loaded>
+}
+
+function ManagedDocuments({ documents }: { documents: ManagedDocument[] }) {
   const [filter, setFilter] = useState(filters[0])
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(0)
@@ -51,9 +62,6 @@ export function Permissions() {
   }
   const top = useRef<HTMLDivElement>(null)
   const { busy, run } = usePendingAction('restrict-document-access')
-  if (error) return <Alert tone="danger" action={<Button size="sm" onClick={retry}>{msg('Retry')}</Button>}>{error}</Alert>
-  if (!data) return <LoadingStatus>{msg('Loading permissions…')}</LoadingStatus>
-  const { documents } = data
   const byId = new Map(documents.map(doc => [doc.id, doc]))
   const query = search.trim().toLowerCase()
   const matches = documents.filter(d => filter.matches(d) && (!query ||
@@ -135,7 +143,7 @@ export function Permissions() {
                       setSelected(next)
                     }} /></td>
                   <td className="fl-drive-name">
-                    <Link to={'/docs/' + doc.id} title={doc.title}><Icon name="file" size={16} /><span>{doc.title}</span></Link>
+                    <Link to={docPage(doc.id)} title={doc.title}><Icon name="file" size={16} /><span>{doc.title}</span></Link>
                     <small title={location}>{location}</small>
                   </td>
                   <td><Audience doc={doc} /></td>
@@ -151,7 +159,7 @@ export function Permissions() {
                   </td>
                   <td data-label={msg('Direct access')}>
                     <div className="fl-permissions-names" title={names}>{names || msg('None')}</div>
-                    {!!doc.pendingInvitations && <small>{doc.pendingInvitations} {msg('pending')}</small>}
+                    {!!doc.pendingInvitations && <small>{msg('{count} pending', { count: doc.pendingInvitations })}</small>}
                   </td>
                   <td data-label={msg('Link security')}>
                     {!doc.links ? msg('No links') : <>

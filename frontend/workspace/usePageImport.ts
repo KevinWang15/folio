@@ -2,8 +2,9 @@ import { msg } from '../i18n/messages.ts'
 import { useEffect, useRef, type DragEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { DOCS_PATH, type DocumentTreeNode } from '#shared/documents.ts'
+import { docPage } from '#shared/pages.ts'
 import type { SpaceSummary } from '#shared/spaces.ts'
-import { api } from '../api.ts'
+import { api, errorMessage } from '../api.ts'
 import { useFileDrop } from '../components/useFileDrop.tsx'
 import { readPageFile } from '../lib/fileDrop.ts'
 import { notify } from '../lib/notify.ts'
@@ -36,7 +37,7 @@ export function usePageImport() {
         created.push(result.id)
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : msg('Import failed')
+      const message = errorMessage(error, msg('Import failed'))
       const failure = msg('Could not import “{name}”. {message}', { name: files[created.length].name, message })
       const progress = created.length ? msg('Imported {completed} of {total} pages.', { completed: created.length, total: pages.length }) : ''
       throw new Error([failure, progress].filter(Boolean).join(' '), { cause: error })
@@ -48,7 +49,7 @@ export function usePageImport() {
       return
     }
     notify.success(pages.length === 1 ? msg('Imported “{title}”', { title: pages[0].title }) : msg('Imported {length} pages', { length: pages.length }))
-    if (active.current === context) navigate(`/docs/${created[0]}`)
+    if (active.current === context) navigate(docPage(created[0]))
   }
 
   return {

@@ -8,6 +8,9 @@ export const SCOPE_LABELS: Record<CapabilityScope, string> = {
   get document() { return msg('Document') },
 }
 
+/** Every capability scope, widest first. */
+export const SCOPES = Object.keys(SCOPE_LABELS) as CapabilityScope[]
+
 export const ORG_REACH_LABELS: Record<OrgReach, string> = {
   get self() { return msg('This organization only') },
   get descendants() { return msg('This organization and everything below it') },

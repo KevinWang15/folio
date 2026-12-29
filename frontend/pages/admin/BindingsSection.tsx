@@ -2,18 +2,19 @@ import { msg } from '../../i18n/messages.ts'
 import { useMemo, useState } from 'react'
 import { BINDINGS_PATH, ORG_PATH, ROLES_PATH, type BindingView, type NewBinding, type OrgTreeView, type PersonLookupItem, type RoleView } from '#shared/access.ts'
 import { BINDABLE_AT, DOCUMENT_REACHES, ORG_REACHES, type BindingScope, type DocumentReach, type OrgReach } from '#shared/capabilities.ts'
-import { api, ApiError } from '../../api.ts'
+import { api } from '../../api.ts'
 import { notify } from '../../lib/notify.ts'
 import { useResource } from '../../lib/useResource.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
-import { Alert, Avatar, Badge, Button, confirm, EmptyState, Field, Icon, IconButton, LoadingStatus, Modal, SearchField } from '../../ui/index.ts'
+import { Alert, Avatar, Badge, Button, confirm, EmptyState, Field, Icon, IconButton, LoadingStatus, SearchField } from '../../ui/index.ts'
+import { subjectKey, subjectName } from '../../workspace/bindingSubjects.ts'
+import { FormDialog } from '../../workspace/FormDialog.tsx'
+import { OrgSelect } from '../../workspace/OrgSelect.tsx'
 import { useWorkspace } from '../../workspace/WorkspaceProvider.tsx'
 import { Loaded, PageSection } from '../../workspace/Sections.tsx'
-import { ORG_REACH_LABELS, SCOPE_LABELS } from './labels.ts'
+import { ORG_REACH_LABELS, SCOPE_LABELS, SCOPES } from './labels.ts'
 import { DocumentPicker, SubjectPicker } from './shared.tsx'
 
-const subjectKey = (b: BindingView) => b.subject.type === 'anyone' ? 'anyone' : b.subject.type + ':' + b.subject.id
-const subjectName = (b: BindingView) => b.subject.type === 'anyone' ? msg('Anyone') : b.subject.name
 const subjectOrder = (b: BindingView) => b.subject.type === 'anyone' ? 0 : b.subject.type === 'group' ? 1 : 2
 
 export function BindingsSection() {
@@ -48,13 +49,9 @@ export function BindingsSection() {
       message: msg('Remove {name} binding on {scopeLabel}?', { name: b.role.name, scopeLabel: b.scopeLabel }),
       confirmLabel: msg('Remove'), tone: 'danger',
     })) return
-    try {
-      await api(`${BINDINGS_PATH}/${b.id}`, { method: 'DELETE' })
-      notify.success(msg('Binding removed'))
-      bindings.reload()
-    } catch (err) {
-      notify.error(err instanceof Error ? err.message : msg('Could not delete binding'))
-    }
+    await api(`${BINDINGS_PATH}/${b.id}`, { method: 'DELETE' })
+    notify.success(msg('Binding removed'))
+    bindings.reload()
   }
 
   return (
@@ -130,7 +127,6 @@ function AddBindingDialog({ onClose, onSaved }: { onClose: () => void; onSaved: 
   const [spaceId, setSpaceId] = useState('')
   const [docId, setDocId] = useState('')
   const [docReach, setDocReach] = useState<DocumentReach>('self')
-  const [error, setError] = useState<string | null>(null)
 
   const roleList = roles.data?.roles ?? []
   const role = roleList.find(r => r.id === roleId) ?? roleList[0]
@@ -142,35 +138,24 @@ function AddBindingDialog({ onClose, onSaved }: { onClose: () => void; onSaved: 
 
   const submit = async () => {
     if (!role) return
-    setError(null)
     let scope: BindingScope
     if (where === 'global') scope = { kind: 'global' }
     else if (where === 'organization') scope = { kind: 'organization', nodeId, reach }
     else if (where === 'space') scope = { kind: 'space', spaceId: space }
     else {
-      if (!docId.trim()) {
-        setError(msg('Select a target document.'))
-        return
-      }
+      if (!docId.trim()) throw new Error(msg('Select a target document.'))
       scope = { kind: 'document', documentId: docId.trim(), reach: docReach }
     }
     const to: NewBinding['subject'] = everyone ? { type: 'anyone' } : { type: subject!.kind, id: subject!.id }
-    try {
-      await api(BINDINGS_PATH, { method: 'POST', body: { subject: to, roleId: role.id, scope } })
-      notify.success(msg('Role binding created'))
-      onSaved()
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : msg('Could not create binding.'))
-    }
+    await api(BINDINGS_PATH, { method: 'POST', body: { subject: to, roleId: role.id, scope } })
+    notify.success(msg('Role binding created'))
+    onSaved()
   }
 
   return (
-    <Modal open onClose={onClose} title={msg('Add role binding')} footer={<>
-      <Button onClick={onClose}>{msg('Cancel')}</Button>
-      <Button variant="primary" disabled={!role || (!everyone && !subject)} actionKey="new-binding" onClick={submit}>{msg('Create binding')}</Button>
-    </>}>
-      {error && <Alert tone="danger">{error}</Alert>}
-      {roles.error && <Alert tone="danger">{roles.error}</Alert>}
+    <FormDialog title={msg('Add role binding')} submitLabel={msg('Create binding')} actionKey="new-binding"
+      disabled={!role || (!everyone && !subject)} submit={submit} onClose={onClose}>
+      {roles.error && <Alert tone="danger" action={<Button size="sm" icon="refresh" onClick={roles.reload}>{msg('Retry')}</Button>}>{roles.error}</Alert>}
       <label className="fl-check">
         <input type="checkbox" checked={everyone} onChange={e => setEveryone(e.target.checked)} />
         {msg('Grant to anyone, including people who are not signed in')}
@@ -180,7 +165,7 @@ function AddBindingDialog({ onClose, onSaved }: { onClose: () => void; onSaved: 
       {!roles.data ? !roles.error && <LoadingStatus>{msg('Loading roles…')}</LoadingStatus> : <>
       <Field label={msg('Role')}>
         <select className="fl-select" value={role?.id ?? ''} onChange={e => setRoleId(e.target.value)}>
-          {(['global', 'organization', 'space', 'document'] as const).map(scope => {
+          {SCOPES.map(scope => {
             const list = roleList.filter(r => r.scope === scope)
             return !!list.length && <optgroup key={scope} label={SCOPE_LABELS[scope]}>
               {list.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
@@ -195,11 +180,7 @@ function AddBindingDialog({ onClose, onSaved }: { onClose: () => void; onSaved: 
       </Field>
       </>}
       {where === 'organization' && tree && <>
-        <Field label={msg('Organization')}>
-          <select className="fl-select" value={nodeId} onChange={e => setOrgId(e.target.value)}>
-            {tree.nodes.map(n => <option key={n.id} value={n.id}>{n.path.join(' / ')}</option>)}
-          </select>
-        </Field>
+        <OrgSelect tree={tree} label={msg('Organization')} value={nodeId} onChange={setOrgId} />
         <Field label={msg('Reach')}>
           <select className="fl-select" value={reach} onChange={e => setReach(e.target.value as OrgReach)}>
             {ORG_REACHES.map(r => <option key={r} value={r}>{ORG_REACH_LABELS[r]}</option>)}
@@ -222,6 +203,6 @@ function AddBindingDialog({ onClose, onSaved }: { onClose: () => void; onSaved: 
           </select>
         </Field>
       </>}
-    </Modal>
+    </FormDialog>
   )
 }

@@ -3,11 +3,12 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { DOCS_PATH } from '#shared/documents.ts'
 import type { DriveResult } from '#shared/drive.ts'
+import { docPage } from '#shared/pages.ts'
 import { searchPath, type HighlightedText, type SearchHit, type SearchResults, type SearchType } from '#shared/search.ts'
-import { api, ApiError } from '../api.ts'
+import { api, errorMessage } from '../api.ts'
 import { runAsyncHook, usePluginRegistryVersion } from '../plugins/registry.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Alert, Badge, Icon, Modal } from '../ui/index.ts'
+import { Alert, Badge, Button, Icon, Modal } from '../ui/index.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
 
 function HighlightRuns({ runs }: { runs: HighlightedText }) {
@@ -71,7 +72,7 @@ function GlobalSearchBody({ onClose, searchTypes }: { onClose: () => void; searc
         setSelectedIndex(0)
       } catch (err) {
         if (controller.signal.aborted) return
-        setFailed({ key, message: err instanceof ApiError ? err.message : msg('Search is temporarily unavailable.') })
+        setFailed({ key, message: errorMessage(err, msg('Search is temporarily unavailable.')) })
       }
     }, 160)
     return () => {
@@ -86,7 +87,7 @@ function GlobalSearchBody({ onClose, searchTypes }: { onClose: () => void; searc
     const controller = new AbortController()
     api<DriveResult>(DOCS_PATH + '?view=recent&limit=8', { signal: controller.signal })
       .then(res => setRecent(res.documents.map(doc => ({
-        kind: 'document' as const, id: doc.id, title: doc.title, url: '/docs/' + doc.id,
+        kind: 'document' as const, id: doc.id, title: doc.title, url: docPage(doc.id),
         titleHighlight: [{ text: doc.title, match: false }], snippet: [],
         spaceName: doc.spaceName, updatedAt: doc.lastViewedAt ?? doc.updatedAt,
       }))))
@@ -128,7 +129,7 @@ function GlobalSearchBody({ onClose, searchTypes }: { onClose: () => void; searc
           aria-controls={listboxId}
           aria-activedescendant={activeDescendant}
           aria-autocomplete="list"
-          aria-label={msg('Search documents, spaces, and comments')}
+          aria-label={msg('Search documents, spaces and comments')}
           className="fl-input fl-search-input"
           placeholder={msg('Search documents, spaces and comments…')}
           value={query}
@@ -165,15 +166,10 @@ function GlobalSearchBody({ onClose, searchTypes }: { onClose: () => void; searc
         <div className="fl-between">
           <div className="fl-row" role="group" aria-label={msg('Result type')}>
             {filters.map(kind => (
-              <button
-                key={kind}
-                type="button"
-                aria-pressed={typeFilter === kind}
-                className={`fl-btn fl-btn--sm ${typeFilter === kind ? 'fl-btn--primary' : 'fl-btn--ghost'}`}
-                onClick={() => setTypeFilter(kind)}
-              >
+              <Button key={kind} size="sm" variant={typeFilter === kind ? 'primary' : 'ghost'} aria-pressed={typeFilter === kind}
+                onClick={() => setTypeFilter(kind)}>
                 {KIND_LABEL[kind]}
-              </button>
+              </Button>
             ))}
           </div>
           {results?.degraded && (

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { CHANGE_PASSWORD_PATH, PASSWORD_LOGIN_LIMITS } from '#shared/session.ts'
 import type { UserSettings } from '#shared/settings.ts'
-import { api, ApiError } from '../../api.ts'
+import { api, errorMessage } from '../../api.ts'
 import { useAskHost } from '../../assistant/askHostContext.ts'
 import { useAiKeyStore } from '../../assistant/keyStore.ts'
 import { AvatarUploadDialog } from '../../components/AvatarUploadDialog.tsx'
@@ -62,7 +62,7 @@ function PasswordCard() {
       notify.success(msg('Password updated'))
       reset()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : msg('Failed to update password.'))
+      setError(errorMessage(err, msg('Failed to update password.')))
     }
   })
   return (

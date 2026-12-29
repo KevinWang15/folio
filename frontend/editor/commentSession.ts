@@ -6,7 +6,7 @@ import {
   type CommentPanelMutation, type CommentsPanelOptions, type CommentThread,
 } from 'markora/comments'
 import { docCommentsPath, type CommentThreadView } from '#shared/documents.ts'
-import { api, ApiError } from '../api.ts'
+import { api, ApiError, errorMessage } from '../api.ts'
 import { confirm } from '../ui/index.ts'
 import { notify } from '../lib/notify.ts'
 
@@ -182,7 +182,7 @@ export function createCommentSession(
     canDeleteMessage: m => messages.get(m.id)?.canDelete === true,
     onMutation: submit,
     onMutationError(error) {
-      notify.error(error instanceof Error ? error.message : msg('Could not save your comment.'))
+      notify.error(errorMessage(error, msg('Could not save your comment.')))
       if (error instanceof ApiError && [403, 404, 409].includes(error.status)) void refresh()
     },
   } satisfies Partial<CommentsPanelOptions>

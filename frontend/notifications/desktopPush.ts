@@ -35,7 +35,7 @@ export function detectPushService(endpoint: string): string {
   return msg('Browser push')
 }
 
-/** Broadcasts local subscription state changes so Bell popover, Settings, and `/notifications` stay in sync. */
+/** Broadcasts local subscription changes so the bell's popover and Settings stay in sync. */
 export const desktopPushEvents = new EventTarget()
 export function notifyDesktopPushChanged(): void {
   desktopPushEvents.dispatchEvent(new Event('change'))
@@ -43,8 +43,7 @@ export function notifyDesktopPushChanged(): void {
 
 export function isDesktopPushSupported(): boolean {
   return (
-    typeof window !== 'undefined'
-    && window.isSecureContext
+    window.isSecureContext
     && 'serviceWorker' in navigator
     && 'PushManager' in window
     && 'Notification' in window
@@ -74,7 +73,8 @@ export async function unsubscribeCurrentBrowserPush(): Promise<void> {
   try {
     const sub = await getExistingPushSubscription()
     if (!sub) return
-    // Plain fetch, past plugins' request.intercept hooks: a plugin must never delay or stop signing out.
+    // Plain fetch, not api(): a plugin's request.intercept hook must never delay or stop signing out, and a
+    // failure here must not set off api()'s signed-out handling while the session is closing anyway.
     await fetch(withBase(PUSH_SUBSCRIPTION_PATH), {
       method: 'DELETE',
       credentials: 'same-origin',

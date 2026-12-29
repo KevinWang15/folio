@@ -1,4 +1,4 @@
-import { msg } from '../i18n/messages.ts'
+import { getLocale, msg } from '../i18n/messages.ts'
 import { useCallback, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { CommentThreadView, DocumentDetail } from '#shared/documents.ts'
@@ -118,8 +118,8 @@ function DocumentInfo({ doc, page }: { doc: DocumentDetail; page: DocumentSnapsh
     [msg('Owner'), doc.ownerName],
     [msg('Created'), formatDateTime(doc.createdAt)],
     [msg('Last edited'), formatDateTime(doc.updatedAt) + (doc.updatedByName ? ' · ' + doc.updatedByName : '')],
-    [msg('Words'), words.toLocaleString()],
-    [msg('Characters'), Array.from(markdownText(page.markdown)).length.toLocaleString()],
+    [msg('Words'), words.toLocaleString(getLocale())],
+    [msg('Characters'), Array.from(markdownText(page.markdown)).length.toLocaleString(getLocale())],
   ]
   if (!page.shareRef) rows.unshift([msg('Location'), [doc.spaceName, ...doc.breadcrumbs.map(b => b.title)].join(' / ')])
   return <div className="fl-stack">

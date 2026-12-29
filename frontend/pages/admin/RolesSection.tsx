@@ -2,15 +2,14 @@ import { msg } from '../../i18n/messages.ts'
 import { useState } from 'react'
 import { ROLES_PATH, type RoleView } from '#shared/access.ts'
 import { conditionsForCapability, ofScope, type CapabilityScope, type ConditionType } from '#shared/capabilities.ts'
-import { api, ApiError } from '../../api.ts'
+import { api } from '../../api.ts'
 import { notify } from '../../lib/notify.ts'
 import { useResource } from '../../lib/useResource.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
-import { Alert, Badge, Button, confirm, Field, MenuButton, Modal } from '../../ui/index.ts'
+import { Badge, Button, confirm, Field, MenuButton } from '../../ui/index.ts'
+import { FormDialog } from '../../workspace/FormDialog.tsx'
 import { Loaded, PageSection } from '../../workspace/Sections.tsx'
-import { SCOPE_LABELS } from './labels.ts'
-
-const SCOPES = ['global', 'organization', 'space', 'document'] as const
+import { SCOPE_LABELS, SCOPES } from './labels.ts'
 
 export function RolesSection() {
   const { canGlobal } = useSession()
@@ -21,16 +20,12 @@ export function RolesSection() {
   const remove = async (role: RoleView) => {
     if (!await confirm({
       title: msg('Delete custom role'),
-      message: msg('Delete role "{name}"? Roles with active bindings cannot be deleted.', { name: role.name }),
+      message: msg('Delete role “{name}”? Roles with active bindings cannot be deleted.', { name: role.name }),
       confirmLabel: msg('Delete'), tone: 'danger',
     })) return
-    try {
-      await api(`${ROLES_PATH}/${role.id}`, { method: 'DELETE' })
-      notify.success(msg('Deleted role {name}', { name: role.name }))
-      roles.reload()
-    } catch (err) {
-      notify.error(err instanceof Error ? err.message : msg('Cannot delete role'))
-    }
+    await api(`${ROLES_PATH}/${role.id}`, { method: 'DELETE' })
+    notify.success(msg('Deleted role {name}', { name: role.name }))
+    roles.reload()
   }
 
   return (
@@ -84,32 +79,20 @@ function RoleDialog({ role, onClose, onSaved }: { role: RoleView | null; onClose
   const [scope, setScope] = useState<CapabilityScope>(role?.scope ?? 'document')
   const [selected, setSelected] = useState<Record<string, ConditionType[]>>(() =>
     Object.fromEntries(role?.permissions.map(p => [p.capability, p.conditions.map(c => c.type)]) ?? []))
-  const [error, setError] = useState<string | null>(null)
 
   const save = async () => {
-    setError(null)
     const permissions = Object.entries(selected).map(([capability, conditions]) => ({ capability, conditions: conditions.map(type => ({ type })) }))
-    if (!name.trim() || !permissions.length) {
-      setError(msg('Enter a role name and select at least one capability.'))
-      return
-    }
-    try {
-      const body = { name: name.trim(), description: description.trim(), permissions }
-      if (role) await api(`${ROLES_PATH}/${role.id}`, { method: 'PATCH', body })
-      else await api(ROLES_PATH, { method: 'POST', body })
-      notify.success(role ? msg('Custom role updated') : msg('Custom role created'))
-      onSaved()
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : msg('Could not save role.'))
-    }
+    if (!name.trim() || !permissions.length) throw new Error(msg('Enter a role name and select at least one capability.'))
+    const body = { name: name.trim(), description: description.trim(), permissions }
+    if (role) await api(`${ROLES_PATH}/${role.id}`, { method: 'PATCH', body })
+    else await api(ROLES_PATH, { method: 'POST', body })
+    notify.success(role ? msg('Custom role updated') : msg('Custom role created'))
+    onSaved()
   }
 
   return (
-    <Modal open onClose={onClose} title={role ? msg('Edit custom role') : msg('Create custom role')} wide footer={<>
-      <Button onClick={onClose}>{msg('Cancel')}</Button>
-      <Button variant="primary" actionKey={`save-role:${role?.id ?? 'new'}`} onClick={save}>{role ? msg('Save role') : msg('Create role')}</Button>
-    </>}>
-      {error && <Alert tone="danger">{error}</Alert>}
+    <FormDialog title={role ? msg('Edit custom role') : msg('Create custom role')} wide onClose={onClose}
+      submitLabel={role ? msg('Save role') : msg('Create role')} actionKey={`save-role:${role?.id ?? 'new'}`} submit={save}>
       <div className="fl-grid-2">
         <Field label={msg('Role name')}>
           <input className="fl-input" value={name} onChange={e => setName(e.target.value)} placeholder={msg('Editorial team')} />
@@ -155,6 +138,6 @@ function RoleDialog({ role, onClose, onSaved }: { role: RoleView | null; onClose
           )
         })}
       </fieldset>
-    </Modal>
+    </FormDialog>
   )
 }

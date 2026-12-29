@@ -2,14 +2,14 @@ import { msg } from '../i18n/messages.ts'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { DocumentTreeNode } from '#shared/documents.ts'
 import { SPACES_PATH, type SpaceSummary } from '#shared/spaces.ts'
-import { api, isAbortError } from '../api.ts'
+import { api, errorMessage, isAbortError } from '../api.ts'
 import { setActiveDocument } from './activeDocument.ts'
 import { updateTreeItem, useDocumentChange } from './documentActions.ts'
 import { readStored, writeStored } from '../lib/browserStorage.ts'
 import { notify } from '../lib/notify.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { setSearchOpener } from './searchOpener.ts'
-import { PRELOADED_TREES } from './sidebarSpaces.ts'
+import { PRELOADED_TREES, SIDEBAR_WIDTH } from './sidebarSpaces.ts'
 import { useSidebarPins } from './useSidebarPins.ts'
 
 interface WorkspaceContextValue extends ReturnType<typeof useSidebarPins> {
@@ -31,6 +31,7 @@ interface WorkspaceContextValue extends ReturnType<typeof useSidebarPins> {
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null)
+const clampSidebar = (width: number) => Math.max(SIDEBAR_WIDTH.min, Math.min(SIDEBAR_WIDTH.max, Math.round(width)))
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const { session, canGlobal } = useSession()
@@ -44,13 +45,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [sidebarWidth, setSidebarWidthState] = useState<number>(() => {
     const saved = Number(readStored('folio.sidebarWidth'))
-    return Number.isFinite(saved) && saved >= 210 && saved <= 420 ? saved : 264
+    return Number.isFinite(saved) && saved === clampSidebar(saved) ? saved : SIDEBAR_WIDTH.initial
   })
   const [spaceOpenOverrides, setSpaceOpenOverrides] = useState<Record<string, boolean>>({})
   const [expandedDocs, setExpandedDocs] = useState<Set<string>>(() => new Set())
 
   const setSidebarWidth = useCallback((width: number) => {
-    const clamped = Math.max(210, Math.min(420, Math.round(width)))
+    const clamped = clampSidebar(width)
     setSidebarWidthState(clamped)
     writeStored('folio.sidebarWidth', String(clamped))
   }, [])
@@ -69,7 +70,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       return res.spaces
     } catch (err) {
       if (!controller.signal.aborted && !isAbortError(err)) {
-        setWorkspaceError(err instanceof Error ? err.message : msg('Failed to load workspace spaces.'))
+        setWorkspaceError(errorMessage(err, msg('Failed to load workspace spaces.')))
       }
       return []
     }
@@ -129,7 +130,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const requests = treeRequests.current
     let active = true
-    void Promise.resolve().then(() => {
+    queueMicrotask(() => {
       if (!active) return
       setSpaces(null)
       setTreesBySpace({})
@@ -158,7 +159,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return () => setSearchOpener(null)
   }, [userId])
 
-  // Global Cmd+K / Ctrl+K shortcut for hybrid search (only while signed in)
+  // Cmd+K or Ctrl+K opens search while someone is signed in.
   useEffect(() => {
     if (!userId) return
     const onKeyDown = (e: KeyboardEvent) => {

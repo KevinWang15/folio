@@ -1,18 +1,16 @@
 import { usePageTitle } from '../lib/usePageTitle.ts'
 import { getLocale, msg } from '../i18n/messages.ts'
-import { LanguageSelect } from '../i18n/LanguageSelect.tsx'
 import { useEffect, useState } from 'react'
 import { usePendingForm } from '../ui/usePendingAction.ts'
 import {
   PASSWORD_LOGIN_LIMITS, SIGNUP_COMPLETE_PATH, SIGNUP_REQUEST_PATH, SIGNUP_RESEND_SECONDS,
   SIGNUP_USERNAME_PATTERN, SIGNUP_VERIFY_PATH, type CompleteSignupRequest,
 } from '#shared/session.ts'
-import { api, ApiError } from '../api.ts'
+import { api, ApiError, errorMessage } from '../api.ts'
 import { withBase } from '../lib/base.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Backdrop } from '../ui/Backdrop.tsx'
-import { Alert, Button, Field, FolioMark } from '../ui/index.ts'
-import { ThemeToggle } from '../workspace/ThemeToggle.tsx'
+import { Alert, Button, Field, LoadingStatus } from '../ui/index.ts'
+import { AuthPage } from './AuthPage.tsx'
 
 function RequestLink() {
   const [email, setEmail] = useState('')
@@ -34,7 +32,7 @@ function RequestLink() {
       setSent(true)
       setRemaining(SIGNUP_RESEND_SECONDS)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : msg('Could not request a link. Please try again.'))
+      setError(errorMessage(err, msg('Could not request a link. Please try again.')))
     }
   })
 
@@ -102,7 +100,7 @@ function CompleteSignup({ token }: { token: string }) {
     } catch (err) {
       setRedirecting(false)
       setInvalid(err instanceof ApiError && err.code === 'signupLinkInvalid')
-      setError(err instanceof ApiError ? err.message : msg('Could not create the account. Please try again.'))
+      setError(errorMessage(err, msg('Could not create the account. Please try again.')))
     }
   })
 
@@ -112,7 +110,7 @@ function CompleteSignup({ token }: { token: string }) {
       <a className="fl-btn fl-btn--primary" href={withBase('/signup')}>{msg('Request a new link')}</a>
     </>
   )
-  if (!email) return <p role="status">{msg('Checking your verification link…')}</p>
+  if (!email) return <LoadingStatus>{msg('Checking your verification link…')}</LoadingStatus>
   return (
     <form className="fl-auth-page__form" onSubmit={finish}>
       <div>
@@ -150,15 +148,8 @@ export function SignupPage() {
     return () => window.removeEventListener('hashchange', readLink)
   }, [])
   return (
-    <main className="fl-auth-page">
-      <Backdrop />
-      <div className="fl-auth-page__theme">
-        <LanguageSelect />
-        <ThemeToggle size="md" />
-      </div>
-      <div className="fl-auth-page__card">
-        <div className="fl-auth-page__brand"><FolioMark size={32} /> Folio</div>
-        {loading ? <p role="status">{msg('Loading…')}</p>
+    <AuthPage controls={['language', 'theme']}>
+        {loading ? <LoadingStatus>{msg('Loading…')}</LoadingStatus>
           : loadError ? <Alert tone="danger">{loadError}</Alert>
           : session?.user ? <p>{msg('You’re already signed in. Sign out before opening a link for another account.')}</p>
           : !session?.signupEnabled ? <p>{msg('Sign-up is closed. Contact your workspace administrator for an account.')}</p>
@@ -166,7 +157,6 @@ export function SignupPage() {
         <p className="fl-auth-page__footer">
           {session?.user ? <a href={withBase('/')}>{msg('Go to workspace')}</a> : <a href={withBase('/login')}>{msg('Back to sign in')}</a>}
         </p>
-      </div>
-    </main>
+    </AuthPage>
   )
 }

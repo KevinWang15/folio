@@ -1,17 +1,15 @@
 import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
-import { LanguageSelect } from '../i18n/LanguageSelect.tsx'
 import { useState } from 'react'
 import { usePendingForm } from '../ui/usePendingAction.ts'
 import { useNavigate, useSearchParams } from 'react-router'
 import { SIGN_IN_PATH, SIGN_IN_PROBLEM_PARAM } from '#shared/session.ts'
-import { ApiError } from '../api.ts'
+import { errorMessage } from '../api.ts'
 import { withBase } from '../lib/base.ts'
 import { sameSitePath } from '../lib/safeHref.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Backdrop } from '../ui/Backdrop.tsx'
-import { Alert, Button, Field, FolioMark, LoadingStatus } from '../ui/index.ts'
-import { ThemeToggle } from '../workspace/ThemeToggle.tsx'
+import { Alert, Button, Field, LoadingStatus } from '../ui/index.ts'
+import { AuthPage } from './AuthPage.tsx'
 
 export function LoginPage() {
   const { session, loading, signInPassword } = useSession()
@@ -32,21 +30,12 @@ export function LoginPage() {
       await signInPassword(username, password)
       navigate(returnTo, { replace: true })
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : msg('Sign-in failed.'))
+      setError(errorMessage(err, msg('Sign-in failed.')))
     }
   })
 
   return (
-    <main className="fl-auth-page">
-      <Backdrop />
-      <div className="fl-auth-page__theme">
-        <LanguageSelect />
-        <ThemeToggle size="md" />
-      </div>
-
-      <div className="fl-auth-page__card">
-        <div className="fl-auth-page__brand"><FolioMark size={32} /> Folio</div>
-
+    <AuthPage controls={['language', 'theme']}>
         <div className="fl-auth-page__form">
           <div>
             <h1>{msg('Sign in')}</h1>
@@ -109,10 +98,11 @@ export function LoginPage() {
 
         {import.meta.env.DEV && (
           <p className="fl-auth-page__hint">
-            {msg('Seeded dev accounts:')} <code>ada</code> {msg('(Admin),')} <code>linus</code>, <code>mei</code>, <code>sam</code> {msg('· password')} <code>Password123!</code>
+            {msg('Seeded dev accounts: {admin} (admin), {members}. Password: {password}', {
+              admin: 'ada', members: 'linus, mei, sam', password: 'Password123!',
+            })}
           </p>
         )}
-      </div>
-    </main>
+    </AuthPage>
   )
 }

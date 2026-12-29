@@ -1,9 +1,10 @@
 import { msg } from '../../i18n/messages.ts'
-import { useEffect, useState } from 'react'
-import { PEOPLE_PATH, type PersonLookupItem } from '#shared/access.ts'
-import { searchPath, type SearchHit, type SearchResults } from '#shared/search.ts'
-import { api } from '../../api.ts'
+import { useState } from 'react'
+import type { PersonLookupItem } from '#shared/access.ts'
+import { searchPath, type SearchResults } from '#shared/search.ts'
+import { useResource } from '../../lib/useResource.ts'
 import { Avatar, Badge, Button, Field } from '../../ui/index.ts'
+import { usePeopleLookup } from '../../workspace/usePeopleLookup.ts'
 
 export function DocumentPicker({ value, onChange, label = msg('Document') }: {
   value: string
@@ -11,25 +12,10 @@ export function DocumentPicker({ value, onChange, label = msg('Document') }: {
   label?: string
 }) {
   const [query, setQuery] = useState('')
-  const [hits, setHits] = useState<SearchHit[]>([])
   const [selectedTitle, setSelectedTitle] = useState<string | null>(null)
-
-  useEffect(() => {
-    const trimmed = query.trim()
-    if (!trimmed) return
-    const abort = new AbortController()
-    const timer = setTimeout(() => {
-      void api<SearchResults>(searchPath({ q: trimmed, type: 'document', limit: 8 }), { signal: abort.signal })
-        .then(res => { if (!abort.signal.aborted) setHits(res.hits) })
-        .catch(() => { if (!abort.signal.aborted) setHits([]) })
-    }, 180)
-    return () => {
-      clearTimeout(timer)
-      abort.abort()
-    }
-  }, [query])
-
-  const visibleHits = query.trim() ? hits : []
+  const trimmed = query.trim()
+  const search = useResource<SearchResults>(trimmed && !selectedTitle ? searchPath({ q: trimmed, type: 'document', limit: 8 }) : null, { debounce: 160 })
+  const visibleHits = trimmed ? search.data?.hits ?? [] : []
 
   return (
     <div className="fl-doc-picker">
@@ -57,7 +43,6 @@ export function DocumentPicker({ value, onChange, label = msg('Document') }: {
               onClick={() => {
                 onChange(hit.id)
                 setSelectedTitle(`${hit.title}${hit.spaceName ? ` (${hit.spaceName})` : ''}`)
-                setHits([])
               }}
             >
               <strong>{hit.title}</strong>
@@ -79,18 +64,8 @@ export function SubjectPicker({ label, value, onChange, kinds = ['user', 'group'
   kinds?: readonly PersonLookupItem['kind'][]
 }) {
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState<{ query: string; items: PersonLookupItem[] }>()
-  useEffect(() => {
-    if (value) return
-    const abort = new AbortController()
-    const timer = setTimeout(() => {
-      void api<{ items: PersonLookupItem[] }>(PEOPLE_PATH + '?q=' + encodeURIComponent(query.trim()), { signal: abort.signal })
-        .then(res => { if (!abort.signal.aborted) setResults({ query, items: res.items }) })
-        .catch(() => { if (!abort.signal.aborted) setResults({ query, items: [] }) })
-    }, 160)
-    return () => { clearTimeout(timer); abort.abort() }
-  }, [query, value])
-  const items = (results?.items ?? []).filter(item => kinds.includes(item.kind)).slice(0, 8)
+  const lookup = usePeopleLookup(value ? null : query)
+  const items = (lookup.items ?? []).filter(item => kinds.includes(item.kind)).slice(0, 8)
   return (
     <Field label={label}>
       {value ? (
@@ -112,9 +87,10 @@ export function SubjectPicker({ label, value, onChange, kinds = ['user', 'group'
               </button>
             ))}
           </div>}
-          {results && results.query === query && !items.length && <p className="fl-muted fl-small">{msg('No matching people or groups.')}</p>}
+          {(lookup.error || (lookup.items && !items.length)) && <p className="fl-muted fl-small">{lookup.error ?? msg('No matching people or groups.')}</p>}
         </div>
       )}
     </Field>
   )
 }
+

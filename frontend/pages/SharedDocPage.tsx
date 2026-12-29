@@ -4,17 +4,17 @@ import { LanguageSelect } from '../i18n/LanguageSelect.tsx'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { isPlayableVideoAttachment, type AttachmentMetadata } from '#shared/attachments.ts'
-import { SHARES_RESOLVE_PATH, type DocumentDetail, type SharingRole, type SharedPage } from '#shared/documents.ts'
+import { publicationPath, SHARES_RESOLVE_PATH, type DocumentDetail, type SharingRole, type SharedPage } from '#shared/documents.ts'
 import { signInPage } from '#shared/pages.ts'
-import { api, ApiError } from '../api.ts'
+import { api, ApiError, errorMessage } from '../api.ts'
 import { attachmentHref, attachmentDownloadHref, listDocumentAttachments } from '../lib/attachments.ts'
 import { withBase } from '../lib/base.ts'
 import { exportDocument } from '../lib/exportDocument.ts'
 import { pageRows } from '../lib/sharedPages.ts'
 import { formatBytes } from '../lib/formatBytes.ts'
 import { formatDateTime } from '../lib/utils.ts'
-import { Backdrop } from '../ui/Backdrop.tsx'
 import { Alert, LoadingStatus, Button, Field, FolioMark, Icon } from '../ui/index.ts'
+import { AuthPage } from './AuthPage.tsx'
 import { MarkdownText } from '../ui/MarkdownText.tsx'
 import { usePendingForm } from '../ui/usePendingAction.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
@@ -56,7 +56,7 @@ function SharedDocView({ token, root, path, pageId }: {
         ? await api<SharedView>(SHARES_RESOLVE_PATH, {
             method: 'POST', body: { token, password: pw, pageId }, signal: abort.signal,
           })
-        : await api<SharedView>('/api/publications/' + encodeURIComponent(root!) + (pageId ? '?pageId=' + encodeURIComponent(pageId) : ''),
+        : await api<SharedView>(publicationPath(root!) + (pageId ? '?pageId=' + encodeURIComponent(pageId) : ''),
             { signal: abort.signal })
       if (abort.signal.aborted) return
       setView(result)
@@ -68,7 +68,7 @@ function SharedDocView({ token, root, path, pageId }: {
       } else {
         setNeedsPassword(false)
         setNeedsLogin(err instanceof ApiError && err.code === 'signInRequired')
-        setError(err instanceof Error ? err.message : msg('This page is unavailable.'))
+        setError(errorMessage(err, msg('This page is unavailable.')))
       }
     } finally {
       if (!abort.signal.aborted) setLoading(false)
@@ -77,7 +77,7 @@ function SharedDocView({ token, root, path, pageId }: {
 
   useEffect(() => {
     let active = true
-    void Promise.resolve().then(() => { if (active) void resolve() })
+    queueMicrotask(() => { if (active) void resolve() })
     return () => {
       active = false
       abortRef.current?.abort()
@@ -102,11 +102,7 @@ function SharedDocView({ token, root, path, pageId }: {
     }
     return <Reader view={view} path={path} />
   }
-  return <div className="fl-auth-page">
-    <Backdrop />
-    <div className="fl-auth-page__theme"><LanguageSelect /></div>
-    <div className="fl-auth-page__card">
-      <FolioMark size={30} />
+  return <AuthPage controls={['language']}>
       <h1>{msg('Shared page')}</h1>
       {loading ? <LoadingStatus>{msg('Opening page…')}</LoadingStatus> : needsPassword ? (
         <form onSubmit={onSubmit} className="fl-share__stack">
@@ -118,8 +114,7 @@ function SharedDocView({ token, root, path, pageId }: {
         </form>
       ) : needsLogin ? <Link className="fl-btn fl-btn--primary" to={signInPage(location.pathname)}>
         {msg('Sign in to open this link')}</Link> : <Alert tone="danger">{error ?? msg('This page is unavailable.')}</Alert>}
-    </div>
-  </div>
+  </AuthPage>
 }
 
 function Reader({ view, path }: { view: SharedView; path: string }) {
@@ -132,7 +127,7 @@ function Reader({ view, path }: { view: SharedView; path: string }) {
     const abort = new AbortController()
     void listDocumentAttachments(doc.id, { shareRef, signal: abort.signal })
       .then(data => { if (!abort.signal.aborted) setFiles(data) })
-      .catch(err => { if (!abort.signal.aborted) setFileError(err.message) })
+      .catch(err => { if (!abort.signal.aborted) setFileError(errorMessage(err, msg('Couldn’t load attachments.'))) })
     return () => abort.abort()
   }, [doc.id, shareRef])
 
@@ -165,7 +160,7 @@ function Reader({ view, path }: { view: SharedView; path: string }) {
       <article className="fl-reader__article">
         {doc.coverUrl && <img className="fl-reader__cover" src={resolveUrl(doc.coverUrl)} alt="" />}
         <h1>{doc.title}</h1>
-        <p className="fl-muted fl-small">{msg('Updated')} {formatDateTime(doc.updatedAt)}</p>
+        <p className="fl-muted fl-small">{msg('Updated {date}', { date: formatDateTime(doc.updatedAt) })}</p>
         <MarkdownText content={doc.markdown} resolveUrl={resolveUrl} />
         {fileError && <Alert tone="danger">{fileError}</Alert>}
         {files.length > 0 && <section>

@@ -10,13 +10,14 @@ import {
   type TokenPermissions,
   type TokenSummary,
 } from '#shared/tokens.ts'
-import { api, ApiError } from '../../api.ts'
+import { api } from '../../api.ts'
 import { withBase } from '../../lib/base.ts'
 import { notify } from '../../lib/notify.ts'
 import { useResource } from '../../lib/useResource.ts'
 import { formatDate, formatRelativeTime } from '../../lib/utils.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
 import { Alert, Badge, Button, confirm, CopyButton, EmptyState, Field, MenuButton, Modal, Segmented } from '../../ui/index.ts'
+import { FormDialog } from '../../workspace/FormDialog.tsx'
 import { Loaded, PageSection } from '../../workspace/Sections.tsx'
 
 type Resource = typeof TOKEN_RESOURCES[number]
@@ -80,13 +81,9 @@ export function TokensSection() {
       message: msg('It gets a new secret and keeps its permissions and expiration. The current secret stops working at once: anything using it will need the new one.'),
       confirmLabel: msg('Regenerate token'),
     })) return
-    try {
-      const res = await api<CreatedTokenResponse>(tokenRegeneratePath(tok.id), { method: 'POST' })
-      setSecret({ value: res.secret, regenerated: true })
-      tokens.reload()
-    } catch (err) {
-      notify.error(err instanceof Error ? err.message : msg('Could not regenerate token'))
-    }
+    const res = await api<CreatedTokenResponse>(tokenRegeneratePath(tok.id), { method: 'POST' })
+    setSecret({ value: res.secret, regenerated: true })
+    tokens.reload()
   }
   const revoke = async (tok: TokenSummary) => {
     if (!await confirm({
@@ -94,13 +91,9 @@ export function TokensSection() {
       message: msg('Anything using it stops working at once. This can’t be undone.'),
       confirmLabel: msg('Revoke'), tone: 'danger',
     })) return
-    try {
-      await api(tokenPath(tok.id), { method: 'DELETE' })
-      notify.success(msg('Token revoked'))
-      tokens.reload()
-    } catch (err) {
-      notify.error(err instanceof Error ? err.message : msg('Revoke failed'))
-    }
+    await api(tokenPath(tok.id), { method: 'DELETE' })
+    notify.success(msg('Token revoked'))
+    tokens.reload()
   }
 
   return (
@@ -241,7 +234,6 @@ function TokenDialog({ token, onClose, onSaved }: { token: TokenSummary | null; 
   const [expiration, setExpiration] = useState<Expiration>('30')
   const [customDay, setCustomDay] = useState('')
   const [permissions, setPermissions] = useState<TokenPermissions>(token ? { ...token.permissions } : {})
-  const [error, setError] = useState<string | null>(null)
   // The dialog's notion of now, for the date limits and the expiry preview.
   const [now] = useState(() => Date.now())
   const days = expiryDays(expiration, customDay)
@@ -252,35 +244,25 @@ function TokenDialog({ token, onClose, onSaved }: { token: TokenSummary | null; 
   const shared = levels.size === 1 ? [...levels][0]! : null
 
   const save = async () => {
-    if (!name.trim() || (!token && days === undefined)) return
-    setError(null)
-    try {
-      if (token) {
-        await api(tokenPath(token.id), { method: 'PATCH', body: { name: name.trim(), description: description.trim() || null, permissions } })
-        notify.success(msg('Token updated'))
-        onSaved()
-      } else {
-        const res = await api<CreatedTokenResponse>(TOKENS_PATH, {
-          method: 'POST',
-          body: { name: name.trim(), ...(description.trim() && { description: description.trim() }), permissions, expiresInDays: days },
-        })
-        onSaved(res.secret)
-      }
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : token ? msg('Could not update token.') : msg('Failed to create token.'))
+    if (token) {
+      await api(tokenPath(token.id), { method: 'PATCH', body: { name: name.trim(), description: description.trim() || null, permissions } })
+      notify.success(msg('Token updated'))
+      onSaved()
+    } else {
+      const res = await api<CreatedTokenResponse>(TOKENS_PATH, {
+        method: 'POST',
+        body: { name: name.trim(), ...(description.trim() && { description: description.trim() }), permissions, expiresInDays: days },
+      })
+      onSaved(res.secret)
     }
   }
 
   return (
-    <Modal open onClose={onClose} title={token ? msg('Edit {name}', { name: token.name }) : msg('New personal access token')} wide footer={<>
-      <Button onClick={onClose}>{msg('Cancel')}</Button>
-      <Button variant="primary" icon={token ? undefined : 'key'} disabled={!name.trim() || (!token && days === undefined)}
-        actionKey={`token:${token?.id ?? 'new'}`} onClick={save}>
-        {token ? msg('Save') : msg('Generate token')}</Button>
-    </>}>
-      {error && <Alert tone="danger">{error}</Alert>}
+    <FormDialog title={token ? msg('Edit {name}', { name: token.name }) : msg('New personal access token')} wide onClose={onClose}
+      submitLabel={token ? msg('Save') : msg('Generate token')} submitIcon={token ? undefined : 'key'}
+      disabled={!name.trim() || (!token && days === undefined)} actionKey={`token:${token?.id ?? 'new'}`} submit={save}>
       <Field label={msg('Token name')}>
-        <input className="fl-input" autoFocus maxLength={100} placeholder={msg('For example: Claude Code on my laptop')} value={name} onChange={e => setName(e.target.value)} />
+        <input className="fl-input" maxLength={100} placeholder={msg('For example: Claude Code on my laptop')} value={name} onChange={e => setName(e.target.value)} />
       </Field>
       <Field label={msg('Description')}>
         <input className="fl-input" maxLength={300} placeholder={msg('What is it for, and where is it used?')} value={description} onChange={e => setDescription(e.target.value)} />
@@ -336,6 +318,6 @@ function TokenDialog({ token, onClose, onSaved }: { token: TokenSummary | null; 
           </div>
         ))}
       </fieldset>
-    </Modal>
+    </FormDialog>
   )
 }

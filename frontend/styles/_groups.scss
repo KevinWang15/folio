@@ -73,12 +73,6 @@
   > .fl-group__empty { border-top: 1px solid var(--fl-border); }
 }
 
-.fl-group-form {
-  display: grid;
-  gap: 16px;
-  grid-template-columns: minmax(0, 1fr);
-  overflow-wrap: anywhere;
-}
 .fl-group-picker {
   min-height: 100px;
   max-height: min(36dvh, 300px);

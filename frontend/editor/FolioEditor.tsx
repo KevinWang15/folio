@@ -51,6 +51,7 @@ import {
 import { MARKORA_COMPATIBILITY } from '#shared/attachmentSchema.ts'
 import { COMMENT_MAX_LENGTH, type CommentThreadView } from '#shared/documents.ts'
 import { applyPatch } from '#shared/textPatch.ts'
+import { mayUseAi } from '#shared/session.ts'
 import { createCommentSession } from './commentSession.ts'
 import { DocumentComments, type DocumentCommentsHandle } from './DocumentComments.tsx'
 import type { DiscussionEditors } from './DiscussionMarkdown.tsx'
@@ -68,6 +69,7 @@ import { notify } from '../lib/notify.ts'
 import { changedBlocks, revealChanged } from '../lib/reveal.ts'
 import { cx } from '../lib/utils.ts'
 import { runHook } from '../plugins/registry.ts'
+import { useSession } from '../session/SessionProvider.tsx'
 import { EditorToolbar, type ToolbarState } from './EditorToolbar.tsx'
 import { Button, Icon, IconButton } from '../ui/index.ts'
 import { createFolioAttachmentExtension } from './attachmentExtension.ts'
@@ -155,7 +157,6 @@ export interface FolioEditorHandle {
   /** Inserts Markdown at the cursor (as a suggestion while suggesting). False when the page can't be edited here. */
   insertMarkdown(markdown: string): boolean
   selectedText(): string
-  flush(): void
 }
 
 const EMPTY_TOOLBAR: ToolbarState = {
@@ -343,6 +344,9 @@ export function FolioEditor({
   const [toolbar, setToolbar] = useState<ToolbarState>(EMPTY_TOOLBAR)
   const [floatingRect, setFloatingRect] = useState<{ top: number; left: number; text: string; from: number; to: number } | null>(null)
   const [aiOpen, setAiOpen] = useState(false)
+  // Inline AI follows the document menu: it needs ai.use and isn't offered through a share link.
+  const { session } = useSession()
+  const canUseAi = mayUseAi(session) && !shareRef
   const [aiSelection, setAiSelection] = useState<{ text: string; from: number; to: number }>({ text: '', from: 0, to: 0 })
   const { watchUploads, uploadStatus } = useEditorUploads(editorRef)
   const [lightbox, setLightbox] = useState<{ images: LightboxImage[]; index: number | null }>({ images: [], index: null })
@@ -376,7 +380,6 @@ export function FolioEditor({
 
   // Each surface owns its editor state. All files belong to the open document.
   const createAttachments = useCallback(() => createFolioAttachmentExtension({
-    allowVideoPlayer: true,
     resolveHref: url => attachmentHref(url, shareRef),
     resolveDownloadHref: url => attachmentDownloadHref(url, shareRef),
     extractAttachmentId: extractAttachmentIdFromHref,
@@ -530,18 +533,18 @@ export function FolioEditor({
       slashCommands: {
         ...slashCommands(),
         extraItems: [
-          {
+          ...(canUseAi ? [{
             id: 'folio-ai',
             label: msg('Ask AI copilot'),
             description: msg('Draft, summarize, polish, or translate with AI'),
-            group: 'AI',
+            group: msg('AI'),
             keywords: ['ai', 'ask', 'copilot', 'write', 'translate', 'summarize'],
-            run: ({ editor }) => {
+            run: ({ editor }: { editor: MarkdownEditor }) => {
               const { from, to } = editor.view.state.selection
               setAiSelection({ text: '', from, to })
               setAiOpen(true)
             },
-          },
+          }] : []),
           ...(canWrite
             ? [
                 {
@@ -566,7 +569,7 @@ export function FolioEditor({
                 },
                 {
                   id: 'folio-upload-file',
-                  label: msg('Attach file / HTML'),
+                  label: msg('Attach file or HTML'),
                   description: msg('Upload a PDF, interactive HTML page, archive, or document'),
                   group: msg('Media & files'),
                   keywords: ['file', 'attachment', 'pdf', 'html', 'zip', 'upload'],
@@ -699,7 +702,7 @@ export function FolioEditor({
     }
     // Rebuild the editor when the document, snapshot or effective permissions change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [documentId, yjsEpoch, shareRef, canReview, canWrite, canComment, canSuggest, mentions, createAttachments, editorResources, onReadyChange, onSaveState, blockHandles, onThreadsChange, onSuggestionsChange, watchUploads])
+  }, [documentId, yjsEpoch, shareRef, canReview, canWrite, canComment, canSuggest, canUseAi, mentions, createAttachments, editorResources, onReadyChange, onSaveState, blockHandles, onThreadsChange, onSuggestionsChange, watchUploads])
 
   // Switch Editing / Suggesting / Viewing mode in-place
   useEffect(() => {
@@ -1195,11 +1198,6 @@ export function FolioEditor({
       if (!editor || editor.isDestroyed) return ''
       const { from, to } = editor.view.state.selection
       return editor.view.state.doc.textBetween(from, to, '\n')
-    },
-    flush() {
-      if (editorRef.current && !editorRef.current.isDestroyed) {
-        editorRef.current.flushChange()
-      }
     },
   }))
 

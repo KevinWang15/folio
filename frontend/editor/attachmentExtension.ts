@@ -3,7 +3,6 @@ import {
   closeHistory,
   createAtomView,
   defineMarkdownEditorExtension,
-  NodeSelection,
   Plugin,
   PluginKey,
   TextSelection,
@@ -19,24 +18,22 @@ import {
 } from '#shared/attachments.ts'
 
 import {
-  attachmentDefinition, attachmentNodeSpec, attachmentUrlResolver, defaultExtractAttachmentId, NODE_NAME, normalizeDisplayName,
+  attachmentDefinition, attachmentNodeSpec, attachmentUrlResolver, NODE_NAME, normalizeDisplayName,
 } from '#shared/attachmentSchema.ts'
 import { formatBytes } from '../lib/formatBytes.ts'
 
 const UPGRADE_PLUGIN_KEY = new PluginKey('folioAttachmentUpgrade')
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
-export interface AttachmentExtensionOptions {
-  /** Render browser-playable video attachments (MP4, WebM, Ogg, MOV) with an inline HTML5 player. Defaults to true. */
-  allowVideoPlayer?: boolean
+interface AttachmentExtensionOptions {
   /** Turns a stored canonical attachment path (`/api/attachments/<uuid>`) into a navigable href (e.g. with basePath & shareRef). */
-  resolveHref?: (canonicalUrl: string) => string
+  resolveHref: (canonicalUrl: string) => string
   /** Turns a stored canonical attachment path into a forced-download href (`?download=1`). */
-  resolveDownloadHref?: (canonicalUrl: string) => string
-  /** Optional asynchronous metadata loader (`GET /api/attachments/:id/meta`). */
-  loadMeta?: (id: string) => Promise<AttachmentMetadata | null>
-  /** Optional URL-to-ID extractor supporting app base paths in the browser. */
-  extractAttachmentId?: (href: string) => string | null
+  resolveDownloadHref: (canonicalUrl: string) => string
+  /** Loads an attachment's metadata (`GET /api/attachments/:id/meta`). */
+  loadMeta: (id: string) => Promise<AttachmentMetadata | null>
+  /** Finds the attachment ID in an href, under the app's base path too. */
+  extractAttachmentId: (href: string) => string | null
 }
 
 type FileCategory = 'html' | 'pdf' | 'text' | 'code' | 'image' | 'media' | 'archive' | 'office' | 'file'
@@ -98,7 +95,7 @@ export function classifyAttachmentFile(mimeType: string | undefined, filename: s
 
 type AttachmentIconName = FileCategory | 'external' | 'download' | 'rename' | 'remove'
 
-function createSvgIcon(doc: Document, name: AttachmentIconName, size: number, className: string): SVGSVGElement {
+function createSvgIcon(doc: Document, name: AttachmentIconName, size: number, className?: string): SVGSVGElement {
   const svg = doc.createElementNS(SVG_NS, 'svg')
   svg.setAttribute('viewBox', '0 0 24 24')
   svg.setAttribute('width', String(size))
@@ -109,7 +106,7 @@ function createSvgIcon(doc: Document, name: AttachmentIconName, size: number, cl
   svg.setAttribute('stroke-linecap', 'round')
   svg.setAttribute('stroke-linejoin', 'round')
   svg.setAttribute('aria-hidden', 'true')
-  svg.setAttribute('class', className)
+  if (className) svg.setAttribute('class', className)
 
   const add = (tag: string, attrs: Record<string, string>) => {
     const el = doc.createElementNS(SVG_NS, tag)
@@ -189,25 +186,8 @@ function createSvgIcon(doc: Document, name: AttachmentIconName, size: number, cl
  *   (including sandboxed interactive HTML & inline PDF), inline HTML5 `<video>` players for
  *   playable videos, and Rename / Open / Remove controls in editable views.
  */
-export function createFolioAttachmentExtension(options: AttachmentExtensionOptions = {}) {
-  const {
-    allowVideoPlayer = true,
-    resolveHref = url => url,
-    resolveDownloadHref,
-    loadMeta,
-    extractAttachmentId = defaultExtractAttachmentId,
-  } = options
-
+export function createFolioAttachmentExtension({ resolveHref, resolveDownloadHref, loadMeta, extractAttachmentId }: AttachmentExtensionOptions) {
   const canonicalUrlOf = attachmentUrlResolver(extractAttachmentId)
-
-  const downloadHrefOf = (canonicalUrl: string): string => {
-    if (resolveDownloadHref) return resolveDownloadHref(canonicalUrl)
-    const resolved = resolveHref(canonicalUrl)
-    const hashIdx = resolved.indexOf('#')
-    const base = hashIdx >= 0 ? resolved.slice(0, hashIdx) : resolved
-    const hash = hashIdx >= 0 ? resolved.slice(hashIdx) : ''
-    return `${base}${base.includes('?') ? '&' : '?'}download=1${hash}`
-  }
 
   const nodeSpec: NodeSpec = {
     ...attachmentNodeSpec,
@@ -255,18 +235,9 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
     ],
   }
 
-  function findAttachment(state: EditorView['state'], position?: number): { node: ProseMirrorNode; pos: number } | null {
-    const target = position ?? (state.selection instanceof NodeSelection ? state.selection.from : undefined)
-    if (target === undefined || !Number.isInteger(target) || target < 0 || target >= state.doc.content.size) {
-      return null
-    }
-    const node = state.doc.nodeAt(target)
-    return node?.type.name === NODE_NAME ? { node, pos: target } : null
-  }
-
   return defineMarkdownEditorExtension({
     ...attachmentDefinition(canonicalUrlOf, nodeSpec),
-    createRuntime({ schema, getState, runCommand }) {
+    createRuntime({ schema, runCommand }) {
       const attachmentType = schema.nodes[NODE_NAME]
       const linkMarkType = schema.marks.link
 
@@ -283,46 +254,6 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
             dispatch?.(closeHistory(tr.scrollIntoView()))
             return true
           })
-        },
-
-        renameAttachment(name: string, position?: number): boolean {
-          const trimmed = name.replace(/\s*\r?\n\s*/g, ' ').trim()
-          if (!trimmed) return false
-          const normalized = normalizeDisplayName(trimmed)
-          return runCommand((state, dispatch, view) => {
-            if (!view?.editable || view.composing) return false
-            const target = findAttachment(state, position)
-            if (!target || target.node.attrs.name === normalized) return false
-            const tr = state.tr.setNodeMarkup(target.pos, undefined, {
-              ...target.node.attrs,
-              name: normalized,
-            })
-            dispatch?.(closeHistory(tr))
-            return true
-          })
-        },
-
-        removeAttachment(position?: number): boolean {
-          return runCommand((state, dispatch, view) => {
-            if (!view?.editable || view.composing) return false
-            const target = findAttachment(state, position)
-            if (!target) return false
-            const tr = state.tr.delete(target.pos, target.pos + target.node.nodeSize)
-            dispatch?.(closeHistory(tr.scrollIntoView()))
-            return true
-          })
-        },
-      }
-
-      const stateQueries = {
-        getSelected(): { url: string; name: string; position: number } | null {
-          const target = findAttachment(getState())
-          if (!target) return null
-          return {
-            url: String(target.node.attrs.url ?? ''),
-            name: String(target.node.attrs.name ?? 'Attachment'),
-            position: target.pos,
-          }
         },
       }
 
@@ -599,7 +530,7 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
             btn.className = `fl-attachment-control fl-attachment-control-${variant}`
             btn.setAttribute('aria-label', label)
             btn.title = label
-            btn.append(createSvgIcon(doc, icon, 13, 'fl-attachment-control-icon'))
+            btn.append(createSvgIcon(doc, icon, 13))
             btn.addEventListener('click', event => {
               event.preventDefault()
               event.stopPropagation()
@@ -663,7 +594,7 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
           const id = extractAttachmentId(url)
           if (id) {
             if (cachedMeta?.id !== id) cachedMeta = null
-            if (!cachedMeta && loadMeta && fetchedId !== id) {
+            if (!cachedMeta && fetchedId !== id) {
               fetchedId = id
               void loadMeta(id).then(loaded => {
                 if (!loaded || ctx.signal.aborted) return
@@ -675,7 +606,7 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
 
           const resolvedFilename = cachedMeta?.filename || name
           const { category, badge } = classifyAttachmentFile(cachedMeta?.mimeType, resolvedFilename)
-          const isVideo = allowVideoPlayer && isPlayableVideoAttachment(cachedMeta?.mimeType, resolvedFilename)
+          const isVideo = isPlayableVideoAttachment(cachedMeta?.mimeType, resolvedFilename)
           const metaParts: string[] = []
           if (badge) metaParts.push(badge)
           if (cachedMeta) metaParts.push(formatBytes(cachedMeta.sizeBytes))
@@ -696,7 +627,6 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
               fallback.className = 'fl-video-fallback'
               fallback.append(createSvgIcon(doc, 'media', 18, 'fl-attachment-icon'))
               const fallbackText = doc.createElement('span')
-              fallbackText.className = 'fl-video-fallback-text'
               fallbackText.textContent = msg('Inline video playback is unavailable in this browser.')
               fallback.append(fallbackText)
               const openLink = doc.createElement('a')
@@ -741,11 +671,11 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
 
               const downloadLink = doc.createElement('a')
               downloadLink.className = 'fl-attachment-control'
-              downloadLink.href = downloadHrefOf(url)
+              downloadLink.href = resolveDownloadHref(url)
               downloadLink.download = resolvedFilename
               downloadLink.setAttribute('aria-label', msg('Download video'))
               downloadLink.title = msg('Download video')
-              downloadLink.append(createSvgIcon(doc, 'download', 13, 'fl-attachment-control-icon'))
+              downloadLink.append(createSvgIcon(doc, 'download', 13))
 
               const openLink = doc.createElement('a')
               openLink.className = 'fl-attachment-control'
@@ -754,7 +684,7 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
               openLink.rel = 'noopener noreferrer'
               openLink.setAttribute('aria-label', msg('Open in new tab'))
               openLink.title = msg('Open in new tab')
-              openLink.append(createSvgIcon(doc, 'external', 13, 'fl-attachment-control-icon'))
+              openLink.append(createSvgIcon(doc, 'external', 13))
 
               actions.append(downloadLink, openLink)
               videoBar.append(actions)
@@ -823,7 +753,6 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
 
       return {
         commands,
-        state: stateQueries,
         plugins: [{ id: 'upgrade-links', create: () => upgradeLinksPlugin }],
         nodeViews: [{ id: 'attachment-view', node: NODE_NAME, create: () => createAttachmentNodeView }],
       }

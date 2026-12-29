@@ -79,7 +79,7 @@ function blocks(tokens: readonly Token[], ctx: Context): ReactNode[] {
       case 'heading': {
         const heading = token as Tokens.Heading
         const content = inline(heading.tokens, ctx)
-        if (heading.depth < 2 || heading.depth > 4) return <p key={i} className="fl-help__title-like">{content}</p>
+        if (heading.depth < 2 || heading.depth > 4) return <p key={i}>{content}</p>
         const id = ctx.slug(inlineText(heading.tokens).trim())
         const Tag = `h${heading.depth}` as 'h2' | 'h3' | 'h4'
         return (

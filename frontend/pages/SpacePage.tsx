@@ -1,14 +1,18 @@
 import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { notify } from '../lib/notify.ts'
 import type { DocumentTreeNode } from '#shared/documents.ts'
+import { docPage } from '#shared/pages.ts'
 import { spacePath, type SpaceSummary } from '#shared/spaces.ts'
-import { api, ApiError } from '../api.ts'
+import { api } from '../api.ts'
+import { notify } from '../lib/notify.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
+import { useResource } from '../lib/useResource.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
-import { Alert, LoadingStatus, Badge, Button, confirm, EmptyState, Field, Icon, MenuButton, Modal } from '../ui/index.ts'
+import { Badge, Button, confirm, EmptyState, Field, Icon, MenuButton } from '../ui/index.ts'
+import { FormDialog } from '../workspace/FormDialog.tsx'
+import { Loaded } from '../workspace/Sections.tsx'
 import { usePageImport } from '../workspace/usePageImport.ts'
 import { NewPageButton } from '../workspace/NewPageButton.tsx'
 import { Topbar } from '../workspace/AppFrame.tsx'
@@ -25,7 +29,7 @@ function FlatTreeList({ nodes, depth = 0 }: { nodes: readonly DocumentTreeNode[]
       {nodes.map(node => (
         <div key={node.id}>
           <div className="fl-space-page-row" onContextMenu={e => contextMenu(e, node)}>
-            <Link to={`/docs/${node.id}`} className="fl-menu__item" style={{ '--depth': Math.min(depth, 5) } as CSSProperties}>
+            <Link to={docPage(node.id)} className="fl-menu__item" style={{ '--depth': Math.min(depth, 5) } as CSSProperties}>
               <Icon name={node.docType === 'folder' ? 'folder' : 'file'} size={15} />
               <strong title={node.title}>{node.title}</strong>
               {node.isPinned && <Badge tone="accent">{msg('Pinned')}</Badge>}
@@ -45,43 +49,19 @@ export function SpacePage() {
   const navigate = useNavigate()
   const importing = usePageImport()
   const { create } = useCreatePage()
-  const { loadTree, treesBySpace, spaces, refreshSpaces } = useWorkspace()
-  // What was loaded, and for which space: moving to another space never shows the previous one.
-  const [loaded, setLoaded] = useState<{ id: string; space: SpaceSummary | null; error: string | null } | null>(null)
-  const current = loaded?.id === id ? loaded : null
-  const space = current?.space ?? null
-  const error = current?.error ?? null
-  const loading = !current
+  const { loadTree, treesBySpace, treeErrors, spaces, refreshSpaces } = useWorkspace()
+  // Answers belong to the space they were asked for: moving to another space never shows the previous one.
+  const loaded = useResource<SpaceSummary>(spacePath(id), { timeout: 15_000, failure: msg('Could not load this space.') })
+  const space = loaded.data ?? null
   const tree = treesBySpace[id]
+  const error = loaded.error ?? (treeErrors[id] ? msg('Could not load this space.') : undefined)
+  const [editing, setEditing] = useState(false)
 
-  const [editOpen, setEditOpen] = useState(false)
-  const [editName, setEditName] = useState('')
-  const [editDesc, setEditDesc] = useState('')
-  const [editError, setEditError] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
-  const loadAbortRef = useRef<AbortController | null>(null)
-
-  const load = useCallback(async () => {
-    loadAbortRef.current?.abort()
-    const abort = new AbortController()
-    loadAbortRef.current = abort
-    try {
-      const [sp] = await Promise.all([api<SpaceSummary>(spacePath(id), { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15_000)]) }), loadTree(id)])
-      if (!abort.signal.aborted) setLoaded({ id, space: sp, error: null })
-    } catch (err) {
-      if (!abort.signal.aborted) setLoaded({ id, space: null, error: err instanceof ApiError ? err.message : msg('Could not load this space.') })
-    }
-  }, [id, loadTree])
-  const retry = () => { setLoaded(null); void load() }
-
-  useEffect(() => {
-    let active = true
-    void Promise.resolve().then(() => { if (active) void load() })
-    return () => {
-      active = false
-      loadAbortRef.current?.abort()
-    }
-  }, [load])
+  useEffect(() => { void loadTree(id).catch(() => undefined) }, [id, loadTree])
+  const retry = () => {
+    loaded.reload()
+    void loadTree(id).catch(() => undefined)
+  }
 
   const spaceTitle = space ? space.name : msg('Space')
   const docCount = spaces.find(s => s.id === id)?.docCount ?? space?.docCount ?? 0
@@ -96,25 +76,6 @@ export function SpacePage() {
     ),
   )
 
-  const submitEdit = async () => {
-    if (!space || !editName.trim()) return
-    setSaving(true)
-    setEditError(null)
-    try {
-      await api(spacePath(space.id), {
-        method: 'PATCH',
-        body: { name: editName.trim(), description: editDesc.trim() },
-      })
-      setEditOpen(false)
-      await Promise.all([load(), refreshSpaces()])
-      notify.success(msg('Space updated'))
-    } catch (err) {
-      setEditError(err instanceof Error ? err.message : msg('Failed to update space'))
-    } finally {
-      setSaving(false)
-    }
-  }
-
   return (
     <>
       <Topbar title={<span className="fl-topbar__title">{spaceTitle}</span>} actions={
@@ -122,12 +83,8 @@ export function SpacePage() {
       } />
       {importing.ui}
       <div className="fl-page" {...importing.bind(space ?? undefined)}>
-        <div className="fl-page__inner" {...(space ? pageDataContext(`Space: ${space.name}`, spaceContextKey) : {})}>
-          {loading ? (
-            <LoadingStatus>{msg('Loading space…')}</LoadingStatus>
-          ) : !space || !tree ? (
-            <EmptyState icon="alert" title={error ?? msg('Space not found or access denied')} action={<Button icon="refresh" onClick={retry}>{msg('Retry')}</Button>} />
-          ) : (
+        <div className="fl-page__inner" {...(space ? pageDataContext(msg('Space: {name}', { name: space.name }), spaceContextKey) : {})}>
+          <Loaded error={error} loading={!space || !tree} retry={retry} label={msg('Loading space…')}>{() => space && tree && (
             <>
               <div className="fl-card fl-space-head">
                 <div className="fl-space-head__main">
@@ -144,12 +101,7 @@ export function SpacePage() {
                 </div>
                 {space.canWrite && space.kind === 'wiki' && (
                   <MenuButton label={msg('Actions for {name}', { name: space.name })} actionKey={'space:' + space.id} entries={[
-                    { kind: 'item', id: 'edit', icon: 'edit', label: msg('Edit space'), onSelect: () => {
-                      setEditName(space.name)
-                      setEditDesc(space.description)
-                      setEditError(null)
-                      setEditOpen(true)
-                    } },
+                    { kind: 'item', id: 'edit', icon: 'edit', label: msg('Edit space'), onSelect: () => setEditing(true) },
                     { kind: 'sep', id: 'sep' },
                     { kind: 'item', id: 'delete', icon: 'trash', label: msg('Delete space'), danger: true, onSelect: async () => {
                       const ok = await confirm({
@@ -159,14 +111,10 @@ export function SpacePage() {
                         tone: 'danger',
                       })
                       if (!ok) return
-                      try {
-                        await api(spacePath(space.id), { method: 'DELETE' })
-                        await refreshSpaces()
-                        notify.success(msg('Space deleted'))
-                        navigate('/')
-                      } catch (err) {
-                        notify.error(err instanceof Error ? err.message : msg('Could not delete space'))
-                      }
+                      await api(spacePath(space.id), { method: 'DELETE' })
+                      await refreshSpaces()
+                      notify.success(msg('Space deleted'))
+                      navigate('/')
                     } },
                   ]} />
                 )}
@@ -184,30 +132,34 @@ export function SpacePage() {
                 )}
               </div>
             </>
-          )}
+          )}</Loaded>
         </div>
       </div>
 
-      <Modal
-        open={editOpen}
-        onClose={() => setEditOpen(false)}
-        title={msg('Edit space')}
-        footer={
-          <>
-            <Button onClick={() => setEditOpen(false)}>{msg('Cancel')}</Button>
-            <Button variant="primary" busy={saving} disabled={!editName.trim()} onClick={() => submitEdit()}>
-              {msg('Save changes')}</Button>
-          </>
-        }
-      >
-        {editError && <Alert tone="danger">{editError}</Alert>}
-        <Field label={msg('Space name')}>
-          <input className="fl-input" value={editName} onChange={e => setEditName(e.target.value)} autoFocus />
-        </Field>
-        <Field label={msg('Description')}>
-          <textarea className="fl-textarea" value={editDesc} onChange={e => setEditDesc(e.target.value)} />
-        </Field>
-      </Modal>
+      {editing && space && <EditSpaceDialog space={space} onClose={() => setEditing(false)} onSaved={async () => {
+        setEditing(false)
+        loaded.reload()
+        await refreshSpaces()
+        notify.success(msg('Space updated'))
+      }} />}
     </>
+  )
+}
+
+function EditSpaceDialog({ space, onClose, onSaved }: { space: SpaceSummary; onClose: () => void; onSaved: () => Promise<void> }) {
+  const [name, setName] = useState(space.name)
+  const [description, setDescription] = useState(space.description)
+  return (
+    <FormDialog title={msg('Edit space')} submitLabel={msg('Save changes')} disabled={!name.trim()} onClose={onClose} submit={async () => {
+      await api(spacePath(space.id), { method: 'PATCH', body: { name: name.trim(), description: description.trim() } })
+      await onSaved()
+    }}>
+      <Field label={msg('Space name')}>
+        <input className="fl-input" value={name} onChange={e => setName(e.target.value)} />
+      </Field>
+      <Field label={msg('Description')}>
+        <textarea className="fl-textarea" value={description} onChange={e => setDescription(e.target.value)} />
+      </Field>
+    </FormDialog>
   )
 }

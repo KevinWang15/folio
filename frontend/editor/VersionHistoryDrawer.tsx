@@ -1,8 +1,11 @@
 import { msg } from '../i18n/messages.ts'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { attachmentHref } from '../lib/attachments.ts'
 import { notify } from '../lib/notify.ts'
+import { useResource } from '../lib/useResource.ts'
 import {
+  docVersionDiffPath,
+  docVersionPath,
   docVersionsPath,
   type DocumentVersionDetail,
   type DocumentVersionSummary,
@@ -13,6 +16,7 @@ import { diffHunks } from './versionDiff.ts'
 import { cx, formatDateTime } from '../lib/utils.ts'
 import { usePendingForm } from '../ui/usePendingAction.ts'
 import { Alert, Badge, Button, DiffLine, Field, LoadingStatus, MarkdownText, Modal, Segmented } from '../ui/index.ts'
+import { Loaded } from '../workspace/Sections.tsx'
 
 export function VersionPreview({ markdown, shareRef }: { markdown: string; shareRef?: string }) {
   return <MarkdownText content={markdown} resolveUrl={url => attachmentHref(url, shareRef)} />
@@ -37,40 +41,18 @@ export function VersionHistoryDrawer({
   canRestore: boolean
   onRestored: () => void
 }) {
-  const [versions, setVersions] = useState<DocumentVersionSummary[] | null>(null)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const list = useResource<{ versions: DocumentVersionSummary[] }>(open ? docVersionsPath(documentId) : null, {
+    shareRef, failure: msg('Could not load version history.'),
+  })
+  const versions = list.data?.versions
+  const [chosenId, setChosenId] = useState<string | null>(null)
+  // The chosen version while it is listed, otherwise the newest.
+  const selectedId = versions?.some(v => v.id === chosenId) ? chosenId : versions?.[0]?.id ?? null
   const [compareToId, setCompareToId] = useState<string>('')
   const [diff, setDiff] = useState<{ key: string; data: VersionDiffResponse | null }>()
   const [previewDoc, setPreviewDoc] = useState<DocumentVersionDetail | null>(null)
   const [view, setView] = useState<'changes' | 'preview'>('changes')
   const [saving, setSaving] = useState(false)
-  const [restoring, setRestoring] = useState(false)
-  const [drawerError, setDrawerError] = useState<string | null>(null)
-
-  const loadVersions = useCallback(async (signal?: AbortSignal) => {
-    if (!open) return
-    setDrawerError(null)
-    try {
-      const res = await api<{ versions: DocumentVersionSummary[] }>(docVersionsPath(documentId), {
-        shareRef,
-        signal,
-      })
-      if (signal?.aborted) return
-      setVersions(res.versions)
-      setSelectedId(prev => (prev && res.versions.some(v => v.id === prev) ? prev : res.versions[0]?.id ?? null))
-    } catch (err) {
-      if (!signal?.aborted) {
-        setDrawerError(err instanceof Error ? err.message : msg('Could not load version history.'))
-      }
-    }
-  }, [open, documentId, shareRef])
-
-  useEffect(() => {
-    if (!open) return
-    const abort = new AbortController()
-    void Promise.resolve().then(() => { if (!abort.signal.aborted) void loadVersions(abort.signal) })
-    return () => abort.abort()
-  }, [open, loadVersions])
 
   const diffKey = `${selectedId}:${compareToId}`
   useEffect(() => {
@@ -79,14 +61,14 @@ export function VersionHistoryDrawer({
     if (view === 'changes') {
       const qs = new URLSearchParams({ from: selectedId })
       if (compareToId && compareToId !== selectedId) qs.set('to', compareToId)
-      void api<VersionDiffResponse>(`${docVersionsPath(documentId)}/diff?${qs.toString()}`, {
+      void api<VersionDiffResponse>(`${docVersionDiffPath(documentId)}?${qs}`, {
         shareRef,
         signal: abort.signal,
       })
         .then(res => { if (!abort.signal.aborted) setDiff({ key: diffKey, data: res }) })
         .catch(() => { if (!abort.signal.aborted) setDiff({ key: diffKey, data: null }) })
     } else {
-      void api<DocumentVersionDetail>(`${docVersionsPath(documentId)}/${encodeURIComponent(selectedId)}`, {
+      void api<DocumentVersionDetail>(docVersionPath(documentId, selectedId), {
         shareRef,
         signal: abort.signal,
       })
@@ -98,18 +80,10 @@ export function VersionHistoryDrawer({
 
   const restoreSelected = async () => {
     if (!selectedId) return
-    setRestoring(true)
-    setDrawerError(null)
-    try {
-      await api(`${docVersionsPath(documentId)}/${selectedId}/restore`, { method: 'POST', shareRef })
-      onClose()
-      notify.success(msg('Restored document version'))
-      onRestored()
-    } catch (err) {
-      setDrawerError(err instanceof Error ? err.message : msg('Failed to restore version'))
-    } finally {
-      setRestoring(false)
-    }
+    await api(`${docVersionPath(documentId, selectedId)}/restore`, { method: 'POST', shareRef })
+    onClose()
+    notify.success(msg('Restored document version'))
+    onRestored()
   }
 
   const selected = versions?.find(v => v.id === selectedId) ?? null
@@ -120,23 +94,21 @@ export function VersionHistoryDrawer({
 
   return (
     <Modal open={open} onClose={onClose} title={msg('Version history')} variant="drawer">
-      {drawerError && <Alert tone="danger">{drawerError}</Alert>}
-
       {canWrite && (saving
         ? <div className="fl-card">
           <SaveVersionForm documentId={documentId} shareRef={shareRef} canSave={canSave} onCancel={() => setSaving(false)}
-            onSaved={async version => { setSaving(false); setSelectedId(version.id); await loadVersions() }} />
+            onSaved={version => { setSaving(false); setChosenId(version.id); list.reload() }} />
         </div>
         : <Button icon="milestone" onClick={() => setSaving(true)}>{msg('Save current version')}</Button>)}
 
-      {!versions ? <LoadingStatus>{msg('Loading…')}</LoadingStatus> : !versions.length
+      <Loaded error={list.error} loading={!versions} retry={list.reload}>{() => !versions!.length
         ? <p className="fl-muted fl-small">{msg('No versions yet. Folio saves snapshots automatically as the document changes.')}</p>
-        : <div className="fl-versions" role="listbox" aria-label={msg('Revisions ({count})', { count: versions.length })}>
-          {versions.map(v => (
+        : <div className="fl-versions" role="listbox" aria-label={msg('Revisions ({count})', { count: versions!.length })}>
+          {versions!.map(v => (
             <button key={v.id} type="button" role="option" aria-selected={v.id === selectedId}
               className={cx('fl-versions__item', v.id === selectedId && 'is-selected')}
               onClick={() => {
-                setSelectedId(v.id)
+                setChosenId(v.id)
                 if (compareToId === v.id) setCompareToId('')
               }}>
               <Badge tone={v.isNamed ? 'accent' : 'neutral'}>v{v.versionNumber}</Badge>
@@ -146,7 +118,7 @@ export function VersionHistoryDrawer({
               </span>
             </button>
           ))}
-        </div>}
+        </div>}</Loaded>
 
       {selected && (
         <div className="fl-version-detail">
@@ -154,7 +126,7 @@ export function VersionHistoryDrawer({
             <Segmented<'changes' | 'preview'> ariaLabel={msg('Show')} value={view} onChange={setView}
               options={[{ value: 'changes', label: msg('Changes') }, { value: 'preview', label: msg('Preview') }]} />
             {canRestore && (
-              <Button size="sm" icon="refresh" busy={restoring} disabled={view === 'changes' && !compareToId && unchanged}
+              <Button size="sm" icon="refresh" disabled={view === 'changes' && !compareToId && unchanged}
                 title={unchanged && !compareToId ? msg('This version matches the current document.') : undefined}
                 onClick={() => restoreSelected()}>
                 {msg('Restore v{versionNumber}', { versionNumber: selected.versionNumber })}

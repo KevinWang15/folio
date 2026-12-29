@@ -2,13 +2,10 @@ import { msg } from '../i18n/messages.ts'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
-import { cx } from '../lib/utils.ts'
-import { Button, Icon, IconButton } from '../ui/index.ts'
+import { Alert, Badge, Button, Icon, IconButton, LoadingStatus, Tabs } from '../ui/index.ts'
 import { DesktopPushControl } from './DesktopPushControl.tsx'
 import { NotificationRow } from './NotificationRow.tsx'
 import { useNotifications } from './notifications.ts'
-
-const INBOX_TABS = ['all', 'unread'] as const
 
 /**
  * Top-bar notifications bell with numeric unread count badge and anchored inbox popover.
@@ -103,10 +100,7 @@ export function NotificationBell() {
           <div className="fl-notif-popover__head">
             <div className="fl-row">
               <h2 id={titleId}>{msg('Notifications')}</h2>
-              {unreadCount > 0 && (
-                <span className="fl-badge fl-badge--accent fl-tabular">
-                  {unreadCount} {msg('unread')}</span>
-              )}
+              {unreadCount > 0 && <Badge tone="accent" className="fl-tabular">{msg('{count} unread', { count: unreadCount })}</Badge>}
             </div>
             {canWrite && unreadCount > 0 && (
               <button
@@ -118,38 +112,20 @@ export function NotificationBell() {
             )}
           </div>
 
-          <div className="fl-notif-popover__tabs" role="tablist" aria-label={msg('Filter notifications')}>
-            {INBOX_TABS.map(tab => {
-              const active = filter === tab
-              return (
-                <button
-                  key={tab}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  className={cx('fl-notif-tab', active && 'is-active')}
-                  onClick={() => setFilter(tab)}
-                >
-                  <span>{tab === 'all' ? msg('All') : msg('Unread')}</span>
-                  {tab === 'unread' && unreadCount > 0 && (
-                    <span className="fl-notif-tab__count">{unreadCount}</span>
-                  )}
-                </button>
-              )
-            })}
-          </div>
+          <Tabs className="fl-notif-popover__tabs" ariaLabel={msg('Filter notifications')} value={filter} onChange={setFilter} items={[
+            { value: 'all', label: msg('All') },
+            { value: 'unread', label: msg('Unread'), count: unreadCount > 0 ? unreadCount : undefined },
+          ]} />
 
           <div className="fl-notif-popover__list">
             {status === 'loading' && notifications.length === 0 ? (
               <div className="fl-notif-popover__loading">
-                <span className="fl-spinner" />
+                <LoadingStatus>{msg('Loading notifications…')}</LoadingStatus>
               </div>
             ) : status === 'failed' && notifications.length === 0 ? (
-              <div className="fl-notif-popover__empty" role="alert">
-                <Icon name="alert" size={20} className="fl-faint" />
-                <strong>{msg('Could not load notifications')}</strong>
-                <Button size="sm" onClick={refresh}>{msg('Try again')}</Button>
-              </div>
+              <Alert tone="danger" action={<Button size="sm" icon="refresh" onClick={refresh}>{msg('Retry')}</Button>}>
+                {msg('Could not load notifications')}
+              </Alert>
             ) : visible.length === 0 ? (
               <div className="fl-notif-popover__empty">
                 <Icon name="bell" size={20} className="fl-faint" />

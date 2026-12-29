@@ -20,7 +20,7 @@ export function HomePage() {
 
   return (
     <>
-      <Topbar title={<h1 className="fl-topbar__title fl-home-title">{msg('Home')}</h1>} actions={<NewPageButton space={defaultSpace} importing={importing} />} />
+      <Topbar title={<h1 className="fl-topbar__title">{msg('Home')}</h1>} actions={<NewPageButton space={defaultSpace} importing={importing} />} />
       {importing.ui}
       <div className="fl-page fl-drive" {...importing.bind(defaultSpace)}>
         <div className="fl-page__inner">

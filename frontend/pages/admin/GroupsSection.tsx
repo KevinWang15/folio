@@ -1,15 +1,13 @@
 import { msg } from '../../i18n/messages.ts'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { GROUPS_PATH, type GroupMemberView, type GroupView } from '#shared/access.ts'
 import { api } from '../../api.ts'
 import { AvatarUploadDialog } from '../../components/AvatarUploadDialog.tsx'
 import { notify } from '../../lib/notify.ts'
+import { useResource } from '../../lib/useResource.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
-import {
-  Alert, Avatar, Badge, Button, confirm, EmptyState, Icon,
-  LoadingStatus, MenuButton, SearchField, type MenuEntry,
-} from '../../ui/index.ts'
-import { PageSection } from '../../workspace/Sections.tsx'
+import { Avatar, Badge, Button, confirm, EmptyState, Icon, MenuButton, SearchField, type MenuEntry } from '../../ui/index.ts'
+import { Loaded, PageSection } from '../../workspace/Sections.tsx'
 import { AddMemberDialog, GroupDetailsDialog } from './GroupDialogs.tsx'
 import { groupDirectory } from './groupDirectory.ts'
 
@@ -18,71 +16,48 @@ type Dialog = { kind: 'details'; group?: GroupView } | { kind: 'avatar' | 'add';
 export function GroupsSection() {
   const { canGlobal } = useSession()
   const canWrite = canGlobal('group.write')
-  const [groups, setGroups] = useState<GroupView[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const list = useResource<{ groups: GroupView[] }>(GROUPS_PATH, { failure: msg('Could not load groups.') })
   const [search, setSearch] = useState('')
   const [dialog, setDialog] = useState<Dialog | null>(null)
-  const request = useRef<AbortController | null>(null)
-
-  const load = useCallback(async () => {
-    request.current?.abort()
-    const controller = new AbortController()
-    request.current = controller
-    try {
-      const result = await api<{ groups: GroupView[] }>(GROUPS_PATH, { signal: controller.signal })
-      if (!controller.signal.aborted) {
-        setGroups(result.groups)
-        setError(null)
-      }
-    } catch (err) {
-      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : msg('Could not load groups.'))
-    }
-  }, [])
-
-  useEffect(() => {
-    const timer = setTimeout(load, 0)
-    return () => { clearTimeout(timer); request.current?.abort() }
-  }, [load])
 
   const close = () => setDialog(null)
   const saved = () => {
     close()
     setSearch('')
-    void load()
+    list.reload()
   }
-  const results = groupDirectory(groups ?? [], search)
+  const groups = list.data?.groups ?? []
+  const results = groupDirectory(groups, search)
   return (
     <PageSection
       title={msg('Groups')}
       description={msg('Share spaces and documents with everyone in a group.')}
       actions={canWrite && <Button size="sm" variant="primary" icon="plus" onClick={() => setDialog({ kind: 'details' })}>{msg('New group')}</Button>}
     >
+      <Loaded error={list.error} loading={!list.data} retry={list.reload} label={msg('Loading groups…')}>{() => (
         <div className="fl-groups">
-          {!!groups?.length && <div className="fl-sections__toolbar">
-            <SearchField value={search} onChange={setSearch} placeholder={msg('Search groups or members')} />
-          </div>}
-
-          {error && <Alert tone="danger" action={<Button icon="refresh" size="sm" onClick={load}>{msg('Retry')}</Button>}>
-            {error}
-          </Alert>}
-          {!groups && !error && <LoadingStatus>{msg('Loading groups…')}</LoadingStatus>}
-          {groups?.length === 0 && !error && (
+          {!groups.length ? (
             <EmptyState icon="users" title={msg('No groups yet')}
               description={canWrite ? msg('Create a group to start adding people.') : msg('Your groups will appear here.')} />
-          )}
-          {!!groups?.length && !results.length && (
-            <EmptyState icon="search" title={msg('No matching groups or members')}
-              description={msg('Try another group name, person or username.')} />
-          )}
-          {results.map(({ group, members }) => (
-            <GroupCard key={group.id} group={group} members={members} canWrite={canWrite} open={setDialog} reload={load} />
-          ))}
+          ) : <>
+            <div className="fl-sections__toolbar">
+              <SearchField value={search} onChange={setSearch} placeholder={msg('Search groups or members')} />
+            </div>
+            {!results.length && (
+              <EmptyState icon="search" title={msg('No matching groups or members')}
+                description={msg('Try another group name, person or username.')} />
+            )}
+            {results.map(({ group, members }) => (
+              <GroupCard key={group.id} group={group} members={members} canWrite={canWrite} open={setDialog} reload={list.reload} />
+            ))}
+          </>}
         </div>
+      )}</Loaded>
 
       {dialog?.kind === 'details' && <GroupDetailsDialog group={dialog.group} onClose={close} onSaved={saved} />}
       {dialog?.kind === 'add' && <AddMemberDialog group={dialog.group} onClose={close} onSaved={saved} />}
       {dialog?.kind === 'avatar' && (
-        <AvatarUploadDialog open onClose={close} currentAvatar={dialog.group.avatar} group={dialog.group} onSaved={load} />
+        <AvatarUploadDialog open onClose={close} currentAvatar={dialog.group.avatar} group={dialog.group} onSaved={list.reload} />
       )}
     </PageSection>
   )
@@ -93,7 +68,7 @@ function GroupCard({ group, members, canWrite, open, reload }: {
   members: GroupMemberView[]
   canWrite: boolean
   open: (dialog: Dialog) => void
-  reload: () => Promise<void>
+  reload: () => void
 }) {
   const path = `${GROUPS_PATH}/${group.id}`
   const avatar = <Avatar name={group.name} src={group.avatar} size={46} shape="square" color="var(--fl-accent-soft)" />
@@ -109,7 +84,7 @@ function GroupCard({ group, members, canWrite, open, reload }: {
     })) return
     await api(path, { method: 'DELETE' })
     notify.success(msg('Deleted {name}', { name: group.name }))
-    await reload()
+    reload()
   }
 
   function memberActions(member: GroupMemberView): MenuEntry[] {
@@ -120,7 +95,7 @@ function GroupCard({ group, members, canWrite, open, reload }: {
       onSelect: async () => {
         await api(`${path}/managers/${member.id}`, { method: member.isManager ? 'DELETE' : 'PUT' })
         notify.success(member.isManager ? msg('Removed manager role from {name}', { name: member.name }) : msg('Made {name} a manager', { name: member.name }))
-        await reload()
+        reload()
       },
     })
     if (group.canManage) entries.push({
@@ -135,7 +110,7 @@ function GroupCard({ group, members, canWrite, open, reload }: {
         })) return
         await api(`${path}/members/${member.id}`, { method: 'DELETE' })
         notify.success(msg('Removed {name} from {name2}', { name: member.name, name2: group.name }))
-        await reload()
+        reload()
       },
     })
     return entries
