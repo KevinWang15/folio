@@ -45,11 +45,16 @@ test('folio-plugin.mjs pack builds and checks packages the way Folio does', asyn
   })
 
   await t.test('bundles a plugin with a src/ folder', async () => {
-    const result = await pack(join(repo, 'examples/plugins/writers-toolkit'))
+    const result = await pack({
+      'manifest.json': manifest(),
+      'src/greeting.js': 'export const greeting = name => `Hello, ${name}`\n',
+      'src/hooks/shell.jsx': "import { greeting } from '../greeting.js'\nexport function overlays(input, next) { return [...next(input), { id: 'hi', render: () => <p>{greeting('Ada')}</p> }] }\n",
+      'src/hooks/ask.js': "import { greeting } from '../greeting.js'\nexport function systemPrompt(prompt, next) { return `${next(prompt)}\\n${greeting('AI')}` }\n",
+    })
     assert.equal(result.code, 0, result.stderr)
     const report = JSON.parse(result.stdout)
-    assert.equal(report.id, 'folio.writers-toolkit')
-    assert.deepEqual(report.hooks, ['hooks/ask.js', 'hooks/doc.js', 'hooks/editor.js', 'hooks/plugin.js'])
+    assert.equal(report.id, 'test.harness')
+    assert.deepEqual(report.hooks, ['hooks/ask.js', 'hooks/shell.js'])
   })
 
   await t.test('packs a plugin already in Folio\'s layout', async () => {

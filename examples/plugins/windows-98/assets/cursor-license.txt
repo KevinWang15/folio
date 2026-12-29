@@ -1,0 +1,29 @@
+Windows 98 Cursor Set
+By VladYtRO
+Source: http://www.rw-designer.com/cursor-set/windows-98
+
+The author's original description:
+Windows 98 cursors from windows 10 user32.dll file.
+
+License supplied with the cursor set: Creative Commons - Attribution + Share Alike
+
+You are free:
+* To Share - To copy, distribute and transmit the work.
+* To Remix - To adapt the work.
+
+Under the following conditions:
+* Attribution - You must attribute the work in the manner specified by the author or licensor (but not in any way that suggests that they endorse you or your use of the work). For example, if you are making the work available on the Internet, you must link to the original source.
+* Share Alike - If you alter, transform, or build upon this work, you may distribute the resulting work only under the same, similar or a compatible license.
+
+Conversion for the Folio Windows 98 example plugin:
+The selected .cur files were converted to 32x32 PNG images and embedded as data URIs in styles/cursors.css. Transparent backgrounds are preserved. The I-beam and crosshair XOR masks were adapted to opaque black-and-white pixels for browser compatibility. The original .cur hotspot coordinates are retained in CSS. The converted cursor assets remain under the same Attribution-ShareAlike license.
+
+Cursor mapping:
+Arrow: Cursor79.cur
+IBeam: Cursor80.cur
+Wait: Cursor83.cur
+Crosshair: Cursor84.cur
+SizeNWSE: Cursor89.cur
+SizeAll: Cursor97.cur
+No: Cursor99.cur
+Hand: Cursor107.cur

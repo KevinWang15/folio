@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { hookLocation, PLUGIN_HOOK_NAMES, validatePluginManifest } from '../shared/plugins.ts'
+import { hookLocation, validatePluginManifest } from '../shared/plugins.ts'
 import { createStoredZip, extractPluginZip } from '../frontend/plugins/zip.ts'
 import { rewritePluginModuleSpecifiers } from '../frontend/plugins/rewrite.ts'
 import { buildExamplePlugin } from '../scripts/build-example-plugins.ts'
@@ -46,19 +46,3 @@ for (const name of readdirSync(examplesDir).sort()) {
     }
   })
 }
-
-test('every hook is used by at least one example plugin, or listed here as not yet', async () => {
-  const notYet = new Set(['boot.beforeMount', 'shell.sidebar', 'shell.topbar', 'search.dialog'])
-  const used = new Set<string>()
-  for (const name of readdirSync(examplesDir)) {
-    const { files } = await buildExamplePlugin(join(examplesDir, name))
-    const validation = validatePluginManifest(JSON.parse(new TextDecoder().decode(files['manifest.json'])), new Set(Object.keys(files)))
-    if (!validation.ok) continue
-    for (const hookFile of validation.hookFiles) {
-      const exports = new Set(exportedNames(new TextDecoder().decode(files[hookFile.path])))
-      for (const target of hookFile.targets) if (exports.has(hookLocation(target).exportName)) used.add(target)
-    }
-  }
-  assert.deepEqual(PLUGIN_HOOK_NAMES.filter(hook => !used.has(hook) && !notYet.has(hook)), [])
-  assert.deepEqual([...notYet].filter(hook => used.has(hook)), [], 'remove hooks from notYet once an example uses them')
-})

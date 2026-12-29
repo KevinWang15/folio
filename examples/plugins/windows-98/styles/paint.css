@@ -1,0 +1,211 @@
+.w98-window[data-app='mspaint'] > .w98-window-content {
+  padding: 0 !important;
+  overflow: hidden;
+}
+
+.w98-paint {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 320px;
+  background: var(--w98-gray);
+  color: #000;
+}
+
+.w98-paint-menu {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  min-height: 28px;
+  padding: 2px 4px;
+  border-bottom: 1px solid var(--w98-shadow);
+}
+
+.w98-paint-menu button {
+  min-height: 23px;
+  padding: 2px 9px !important;
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.w98-paint-menu button:hover {
+  border-color: #fff var(--w98-shadow) var(--w98-shadow) #fff !important;
+  background: var(--w98-gray) !important;
+}
+
+.w98-paint-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.w98-paint-tools {
+  display: grid;
+  flex: 0 0 76px;
+  grid-template-columns: repeat(2, 32px);
+  align-content: start;
+  gap: 2px;
+  box-sizing: border-box;
+  padding: 5px;
+  border-right: 2px solid;
+  border-color: var(--w98-shadow) #fff #fff var(--w98-shadow);
+  overflow-y: auto;
+}
+
+.w98-paint-tools button {
+  width: 32px;
+  min-width: 32px;
+  height: 34px;
+  min-height: 34px;
+  padding: 1px !important;
+  font-size: 8px !important;
+  line-height: 1.1;
+}
+
+.w98-paint-tools .w98-paint-tool-active,
+.w98-paint-tools .w98-paint-tool-active:active:not(:disabled) {
+  border-color: var(--w98-shadow) #fff #fff var(--w98-shadow) !important;
+  background: #fff !important;
+  box-shadow: inset 1px 1px var(--w98-shadow) !important;
+}
+
+.w98-paint-tools label {
+  grid-column: 1 / -1;
+  margin-top: 8px;
+  font-size: 10px;
+}
+
+.w98-paint-tools select {
+  grid-column: 1 / -1;
+  width: 66px;
+  height: 23px;
+  font-size: 11px;
+}
+
+.w98-paint-canvas-area {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 8px;
+  background: var(--w98-shadow);
+  overflow: auto;
+}
+
+.w98-paint-canvas {
+  display: block;
+  width: 720px;
+  height: 480px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #000;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.w98-paint-palette {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 47px;
+  padding: 4px 8px;
+  border-top: 2px solid #fff;
+}
+
+.w98-paint-current-colors {
+  position: relative;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border: 2px solid;
+  border-color: var(--w98-shadow) #fff #fff var(--w98-shadow);
+  background: var(--w98-gray);
+}
+
+.w98-paint-current-colors span {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border: 1px solid #000;
+}
+
+.w98-paint-background-color {
+  right: 1px;
+  bottom: 1px;
+}
+
+.w98-paint-foreground-color {
+  top: 1px;
+  left: 1px;
+}
+
+.w98-paint-colors {
+  display: grid;
+  grid-template-columns: repeat(14, 20px);
+  gap: 1px;
+}
+
+.w98-paint-color,
+.w98-paint-color:active:not(:disabled) {
+  width: 20px;
+  min-width: 20px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0 !important;
+  border: 1px solid !important;
+  border-color: #fff #000 #000 #fff !important;
+  background: var(--w98-paint-color) !important;
+  box-shadow: none !important;
+}
+
+.w98-paint-status {
+  display: flex;
+  flex: 0 0 22px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 22px;
+  padding: 2px 6px;
+  border-top: 1px solid var(--w98-shadow);
+  font-size: 11px;
+}
+
+.w98-menu-icon-paint::before {
+  inset: 3px 4px 5px;
+  border: 2px solid #000;
+  background: #fff;
+  clip-path: polygon(0 0, 100% 0, 100% 70%, 65% 70%, 55% 100%, 0 100%);
+}
+
+.w98-menu-icon-paint::after {
+  top: 7px;
+  left: 8px;
+  width: 14px;
+  height: 4px;
+  background: linear-gradient(90deg, #d52b1e 0 25%, #38a63b 25% 50%, #2d62bd 50% 75%, #e3c51c 75%);
+  box-shadow: 0 7px #808080;
+}
+
+@media (max-width: 700px) {
+  .w98-window[data-app='mspaint'] > .w98-window-content {
+    padding: 0 !important;
+  }
+
+  .w98-paint-palette {
+    align-items: flex-start;
+    overflow-x: auto;
+  }
+
+  .w98-paint-colors {
+    grid-template-columns: repeat(14, 18px);
+  }
+
+  .w98-paint-color,
+  .w98-paint-color:active:not(:disabled) {
+    width: 18px;
+    min-width: 18px;
+    height: 18px;
+    min-height: 18px;
+  }
+}

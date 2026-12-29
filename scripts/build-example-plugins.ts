@@ -1,7 +1,7 @@
 // Builds each plugin in examples/plugins/<name> into public/help/files/<name>-v<version>.zip, the downloads
-// on Help's Example plugins page. Run with `npm run plugins:build`; dev and build run it too.
+// on Help's Example plugin page. Run with `npm run plugins:build`; dev and build run it too.
 //
-// Each example uses the source layout that scripts/plugin-harness/bundle.ts describes.
+// Each example uses one of the layouts scripts/plugin-harness/bundle.ts describes.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { packageFiles } from './plugin-harness/bundle.ts'

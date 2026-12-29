@@ -1,0 +1,420 @@
+/* Folio's places on the desktop and in the Start menu, drawn in the same 29 px icon style. */
+.w98-menu-icon-home::before {
+  top: 12px;
+  left: 6px;
+  width: 17px;
+  height: 11px;
+  border: 2px solid #000;
+  border-top: 0;
+  background: #fff;
+}
+
+.w98-menu-icon-home::after {
+  top: 4px;
+  left: 3px;
+  width: 23px;
+  height: 10px;
+  background: #d52b1e;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.w98-menu-icon-folder::before {
+  top: 9px;
+  left: 3px;
+  width: 23px;
+  height: 15px;
+  border: 1px solid #806000;
+  background: linear-gradient(#ffe680, #e3c51c);
+}
+
+.w98-menu-icon-folder::after {
+  top: 6px;
+  left: 3px;
+  width: 10px;
+  height: 4px;
+  border: 1px solid #806000;
+  border-bottom: 0;
+  background: #ffe680;
+}
+
+.w98-menu-icon-document::before {
+  top: 3px;
+  left: 6px;
+  width: 17px;
+  height: 22px;
+  border: 1px solid #000;
+  background: repeating-linear-gradient(180deg, transparent 0 5px, #000080 5px 6px) 3px 4px / 10px 14px no-repeat, #fff;
+  clip-path: polygon(0 0, 70% 0, 100% 22%, 100% 100%, 0 100%);
+}
+
+.w98-menu-icon-document::after {
+  top: 3px;
+  left: 18px;
+  width: 5px;
+  height: 5px;
+  border-left: 1px solid #000;
+  border-bottom: 1px solid #000;
+  background: #c0c0c0;
+}
+
+.w98-menu-icon-ask::before {
+  top: 5px;
+  left: 3px;
+  width: 22px;
+  height: 14px;
+  border: 1px solid #000;
+  background: #ffffe1;
+}
+
+.w98-menu-icon-ask::after {
+  top: 7px;
+  left: 6px;
+  width: 16px;
+  height: 18px;
+  background: linear-gradient(#000080 0 0) 0 3px / 16px 2px no-repeat, linear-gradient(#000080 0 0) 0 7px / 10px 2px no-repeat,
+    linear-gradient(135deg, #000 0 50%, transparent 50%) 2px 12px / 5px 5px no-repeat;
+}
+
+.w98-menu-icon-announcements::before {
+  /* Folio's inbox: a tray with a letter. */
+  top: 6px;
+  left: 4px;
+  width: 21px;
+  height: 12px;
+  background: #fff;
+  border: 1px solid #000;
+  clip-path: none;
+}
+
+.w98-menu-icon-announcements::after {
+  top: 17px;
+  left: 3px;
+  width: 23px;
+  height: 7px;
+  border: 1px solid #000;
+  background: #2d62bd;
+}
+
+.w98-menu-icon-trash::before {
+  top: 8px;
+  left: 7px;
+  width: 15px;
+  height: 17px;
+  border: 1px solid #000;
+  background: repeating-linear-gradient(90deg, #c0c0c0 0 3px, #808080 3px 4px);
+  clip-path: polygon(0 0, 100% 0, 88% 100%, 12% 100%);
+}
+
+.w98-menu-icon-trash::after {
+  top: 4px;
+  left: 5px;
+  width: 19px;
+  height: 4px;
+  border: 1px solid #000;
+  background: #dfdfdf;
+}
+
+.w98-menu-icon-settings::before {
+  top: 5px;
+  left: 5px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50% !important;
+  background: radial-gradient(circle, #fff 0 3px, #808080 3px 6px, transparent 6px),
+    conic-gradient(#000080 0 12.5%, transparent 0 25%, #000080 0 37.5%, transparent 0 50%, #000080 0 62.5%, transparent 0 75%, #000080 0 87.5%, transparent 0);
+}
+
+.w98-menu-icon-help::before {
+  top: 4px;
+  left: 4px;
+  width: 21px;
+  height: 21px;
+  border-radius: 50% !important;
+  background: #000080;
+}
+
+.w98-menu-icon-help::after {
+  top: 3px;
+  left: 0;
+  width: 29px;
+  color: #fff;
+  content: '?';
+  font: 700 17px/23px 'Times New Roman', serif;
+  text-align: center;
+}
+
+.w98-menu-icon-logoff::before {
+  top: 5px;
+  left: 9px;
+  width: 11px;
+  height: 18px;
+  border: 2px solid #000;
+  background: #c0c0c0;
+}
+
+.w98-menu-icon-logoff::after {
+  top: 12px;
+  left: 3px;
+  width: 12px;
+  height: 5px;
+  background: #d52b1e;
+  clip-path: polygon(0 50%, 45% 0, 45% 30%, 100% 30%, 100% 70%, 45% 70%, 45% 100%);
+}
+
+/* A pinned page's desktop icon is a shortcut: the small arrow in the corner. */
+.w98-desktop-icon-art {
+  position: relative;
+}
+
+.w98-shortcut-arrow {
+  position: absolute;
+  bottom: 1px;
+  left: 6px;
+  width: 11px;
+  height: 11px;
+  border: 1px solid #000;
+  background: #fff;
+}
+
+.w98-shortcut-arrow::after {
+  position: absolute;
+  inset: 1px;
+  background: #000;
+  content: '';
+  clip-path: polygon(20% 100%, 20% 45%, 0 45%, 45% 0, 90% 45%, 70% 45%, 70% 100%);
+  transform: rotate(45deg);
+}
+
+/* My Spaces: a folder window. */
+.w98-explorer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  color: #000;
+  font-size: 12px;
+}
+
+.w98-explorer-address {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px 5px;
+  border-bottom: 1px solid var(--w98-shadow);
+  box-shadow: 0 1px #fff;
+}
+
+.w98-explorer-path {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 4px;
+  border: 2px solid;
+  border-color: var(--w98-shadow) #fff #fff var(--w98-shadow);
+  background: #fff;
+}
+
+.w98-explorer-path .w98-menu-icon {
+  border: 0;
+  background-color: transparent;
+  box-shadow: none;
+  transform: scale(0.6);
+}
+
+.w98-explorer-items {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 6px;
+  min-height: 0;
+  margin: 4px 0;
+  padding: 10px;
+  border: 2px solid;
+  border-color: var(--w98-shadow) #fff #fff var(--w98-shadow);
+  background: #fff;
+  overflow: auto;
+}
+
+.w98-explorer-item,
+.w98-explorer-item:active:not(:disabled) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 92px;
+  min-height: 74px;
+  padding: 4px 2px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #000 !important;
+}
+
+.w98-explorer-item .w98-menu-icon {
+  border: 0;
+  background-color: transparent;
+  box-shadow: none;
+  transform: scale(1.3);
+  margin: 6px 0 4px;
+}
+
+.w98-explorer-item span:last-child {
+  max-width: 88px;
+  padding: 0 2px;
+  overflow-wrap: anywhere;
+  text-align: center;
+  line-height: 13px;
+}
+
+.w98-explorer-item.w98-selected span:last-child {
+  background: var(--w98-navy);
+  color: #fff;
+}
+
+.w98-explorer-item.w98-selected {
+  border: 1px dotted #000 !important;
+}
+
+.w98-explorer-note {
+  margin: 0;
+  color: #404040;
+}
+
+.w98-explorer-status {
+  padding: 2px 4px;
+  border: 2px solid;
+  border-color: var(--w98-shadow) #fff #fff var(--w98-shadow);
+  font-size: 11px;
+}
+
+/* A Folio page in a window: its top bar is the window's toolbar, the page scrolls below it. */
+.w98-window-content:has(> .w98-page) {
+  overflow: hidden;
+}
+
+.w98-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--w98-gray);
+}
+
+.w98-page .fl-topbar {
+  flex: 0 0 auto;
+  height: auto;
+  min-height: 32px;
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--w98-shadow) !important;
+  background: var(--w98-gray) !important;
+  box-shadow: 0 1px #fff;
+  backdrop-filter: none;
+}
+
+.w98-page .fl-topbar__title {
+  color: #000;
+  font-size: 12px !important;
+  font-weight: 700;
+}
+
+.w98-page .fl-page {
+  padding: 16px 18px 40px;
+  background: #fff;
+}
+
+.w98-page-loading {
+  margin: 0;
+  padding: 16px;
+  color: #000;
+}
+
+/* While an administrator views Folio as someone else, Folio's banner stays across the top of the desktop. */
+.w98-os > .fl-impersonation-banner {
+  position: absolute;
+  z-index: 9000;
+  top: 0;
+  right: 0;
+  left: 0;
+  background: #ffffe1;
+  border-bottom: 1px solid #000;
+  color: #000;
+}
+
+/* Folio's dialogs as 98 message boxes. */
+.fl-dialog {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.fl-dialog__shell {
+  padding: 3px;
+  border: 2px solid;
+  border-color: var(--w98-light) #000 #000 var(--w98-light);
+  background: var(--w98-gray);
+  box-shadow: inset 1px 1px #fff, inset -1px -1px var(--w98-shadow), 3px 3px 0 rgb(0 0 0 / 40%);
+}
+
+.fl-dialog__head {
+  min-height: 0;
+  padding: 2px 3px 2px 6px;
+  border: 0;
+  background: linear-gradient(90deg, var(--w98-navy), var(--w98-blue));
+}
+
+.fl-dialog__title {
+  color: #fff !important;
+  font: 700 12px/20px var(--w98-font) !important;
+}
+
+.fl-dialog__head .fl-icon-btn {
+  width: 18px;
+  min-width: 18px;
+  height: 16px;
+  min-height: 16px;
+  padding: 0 !important;
+}
+
+.fl-dialog__body {
+  padding: 14px 12px;
+}
+
+.fl-dialog__foot {
+  padding: 4px 12px 10px;
+  border: 0;
+  background: transparent;
+}
+
+.fl-dialog::backdrop {
+  background: transparent;
+}
+
+/* Message boxes: the warning icon, and the shutdown question beside its picture. */
+.w98-toast[data-tone='warning'] .w98-toast-icon,
+.w98-toast[data-tone='error'] .w98-toast-icon {
+  background-image: url('../assets/icons/warning.png');
+}
+
+.w98-toast[data-tone='error'] .w98-toast-icon {
+  background-image: url('../assets/icons/error.png');
+}
+
+.w98-shutdown-icon {
+  flex: 0 0 48px;
+  height: 48px;
+  border: 2px solid;
+  border-color: var(--w98-light) #000 #000 var(--w98-light);
+  background: linear-gradient(#008080 0 0) 6px 6px / 32px 24px no-repeat, #c0c0c0;
+  box-shadow: inset 1px 1px #fff, inset -1px -1px var(--w98-shadow);
+}
+
+.w98-shutdown-choice {
+  flex: 1;
+  min-width: 0;
+}
+
+.w98-shutdown-choice p {
+  margin: 2px 0 10px;
+}

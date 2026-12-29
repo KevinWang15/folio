@@ -30,10 +30,13 @@ export default defineConfig([
     languageOptions: { globals: globals.serviceworker },
   },
   {
-    // Example plugins: browser modules written in JSX, bundled by scripts/build-example-plugins.ts.
+    // Example plugins: browser modules packed by scripts/build-example-plugins.ts. Windows 98 builds its
+    // elements with React.createElement, where the refs rule takes every `ref` prop for a ref read during
+    // render, so that rule is left to JSX code.
     files: ['examples/plugins/**/*.{js,jsx}'],
     extends: [reactHooks.configs.flat.recommended],
     languageOptions: { globals: globals.browser, parserOptions: { ecmaFeatures: { jsx: true } } },
+    rules: { 'react-hooks/refs': 'off' },
   },
   {
     files: ['frontend/**/*.{ts,tsx}'],

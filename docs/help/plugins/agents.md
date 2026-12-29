@@ -74,7 +74,7 @@ npx playwright install chromium    # or set CHROME_PATH to a Chrome you have
 
 It needs Node.js 20 or later.
 
-A plugin folder can hold the files as Folio loads them (`manifest.json`, `hooks/*.js`, `index.js`, `assets/`), or source in `src/` (`src/hooks/<domain>.jsx`, `src/index.jsx`) that the script bundles with esbuild, the way the example plugins are built.
+A plugin folder can hold the files as Folio loads them (`manifest.json`, `hooks/*.js`, `index.js`, `assets/`), or source in `src/` (`src/hooks/<domain>.jsx`, `src/index.jsx`) that the script bundles with esbuild.
 
 ### pack
 

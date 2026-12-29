@@ -70,4 +70,4 @@ Change the code, pack it again and install the new ZIP: a package with the same 
 
 - Style it: add `"styles": ["assets/style.css"]` to the manifest and use Folio's tokens, such as `color: var(--fl-text-muted)`.
 - Write JSX: put the source in `src/hooks/shell.jsx`; `folio-plugin.mjs pack` bundles a `src/` folder with esbuild.
-- Read the [example plugins](examples.md) for settings, routes, panels, AI and themes.
+- Read the [example plugin](examples.md), which replaces Folio's frame with a desktop and shows pages in windows.

@@ -1,0 +1,856 @@
+.w98-os,
+.w98-workspace {
+  background: var(--w98-user-desktop, var(--w98-teal)) !important;
+}
+
+.w98-os[data-wallpaper='clouds'] .w98-workspace,
+.w98-monitor-screen[data-wallpaper='clouds'] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='96' viewBox='0 0 128 96' shape-rendering='crispEdges'%3E%3Cpath fill='%230080c0' d='M0 0h128v96H0z'/%3E%3Cpath fill='%23c0c0c0' d='M8 36h48v8H8zm8-8h32v8H16zm8-8h16v8H24zM72 76h48v8H72zm8-8h32v8H80zm8-8h16v8H88zM80 24h32v8H80zm8-8h16v8H88z'/%3E%3Cpath fill='%23fff' d='M8 28h8v-8h8v-8h16v8h8v8h8v8H8zm64 40h8v-8h8v-8h16v8h8v8h8v8H72zm8-52h8v-8h16v8h8v8h8v8H80z'/%3E%3C/svg%3E") !important;
+  background-position: top left !important;
+  background-size: 128px 96px !important;
+  background-repeat: repeat !important;
+}
+
+.w98-os[data-wallpaper='plus'] .w98-workspace,
+.w98-monitor-screen[data-wallpaper='plus'] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32' shape-rendering='crispEdges'%3E%3Cpath fill='%23008080' d='M0 0h32v32H0z'/%3E%3Cpath fill='%23004040' d='M16 6h4v10h10v4H20v10h-4V20H6v-4h10z'/%3E%3Cpath fill='%2300a0a0' d='M14 4h4v10h10v4H18v10h-4V18H4v-4h10z'/%3E%3Cpath fill='%23c0c0c0' d='M14 4h4v2h-4zM4 14h10v2H4z'/%3E%3C/svg%3E") !important;
+  background-position: top left !important;
+  background-size: 32px 32px !important;
+  background-repeat: repeat !important;
+}
+
+.w98-os[data-wallpaper='folio'] .w98-workspace,
+.w98-monitor-screen[data-wallpaper='folio'] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='192' height='144' viewBox='0 0 192 144' shape-rendering='crispEdges'%3E%3Cpath fill='%23000040' d='M52 40h24v8h8v24h-8v8H52V64h-4V48h4zm40-8h24v8h8v24h-8v8H92V56h-4V40h4zM52 88h24v8h8v24H60v-4H52zm40-8h24v8h8v24h-8v8H92v-16h-4V88h4z'/%3E%3Cpath fill='%23ff0000' d='M48 36h24v8h8v24h-8v8H48V60h-4V44h4z'/%3E%3Cpath fill='%2300ff00' d='M88 28h24v8h8v24h-8v8H88V52h-4V36h4z'/%3E%3Cpath fill='%230000ff' d='M48 84h24v8h8v24H56v-4H48z'/%3E%3Cpath fill='%23ffff00' d='M88 76h24v8h8v24h-8v8H88V96h-4V84h4z'/%3E%3Cpath fill='%23000040' d='M76 124h20v4h4v4h-4v4H76v-4h-4v-4h4zm28 0h20v4h4v12h-4v4h-20v-4h16v-4h-16v-4h16v-4h-16z'/%3E%3Cpath fill='%23fff' d='M72 120h20v4h4v4h-4v4H72v-4h-4v-4h4zm4 4v4h12v-4zm24-4h20v4h4v12h-4v4h-20v-4h16v-4h-16v-4h16v-4h-16z'/%3E%3C/svg%3E") !important;
+  background-position: center !important;
+  background-size: 192px 144px !important;
+  background-repeat: no-repeat !important;
+}
+
+.w98-active-window > .w98-window-titlebar {
+  background: linear-gradient(90deg, var(--w98-user-navy, var(--w98-navy)), var(--w98-blue));
+}
+
+.w98-window:not([data-app='route']) > .w98-window-content {
+  padding: 12px !important;
+}
+
+.w98-window[data-app='notepad'] > .w98-window-content {
+  padding: 0 !important;
+}
+
+.w98-run-dialog,
+.w98-error-dialog,
+.w98-shutdown-dialog,
+.w98-winver,
+.w98-properties,
+.w98-datetime-properties {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  color: #000;
+  font-size: 12px;
+}
+
+.w98-run-main,
+.w98-error-main,
+.w98-shutdown-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+}
+
+.w98-run-main > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.w98-run-main p,
+.w98-error-main p {
+  margin: 0 0 18px;
+  line-height: 1.45;
+}
+
+.w98-run-main label {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.w98-run-main input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 25px;
+  padding: 3px 5px;
+}
+
+.w98-run-icon {
+  display: grid;
+  flex: 0 0 42px;
+  place-items: center;
+  height: 42px;
+}
+
+.w98-run-icon .w98-windows-mark {
+  transform: skewY(-5deg) scale(1.7);
+}
+
+.w98-dialog-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 18px;
+}
+
+.w98-dialog-buttons button {
+  min-width: 76px;
+  min-height: 25px;
+  padding: 2px 12px !important;
+}
+
+.w98-default-button {
+  outline: 1px solid #000;
+  outline-offset: 1px;
+}
+
+.w98-error-icon {
+  display: grid;
+  flex: 0 0 36px;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  background: url('../assets/icons/error.png') center / 32px 32px no-repeat;
+  color: transparent;
+  font-size: 0;
+}
+
+.w98-error-dialog .w98-dialog-buttons,
+.w98-winver > .w98-dialog-buttons {
+  justify-content: center;
+}
+
+.w98-winver-brand {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  min-height: 112px;
+  padding: 12px 18px;
+  background: #fff;
+  border: 2px solid;
+  border-color: var(--w98-shadow) #fff #fff var(--w98-shadow);
+}
+
+.w98-winver-logo {
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 80px;
+}
+
+.w98-winver-logo .w98-windows-mark {
+  transform: skewY(-5deg) scale(2.6);
+}
+
+.w98-winver-brand h2 {
+  margin: 0;
+  font-family: 'Times New Roman', serif !important;
+  font-size: 30px !important;
+  font-weight: 400 !important;
+}
+
+.w98-winver-brand p {
+  margin: 0;
+}
+
+.w98-winver-microsoft {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.w98-winver-divider {
+  height: 2px;
+  margin: 12px 0;
+  border-top: 1px solid var(--w98-shadow);
+  border-bottom: 1px solid #fff;
+}
+
+.w98-winver > p {
+  margin: 3px 0;
+  line-height: 1.35;
+}
+
+.w98-winver-user {
+  padding-left: 20px;
+  font-weight: 700;
+}
+
+.w98-winver-resources {
+  margin-top: 14px;
+}
+
+.w98-winver-resources p {
+  margin: 3px 0;
+}
+
+.w98-window[data-app='notepad'] > .w98-window-status {
+  display: none;
+}
+
+.w98-notepad {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 260px;
+  background: var(--w98-gray);
+}
+
+.w98-notepad-menus {
+  display: flex;
+  flex: 0 0 auto;
+  padding: 1px 2px;
+  background: var(--w98-gray);
+}
+
+.w98-notepad-menu {
+  position: relative;
+}
+
+.w98-notepad-menu-button,
+.w98-notepad-menu-item {
+  min-height: 20px;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #000 !important;
+  font-weight: 400;
+}
+
+.w98-notepad-menu-button {
+  padding: 1px 6px !important;
+}
+
+.w98-notepad-menu-button:active:not(:disabled),
+.w98-notepad-menu-item:active:not(:disabled) {
+  padding-top: 1px !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.w98-notepad-menu-button:hover,
+.w98-notepad-menu-button[aria-expanded='true'],
+.w98-notepad-menu-item:hover {
+  background: var(--w98-navy) !important;
+  color: #fff !important;
+}
+
+.w98-notepad-menu-list {
+  position: absolute;
+  z-index: 6;
+  top: 100%;
+  left: 0;
+  min-width: 190px;
+  padding: 2px;
+  border: 2px solid;
+  border-color: var(--w98-light) var(--w98-dark) var(--w98-dark) var(--w98-light);
+  background: var(--w98-gray);
+  box-shadow: 2px 2px 0 #000;
+}
+
+.w98-notepad-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  min-height: 24px;
+  padding: 3px 18px !important;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.w98-notepad-menu-item:active:not(:disabled) {
+  padding-top: 3px !important;
+}
+
+.w98-notepad-shortcut {
+  font-size: 11px;
+}
+
+.w98-notepad-find {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  background: var(--w98-gray);
+}
+
+.w98-notepad-find input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 24px;
+  background: #fff !important;
+}
+
+.w98-notepad-find button {
+  min-height: 24px;
+  padding: 2px 10px !important;
+}
+
+.w98-notepad-text {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  width: calc(100% - 4px);
+  min-height: 0;
+  margin: 0 2px 2px;
+  padding: 3px 5px !important;
+  border: 2px solid !important;
+  border-color: #000 var(--w98-light) var(--w98-light) #000 !important;
+  background: #fff !important;
+  box-shadow: inset 1px 1px var(--w98-shadow) !important;
+  color: #000 !important;
+  caret-color: #000;
+  resize: none;
+  font: 700 16px/1.3 'MS W98 UI', Tahoma, sans-serif !important;
+  white-space: pre;
+  overflow: auto;
+}
+
+.w98-notepad-about {
+  position: absolute;
+  z-index: 7;
+  top: 70px;
+  left: 50%;
+  box-sizing: border-box;
+  width: min(300px, calc(100% - 30px));
+  padding: 16px;
+  border: 2px solid;
+  border-color: var(--w98-light) var(--w98-dark) var(--w98-dark) var(--w98-light);
+  background: var(--w98-gray);
+  box-shadow: 3px 3px 0 rgb(0 0 0 / 45%);
+  color: #000;
+  transform: translateX(-50%);
+  text-align: center;
+}
+
+.w98-notepad-about p {
+  margin: 8px 0 14px;
+}
+
+.w98-notepad-about button {
+  min-width: 80px;
+}
+
+.w98-shutdown-main fieldset,
+.w98-datetime-properties fieldset {
+  flex: 1;
+  margin: 0;
+  border: 2px solid;
+  border-color: var(--w98-shadow) #fff #fff var(--w98-shadow);
+}
+
+.w98-shutdown-main fieldset {
+  padding: 8px 12px 12px;
+}
+
+.w98-shutdown-main label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 29px;
+}
+
+.w98-shutdown-main input[type='radio'] {
+  display: inline-grid;
+  flex: 0 0 12px;
+  place-content: center;
+  width: 12px;
+  min-width: 12px;
+  height: 12px;
+  min-height: 12px;
+  margin: 0;
+  padding: 0 !important;
+  border: 1px solid #000 !important;
+  border-radius: 50% !important;
+  background: #fff !important;
+  box-shadow: inset 1px 1px #808080;
+  accent-color: #000;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.w98-shutdown-main input[type='radio']::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #000;
+  content: '';
+  transform: scale(0);
+}
+
+.w98-shutdown-main input[type='radio']:checked::before {
+  transform: scale(1);
+}
+
+.w98-shutdown-main input[type='radio']:disabled {
+  border-color: #808080 !important;
+  background: #c0c0c0 !important;
+  box-shadow: inset -1px -1px #fff;
+}
+
+.w98-shutdown-main label:has(input[type='radio']:disabled) {
+  color: #808080;
+  text-shadow: 1px 1px #fff;
+}
+
+.w98-shutdown-icon {
+  color: #000;
+  font: 42px/1 Arial, sans-serif;
+}
+
+.w98-power-off {
+  position: fixed;
+  z-index: 1100;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 0 !important;
+  background: #0000aa !important;
+  box-shadow: none !important;
+  color: #fff !important;
+  text-align: center;
+  cursor: none;
+  outline: none;
+  user-select: none;
+}
+
+.w98-power-off canvas {
+  display: block;
+  width: min(100vw, 160vh);
+  width: min(100vw, 160dvh);
+  max-width: 100%;
+  max-height: 100%;
+  margin: 0;
+  border: 0;
+  image-rendering: crisp-edges;
+  image-rendering: pixelated;
+}
+
+.w98-screensaver {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  overflow: hidden;
+  background: #000 !important;
+  cursor: none;
+  outline: none;
+}
+
+.w98-screensaver canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.w98-clock-button,
+.w98-clock-button:active:not(:disabled) {
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font: inherit;
+}
+
+.w98-property-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  padding-left: 3px;
+}
+
+.w98-property-tabs button {
+  min-height: 25px;
+  padding: 3px 9px !important;
+  border-bottom-color: #000 !important;
+}
+
+.w98-property-tabs .w98-selected-tab {
+  position: relative;
+  z-index: 1;
+  min-height: 28px;
+  margin-bottom: -2px;
+  padding-bottom: 6px !important;
+  font-weight: 700;
+}
+
+.w98-property-page {
+  flex: 1;
+  padding: 12px;
+  border: 2px solid;
+  border-color: var(--w98-light) #000 #000 var(--w98-light);
+  box-shadow: inset 1px 1px #fff;
+}
+
+.w98-monitor {
+  width: 180px;
+  margin: 0 auto 12px;
+}
+
+.w98-monitor-screen {
+  position: relative;
+  box-sizing: border-box;
+  width: 150px;
+  height: 105px;
+  margin: 0 auto;
+  padding: 10px;
+  border: 8px solid var(--w98-gray);
+  border-radius: 8px !important;
+  background: var(--w98-preview-desktop);
+  box-shadow: inset 2px 2px #000, 1px 1px #fff;
+  overflow: hidden;
+}
+
+.w98-monitor-screen[data-wallpaper='clouds'] { background-size: 64px 48px !important; }
+.w98-monitor-screen[data-wallpaper='plus'] { background-size: 16px 16px !important; }
+.w98-monitor-screen[data-wallpaper='folio'] { background-size: 96px 72px !important; }
+
+.w98-monitor-screen[data-screensaver] {
+  background: #000 !important;
+}
+
+.w98-monitor-flag {
+  position: absolute;
+  display: grid;
+  grid-template-columns: repeat(2, 6px);
+  grid-template-rows: repeat(2, 5px);
+  gap: 1px;
+}
+
+.w98-monitor-flag-1 { top: 12px; left: 18px; }
+.w98-monitor-flag-2 { top: 48px; left: 88px; }
+.w98-monitor-flag-3 { top: 65px; left: 42px; }
+
+.w98-monitor-window {
+  width: 100px;
+  height: 62px;
+  margin: 1px auto;
+  padding: 2px;
+  border: 1px solid #fff;
+  background: var(--w98-gray);
+  box-shadow: 1px 1px #000;
+}
+
+.w98-monitor-window span {
+  display: block;
+  padding: 2px;
+  background: var(--w98-preview-accent);
+  color: #fff;
+  font-size: 6px;
+  font-weight: 700;
+}
+
+.w98-monitor-taskbar {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  left: 8px;
+  height: 7px;
+  border-top: 1px solid #fff;
+  background: var(--w98-gray);
+}
+
+.w98-monitor-stand {
+  width: 50px;
+  height: 12px;
+  margin: 0 auto;
+  border-bottom: 6px solid var(--w98-shadow);
+  background: var(--w98-gray);
+  clip-path: polygon(30% 0, 70% 0, 85% 75%, 100% 75%, 100% 100%, 0 100%, 0 75%, 15% 75%);
+}
+
+.w98-property-controls {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 10px;
+  max-width: 370px;
+  margin: 0 auto;
+}
+
+.w98-property-controls select {
+  min-width: 0;
+  height: 24px;
+}
+
+.w98-property-controls input[type='color'] {
+  width: 70px;
+  height: 28px;
+  padding: 2px;
+}
+
+.w98-property-controls > button {
+  grid-column: 2;
+  justify-self: start;
+  min-width: 90px;
+}
+
+.w98-idle-setting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.w98-property-hint {
+  grid-column: 1 / -1;
+  margin: 2px 0;
+  color: #000;
+  font-size: 11px;
+}
+
+.w98-datetime-columns {
+  display: grid;
+  grid-template-columns: minmax(250px, 1.25fr) minmax(175px, 1fr);
+  gap: 12px;
+}
+
+.w98-datetime-columns fieldset {
+  min-width: 0;
+  padding: 8px;
+}
+
+.w98-calendar-nav {
+  display: grid;
+  grid-template-columns: 26px 1fr 26px;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 7px;
+  text-align: center;
+}
+
+.w98-calendar-nav button {
+  min-width: 24px;
+  min-height: 23px;
+  padding: 0 !important;
+}
+
+.w98-calendar {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 1px;
+}
+
+.w98-calendar > span {
+  min-height: 21px;
+  text-align: center;
+}
+
+.w98-calendar button {
+  min-width: 0;
+  min-height: 22px;
+  padding: 0 !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.w98-calendar button:hover {
+  border-color: var(--w98-shadow) !important;
+}
+
+.w98-calendar .w98-calendar-selected {
+  background: var(--w98-navy) !important;
+  color: #fff !important;
+}
+
+.w98-selected-date {
+  min-height: 30px;
+  margin: 7px 0 0;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.w98-time-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.w98-analog-clock {
+  width: 148px;
+  max-width: 100%;
+  margin-bottom: 8px;
+}
+
+.w98-clock-face {
+  fill: #fff;
+  stroke: #000;
+  stroke-width: 2;
+}
+
+.w98-clock-tick { stroke: #000; stroke-width: 1.5; }
+.w98-clock-hour { stroke: #000; stroke-width: 4; stroke-linecap: square; }
+.w98-clock-minute { stroke: #000; stroke-width: 2.5; }
+.w98-clock-second { stroke: #d52b1e; stroke-width: 1; }
+.w98-clock-pin { fill: #000; }
+
+.w98-time-panel label {
+  margin-bottom: 4px;
+}
+
+.w98-time-panel input {
+  width: 110px;
+  padding: 3px;
+}
+
+.w98-menu-icon-run::before {
+  inset: 5px 4px 7px;
+  border: 2px solid #000080;
+  background: #fff;
+}
+
+.w98-menu-icon-run::after {
+  top: 3px;
+  left: 4px;
+  width: 20px;
+  height: 4px;
+  background: #000080;
+}
+
+.w98-menu-icon-error::before {
+  inset: 0;
+  background: url('../assets/icons/error.png') center / 28px 28px no-repeat;
+}
+
+.w98-menu-icon-error::after {
+  display: none;
+}
+
+.w98-menu-icon-notepad::before {
+  inset: 3px 5px;
+  border: 2px solid #808080;
+  background: repeating-linear-gradient(0deg, #fff 0 4px, #2d62bd 4px 5px);
+}
+
+.w98-menu-icon-notepad::after {
+  top: 1px;
+  left: 8px;
+  width: 12px;
+  height: 4px;
+  border-top: 2px solid #000;
+  border-bottom: 2px solid #000;
+}
+
+.w98-menu-icon-control::before {
+  inset: 4px 3px 8px;
+  border: 3px solid #808080;
+  background: #008080;
+  box-shadow: inset 0 0 0 1px #000;
+}
+
+.w98-menu-icon-control::after {
+  bottom: 3px;
+  left: 7px;
+  width: 16px;
+  height: 4px;
+  background: #808080;
+}
+
+.w98-menu-icon-winver::before {
+  inset: 4px;
+  background: conic-gradient(#d52b1e 0 25%, #38a63b 0 50%, #2d62bd 0 75%, #e3c51c 0);
+  transform: skewY(-7deg);
+}
+
+.w98-menu-icon-shutdown::before {
+  inset: 3px;
+  border: 4px solid #000;
+  border-top-color: transparent;
+  border-radius: 50% !important;
+}
+
+.w98-menu-icon-shutdown::after {
+  top: 1px;
+  left: 13px;
+  width: 4px;
+  height: 14px;
+  background: #000;
+}
+
+.w98-menu-icon-datetime::before {
+  inset: 3px;
+  border: 2px solid #000;
+  border-radius: 50% !important;
+  background: #fff;
+}
+
+.w98-menu-icon-datetime::after {
+  top: 7px;
+  left: 14px;
+  width: 2px;
+  height: 11px;
+  background: #000;
+  box-shadow: 4px 8px 0 1px #000;
+}
+
+@media (max-width: 700px) {
+  .w98-window:not([data-app='route']) > .w98-window-content {
+    padding: 9px !important;
+  }
+
+  .w98-window[data-app='notepad'] > .w98-window-content {
+    padding: 0 !important;
+  }
+
+  .w98-datetime-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .w98-time-panel {
+    display: grid;
+    grid-template-columns: 120px 1fr;
+    justify-items: center;
+  }
+
+  .w98-analog-clock {
+    grid-row: 1 / 3;
+    width: 110px;
+    margin: 0;
+  }
+}
+
+@media (max-width: 360px) {
+  .w98-property-controls {
+    grid-template-columns: 90px minmax(0, 1fr);
+  }
+
+  .w98-run-main,
+  .w98-error-main,
+  .w98-shutdown-main {
+    gap: 10px;
+  }
+}
+
+.w98-desktop-selection {
+  position: absolute;
+  z-index: 5;
+  border: 1px dotted #fff;
+  background: rgb(0 0 128 / 22%);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 45%);
+  pointer-events: none;
+}
+
+@media (max-width: 700px) {
+  .w98-window:not(.w98-maximized) {
+    top: 6px !important;
+    left: 6px !important;
+    width: calc(100% - 12px) !important;
+    height: calc(100% - 12px) !important;
+  }
+}

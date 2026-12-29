@@ -19,7 +19,7 @@ If a plugin breaks Folio, open `/plugins?safeMode=1`. Safe mode starts Folio wit
 ## Start here
 
 - [Quick start](quick-start.md): write a small plugin, package it and install it, in a few minutes.
-- [Example plugins](examples.md): five complete plugins to download, install and read, one for each part of the plugin system.
+- [Example plugin](examples.md): Windows 98, a complete plugin that turns Folio into a desktop, to download, install and read.
 - [Plugin hooks](hooks.md) and [Plugin API](api.md): the reference.
 - [Developing plugins with AI agents](agents.md): let a coding agent build and test a plugin for you.
 
@@ -34,7 +34,7 @@ assets/…               anything else: CSS, images, fonts, JSON
 
 A hook file is named after the first part of the hook names it exports: `hooks/shell.js` may export `layout`, `sidebar`, `sidebarItems`, `topbar`, `topbarActions` and `overlays`. A hook file may export only hook functions. Folio refuses a package that exports anything else from a hook file.
 
-Modules import each other with relative paths (`./lib/stats.js`), so the output of a bundler with code splitting works as is. The examples use esbuild with `react`, `react-dom`, `react/jsx-runtime`, `react-router` and `@folio/*` marked external. A package may hold at most 500 files and 25 MB uncompressed.
+Modules import each other with relative paths (`./lib/stats.js`), so the output of a bundler with code splitting works as is. `folio-plugin.mjs` bundles `src/` with esbuild, with `react`, `react-dom`, `react/jsx-runtime`, `react-router` and `@folio/*` marked external. A package may hold at most 500 files and 25 MB uncompressed.
 
 ### manifest.json
 
