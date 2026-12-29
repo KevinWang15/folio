@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 
 const h = React.createElement
-const PAINT_KEY = 'folio-98:paint'
+const PAINT_KEY = 'paint'
 const WIDTH = 720
 const HEIGHT = 480
 const COLORS = [
@@ -54,10 +54,11 @@ function shape(context, tool, from, to, color, size) {
   context.stroke()
 }
 
-export function Paint() {
+export function Paint({ ctx }) {
   const canvasRef = useRef(null)
   const drawingRef = useRef(null)
   const historyRef = useRef([])
+  const [loaded, setLoaded] = useState(false)
   const [tool, setTool] = useState('brush')
   const [foreground, setForeground] = useState('#000000')
   const [background, setBackground] = useState('#ffffff')
@@ -65,23 +66,33 @@ export function Paint() {
   const [position, setPosition] = useState(null)
   const [undoCount, setUndoCount] = useState(0)
 
+  // The saved picture comes back before anything can be drawn, so nothing drawn is painted over or lost.
   useEffect(() => {
-    const canvas = canvasRef.current
-    const context = canvas.getContext('2d', { willReadFrequently: true })
+    let alive = true
+    const context = canvasRef.current.getContext('2d', { willReadFrequently: true })
     context.fillStyle = '#ffffff'
     context.fillRect(0, 0, WIDTH, HEIGHT)
-    try {
-      const saved = localStorage.getItem(PAINT_KEY)
+    void (async () => {
+      const saved = await ctx.storage.get(PAINT_KEY)
       if (saved) {
         const image = new Image()
-        image.onload = () => context.drawImage(image, 0, 0)
         image.src = saved
+        await image.decode()
+        if (alive) context.drawImage(image, 0, 0)
       }
-    } catch { /* storage may be off */ }
-  }, [])
+      if (alive) setLoaded(true)
+    })()
+    return () => { alive = false }
+  }, [ctx])
 
-  const persist = () => {
-    try { localStorage.setItem(PAINT_KEY, canvasRef.current.toDataURL('image/png')) } catch { /* storage may be off */ }
+  const persist = () => ctx.storage.set(PAINT_KEY, canvasRef.current.toDataURL('image/png'))
+
+  // Freehand tools draw as the pointer moves: the eraser in the background color, wider than the brush.
+  const freehand = tool === 'pencil' || tool === 'brush' || tool === 'eraser'
+  const stroke = (context, from, to) => {
+    const color = tool === 'eraser' ? background : foreground
+    const width = tool === 'pencil' ? 1 : tool === 'eraser' ? size * 4 : size
+    segment(context, from, to, color, width)
   }
 
   const remember = image => {
@@ -92,7 +103,6 @@ export function Paint() {
 
   const undo = () => {
     const previous = historyRef.current.pop()
-    if (!previous) return
     canvasRef.current.getContext('2d').putImageData(previous, 0, 0)
     setUndoCount(historyRef.current.length)
     persist()
@@ -115,7 +125,7 @@ export function Paint() {
   }
 
   const start = event => {
-    if (event.button !== 0 || !event.isPrimary) return
+    if (!loaded || event.button !== 0 || !event.isPrimary) return
     const canvas = canvasRef.current
     const point = pointFor(event, canvas)
     const context = canvas.getContext('2d')
@@ -123,11 +133,7 @@ export function Paint() {
     remember(before)
     drawingRef.current = { pointerId: event.pointerId, start: point, last: point, before }
     canvas.setPointerCapture(event.pointerId)
-    if (tool === 'pencil' || tool === 'brush' || tool === 'eraser') {
-      const color = tool === 'eraser' ? background : foreground
-      const width = tool === 'pencil' ? 1 : tool === 'eraser' ? size * 4 : size
-      segment(context, point, { x: point.x + 0.01, y: point.y }, color, width)
-    }
+    if (freehand) stroke(context, point, { x: point.x + 0.01, y: point.y })
     event.preventDefault()
   }
 
@@ -138,10 +144,8 @@ export function Paint() {
     const drawing = drawingRef.current
     if (!drawing || drawing.pointerId !== event.pointerId) return
     const context = canvas.getContext('2d')
-    if (tool === 'pencil' || tool === 'brush' || tool === 'eraser') {
-      const color = tool === 'eraser' ? background : foreground
-      const width = tool === 'pencil' ? 1 : tool === 'eraser' ? size * 4 : size
-      segment(context, drawing.last, point, color, width)
+    if (freehand) {
+      stroke(context, drawing.last, point)
     } else {
       context.putImageData(drawing.before, 0, 0)
       shape(context, tool, drawing.start, point, foreground, size)
@@ -159,7 +163,7 @@ export function Paint() {
 
   return h('div', { className: 'w98-paint' },
     h('div', { className: 'w98-paint-menu', role: 'toolbar', 'aria-label': 'Paint commands' },
-      h('button', { type: 'button', onClick: clear }, 'New'),
+      h('button', { type: 'button', onClick: clear, disabled: !loaded }, 'New'),
       h('button', { type: 'button', onClick: undo, disabled: undoCount === 0 }, 'Undo'),
       h('button', { type: 'button', onClick: download }, 'Save PNG')),
     h('div', { className: 'w98-paint-body' },

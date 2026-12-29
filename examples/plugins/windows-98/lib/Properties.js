@@ -114,7 +114,7 @@ export function DateTimeProperties({ onClose }) {
         h('div', { className: 'w98-calendar', role: 'grid', 'aria-label': monthLabel },
           ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(day => h('span', { key: day, role: 'columnheader' }, day)),
           calendar.map((day, index) => day === null
-            ? h('span', { key: `blank-${index}`, className: 'w98-calendar-blank' })
+            ? h('span', { key: `blank-${index}` })
             : h('button', {
                 type: 'button', role: 'gridcell', key: day,
                 className: selected.getFullYear() === cursor.getFullYear() && selected.getMonth() === cursor.getMonth() && selected.getDate() === day ? 'w98-calendar-selected' : '',

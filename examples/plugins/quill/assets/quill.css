@@ -3,7 +3,7 @@
   position: fixed;
   z-index: 70;
   bottom: 10px;
-  /* Centred on its left edge without a transform, which would also contain the panel on small screens. */
+  /* Centered on its left edge without a transform, which would also contain the panel on small screens. */
   margin-left: -32px;
   pointer-events: none;
 }

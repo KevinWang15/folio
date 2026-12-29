@@ -52,8 +52,6 @@ html:root .w98-workspace.w98-marquee-active {
   cursor: var(--w98-cursor-crosshair);
 }
 
-
-
 html:root button:disabled,
 html:root [aria-disabled='true'] {
   cursor: var(--w98-cursor-disabled);

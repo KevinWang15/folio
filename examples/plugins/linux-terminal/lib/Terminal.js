@@ -1,25 +1,23 @@
 import React, { useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import { paths, useLocale, useSession } from '@folio/host'
+import { paths, useSession } from '@folio/host'
 import { Terminal as XTerm } from '../vendor/xterm.js'
 import { FitAddon } from '../vendor/addon-fit.js'
 import { ConsoleDriver } from './console.js'
 import { attachClipboard } from './clipboard.js'
-import { theme } from './ansi.js'
+import { PALETTES, theme } from './ansi.js'
 import { NOTICE, useTerminalShowing } from './presence.js'
 import { editInVim } from './vim.js'
 
 const h = React.createElement
-const PALETTE_KEY = 'folio-linux:palette'
+// The palette `color` chose, kept in the plugin's storage.
+const PALETTE_KEY = 'palette'
 const font = '"JetBrains Mono", monospace'
 const url = loc => loc.pathname + loc.search + loc.hash
 
-function storedPalette() {
-  try {
-    const choice = localStorage.getItem(PALETTE_KEY)
-    if (['default', 'gray', 'amber', 'green'].includes(choice)) return choice
-  } catch { /* storage may be off */ }
-  return 'default'
+async function storedPalette(storage) {
+  const choice = await storage.get(PALETTE_KEY)
+  return PALETTES.includes(choice) ? choice : 'default'
 }
 
 function sizeOf(node) {
@@ -34,13 +32,12 @@ export function Terminal({ ctx }) {
   const root = useRef(null), mount = useRef(null), driver = useRef(null)
   const latest = useRef(null), ownRoute = useRef(null)
   const { session, loading, signOut } = useSession()
-  const locale = useLocale()
   const location = useLocation()
   const navigate = useNavigate()
   // A new terminal starts for each account: scrollback, history and the RAM disk go with the old one.
   const identity = loading ? null : session?.user?.username ?? 'guest'
   useEffect(() => {
-    latest.current = { session, locale, navigate, location, signOut, version: ctx.plugin.version }
+    latest.current = { session, navigate, location, signOut, version: ctx.plugin.version }
   })
 
   useEffect(() => {
@@ -49,12 +46,11 @@ export function Terminal({ ctx }) {
   }, [location])
 
   useEffect(() => {
-    // On account changes also dispose of scrollback, command history and the RAM disk.
     if (identity === null) return
     let disposed = false, cleanup
     const node = mount.current, shell = root.current
     async function open() {
-      const palette = storedPalette()
+      const palette = await storedPalette(ctx.storage)
       shell.style.backgroundColor = theme(palette).background
       await document.fonts.load('16px ' + font, 'guest@folio').catch(() => {})
       if (disposed) return
@@ -88,7 +84,7 @@ export function Terminal({ ctx }) {
       term.textarea.setAttribute('enterkeyhint', 'go')
       term.textarea.setAttribute('autocapitalize', 'off')
       const con = new ConsoleDriver(term, {
-        reduceMotion: reduced,
+        log: ctx.log,
         data: () => latest.current,
         login() {
           const { pathname, search } = latest.current.location
@@ -107,7 +103,7 @@ export function Terminal({ ctx }) {
           term.options.theme = colors
           shell.style.backgroundColor = colors.background
           shell.dataset.palette = name
-          try { localStorage.setItem(PALETTE_KEY, name) } catch { /* storage may be off */ }
+          void ctx.storage.set(PALETTE_KEY, name)
         },
       }, palette)
       driver.current = con

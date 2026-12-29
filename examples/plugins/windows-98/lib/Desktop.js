@@ -1,7 +1,7 @@
 import React, { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useLocation } from 'react-router'
 import { navigate, openSearch, useLocale, usePinnedPages, useSession } from '@folio/host'
-import { APP_ITEMS, MenuIcon, STRINGS, Taskbar, languageOf } from './Taskbar.js'
+import { APP_ITEMS, MenuIcon, Taskbar } from './Taskbar.js'
 import { ErrorDialog, PowerOff, RunDialog, ShutdownDialog, Winver } from './Accessories.js'
 import { DateTimeProperties, DisplayProperties } from './Properties.js'
 import { DesktopMenu } from './DesktopMenu.js'
@@ -12,34 +12,33 @@ import { ToastStack } from './Toasts.js'
 import { WindowFrame } from './WindowFrame.js'
 import { Notepad } from './Notepad.js'
 import { useDesktopShowing } from './presence.js'
+import { useSettings } from './settings.js'
+import { STRINGS } from './strings.js'
 import {
   ACCESSORIES,
-  SETTINGS_KEY,
+  RUN_COMMANDS,
   accessoryRect,
   appFor,
   cascadedRect,
   desktopMetrics,
   firstRect,
   iconFor,
-  loadSettings,
   locationFor,
   shortcutsFor,
 } from './window-layout.js'
 
 const h = React.createElement
 
-const COMMANDS = ['winver', 'notepad', 'mspaint', 'control', 'explorer']
-
 /**
  * The desktop, in place of Folio's frame. Every window shows its own page through PageView and goes where
  * its links go; the window in front keeps the app's address in step with it.
  */
-export function Desktop() {
+export function Desktop({ ctx }) {
   useDesktopShowing()
   const location = useLocation()
   const locale = useLocale()
   const { session, signOut } = useSession()
-  const strings = STRINGS[languageOf(locale)]
+  const strings = STRINGS[locale]
   const quickItems = shortcutsFor(usePinnedPages() ?? [])
   const desktopRef = useRef(null)
   const activeRef = useRef('win-1')
@@ -60,22 +59,18 @@ export function Desktop() {
   const [contextMenu, setContextMenu] = useState(null)
   const [marquee, setMarquee] = useState(null)
   const marqueeRef = useRef(null)
-  const [settings, setSettings] = useState(loadSettings)
+  const [settings, saveSettings] = useSettings(ctx)
   const [saverActive, setSaverActive] = useState(false)
   const [powerOff, setPowerOff] = useState(false)
   const [shutdownOpen, setShutdownOpen] = useState(false)
 
-  useEffect(() => {
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)) } catch { /* storage may be off */ }
-  }, [settings])
-
   const desktopItems = [...APP_ITEMS, ...quickItems]
+  const itemTitle = item => item.shortcut ? item.title : strings[item.key]
   const rank = item => {
     const index = arrangement?.indexOf(item.id ?? item.to) ?? -1
     return index < 0 ? Infinity : index
   }
   const iconOrder = arrangement ? [...desktopItems].sort((a, b) => rank(a) - rank(b)) : desktopItems
-
 
   // Stable callbacks per window for its page: the page's title, and where its links and redirects go. A
   // window goes there; if it is in front, the app's address goes too, so the address shows the front page.
@@ -202,7 +197,7 @@ export function Desktop() {
     setOrder([])
   }
 
-  // Accessory windows keep only their name and options; their content is drawn from them each render.
+  // Accessory windows keep only their name and options; their title, icon and content come from them each render.
   const openAccessory = (name, options = {}) => {
     const definition = ACCESSORIES[name]
     const id = `win-${nextId.current++}`
@@ -213,13 +208,10 @@ export function Desktop() {
       id,
       app: name,
       options,
-      title: definition.title,
-      icon: definition.icon,
       pathname: `/__w98/${name}`,
       search: '',
       hash: '',
       rect: accessoryRect(id, bounds, definition.width, definition.height),
-      fixed: !['notepad', 'mspaint', 'explorer'].includes(name),
       maximized: false,
       minimized: false,
     }])
@@ -232,20 +224,19 @@ export function Desktop() {
       case 'run': return h(RunDialog, { onClose: close, onRun: command => { close(); executeCommand(command) } })
       case 'error': return h(ErrorDialog, { command: item.options.command, onClose: close })
       case 'winver': return h(Winver, { userName: session?.user?.name, onClose: close })
-      case 'explorer': return h(Explorer, { onOpen: openWindow })
-      case 'notepad': return h(Notepad, { onClose: close })
-      case 'mspaint': return h(Paint)
+      case 'explorer': return h(Explorer, { strings, onOpen: openWindow })
+      case 'notepad': return h(Notepad, { ctx, onClose: close })
+      case 'mspaint': return h(Paint, { ctx })
       case 'control': return h(DisplayProperties, {
         settings,
         onClose: close,
         onApply: next => {
-          setSettings(next)
+          void saveSettings(next)
           if (next.screensaver !== 'flying') setSaverActive(false)
         },
         onPreview: () => setSaverActive(true),
       })
       case 'datetime': return h(DateTimeProperties, { onClose: close })
-      default: return null
     }
   }
 
@@ -253,11 +244,10 @@ export function Desktop() {
   const executeCommand = value => {
     const original = value.trim()
     const command = original.toLowerCase().replace(/\.exe$/, '')
-    if (COMMANDS.includes(command)) openAccessory(command)
+    if (Object.hasOwn(RUN_COMMANDS, command)) openAccessory(command)
     else if (original.startsWith('/') && !original.startsWith('//')) openWindow(original)
     else openAccessory('error', { command: original })
   }
-
 
   const toggleMaximize = id => {
     setWindows(current => current.map(item => item.id === id ? { ...item, maximized: !item.maximized, minimized: false } : item))
@@ -273,6 +263,9 @@ export function Desktop() {
     if (activeRef.current === id && !item.minimized) minimizeWindow(id)
     else focusWindow(id)
   }
+
+  // Back to the standard order: Folio's places, then the pinned pages.
+  const lineUpIcons = () => setArrangement(null)
 
   const closeContextMenu = restoreFocus => {
     setContextMenu(null)
@@ -335,11 +328,13 @@ export function Desktop() {
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
   }
 
-  const viewWindows = windows.map(item => ({
-    ...item,
-    title: item.title ?? titles[item.id] ?? strings[appFor(item.pathname)?.key] ?? 'Folio',
-    icon: item.icon ?? iconFor(item.pathname),
-  }))
+  const viewWindows = windows.map(item => {
+    if (!item.app) {
+      return { ...item, title: titles[item.id] ?? strings[appFor(item.pathname)?.key] ?? 'Folio', icon: iconFor(item.pathname) }
+    }
+    const { titleKey, title, icon, resizable } = ACCESSORIES[item.app]
+    return { ...item, title: titleKey ? strings[titleKey] : title, icon, fixed: !resizable }
+  })
 
   // The browser tab shows the window in front.
   const activeTitle = viewWindows.find(item => item.id === activeId && !item.minimized)?.title
@@ -368,12 +363,11 @@ export function Desktop() {
     },
       h('div', { className: 'w98-desktop-icons', role: 'group', 'aria-label': 'Desktop icons' },
         iconOrder.map(item => {
-          const title = item.shortcut ? item.title : strings[item.key]
+          const title = itemTitle(item)
           return h('button', {
             type: 'button',
             key: item.id ?? item.to,
             'data-desktop-path': item.to,
-            'data-shortcut': item.shortcut ? 'true' : undefined,
             className: `w98-desktop-icon${selectedIcons.includes(item.to) ? ' w98-selected' : ''}`,
             'aria-label': `${title} desktop icon`,
             'aria-pressed': selectedIcons.includes(item.to),
@@ -413,14 +407,12 @@ export function Desktop() {
       contextMenu && h(DesktopMenu, {
         ...contextMenu,
         strings,
-        onArrange: () => setArrangement([...desktopItems].sort((a, b) => {
-          const aTitle = a.shortcut ? a.title : strings[a.key]
-          const bTitle = b.shortcut ? b.title : strings[b.key]
-          return aTitle.localeCompare(bTitle, locale)
-        }).map(item => item.id ?? item.to)),
-        onLineUp: () => setArrangement(null),
+        onArrange: () => setArrangement([...desktopItems]
+          .sort((a, b) => itemTitle(a).localeCompare(itemTitle(b), locale))
+          .map(item => item.id ?? item.to)),
+        onLineUp: lineUpIcons,
         onRefresh: () => {
-          setArrangement(null)
+          lineUpIcons()
           setSelectedIcons([])
         },
         onProperties: () => openAccessory('control'),

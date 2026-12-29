@@ -4,11 +4,7 @@ export class ShellError extends Error {}
 
 // The folders Folio's data appears in. /spaces holds each space's pages as Markdown files; a page with
 // subpages is also a folder of the same name. /recent and /favorites hold links to pages.
-export const MOUNTS = [
-  ['spaces', 'Your spaces and their pages'],
-  ['recent', 'Pages you opened recently'],
-  ['favorites', 'Your favorite pages'],
-]
+export const MOUNTS = ['spaces', 'recent', 'favorites']
 
 /** What this session has read from Folio, so each space is fetched once until refresh. */
 export const createCache = () => ({ spaces: null, trees: new Map() })
@@ -16,7 +12,7 @@ export const createCache = () => ({ spaces: null, trees: new Map() })
 const split = value => String(value ?? '').split(/\r?\n/)
 
 /** A file or folder name for a title: lowercase words joined by dashes, in any script. */
-export function slug(title) {
+function slug(title) {
   return String(title).normalize('NFKC').toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'untitled'
 }
@@ -47,8 +43,9 @@ export async function spaceByFolder(folder, cache) {
 }
 
 /**
- * A space's pages, flattened: each has `path` (from the space folder, without .md), `id`, `title` and
- * `folder` (whether it has subpages). Folders without text of their own (docType folder) have no file.
+ * A space's pages, flattened: each has `id`, `title`, `path` (from the space folder, without .md),
+ * `hasChildren` (whether it has subpages, so a folder) and `hasFile`. Folders without text of their own
+ * (docType folder) have no file.
  */
 export async function pages(space, cache) {
   if (!cache.trees.has(space.id)) {
@@ -57,8 +54,7 @@ export async function pages(space, cache) {
       const walk = (nodes, prefix) => {
         for (const [node, name] of uniqueNames(nodes, node => slug(node.title))) {
           const path = prefix + name
-          list.push({ id: node.id, title: node.title, path, spaceId: space.id, space: space.folder,
-            hasFile: node.docType !== 'folder', hasChildren: node.children.length > 0, isFavorite: node.isFavorite })
+          list.push({ id: node.id, title: node.title, path, hasFile: node.docType !== 'folder', hasChildren: node.children.length > 0 })
           walk(node.children, path + '/')
         }
       }
@@ -69,12 +65,12 @@ export async function pages(space, cache) {
   return cache.trees.get(space.id)
 }
 
-/** Where a page lives in the filesystem, or null when its space isn't one of yours. */
+/** The file of a page, such as /spaces/handbook/welcome.md, or null when its space isn't one of yours. */
 export async function pagePath(id, spaceId, cache) {
   const space = (await spaces(cache)).find(item => item.id === spaceId)
   if (!space) return null
   const page = (await pages(space, cache)).find(item => item.id === id)
-  return page ? { space, page, file: `/spaces/${space.folder}/${page.path}.md`, dir: `/spaces/${space.folder}/${page.path}` } : null
+  return page ? `/spaces/${space.folder}/${page.path}.md` : null
 }
 
 /** The page at a filesystem path such as /spaces/handbook/welcome.md or its folder, or null. */
@@ -98,7 +94,7 @@ export async function pageText(id) {
  * A page file back as the page: a first line "# Title" followed by a blank line sets the title; the rest is
  * the Markdown. Without that heading, the whole text is the Markdown and the title stays.
  */
-export function parsePageFile(text, doc) {
+function parsePageFile(text, doc) {
   const match = /^# ([^\n]*)\n(?:\n|$)/.exec(text)
   let markdown = match ? text.slice(match[0].length) : text
   // Vim ends every file with a newline; keep the page's own ending.
@@ -138,8 +134,8 @@ export async function linkedPages(view, cache) {
   const list = await workspace.documents(view, 50)
   const entries = []
   for (const [doc, name] of uniqueNames(list, doc => slug(doc.title))) {
-    const at = await pagePath(doc.id, doc.spaceId, cache)
-    if (at) entries.push({ name: name + '.md', label: doc.title, target: at.file })
+    const file = await pagePath(doc.id, doc.spaceId, cache)
+    if (file) entries.push({ name: name + '.md', target: file })
   }
   return entries
 }
@@ -152,8 +148,8 @@ export async function search(query, cache) {
   if (!hits.length) throw new ShellError('No matches.')
   const lines = []
   for (const hit of hits) {
-    const at = hit.spaceId ? await pagePath(hit.id, hit.spaceId, cache) : null
-    lines.push(`${at ? at.file : hit.url}  ${hit.title}`)
+    const file = hit.spaceId ? await pagePath(hit.id, hit.spaceId, cache) : null
+    lines.push(`${file ?? hit.url}  ${hit.title}`)
   }
   return lines
 }

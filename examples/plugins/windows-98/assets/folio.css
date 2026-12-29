@@ -161,10 +161,6 @@
 }
 
 /* A pinned page's desktop icon is a shortcut: the small arrow in the corner. */
-.w98-desktop-icon-art {
-  position: relative;
-}
-
 .w98-shortcut-arrow {
   position: absolute;
   bottom: 1px;
@@ -363,7 +359,7 @@
   font: 700 12px/20px var(--w98-font) !important;
 }
 
-.fl-dialog__head .fl-icon-btn {
+.fl-dialog__head .fl-btn--icon {
   width: 18px;
   min-width: 18px;
   height: 16px;
@@ -385,36 +381,8 @@
   background: transparent;
 }
 
-/* Message boxes: the warning icon, and the shutdown question beside its picture. */
-.w98-toast[data-tone='warning'] .w98-toast-icon,
-.w98-toast[data-tone='error'] .w98-toast-icon {
-  background-image: url('../assets/icons/warning.png');
-}
-
-.w98-toast[data-tone='error'] .w98-toast-icon {
-  background-image: url('../assets/icons/error.png');
-}
-
-.w98-shutdown-icon {
-  flex: 0 0 48px;
-  height: 48px;
-  border: 2px solid;
-  border-color: var(--w98-light) #000 #000 var(--w98-light);
-  background: linear-gradient(#008080 0 0) 6px 6px / 32px 24px no-repeat, #c0c0c0;
-  box-shadow: inset 1px 1px #fff, inset -1px -1px var(--w98-shadow);
-}
-
-.w98-shutdown-choice {
-  flex: 1;
-  min-width: 0;
-}
-
-.w98-shutdown-choice p {
-  margin: 2px 0 10px;
-}
-
 /* 1998 had no motion: Folio's spinners, transitions and animations stop. Being busy shows the way it did then,
-   with the hourglass (styles/cursors.css). The screen saver draws on a canvas, so it still flies. */
+   with the hourglass (cursors.css). The screen saver draws on a canvas, so it still flies. */
 html:root *,
 html:root *::before,
 html:root *::after {

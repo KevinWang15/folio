@@ -105,8 +105,6 @@ export function WindowFrame({ item, page, onTitle, onNavigate, active, zIndex, d
 
   return h('section', {
     className: `w98-window${item.maximized ? ' w98-maximized' : ''}${active ? ' w98-active-window' : ''}`,
-    'data-window-id': item.id,
-    'data-path': item.pathname,
     'data-app': item.app || 'route',
     role: 'group',
     'aria-label': item.title,
@@ -130,11 +128,7 @@ export function WindowFrame({ item, page, onTitle, onNavigate, active, zIndex, d
         !item.fixed && h('button', { type: 'button', 'aria-label': `${strings.minimize} ${item.title}`, title: strings.minimize, onClick: () => onMinimize(item.id) }, '_'),
         !item.fixed && h('button', { type: 'button', 'aria-label': `${item.maximized ? strings.restore : strings.maximize} ${item.title}`, title: item.maximized ? strings.restore : strings.maximize, onClick: () => onMaximize(item.id) }, item.maximized ? '❐' : '□'),
         h('button', { type: 'button', 'aria-label': `${strings.close} ${item.title}`, title: strings.close, onClick: () => onClose(item.id) }, '×'))),
-    h('div', {
-      className: `w98-window-content${item.app ? ' w98-accessory-content' : ''}`,
-      ref: contentRef,
-      tabIndex: -1,
-    },
+    h('div', { className: 'w98-window-content', ref: contentRef, tabIndex: -1 },
       h(WindowErrorBoundary, { resetKey: `${item.pathname}${item.search}`, fallback: h('p', { className: 'w98-page-error' }, strings.pageError) },
         h(Suspense, { fallback: h('p', { className: 'w98-page-loading', role: 'status' }, strings.loading) },
           page ?? h('div', { className: 'w98-page', 'data-w98-main': '' }, h(PageView, { location: item, onNavigate, onTitle }))))),

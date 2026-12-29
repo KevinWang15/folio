@@ -3,7 +3,7 @@
   "id": "folio.quill",
   "name": "Quill",
   "version": "1.0.0",
-  "description": "A small owl who lives in the corner of Folio. Quill reads along and remarks on your pages, answers questions about your workspace, summarises and quizzes you on the page you have open, searches the web, and lets you try the AI gateway's MCP tools, all with your own AI connection.",
+  "description": "A small owl who lives in the corner of Folio. Quill reads along and remarks on your pages, answers questions about your workspace, summarizes and quizzes you on the page you have open, searches the web, and lets you try the AI gateway's MCP tools, all with your own AI connection.",
   "author": "Folio examples",
   "icon": "assets/icon.svg",
   "styles": ["assets/quill.css"]

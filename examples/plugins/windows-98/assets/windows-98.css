@@ -1,6 +1,6 @@
 @font-face {
   font-family: 'MS W98 UI';
-  src: url('../assets/fonts/MSW98UI-Regular.ttf') format('truetype');
+  src: url('fonts/MSW98UI-Regular.ttf') format('truetype');
   font-style: normal;
   font-weight: 400;
   font-display: swap;
@@ -8,7 +8,7 @@
 
 @font-face {
   font-family: 'MS W98 UI';
-  src: url('../assets/fonts/MSW98UI-Bold.ttf') format('truetype');
+  src: url('fonts/MSW98UI-Bold.ttf') format('truetype');
   font-style: normal;
   font-weight: 700;
   font-display: swap;
@@ -121,7 +121,7 @@ button:active:not(:disabled),
 [role='button']:active:not([aria-disabled='true']) {
   border-color: var(--w98-dark) var(--w98-white) var(--w98-white) var(--w98-dark) !important;
   box-shadow: inset 1px 1px var(--w98-shadow) !important;
-  padding-top: calc(1px + var(--w98-button-padding-top, 0px));
+  padding-top: 1px;
 }
 
 button:disabled,
@@ -208,14 +208,11 @@ input[type='radio'] {
 }
 
 [data-w98-main] {
+  border-top: 1px solid #fff !important;
   background: var(--w98-gray) !important;
   color: #000 !important;
   scrollbar-color: var(--w98-shadow) var(--w98-gray);
   scrollbar-width: auto;
-}
-
-[data-w98-main] {
-  border-top: 1px solid #fff !important;
 }
 
 .w98-os * {
@@ -370,26 +367,6 @@ input[type='radio'] {
   background: var(--w98-gray) !important;
   box-shadow: inset 1px 1px var(--w98-light), inset -1px -1px var(--w98-shadow) !important;
   transform: none !important;
-}
-
-button) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 75px;
-  min-height: 28px;
-  padding: 3px 14px !important;
-  border: 2px solid !important;
-  border-color: var(--w98-white) var(--w98-dark) var(--w98-dark) var(--w98-white) !important;
-  background: var(--w98-gray) !important;
-  box-shadow: inset 1px 1px var(--w98-light), inset -1px -1px var(--w98-shadow) !important;
-  color: #000 !important;
-  text-decoration: none;
-}
-
-button):active:not(:disabled) {
-  border-color: var(--w98-dark) var(--w98-white) var(--w98-white) var(--w98-dark) !important;
-  box-shadow: inset 1px 1px var(--w98-shadow) !important;
 }
 
 [data-w98-main] article a,
@@ -737,11 +714,6 @@ dialog::backdrop {
 }
 
 @media (max-width: 700px) {
-
-  .w98-taskbar {
-    height: 40px;
-  }
-
   .w98-start-button {
     padding: 2px 6px !important;
   }
@@ -765,16 +737,6 @@ dialog::backdrop {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    animation: none !important;
-    transition: none !important;
-  }
-}
-
 .w98-os {
   position: fixed;
   inset: 0;
@@ -785,7 +747,7 @@ dialog::backdrop {
   margin: 0 !important;
   padding: 0 0 40px;
   border: 0 !important;
-  background: var(--w98-teal) !important;
+  background: var(--w98-user-desktop, var(--w98-teal)) !important;
   box-shadow: none !important;
   overflow: hidden !important;
 }
@@ -803,7 +765,7 @@ dialog::backdrop {
   width: 100%;
   height: 100%;
   min-height: 0;
-  background: var(--w98-teal);
+  background: var(--w98-user-desktop, var(--w98-teal)) !important;
   overflow: hidden;
 }
 
@@ -883,7 +845,9 @@ dialog::backdrop {
   background: rgb(0 0 128 / 35%) !important;
 }
 
+/* A pinned page's icon also holds the shortcut arrow (folio.css). */
 .w98-desktop-icon-art {
+  position: relative;
   display: grid;
   place-items: center;
   width: 48px;
@@ -892,10 +856,6 @@ dialog::backdrop {
 
 .w98-desktop-icon-art .w98-menu-icon {
   --w98-icon-zoom: 1.45;
-}
-
-.w98-desktop-icon-art .w98-windows-mark {
-  transform: skewY(-5deg) scale(1.8);
 }
 
 .w98-desktop-icon-label {
@@ -951,7 +911,7 @@ dialog::backdrop {
 }
 
 .w98-active-window > .w98-window-titlebar {
-  background: linear-gradient(90deg, var(--w98-navy), var(--w98-blue));
+  background: linear-gradient(90deg, var(--w98-user-navy, var(--w98-navy)), var(--w98-blue));
 }
 
 .w98-window-title {
@@ -1136,10 +1096,6 @@ dialog::backdrop {
 }
 
 @media (max-width: 700px) {
-  .w98-os {
-    padding-bottom: 40px;
-  }
-
   .w98-desktop-icons {
     inset: 6px auto 6px 6px;
     gap: 5px;
@@ -1198,7 +1154,6 @@ dialog::backdrop {
   background: var(--w98-gray);
   box-shadow: inset 1px 1px #fff, inset -1px -1px var(--w98-shadow), 3px 3px 0 rgb(0 0 0 / 45%);
   color: #000;
-  animation: none !important;
   pointer-events: auto;
 }
 
@@ -1247,7 +1202,15 @@ dialog::backdrop {
 }
 
 .w98-toast[data-tone='info'] .w98-toast-icon {
-  background-image: url('../assets/icons/info.png');
+  background-image: url('icons/info.png');
+}
+
+.w98-toast[data-tone='warning'] .w98-toast-icon {
+  background-image: url('icons/warning.png');
+}
+
+.w98-toast[data-tone='error'] .w98-toast-icon {
+  background-image: url('icons/error.png');
 }
 
 .w98-toast[data-tone='success'] .w98-toast-icon {
@@ -1263,12 +1226,6 @@ dialog::backdrop {
   color: #000;
   font-size: 12px;
   line-height: 1.4;
-}
-
-.w98-toast-message .w98-toast-reason {
-  margin-top: 5px;
-  color: #202020;
-  font-size: 11px;
 }
 
 .w98-toast-actions {

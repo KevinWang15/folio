@@ -188,10 +188,6 @@
 }
 
 @media (max-width: 700px) {
-  .w98-window[data-app='mspaint'] > .w98-window-content {
-    padding: 0 !important;
-  }
-
   .w98-paint-palette {
     align-items: flex-start;
     overflow-x: auto;

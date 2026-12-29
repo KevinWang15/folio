@@ -1,38 +1,26 @@
+import { paths } from '@folio/host'
 import { APP_ITEMS } from './Taskbar.js'
 
-export const SETTINGS_KEY = 'folio-98:settings'
-const DEFAULT_SETTINGS = {
-  desktopColor: '#008080',
-  accentColor: '#000080',
-  wallpaper: 'none',
-  screensaver: 'flying',
-  idleMinutes: 5,
-}
-
+// The program windows: a title, or `titleKey` for a title in STRINGS, an icon and a starting size. Resizable
+// ones can also be minimized and maximized.
 export const ACCESSORIES = {
   run: { title: 'Run', icon: 'run', width: 390, height: 195 },
   error: { title: 'Run', icon: 'error', width: 480, height: 215 },
   winver: { title: 'About Folio 98', icon: 'winver', width: 470, height: 440 },
-  explorer: { title: 'My Spaces', icon: 'folder', width: 560, height: 400 },
-  notepad: { title: 'readme.txt - Notepad', icon: 'notepad', width: 650, height: 470 },
-  mspaint: { title: 'untitled - Paint', icon: 'paint', width: 860, height: 650 },
+  explorer: { titleKey: 'spaces', icon: 'folder', width: 560, height: 400, resizable: true },
+  notepad: { title: 'readme.txt - Notepad', icon: 'notepad', width: 650, height: 470, resizable: true },
+  mspaint: { title: 'untitled - Paint', icon: 'paint', width: 860, height: 650, resizable: true },
   control: { title: 'Desktop Properties', icon: 'control', width: 490, height: 620 },
   datetime: { title: 'Date/Time Properties', icon: 'datetime', width: 580, height: 450 },
 }
 
-export function loadSettings() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}')
-    return {
-      desktopColor: /^#[0-9a-f]{6}$/i.test(saved.desktopColor) ? saved.desktopColor : DEFAULT_SETTINGS.desktopColor,
-      accentColor: /^#[0-9a-f]{6}$/i.test(saved.accentColor) ? saved.accentColor : DEFAULT_SETTINGS.accentColor,
-      wallpaper: ['none', 'clouds', 'plus', 'folio'].includes(saved.wallpaper) ? saved.wallpaper : DEFAULT_SETTINGS.wallpaper,
-      screensaver: ['none', 'flying'].includes(saved.screensaver) ? saved.screensaver : DEFAULT_SETTINGS.screensaver,
-      idleMinutes: Number(saved.idleMinutes) > 0 ? Number(saved.idleMinutes) : DEFAULT_SETTINGS.idleMinutes,
-    }
-  } catch {
-    return DEFAULT_SETTINGS
-  }
+/** The programs Run opens by name, and what each is, as Notepad's readme lists them. */
+export const RUN_COMMANDS = {
+  notepad: 'this note',
+  mspaint: 'Paint',
+  explorer: 'your spaces as folders',
+  control: 'desktop colors and the screen saver',
+  winver: 'about this computer',
 }
 
 function windowNumber(id) {
@@ -51,16 +39,10 @@ export function accessoryRect(id, bounds, requestedWidth, requestedHeight) {
   }
 }
 
+/** A window's place, from an app path or a location. */
 export function locationFor(target) {
-  if (typeof target !== 'string') {
-    return {
-      pathname: target.pathname || '/',
-      search: target.search || '',
-      hash: target.hash || '',
-    }
-  }
-  const url = new URL(target, 'https://windows-98.local')
-  return { pathname: url.pathname, search: url.search, hash: url.hash }
+  const { pathname, search, hash } = typeof target === 'string' ? new URL(target, 'https://windows-98.local') : target
+  return { pathname, search, hash }
 }
 
 function largeDisplayScale() {
@@ -117,5 +99,5 @@ export function iconFor(pathname) {
 
 /** Pages pinned to Folio's sidebar, as desktop shortcuts. */
 export function shortcutsFor(pins) {
-  return pins.map(pin => ({ id: `pin-${pin.id}`, to: `/docs/${pin.id}`, title: pin.title, icon: 'document', shortcut: true }))
+  return pins.map(pin => ({ id: `pin-${pin.id}`, to: paths.doc(pin.id), title: pin.title, icon: 'document', shortcut: true }))
 }

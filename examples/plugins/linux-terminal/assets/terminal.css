@@ -1,6 +1,6 @@
 @font-face {
   font-family: 'JetBrains Mono';
-  src: url('../assets/fonts/JetBrainsMono.woff2') format('woff2');
+  src: url('fonts/JetBrainsMono.woff2') format('woff2');
   font-style: normal;
   font-weight: 400;
   font-display: swap;
@@ -38,7 +38,7 @@
   }
 }
 
-/* Vim, over the whole terminal while it runs (components/vim.js). */
+/* Vim, over the whole terminal while it runs (lib/vim.js). */
 .lt-vim {
   position: absolute;
   z-index: 1;

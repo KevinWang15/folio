@@ -109,7 +109,7 @@ memory. No host shell, SSH session or external network tools are connected.
   cd /spaces
   ls
   cd company-handbook
-  less welcome-to-folio.md
+  less welcome-to-folio-quick-start-guide.md
 
 Each space is a folder and each page a Markdown file. A page with subpages
 also has a folder of the same name. "open" reads a page and "browse" finds
@@ -117,7 +117,7 @@ one with the keyboard. "cd" returns home.
 
 ## Edit a page
 
-  vim welcome-to-folio.md
+  vim welcome-to-folio-quick-start-guide.md
 
 :w saves the page to Folio and :q goes back to the shell. The first line,
 the title, renames the page when you change it.

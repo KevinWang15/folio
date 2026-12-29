@@ -11,6 +11,8 @@ const FIRST_REMARK_MS = 45_000
 const REMARK_EVERY_MS = 4 * 60_000
 const BUBBLE_MS = 9000
 const MOOD_MS = 2400
+// The pose for each mood a remark comes with; the others leave Quill idle.
+const POSES = { amused: 'happy', impressed: 'happy', puzzled: 'puzzled' }
 
 // Quill in the corner: perched on the bottom edge, where you drag it, sleeping when you're away, remarking on
 // the page now and then, and opening its panel when you click it.
@@ -56,7 +58,7 @@ export function Companion({ ctx }) {
     return () => clearTimeout(timer)
   }, [pose])
 
-  // Asleep after a while without you; any key, click or pointer move wakes Quill.
+  // Asleep after a while without you; any key, click or scroll wakes Quill.
   useEffect(() => {
     let timer = setTimeout(() => setAsleep(true), SLEEP_AFTER_MS)
     const awake = () => {
@@ -93,7 +95,7 @@ export function Companion({ ctx }) {
       if (line && !tooSimilar(line.line, recent.current)) {
         recent.current = [...recent.current, line.line].slice(-8)
         say(line.line)
-        setPose(line.mood === 'amused' || line.mood === 'impressed' ? 'happy' : line.mood === 'puzzled' ? 'puzzled' : line.mood === 'sleepy' ? 'idle' : 'idle')
+        setPose(POSES[line.mood] ?? 'idle')
       } else setPose('idle')
     }, recent.current.length ? REMARK_EVERY_MS : FIRST_REMARK_MS)
     return () => { clearTimeout(timer); controller.abort() }

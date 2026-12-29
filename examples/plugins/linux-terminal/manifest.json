@@ -8,12 +8,11 @@
   "icon": "assets/icon.svg",
   "styles": [
     "vendor/xterm.css",
-    "styles/terminal.css"
+    "assets/terminal.css"
   ],
   "replaces": [
     "shell.layout",
     "search.dialog",
-    "notices.toast",
-    "shell.overlays"
+    "notices.toast"
   ]
 }

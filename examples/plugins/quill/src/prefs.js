@@ -2,10 +2,10 @@ export const PREFS_KEY = 'prefs'
 export const POSITION_KEY = 'position'
 
 export const PLUMAGES = {
-  barn: { label: 'Barn', body: '#b98a5b', belly: '#f3e6d2', wing: '#9c7146' },
-  snowy: { label: 'Snowy', body: '#e9e7e1', belly: '#ffffff', wing: '#c9c6bd' },
-  night: { label: 'Night', body: '#4a5578', belly: '#c9cfe6', wing: '#39425f' },
-  ember: { label: 'Ember', body: '#c4643a', belly: '#f6d6bd', wing: '#a24c27' },
+  barn: { body: '#b98a5b', belly: '#f3e6d2', wing: '#9c7146' },
+  snowy: { body: '#e9e7e1', belly: '#ffffff', wing: '#c9c6bd' },
+  night: { body: '#4a5578', belly: '#c9cfe6', wing: '#39425f' },
+  ember: { body: '#c4643a', belly: '#f6d6bd', wing: '#a24c27' },
 }
 
 export const DEFAULT_PREFS = {

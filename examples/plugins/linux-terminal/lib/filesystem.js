@@ -4,12 +4,12 @@ import { MOUNTS, ShellError, createCache, linkedPages, pageAt, pagePath, pageTex
 import { README } from './help.js'
 import { safe } from './ansi.js'
 
-const mounts = new Set(MOUNTS.map(([name]) => '/' + name))
+const mounts = new Set(MOUNTS.map(name => '/' + name))
 const rootOf = path => '/' + path.split('/')[1]
 const contents = lines => lines.map(safe).join('\n') + '\n'
 const readonly = path => Object.assign(new ShellError(`EROFS: Read-only file system, '${path}'`), { code: 'EROFS' })
 
-export function physical(path, home) {
+function physical(path, home) {
   const relative = path.startsWith(home + '/') ? path.slice(home.length) : path
   return mounts.has(rootOf(relative)) ? relative : path
 }
@@ -40,10 +40,10 @@ export async function fromRoute(location, state) {
   }
   if (section === 'docs' && id) {
     const doc = await workspace.document(id)
-    const at = await pagePath(doc.id, doc.spaceId, cache)
-    if (!at) return { dir: state.home, doc }
+    const file = await pagePath(doc.id, doc.spaceId, cache)
+    if (!file) return { dir: state.home, doc }
     // You stand where the page's file is; a page with subpages also has a folder beside it.
-    return { dir: at.file.slice(0, at.file.lastIndexOf('/')), doc, file: at.file }
+    return { dir: file.slice(0, file.lastIndexOf('/')), doc, file }
   }
   throw new ShellError(`Folio's ${location.pathname} page has no folder here. Open /plugins?safeMode=1 in the browser to use Folio without plugins.`)
 }
@@ -222,5 +222,5 @@ export function createFilesystem(state, version) {
       }
     },
   })
-  return { fs, load, sync, invalidate, get cache() { return cache } }
+  return { fs, sync, invalidate, get cache() { return cache } }
 }

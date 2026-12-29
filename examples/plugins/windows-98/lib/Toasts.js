@@ -28,14 +28,14 @@ export function showToast(notice) {
   emit()
 }
 
-export function dismissToast(id) {
+function dismissToast(id) {
   clearTimeout(timers.get(id))
   timers.delete(id)
   notices = notices.filter(notice => notice.id !== id)
   emit()
 }
 
-export function clearToasts() {
+function clearToasts() {
   for (const timer of timers.values()) clearTimeout(timer)
   timers.clear()
   notices = []

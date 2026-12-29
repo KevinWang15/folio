@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { usePluginStorage } from '@folio/host'
+import { RUN_COMMANDS } from './window-layout.js'
 
 const h = React.createElement
-const NOTE_KEY = 'folio-98:notepad'
+const NOTE_KEY = 'notepad'
 const DEFAULT_NOTE = `Welcome to Folio 98.
 
 Double-click an icon on the desktop to open it.
@@ -12,38 +14,45 @@ the taskbar to switch between them.
 Pages you pin in Folio show up here as shortcuts.
 
 Start > Run opens programs by name:
-  notepad    this note
-  mspaint    Paint
-  explorer   your spaces as folders
-  control    desktop colors and the screen saver
-  winver     about this computer
+${Object.entries(RUN_COMMANDS).map(([name, what]) => `  ${name.padEnd(11)}${what}`).join('\n')}
 It also opens Folio addresses, such as /settings.
 
 This note is kept in this browser.`
 
-export function Notepad({ onClose }) {
+export function Notepad({ ctx, onClose }) {
   const editorRef = useRef(null)
   const findRef = useRef(null)
-  const [text, setText] = useState(() => {
-    try { return localStorage.getItem(NOTE_KEY) ?? DEFAULT_NOTE } catch { return DEFAULT_NOTE }
-  })
+  const [stored, , loaded] = usePluginStorage(ctx, NOTE_KEY, DEFAULT_NOTE)
+  // What is typed here; until then the window shows the saved note.
+  const [draft, setDraft] = useState(null)
+  const text = draft ?? stored
   const [saved, setSaved] = useState(true)
   const [openMenu, setOpenMenu] = useState(null)
   const [findOpen, setFindOpen] = useState(false)
   const [findText, setFindText] = useState('')
   const [about, setAbout] = useState(false)
 
-  const save = useCallback(() => {
-    try { localStorage.setItem(NOTE_KEY, text) } catch { /* storage may be off */ }
-    setSaved(true)
-  }, [text])
+  const edit = value => {
+    setDraft(value)
+    setSaved(false)
+  }
 
-  // Saves a moment after typing stops.
+  const save = useCallback(() => {
+    void ctx.storage.set(NOTE_KEY, text)
+    setSaved(true)
+  }, [ctx, text])
+
+  // Saves a moment after typing stops, and when the window closes before that.
   useEffect(() => {
     if (saved) return undefined
     const timer = window.setTimeout(save, 350)
     return () => window.clearTimeout(timer)
   }, [save, saved])
+  const unsaved = useRef(null)
+  useEffect(() => { unsaved.current = saved ? null : text })
+  useEffect(() => () => {
+    if (unsaved.current !== null) void ctx.storage.set(NOTE_KEY, unsaved.current)
+  }, [ctx])
 
   useEffect(() => {
     if (findOpen) findRef.current?.focus()
@@ -56,11 +65,9 @@ export function Notepad({ onClose }) {
 
   const insertTime = () => {
     const editor = editorRef.current
-    if (!editor) return
     const start = editor.selectionStart
     const stamp = new Date().toLocaleString()
-    setText(`${text.slice(0, start)}${stamp}${text.slice(editor.selectionEnd)}`)
-    setSaved(false)
+    edit(`${text.slice(0, start)}${stamp}${text.slice(editor.selectionEnd)}`)
     requestAnimationFrame(() => {
       editor.focus()
       editor.setSelectionRange(start + stamp.length, start + stamp.length)
@@ -79,6 +86,8 @@ export function Notepad({ onClose }) {
       editor.setSelectionRange(index, index + findText.length)
     }
   }
+
+  if (!loaded) return null
 
   const menu = (label, items) => h('div', { className: 'w98-notepad-menu', key: label },
     h('button', {
@@ -118,9 +127,9 @@ export function Notepad({ onClose }) {
   },
   h('div', { className: 'w98-notepad-menus', role: 'menubar', 'aria-label': 'Notepad menu bar' },
     menu('File', [
-      { label: 'New', shortcut: 'Ctrl+N', action: () => { setText(''); setSaved(false); editorRef.current?.focus() } },
+      { label: 'New', action: () => { edit(''); editorRef.current?.focus() } },
       { label: 'Save', shortcut: 'Ctrl+S', action: save },
-      { label: 'Exit', action: () => onClose?.() },
+      { label: 'Exit', action: onClose },
     ]),
     menu('Edit', [
       { label: 'Select All', shortcut: 'Ctrl+A', action: selectAll },
@@ -150,7 +159,7 @@ export function Notepad({ onClose }) {
     className: 'w98-notepad-text',
     'aria-label': 'Notepad document',
     value: text,
-    onChange: event => { setText(event.target.value); setSaved(false) },
+    onChange: event => edit(event.target.value),
     onKeyDown: event => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault()

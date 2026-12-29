@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react'
-import { workspace } from '@folio/host'
+import { paths, workspace } from '@folio/host'
 import { MenuIcon } from './Taskbar.js'
 
 const h = React.createElement
 
 // My Spaces: Folio's spaces as folders. Double-click one, or press Enter, to open it in a window.
-export function Explorer({ onOpen }) {
+export function Explorer({ strings, onOpen }) {
   const [spaces, setSpaces] = useState(null)
   const [error, setError] = useState(null)
   const [selected, setSelected] = useState(null)
@@ -16,16 +16,16 @@ export function Explorer({ onOpen }) {
     return () => { alive = false }
   }, [])
 
-  const open = space => onOpen(`/spaces/${space.id}`)
+  const open = space => onOpen(paths.space(space.id))
   const count = spaces?.length ?? 0
 
   return h('div', { className: 'w98-explorer' },
     h('div', { className: 'w98-explorer-address' },
       h('span', null, 'Address'),
-      h('span', { className: 'w98-explorer-path' }, h(MenuIcon, { name: 'folder' }), 'My Spaces')),
-    h('div', { className: 'w98-explorer-items', role: 'group', 'aria-label': 'Spaces' },
+      h('span', { className: 'w98-explorer-path' }, h(MenuIcon, { name: 'folder' }), strings.spaces)),
+    h('div', { className: 'w98-explorer-items', role: 'group', 'aria-label': strings.spaces },
       error ? h('p', { className: 'w98-explorer-note' }, error)
-        : !spaces ? h('p', { className: 'w98-explorer-note' }, 'Loading...')
+        : !spaces ? h('p', { className: 'w98-explorer-note' }, strings.loading)
           : spaces.length === 0 ? h('p', { className: 'w98-explorer-note' }, 'This folder is empty.')
             : spaces.map(space => h('button', {
               type: 'button',

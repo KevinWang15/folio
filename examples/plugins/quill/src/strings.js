@@ -6,7 +6,7 @@ const STRINGS = {
     ask: 'Ask', page: 'This page', web: 'Web', tools: 'Tools',
     askPlaceholder: 'Ask about your workspace…', send: 'Ask', stop: 'Stop', newChat: 'New chat',
     askHint: 'I search and read your pages, the ones you can open, to answer. Pages I mention show below.',
-    summarize: 'Summarise', quiz: 'Quiz me', related: 'Related pages',
+    summarize: 'Summarize', quiz: 'Quiz me', related: 'Related pages',
     noPage: 'Open a page and I can read it with you.',
     pageOff: 'Reading pages is off in my settings.',
     webPlaceholder: 'Search the web…', search: 'Search', webHint: 'Only your search words go to the web, never your pages.',
@@ -21,9 +21,14 @@ const STRINGS = {
     failed: 'That didn’t work: ', close: 'Close', next: 'Next question', again: 'Another quiz',
     score: (right, total) => `${right} of ${total} right.`,
     hello: name => `Hoo! I'm ${name}. Click me if you need me.`,
-    sleepy: 'Zzz…', petted: 'Hoo hoo!',
+    petted: 'Hoo hoo!',
+    name: 'Name', plumage: 'Plumage', done: 'Done',
+    plumages: { barn: 'Barn', snowy: 'Snowy', night: 'Night', ember: 'Ember' },
+    chatty: 'Remarks', chattyDetail: 'Now and then, a short remark about the page you are reading. Each one uses your AI connection.',
+    readPage: 'Read the open page', readPageDetail: 'Remarks and the This page tab send the open page to your AI connection.',
+    webSearch: 'Web search', webSearchDetail: "Use your AI gateway's web search tool. Only your search words go to it.",
   },
-  zh: {
+  'zh-CN': {
     ask: '提问', page: '本页', web: '网页', tools: '工具',
     askPlaceholder: '问问你的工作区…', send: '提问', stop: '停止', newChat: '新对话',
     askHint: '我会搜索并阅读你能打开的页面来回答。我提到的页面会显示在下方。',
@@ -41,7 +46,12 @@ const STRINGS = {
     failed: '没成功：', close: '关闭', next: '下一题', again: '再来一组',
     score: (right, total) => `答对 ${right} / ${total} 题。`,
     hello: name => `咕！我是${name}。需要我就点我。`,
-    sleepy: '呼…', petted: '咕咕！',
+    petted: '咕咕！',
+    name: '名字', plumage: '羽色', done: '完成',
+    plumages: { barn: '仓鸮', snowy: '雪鸮', night: '夜色', ember: '余烬' },
+    chatty: '点评', chattyDetail: '不时对你正在读的页面说一句简短的点评。每次都会使用你的 AI 连接。',
+    readPage: '阅读打开的页面', readPageDetail: '点评和“本页”标签页会把打开的页面发送到你的 AI 连接。',
+    webSearch: '网页搜索', webSearchDetail: '使用你的 AI 网关的网页搜索工具。只有你的搜索词会发给它。',
   },
   ja: {
     ask: '質問', page: 'このページ', web: 'ウェブ', tools: 'ツール',
@@ -61,15 +71,19 @@ const STRINGS = {
     failed: 'うまくいきませんでした：', close: '閉じる', next: '次の問題', again: 'もう一度',
     score: (right, total) => `${total} 問中 ${right} 問正解。`,
     hello: name => `ホー！${name}です。用があればクリックしてね。`,
-    sleepy: 'すやすや…', petted: 'ホーホー！',
+    petted: 'ホーホー！',
+    name: '名前', plumage: '羽の色', done: '完了',
+    plumages: { barn: 'メンフクロウ', snowy: 'シロフクロウ', night: '夜', ember: '残り火' },
+    chatty: 'ひとこと', chattyDetail: '読んでいるページについて、ときどき短くひとこと言います。毎回 AI 接続を使います。',
+    readPage: '開いているページを読む', readPageDetail: 'ひとことと「このページ」タブは、開いているページを AI 接続に送ります。',
+    webSearch: 'ウェブ検索', webSearchDetail: 'AI ゲートウェイのウェブ検索ツールを使います。送るのは検索語だけです。',
   },
 }
 
-export const languageOf = locale => locale.startsWith('zh') ? 'zh' : locale.startsWith('ja') ? 'ja' : 'en'
-const NAMES = { en: 'English', zh: 'Simplified Chinese', ja: 'Japanese' }
+const NAMES = { en: 'English', 'zh-CN': 'Simplified Chinese', ja: 'Japanese' }
 
 /** Quill's strings for the interface language, and that language's name for the model. */
 export function useStrings() {
-  const language = languageOf(useLocale())
-  return { t: STRINGS[language], language: NAMES[language] }
+  const locale = useLocale()
+  return { t: STRINGS[locale], language: NAMES[locale] }
 }

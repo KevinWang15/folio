@@ -7,8 +7,12 @@ import { useStrings } from './strings.js'
 
 // The panel Quill opens: Ask (your workspace), This page, Web and Tools (the gateway's MCP tools).
 
-/** Runs a model run and streams its answer; `task.stop()` cancels it. */
+// What to tell the reader when AI can't run for them, by the reason `status()` or a run gives.
+const unavailable = (t, reason) => ({ signedOut: t.signedOut, notAllowed: t.notAllowed, noKey: t.notReady })[reason]
+
+/** Runs a model run and streams its answer; `stop()` cancels it. */
 function useRun() {
+  const { t } = useStrings()
   const [state, setState] = useState({ busy: false, text: '', error: '', phase: '' })
   const current = useRef(null)
   useEffect(() => () => current.current?.abort(), [])
@@ -22,7 +26,7 @@ function useRun() {
       const run = await make(controller.signal)
       for await (const event of run.events) {
         if (controller.signal.aborted) return
-        if (event.type === 'tool-start') { text = ''; setState(s => ({ ...s, text: '', phase: phases[event.name] ?? phases.tool ?? s.phase })) }
+        if (event.type === 'tool-start') { text = ''; setState(s => ({ ...s, text: '', phase: phases[event.name] ?? s.phase })) }
         if (event.type === 'tool-end') onDone?.(event)
         if (event.type === 'text-delta') { text += event.text; setState(s => ({ ...s, text, phase: '' })) }
       }
@@ -30,7 +34,7 @@ function useRun() {
       if (controller.signal.aborted) return
       setState({
         busy: false, phase: '', text: result.text || text,
-        error: result.status === 'failed' ? result.error : result.status === 'unavailable' ? result.reason : '',
+        error: result.status === 'failed' ? result.error : result.status === 'unavailable' ? unavailable(t, result.reason) : '',
       })
       return result
     } catch (error) {
@@ -321,7 +325,7 @@ export function Panel({ ctx, prefs, status, onClose, mood }) {
   const askHost = useAskHost()
   const [tab, setTab] = useState('ask')
   const gateway = useGateway(ctx, status === 'ready' && (tab === 'web' || tab === 'tools'))
-  const blocked = { signedOut: t.signedOut, notAllowed: t.notAllowed, noKey: t.notReady }[status]
+  const blocked = unavailable(t, status)
   return (
     <section className="quill-panel" role="dialog" aria-label={prefs.name}>
       <header className="quill-panel__head">

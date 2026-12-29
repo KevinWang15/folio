@@ -3,15 +3,15 @@
   "id": "folio.windows-98",
   "name": "Windows 98",
   "version": "1.0.0",
-  "description": "A Windows 98 desktop for Folio. Pages open in windows you can move, resize and switch from the taskbar, pinned pages become desktop shortcuts, and Start has Paint, Notepad, desktop properties, a screen saver and a shutdown with a surprise.",
+  "description": "A Windows 98 desktop for Folio. Pages open in windows you can move, resize and switch from the taskbar, and pinned pages become desktop shortcuts. Start holds Folio's places, Find, Run, Close all windows, Log Off and Shut Down. Run opens Folio addresses, Notepad, Paint, My Spaces and Desktop Properties, which sets the wallpaper, colors and screen saver and also opens from the desktop's menu.",
   "author": "Folio examples",
   "icon": "assets/icon.svg",
   "styles": [
-    "styles/windows-98.css",
-    "styles/accessories.css",
-    "styles/paint.css",
-    "styles/folio.css",
-    "styles/cursors.css"
+    "assets/windows-98.css",
+    "assets/accessories.css",
+    "assets/paint.css",
+    "assets/folio.css",
+    "assets/cursors.css"
   ],
   "replaces": [
     "shell.layout",

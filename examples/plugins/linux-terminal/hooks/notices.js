@@ -1,4 +1,4 @@
-import { NOTICE, terminalShowing } from '../components/presence.js'
+import { NOTICE, terminalShowing } from '../lib/presence.js'
 
 // Folio's notices print in the terminal. On pages without it, such as sign-in, Folio shows its own;
 // because this doesn't always call next(), the manifest lists notices.toast in "replaces".

@@ -185,7 +185,7 @@ export class ConsoleDriver {
       this.state.status = job.signal.aborted ? 130 : 1
       if (job.signal.aborted) this.write('^C' + CRLF)
       else {
-        if (!(error instanceof ShellError)) console.error('Folio Linux', error)
+        if (!(error instanceof ShellError)) this.host.log.error(error)
         this.write(ink(91, error instanceof ShellError ? error.message : 'Command failed.') + CRLF + CRLF)
       }
     } finally {
@@ -322,7 +322,7 @@ export class ConsoleDriver {
       return this.notice(PASTE_TOO_LONG)
     }
     // Keep the brackets while input is queued. Pasted text must never be
-    // interpreted as a pager, login or voting shortcut.
+    // interpreted as a pager or login shortcut.
     if (this.job && !this.modal) {
       if (this.pending.length < 128 && (pasted || data.length <= LINE_LIMIT)) this.pending.push(data)
       return

@@ -1,19 +1,18 @@
 import { workspace } from '@folio/host'
 import { Bash, defineCommand, getCommandNames } from '../vendor/just-bash.js'
-import { cells, ink, safe } from './ansi.js'
+import { PALETTES, cells, ink, safe } from './ansi.js'
 import { createFilesystem } from './filesystem.js'
 import { ACCOUNT, EDITOR, HELP, KEYS } from './help.js'
 import { ShellError, pageAt, pageFileText, pages, savePageFile, search, spaces } from './folio.js'
 import { vimUnavailable } from './vim.js'
 
-const palettes = ['default', 'green', 'amber', 'gray']
 const builtins = ['cd', 'export', 'source', 'unset', 'alias', 'exit', 'type', 'test', 'read', 'pushd', 'popd', 'll', 'la']
 // These change Folio or your session, so they run only when typed at the prompt, never from a script.
 const interactive = ['login', 'logout', 'star', 'unstar']
 const accountCommands = [...interactive, 'account']
 const editors = ['vim', 'vi', 'view']
 const folioCommands = [...accountCommands, ...editors, 'open', 'browse', 'recent', 'search', 'refresh', 'less', 'more', 'keys', 'man',
-  'color', 'reboot', 'neofetch', 'uname', 'id', 'del']
+  'color', 'reboot', 'neofetch', 'uname', 'id']
 const commands = [...new Set([...getCommandNames(), ...builtins, ...folioCommands])].sort()
 const output = (stdout = '', stderr = '', exitCode = 0) => ({ stdout, stderr, exitCode, stdoutKind: 'text' })
 const fail = (message, code = 1) => output('', message + '\n', code)
@@ -137,7 +136,6 @@ async function account(state, name, args, c, ctx) {
   const { space, page } = await targetPage(state, c, args[0])
   const favorite = name === 'star'
   await workspace.setFavorite({ id: page.id, spaceId: space.id }, favorite)
-  page.isFavorite = favorite
   await state.disk.invalidate('/favorites')
   return `${favorite ? 'Starred' : 'Unstarred'} ${page.title}.`
 }
@@ -215,13 +213,6 @@ async function remove(args, { fs, cwd, signal }) {
 
 function shellCommands(state) {
   const cmd = (name, run) => register(state, name, run)
-  const deleteFile = async (args, c) => {
-    if (args.length !== 1) return fail('usage: del FILE', 2)
-    const path = c.fs.resolvePath(c.cwd, args[0])
-    if (!(await c.fs.lstat(path)).isFile) return fail(`del: ${args[0]}: expected a regular file`)
-    await c.fs.rm(path)
-    return output()
-  }
   return [
     ...accountCommands.map(name => cmd(name === 'logout' ? 'folio-logout' : name, async (args, c, ctx) => {
       if (args[0] === '--help') return output(ACCOUNT)
@@ -285,12 +276,11 @@ function shellCommands(state) {
       return c.exec(quote(name) + ' --help', { cwd: c.cwd })
     }),
     cmd('color', ([name = 'default']) => {
-      if (!palettes.includes(name)) return fail('usage: color ' + palettes.join('|'))
+      if (!PALETTES.includes(name)) return fail('usage: color ' + PALETTES.join('|'))
       state.palette = name
       return output('palette: ' + name + '\n')
     }),
     cmd('rm', remove),
-    cmd('del', deleteFile), cmd('DEL', deleteFile),
     cmd('whoami', () => output(state.user + '\n')),
     cmd('hostname', () => output('folio\n')),
     cmd('id', () => output(`uid=1000(${state.user}) gid=1000(${state.user}) groups=1000(${state.user})\n`)),
@@ -327,7 +317,7 @@ function shellCommands(state) {
   ]
 }
 
-export function createState(palette = 'default', ctx) {
+export function createState(palette, ctx) {
   const user = (ctx.session?.user?.username || 'guest').split('@')[0].toLowerCase().replace(/[^a-z0-9_-]+/g, '-') || 'guest'
   const home = '/home/' + user
   const state = {
@@ -415,17 +405,17 @@ export async function executeCommand(source, state, ctx) {
   if (['ls', 'll', 'la'].includes(tty) && state.listing?.text === stdout && !stderr) {
     text = await formatListing(state, state.listing, true)
   }
-  return { kind, text, lead, stderr, label: state.pager?.label, status: state.status }
+  return { kind, text, lead, stderr, label: state.pager?.label }
 }
 
-// Color and columnize terminal listings only. Pipes still see one name per
-// line without escape bytes, just as grep, sort and wc expect.
 function modeString(stat) {
   const type = stat.isSymbolicLink ? 'l' : stat.isDirectory ? 'd' : '-'
   const bits = [...'rwxrwxrwx'].map((ch, i) => stat.mode & (0o400 >> i) ? ch : '-')
   return type + bits.join('')
 }
 
+// Color and columnize terminal listings only. Pipes still see one name per
+// line without escape bytes, just as grep, sort and wc expect.
 async function formatListing(state, { args, text, cwd }, tty) {
   const options = args.filter(s => s.startsWith('-'))
   const flags = options.filter(s => !s.startsWith('--')).join('')
@@ -472,7 +462,7 @@ export async function completions(before, state, ctx) {
   const fs = state.disk.fs
   let choices
   if (command && !token.includes('/')) choices = commands.filter(name => name.startsWith(token))
-  else if (/\bcolor\s+$/.test(lead)) choices = palettes.filter(name => name.startsWith(token))
+  else if (/\bcolor\s+$/.test(lead)) choices = PALETTES.filter(name => name.startsWith(token))
   else {
     const prefix = token.slice(0, token.lastIndexOf('/') + 1)
     const fragment = token.slice(prefix.length)

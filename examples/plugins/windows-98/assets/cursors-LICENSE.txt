@@ -16,7 +16,7 @@ Under the following conditions:
 * Share Alike - If you alter, transform, or build upon this work, you may distribute the resulting work only under the same, similar or a compatible license.
 
 Conversion for the Folio Windows 98 example plugin:
-The selected .cur files were converted to 32x32 PNG images and embedded as data URIs in styles/cursors.css. Transparent backgrounds are preserved. The I-beam and crosshair XOR masks were adapted to opaque black-and-white pixels for browser compatibility. The original .cur hotspot coordinates are retained in CSS. The converted cursor assets remain under the same Attribution-ShareAlike license.
+The selected .cur files were converted to 32x32 PNG images and embedded as data URIs in assets/cursors.css. Transparent backgrounds are preserved. The I-beam and crosshair XOR masks were adapted to opaque black-and-white pixels for browser compatibility. The original .cur hotspot coordinates are retained in CSS. The converted cursor assets remain under the same Attribution-ShareAlike license.
 
 Cursor mapping:
 Arrow: Cursor79.cur

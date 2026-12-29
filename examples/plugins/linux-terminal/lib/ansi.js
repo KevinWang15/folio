@@ -2,7 +2,7 @@
 // user input, files and server text as data, including C1 controls and OSC.
 export const ESC = '\x1b'
 export const CSI = ESC + '['
-export const RESET = CSI + '0m'
+const RESET = CSI + '0m'
 export const CLEAR = CSI + '2J' + CSI + 'H'
 export const ERASE = '\r' + CSI + '2K'
 export const HIDE = CSI + '?25l'
@@ -22,10 +22,13 @@ const linux = [
   '#8594ae', '#ff838f', '#85ecb4', '#ffcf76', '#86b3ff', '#d5abff', '#83e3ef', '#f3f7ff',
 ]
 const phosphor = {
-  gray: ['#050506', '#91969b', '#c4c8cc', '#ffffff'],
   green: ['#020905', '#4f995d', '#77ed8c', '#c0ffc5'],
   amber: ['#0b0702', '#aa7934', '#ffb741', '#ffe4a2'],
+  gray: ['#050506', '#91969b', '#c4c8cc', '#ffffff'],
 }
+/** The palettes `color` switches between: the default colors, then the single-color phosphor screens. */
+export const PALETTES = ['default', ...Object.keys(phosphor)]
+
 export function theme(palette) {
   const shades = phosphor[palette]
   const colors = shades ? [0, 2, 2, 2, 1, 2, 2, 2, 1, 3, 3, 3, 2, 3, 3, 3].map(i => shades[i]) : linux
@@ -117,7 +120,7 @@ export function banner(state, ctx) {
   const details = [
     headline, ink(90, '─'.repeat(Math.min(36, user.length))),
     field('OS', 'Folio Linux ' + version),
-    field('Shell', 'just-bash 3.6.4'),
+    field('Shell', 'just-bash'),
     field('Terminal', `xterm.js  ${cols}×${rows}`),
     field('Spaces', count + ' in /spaces'),
     field('Storage', 'session memory'),

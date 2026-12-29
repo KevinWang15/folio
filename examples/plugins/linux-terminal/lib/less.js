@@ -2,7 +2,7 @@ import { at, cells, CLEAR, CSI, ESC, fit, HIDE, ink, safe, SHOW } from './ansi.j
 
 // Keep source offsets across soft wraps. Search uses the original lines so a
 // match can straddle a screen edge, and resize can recover the reading position.
-export function less(term, lines, label, done, { nested = false } = {}) {
+export function less(term, lines, label, done) {
   const source = lines.map(safe)
   const text = source.join('\n')
   let rows = [], height = 1, top = 0
@@ -114,7 +114,7 @@ export function less(term, lines, label, done, { nested = false } = {}) {
     draw()
   }
 
-  if (!nested) term.write(CSI + '?1049h')
+  term.write(CSI + '?1049h')
   layout()
-  return { key, resize: layout, close: () => { if (!nested) term.write(HIDE + CSI + '?1049l') } }
+  return { key, resize: layout, close: () => term.write(HIDE + CSI + '?1049l') }
 }
