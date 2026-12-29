@@ -1,22 +1,17 @@
 import { msg } from '../i18n/messages.ts'
-import { byName, CONTEXT_ATTRIBUTES, pageContext, type PageSource } from './pageContext.ts'
+import { PAGE_CONTEXT_ATTRIBUTES, pageContextAttributes, type PageReader, type PageReaders, type PageSource } from '@kevinwang15/byok-ai'
+import { byName } from './pageContext.ts'
 
 export const PAGE_PARTS_READER = 'page-parts'
 
 /** Marks a container element so picking it in Ask AI composes all nested `[data-ai-context]` regions. */
 export function pagePartsContext(description: string) {
-  return pageContext(description, { reader: PAGE_PARTS_READER })
+  return pageContextAttributes(description, { reader: PAGE_PARTS_READER })
 }
 
-interface ReadContext {
-  element: Element
-  mcp: (name: string, params?: Record<string, unknown>) => Promise<unknown>
-  signal?: AbortSignal
-}
+type ReadContext = Parameters<PageReader>[1]
 
-type PageReader = (args: unknown, context: ReadContext) => unknown
-
-const DESCRIBED = `[${CONTEXT_ATTRIBUTES.description}]`
+const DESCRIBED = `[${PAGE_CONTEXT_ATTRIBUTES.description}]`
 
 function partsOf(element: Element): Element[] {
   return [...element.querySelectorAll(DESCRIBED)].filter(
@@ -28,7 +23,7 @@ function partsOf(element: Element): Element[] {
  * Composite reader: resolves every directly nested `[data-ai-context]` region inside a container
  * element, returning a keyed map of their live data.
  */
-export function pagePartsReader(readers: Readonly<Record<string, PageReader>>): PageReader {
+export function pagePartsReader(readers: PageReaders): PageReader {
   async function read(source: unknown, context: ReadContext): Promise<unknown> {
     if (Array.isArray(source)) return Promise.all(source.map(part => read(part, context)))
     if (typeof source !== 'object' || source === null) return source
@@ -38,7 +33,7 @@ export function pagePartsReader(readers: Readonly<Record<string, PageReader>>): 
     }
     if (typeof record.reader === 'string') {
       const reader = record.reader === PAGE_PARTS_READER ? readParts : readers[record.reader]
-      if (!reader) throw new Error(msg('No "{reader}" page reader registered.', { reader: record.reader }))
+      if (!reader) throw new Error(msg('No “{reader}” page reader registered.', { reader: record.reader }))
       return reader(record.args, context)
     }
     return Object.fromEntries(
@@ -51,9 +46,9 @@ export function pagePartsReader(readers: Readonly<Record<string, PageReader>>): 
   async function readParts(_args: unknown, context: ReadContext): Promise<unknown> {
     const entries = await Promise.all(
       partsOf(context.element).map(async part => {
-        const description = part.getAttribute(CONTEXT_ATTRIBUTES.description) ?? ''
-        const text = part.getAttribute(CONTEXT_ATTRIBUTES.data)
-        const source = part.getAttribute(CONTEXT_ATTRIBUTES.source)
+        const description = part.getAttribute(PAGE_CONTEXT_ATTRIBUTES.description) ?? ''
+        const text = part.getAttribute(PAGE_CONTEXT_ATTRIBUTES.data)
+        const source = part.getAttribute(PAGE_CONTEXT_ATTRIBUTES.source)
         let value: unknown
         try {
           value = text !== null

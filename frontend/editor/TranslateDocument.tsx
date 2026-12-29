@@ -1,6 +1,6 @@
 import { getLocale, msg } from '../i18n/messages.ts'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useAskHost } from '../assistant/askHost.ts'
+import { useAskHost } from '../assistant/askHostContext.ts'
 import { downloadFile } from '../lib/exportDocument.ts'
 import { Alert, Button, CopyButton, Field, Modal } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'

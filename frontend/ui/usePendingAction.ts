@@ -1,6 +1,6 @@
 import { msg } from '../i18n/messages.ts'
 import { useCallback, useId, useSyncExternalStore, type FormEvent } from 'react'
-import { isAbortError } from '../api.ts'
+import { errorMessage, isAbortError } from '../api.ts'
 import { notify } from '../lib/notify.ts'
 import { PendingActions } from '../lib/pendingActions.ts'
 
@@ -16,7 +16,7 @@ export function usePendingAction(actionKey?: string) {
   const run = useCallback((action: () => unknown) => {
     return actions.run(key, action, id).catch(err => {
       if (isAbortError(err)) return
-      notify.error(err instanceof Error ? err.message : msg('Action failed. Please try again.'))
+      notify.error(errorMessage(err, msg('Action failed. Please try again.')))
     })
   }, [key, id])
   return { busy: owner !== undefined, initiatedHere: owner === id, run }

@@ -19,6 +19,12 @@ export function basePath(): string {
   return cached
 }
 
+/** The router path of an address in this app: `path` without the base path. */
+export function withoutBase(path: string): string {
+  const prefix = basePath()
+  return prefix && path.startsWith(`${prefix}/`) ? path.slice(prefix.length) : path
+}
+
 export function withBase(path: string): string {
   const prefix = basePath()
   if (!prefix) return path

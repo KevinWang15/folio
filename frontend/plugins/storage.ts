@@ -6,6 +6,7 @@ import {
   type DiscoveredHookFile,
   type PluginManifest,
 } from '#shared/plugins.ts'
+import { writeStored } from '../lib/browserStorage.ts'
 import { extractPluginZip, type ExtractedZipFile } from './zip.ts'
 
 export interface StoredPluginRecord {
@@ -32,9 +33,9 @@ function openDb(): Promise<IDBDatabase> {
     const req = indexedDB.open(DB_NAME, DB_VERSION)
     req.onupgradeneeded = () => {
       const db = req.result
-      if (!db.objectStoreNames.contains('plugins')) db.createObjectStore('plugins', { keyPath: 'id' })
-      if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'key' })
-      if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv', { keyPath: 'key' })
+      db.createObjectStore('plugins', { keyPath: 'id' })
+      db.createObjectStore('files', { keyPath: 'key' })
+      db.createObjectStore('kv', { keyPath: 'key' })
     }
     req.onsuccess = () => {
       const db = req.result
@@ -67,19 +68,17 @@ function idbReq<T>(req: IDBRequest<T>): Promise<T> {
 function broadcastChange(): void {
   try {
     const ch = new BroadcastChannel(PLUGINS_BROADCAST_CHANNEL)
-    ch.postMessage({ type: 'changed', ts: Date.now() })
+    ch.postMessage('changed')
     ch.close()
   } catch { /* ignore */ }
 }
 
-export function syncActivePluginsFlag(records: readonly StoredPluginRecord[], notify = true): void {
+/** Records whether any plugin runs, so pages load without plugin code when none does; `notify` tells other tabs. */
+export function syncActivePluginsFlag(records: readonly StoredPluginRecord[], notify: boolean): void {
   const anyActive = records.some(
     r => r.enabled && isCompatiblePluginApiVersion(r.manifest.pluginApiVersion),
   )
-  try {
-    if (anyActive) localStorage.setItem(PLUGINS_ACTIVE_STORAGE_KEY, '1')
-    else localStorage.removeItem(PLUGINS_ACTIVE_STORAGE_KEY)
-  } catch { /* ignore */ }
+  writeStored(PLUGINS_ACTIVE_STORAGE_KEY, anyActive ? '1' : null)
   if (notify) broadcastChange()
 }
 

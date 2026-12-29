@@ -5,8 +5,9 @@ import { Link, matchPath, useLinkClickHandler, useLocation, useNavigate, type Li
 import type { DocumentTreeNode } from '#shared/documents.ts'
 import type { SpaceSummary } from '#shared/spaces.ts'
 import { preventFileNavigation } from '../components/useFileDrop.tsx'
-import { useAskHost } from '../assistant/askHost.ts'
-import { cx } from '../lib/utils.ts'
+import { useAskHost } from '../assistant/askHostContext.ts'
+import { cx, prefersReducedMotion } from '../lib/utils.ts'
+import { mayUseAi } from '#shared/session.ts'
 import { NotificationBell } from '../notifications/NotificationBell.tsx'
 import { renderHook, useListHook, usePluginRegistryVersion } from '../plugins/registry.ts'
 import type { SidebarNavItem } from '../plugins/types.ts'
@@ -177,12 +178,12 @@ function DocTreeBranch({
 export function Topbar({ title, actions }: { title?: ReactNode; actions?: ReactNode }) {
   const frame = useContext(FrameContext)
   const shell = frame?.kind === 'shell' ? frame : null
-  const { session, canGlobal } = useSession()
+  const { session } = useSession()
   const askHost = useAskHost()
   const location = useLocation()
   usePluginRegistryVersion()
   const extraTopbarActions = useListHook('shell.topbarActions', shell ? { items: [], pathname: location.pathname } : null)
-  const showAskFloatingButton = Boolean(shell && session?.user && canGlobal('ai.use') && location.pathname !== '/ask')
+  const showAskFloatingButton = Boolean(shell && mayUseAi(session) && location.pathname !== '/ask')
 
   const contents = (
     <>
@@ -331,7 +332,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
   const toggleCollapsed = () => {
     const toggle = () => { void sidebarToggle.run(() => updateSettings({ sidebarCollapsed: !collapsed })) }
     if (!document.startViewTransition || !CSS.supports('selector(:active-view-transition-type(fl-sidebar))')
-      || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      || prefersReducedMotion()) {
       toggle()
       return
     }
@@ -434,14 +435,14 @@ export function AppFrame({ children }: { children: ReactNode }) {
     }
   }, [loadTree, setSpaceOpenOverrides])
 
-  const canUseAi = canGlobal('ai.use')
+  const canUseAi = mayUseAi(session)
   const adminSections = useAdminSections()
-  const showAskFloatingButton = Boolean(session?.user && canUseAi && location.pathname !== '/ask')
+  const showAskFloatingButton = Boolean(canUseAi && location.pathname !== '/ask')
 
   const defaultNavItems: SidebarNavItem[] = [
     ...(session?.user ? [{ id: 'home', to: '/', label: msg('Home'), group: 'main' as const, icon: 'home' as const }] : []),
     ...(session?.user ? drivePaths.map(id => ({ id, to: '/' + id, group: 'main' as const, ...driveViews[id] })) : []),
-    ...(session?.user && canUseAi ? [{ id: 'ask', to: '/ask', label: msg('Ask AI'), group: 'footer' as const, icon: 'sparkles' as const }] : []),
+    ...(canUseAi ? [{ id: 'ask', to: '/ask', label: msg('Ask AI'), group: 'footer' as const, icon: 'sparkles' as const }] : []),
     ...(adminSections.length
       ? [{ id: 'admin', to: '/admin', label: msg('Admin'), group: 'admin' as const, icon: 'shield' as const }]
       : []),

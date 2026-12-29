@@ -1,7 +1,7 @@
 import { msg, useLanguage } from './i18n/messages.ts'
 import { Suspense, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { BrowserRouter, Navigate, Outlet, useLocation, useNavigate, useRoutes } from 'react-router'
+import { BrowserRouter, Outlet, useLocation, useNavigate, useRoutes } from 'react-router'
 import { Toaster } from 'sonner'
 import { onAppUpdate } from './api.ts'
 import { AskHostProvider } from './assistant/AskHost.tsx'
@@ -22,13 +22,11 @@ import { useListHook } from './plugins/registry.ts'
 import type { RouteDefinition } from './plugins/types.ts'
 import { NotificationsProvider } from './notifications/NotificationsProvider.tsx'
 import { SessionProvider, useSession } from './session/SessionProvider.tsx'
-import { Button, ConfirmHost } from './ui/index.ts'
+import { Button, ConfirmHost, RouteFallback } from './ui/index.ts'
 import { ErrorBoundary } from './ui/ErrorBoundary.tsx'
 import { AppRoutesContext, isSignedInPage, routeTree } from './workspace/appRoutes.tsx'
 import { AppFrame } from './workspace/AppFrame.tsx'
 import { WorkspaceProvider } from './workspace/WorkspaceProvider.tsx'
-import { RouteFallback } from './session/RequireAuth.tsx'
-
 
 function UpdateBanner() {
   const [updateAvailable, setUpdateAvailable] = useState(false)
@@ -58,10 +56,6 @@ function AppRoutes() {
     { path: '/help/*', element: <HelpPage /> },
     { path: '/', element: <HomePage />, signedIn: true },
     ...drivePaths.map(view => ({ path: '/' + view, element: <DrivePage key={view} view={view} />, signedIn: true })),
-    // These lists became Home tabs. Keep saved links working.
-    { path: '/recent', element: <Navigate to="/" replace />, frame: false },
-    { path: '/favorites', element: <Navigate to="/?tab=favorites" replace />, frame: false },
-    { path: '/shared', element: <Navigate to="/?tab=shared" replace />, frame: false },
     { path: '/spaces/:id', element: <SpacePage />, signedIn: true },
     { path: '/docs/:id', element: <DocumentPage />, signedIn: true },
     { path: '/ask', element: <AskPage />, signedIn: true },
@@ -107,7 +101,7 @@ function PluginNavigateBridge() {
 export function App() {
   useLanguage()
   return (
-    <ErrorBoundary label="app">
+    <ErrorBoundary>
       <BrowserRouter basename={basePath() || undefined}>
         <PluginNavigateBridge />
         <SessionProvider>

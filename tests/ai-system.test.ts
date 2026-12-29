@@ -17,6 +17,8 @@ import { createAccounts } from '../backend/auth/accounts.ts'
 import { checkJson, startAiRun, type AiConnection } from '../frontend/ai/run.ts'
 import { createTestHarness, extractSessionCookie } from './helpers.ts'
 
+const NO_GATEWAY = { problem: 'This Folio has no workspace AI gateway.' }
+
 test('browser-direct AI endpoints: /api/ai/config, /api/ai/keys RBAC & validation, conversation isolation, no server LLM proxy', async t => {
   const harness = await createTestHarness({
     aiGateway: {
@@ -173,20 +175,20 @@ test('frontend/ai/run: checkJson validates schemas and startAiRun enforces optio
     values: { apiKey: 'sk-1234567890' },
   }
 
-  const emptyPrompt = await startAiRun(dummyConn, { prompt: '   ' }).result
+  const emptyPrompt = await startAiRun(dummyConn, { prompt: '   ' }, {}, NO_GATEWAY).result
   assert.equal(emptyPrompt.status, 'failed')
 
   const badToolName = await startAiRun(dummyConn, {
     prompt: 'hi',
     tools: { 'bad name!': { description: 'x', inputSchema: { type: 'object' }, execute: () => null } },
-  }).result
+  }, {}, NO_GATEWAY).result
   assert.equal(badToolName.status, 'failed')
 
   const outputWithTools = await startAiRun(dummyConn, {
     prompt: 'hi',
     folioTools: ['search_workspace'],
     output: { schema: { type: 'object' } },
-  }).result
+  }, {}, NO_GATEWAY).result
   assert.equal(outputWithTools.status, 'failed')
 })
 
@@ -252,7 +254,7 @@ test('frontend/ai/run: startAiRun streams via byok-ai runAgentLoop, executes too
         execute: (input: { id: string }) => ({ id: input.id, status: 'green' }),
       },
     },
-  })
+  }, {}, NO_GATEWAY)
 
   const seen: string[] = []
   for await (const ev of run.events) {
@@ -281,7 +283,7 @@ test('frontend/ai/run: startAiRun streams via byok-ai runAgentLoop, executes too
     } as unknown as AiConnection['provider'],
     values: { apiKey: 'sk-super-secret-token-999' },
   }
-  const failed = await startAiRun(failingConn, { prompt: 'Hello' }).result
+  const failed = await startAiRun(failingConn, { prompt: 'Hello' }, {}, NO_GATEWAY).result
   assert.equal(failed.status, 'failed')
   assert.ok(failed.error && !failed.error.includes('sk-super-secret-token-999'), 'API key must be redacted from error message')
 })
@@ -328,10 +330,7 @@ test('frontend/ai/run: gatewayTools come from the gateway, count toward the limi
 
   const missing = await startAiRun(conn, { prompt: 'x', gatewayTools: ['nope'] }, {}, gateway as never).result
   assert.equal(missing.status, 'failed')
-  assert.match(missing.error!, /no tool "nope".*It has: web_search/)
-  const noGateway = await startAiRun(conn, { prompt: 'x', gatewayTools: ['web_search'] }).result
-  assert.equal(noGateway.status, 'failed')
-  assert.match(noGateway.error!, /no workspace AI gateway/)
+  assert.match(missing.error!, /no tool “nope”.*It has: web_search/)
   // When the gateway can't be used, the run fails with the reason Folio gives.
   const otherProvider = await startAiRun(conn, { prompt: 'x', gatewayTools: ['web_search'] }, {}, { problem: 'Ask AI is connected to api.example.com.' }).result
   assert.equal(otherProvider.status, 'failed')

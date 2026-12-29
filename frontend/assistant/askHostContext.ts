@@ -12,8 +12,6 @@ export interface AskHostValue {
   acquireEmbeddedSlot: (el: HTMLDivElement) => () => void
   /** Remember the launcher element so closing the floating panel restores keyboard focus cleanly. */
   setLauncherElement: (el: HTMLElement | null) => void
-  /** Ensures the lazy AI root is loaded (e.g. when opening Inline AI Copilot). */
-  activate: () => void
 }
 
 export const AskHostContext = createContext<AskHostValue>({
@@ -23,7 +21,6 @@ export const AskHostContext = createContext<AskHostValue>({
   floatingOpen: false,
   acquireEmbeddedSlot: () => () => undefined,
   setLauncherElement: () => undefined,
-  activate: () => undefined,
 })
 
 export function useAskHost(): AskHostValue {

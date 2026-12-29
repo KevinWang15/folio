@@ -1,9 +1,9 @@
 import { msg } from '../i18n/messages.ts'
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { useLocation } from 'react-router'
-import { formatAttachmentSize } from '#shared/attachments.ts'
 import { dropError, isRaster, type FileDropKind } from '../lib/fileDrop.ts'
 import { notify } from '../lib/notify.ts'
+import { formatBytes } from '../lib/formatBytes.ts'
 import { Button, Icon, IconButton, Modal } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
 
@@ -18,10 +18,14 @@ interface Review {
 }
 
 const dropLabels = () => ({
-  import: { title: msg('Import pages'), action: msg('Import'), hint: msg('Drop Markdown or text files'), detail: msg('Each file will become a new page in') },
-  insert: { title: msg('Insert files'), action: msg('Upload'), hint: msg('Drop files to insert'), detail: msg('Insert these files as images or links in') },
-  attachment: { title: msg('Add attachment'), action: msg('Upload'), hint: msg('Drop a file to attach'), detail: msg('Add this file to the attachments for') },
-  cover: { title: msg('Set cover image'), action: msg('Upload'), hint: msg('Drop a cover image'), detail: msg('Upload this image and set it as the cover of') },
+  import: { title: msg('Import pages'), action: msg('Import'), hint: msg('Drop Markdown or text files'),
+    detail: (target: string) => msg('Each file will become a new page in “{target}”.', { target }) },
+  insert: { title: msg('Insert files'), action: msg('Upload'), hint: msg('Drop files to insert'),
+    detail: (target: string) => msg('Insert these files as images or links in “{target}”.', { target }) },
+  attachment: { title: msg('Add attachment'), action: msg('Upload'), hint: msg('Drop a file to attach'),
+    detail: (target: string) => msg('Add this file to the attachments of “{target}”.', { target }) },
+  cover: { title: msg('Set cover image'), action: msg('Upload'), hint: msg('Drop a cover image'),
+    detail: (target: string) => msg('Upload this image and set it as the cover of “{target}”.', { target }) },
 })
 
 function isFileDrag(event: DragEvent) {
@@ -133,13 +137,13 @@ export function useFileDrop(kind: FileDropKind, scope: string, actionKey?: strin
       >
         {review && (
           <div className="fl-file-review">
-            <p>{text.detail} <strong>{review.target.label}</strong>.</p>
+            <p>{text.detail(review.target.label)}</p>
             <ul>
               {review.files.map((file, i) => (
                 <li key={i}>
                   <Icon name={isRaster(file) ? 'image' : 'file'} size={17} />
                   <bdi>{file.name}</bdi>
-                  <span className="fl-faint">{formatAttachmentSize(file.size)}</span>
+                  <span className="fl-faint">{formatBytes(file.size)}</span>
                   {review.files.length > 1 && (
                     <IconButton
                       icon="close"
@@ -152,7 +156,10 @@ export function useFileDrop(kind: FileDropKind, scope: string, actionKey?: strin
               ))}
             </ul>
             <div className="fl-small fl-muted">
-              {msg('{count, plural, one {# file} other {# files}}', { count: review.files.length })} · {formatAttachmentSize(review.files.reduce((sum, file) => sum + file.size, 0))} {msg('total')}</div>
+              {msg('{count, plural, one {# file} other {# files}} · {size} in total', {
+                count: review.files.length,
+                size: formatBytes(review.files.reduce((sum, file) => sum + file.size, 0)),
+              })}</div>
           </div>
         )}
       </Modal>

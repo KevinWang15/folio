@@ -1,16 +1,9 @@
 import { msg } from '../i18n/messages.ts'
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
-import { Alert, Button, LoadingStatus } from '../ui/index.ts'
+import { signInPage } from '#shared/pages.ts'
+import { Alert, Button, RouteFallback } from '../ui/index.ts'
 import { useSession } from './SessionProvider.tsx'
-
-export function RouteFallback({ children }: { children: ReactNode }) {
-  return (
-    <div className="fl-route-loading">
-      <LoadingStatus>{children}</LoadingStatus>
-    </div>
-  )
-}
 
 /** Renders children for signed-in users and sends everyone else to sign in, then back. */
 export function RequireAuth({ children }: { children: ReactNode }) {
@@ -32,11 +25,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
     )
   }
 
-  if (!session?.user) {
-    const dest = `${location.pathname}${location.search}`
-    const loginUrl = dest && dest !== '/' ? `/login?returnTo=${encodeURIComponent(dest)}` : '/login'
-    return <Navigate to={loginUrl} replace />
-  }
+  if (!session?.user) return <Navigate to={signInPage(`${location.pathname}${location.search}`)} replace />
 
   return <>{children}</>
 }

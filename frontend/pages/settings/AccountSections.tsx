@@ -5,7 +5,7 @@ import { Link } from 'react-router'
 import { CHANGE_PASSWORD_PATH, PASSWORD_LOGIN_LIMITS } from '#shared/session.ts'
 import type { UserSettings } from '#shared/settings.ts'
 import { api, ApiError } from '../../api.ts'
-import { useAskHost } from '../../assistant/askHost.ts'
+import { useAskHost } from '../../assistant/askHostContext.ts'
 import { useAiKeyStore } from '../../assistant/keyStore.ts'
 import { AvatarUploadDialog } from '../../components/AvatarUploadDialog.tsx'
 import { DesktopPushControl } from '../../notifications/DesktopPushControl.tsx'
@@ -139,7 +139,7 @@ export function NotificationsSection() {
 export function AiSection() {
   const askHost = useAskHost()
   const { controller, state } = useAiKeyStore()
-  useEffect(() => { controller.start(true) }, [controller])
+  useEffect(() => { controller.start() }, [controller])
   // Until the saved connection is checked, say so rather than guess "not configured".
   const checking = state.status === 'idle' || state.status === 'loading'
   return (

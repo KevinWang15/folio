@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useLocation, useParams } from 'react-router'
 import { HELP_PATH, helpMarkdownPath, helpPageMarkdown, helpPath, LLMS_FULL_PATH, LLMS_PATH, type HelpHeading, type HelpPage as Page } from '#shared/help.ts'
 import { basePath, withBase } from '../lib/base.ts'
-import { cx } from '../lib/utils.ts'
+import { cx, prefersReducedMotion } from '../lib/utils.ts'
 import { CopyButton, EmptyState, Icon } from '../ui/index.ts'
 import { Topbar } from '../workspace/AppFrame.tsx'
 import { helpCatalog } from '../help/catalog.ts'
@@ -154,8 +154,7 @@ export default function HelpPage() {
   const jump = useCallback((id: string, smooth = true) => {
     const target = document.getElementById(id)
     if (!target || !scroller) return
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    scroller.scrollTo({ top: target.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 16, behavior: smooth && !reduce ? 'smooth' : 'auto' })
+    scroller.scrollTo({ top: target.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 16, behavior: smooth && !prefersReducedMotion() ? 'smooth' : 'auto' })
     if (window.location.hash !== `#${id}`) window.history.replaceState(window.history.state, '', `#${id}`)
   }, [scroller])
 

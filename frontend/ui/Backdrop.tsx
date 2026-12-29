@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { readStored, writeStored } from '../lib/browserStorage.ts'
+import { prefersReducedMotion } from '../lib/utils.ts'
 
 /**
  * Moving backdrops for a page's background. Three designs take turns, one per page load: Aurora (soft
@@ -21,8 +23,7 @@ function chooseDesign() {
   if (chosen) return chosen
   const forced = BACKDROPS.indexOf(new URLSearchParams(window.location.search).get('backdrop') as BackdropDesign)
   if (forced >= 0) return (chosen = { design: BACKDROPS[forced]!, next: null })
-  let turn = 0
-  try { turn = Number(localStorage.getItem(TURN_KEY)) || 0 } catch { /* storage may be off */ }
+  const turn = Number(readStored(TURN_KEY)) || 0
   const index = ((turn % BACKDROPS.length) + BACKDROPS.length) % BACKDROPS.length
   return (chosen = { design: BACKDROPS[index]!, next: (index + 1) % BACKDROPS.length })
 }
@@ -260,7 +261,7 @@ function CanvasScene({ scene }: { scene: keyof typeof SCENES }) {
     let palette = readPalette(probeRef.current!)
     let width = 0, height = 0
     // Reduced motion slows the scene down rather than stopping it.
-    const pace = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.35 : 1
+    const pace = prefersReducedMotion() ? 0.35 : 1
     let frame = 0, last = 0, time = 4 // start a few seconds in, when the scene has settled
     const paint = (dt: number) => {
       ctx.clearRect(0, 0, width, height)
@@ -317,7 +318,7 @@ export function Backdrop() {
   // Hand the next page load the next design. Writing the same value twice (Strict Mode) changes nothing.
   useEffect(() => {
     if (next === null) return
-    try { localStorage.setItem(TURN_KEY, String(next)) } catch { /* storage may be off */ }
+    writeStored(TURN_KEY, String(next))
   }, [next])
   return <div className={`fl-backdrop fl-backdrop--${design}`} aria-hidden="true" data-backdrop={design}>
     {design === 'aurora' ? <>

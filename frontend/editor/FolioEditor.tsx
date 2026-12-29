@@ -67,7 +67,7 @@ import { withBase } from '../lib/base.ts'
 import { notify } from '../lib/notify.ts'
 import { changedBlocks, revealChanged } from '../lib/reveal.ts'
 import { cx } from '../lib/utils.ts'
-import { hasHooks, runHook } from '../plugins/registry.ts'
+import { runHook } from '../plugins/registry.ts'
 import { EditorToolbar, type ToolbarState } from './EditorToolbar.tsx'
 import { Button, Icon, IconButton } from '../ui/index.ts'
 import { createFolioAttachmentExtension } from './attachmentExtension.ts'
@@ -588,9 +588,7 @@ export function FolioEditor({
       },
     }
 
-    const finalOptions = hasHooks('editor.configure')
-      ? runHook('editor.configure', { documentId, options: baseOptions }, i => i.options)
-      : baseOptions
+    const finalOptions = runHook('editor.configure', { documentId, options: baseOptions }, i => i.options)
 
     const editor = createEditor(finalOptions)
     editorRef.current = editor
@@ -1005,7 +1003,7 @@ export function FolioEditor({
       if (editor && !editor.isDestroyed) {
         const before = editor.getMarkdown()
         editor.commands.reconcileMarkdown(markdown, { emitChange: true })
-        revealChanged(changedBlocks(editor, before), { overlayIn: frameRef.current ?? undefined })
+        revealChanged(changedBlocks(editor, before), frameRef.current!)
       }
       onMarkdownRef.current(markdown)
     },
@@ -1015,7 +1013,7 @@ export function FolioEditor({
       editor.focus({ anchor: pos + 1 })
       const dom = editor.view.nodeDOM(pos)
       if (dom instanceof Element) {
-        revealChanged([dom], { overlayIn: frameRef.current ?? undefined })
+        revealChanged([dom], frameRef.current!)
       }
     },
     focusComment(thread?: CommentThreadView) {
@@ -1100,7 +1098,7 @@ export function FolioEditor({
         }
         if (firstFrom >= 0) {
           const dom = editor.view.nodeDOM(Math.max(0, firstFrom - 1))
-          if (dom instanceof Element) revealChanged([dom], { overlayIn: frameRef.current ?? undefined })
+          if (dom instanceof Element) revealChanged([dom], frameRef.current!)
         }
       } else {
         if (!canWrite) {
@@ -1108,7 +1106,7 @@ export function FolioEditor({
           return false
         }
         editor.commands.reconcileMarkdown(applied.text, { emitChange: true })
-        revealChanged(changedBlocks(editor, before), { overlayIn: frameRef.current ?? undefined })
+        revealChanged(changedBlocks(editor, before), frameRef.current!)
         onMarkdownRef.current(applied.text)
       }
       return true

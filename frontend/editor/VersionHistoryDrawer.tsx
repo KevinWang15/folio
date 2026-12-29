@@ -12,7 +12,7 @@ import { api } from '../api.ts'
 import { diffHunks } from './versionDiff.ts'
 import { cx, formatDateTime } from '../lib/utils.ts'
 import { usePendingForm } from '../ui/usePendingAction.ts'
-import { Alert, Badge, Button, Field, LoadingStatus, MarkdownText, Modal, Segmented } from '../ui/index.ts'
+import { Alert, Badge, Button, DiffLine, Field, LoadingStatus, MarkdownText, Modal, Segmented } from '../ui/index.ts'
 
 export function VersionPreview({ markdown, shareRef }: { markdown: string; shareRef?: string }) {
   return <MarkdownText content={markdown} resolveUrl={url => attachmentHref(url, shareRef)} />
@@ -187,12 +187,7 @@ export function VersionHistoryDrawer({
                   : <div className="fl-diff">
                     {diffHunks(currentDiff.lines).map((line, i) => line.type === 'gap'
                       ? <div key={i} className="fl-diff__gap">{msg('{count, plural, one {# unchanged line} other {# unchanged lines}}', { count: line.count })}</div>
-                      : <div key={i} className={`fl-diff__line ${line.type !== 'context' ? `fl-diff__line--${line.type}` : ''}`}>
-                        <span className="fl-diff__ln">{line.oldLine ?? ''}</span>
-                        <span className="fl-diff__ln">{line.newLine ?? ''}</span>
-                        <span className="fl-diff__sigil">{line.type === 'added' ? '+' : line.type === 'removed' ? '-' : ' '}</span>
-                        <span>{line.content}</span>
-                      </div>)}
+                      : <DiffLine key={i} type={line.type} oldLine={line.oldLine} newLine={line.newLine} text={line.content} />)}
                   </div>}
           </> : (
             <div className="fl-card fl-version-detail__preview">

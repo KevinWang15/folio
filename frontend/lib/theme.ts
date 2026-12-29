@@ -1,5 +1,6 @@
 import { useLayoutEffect, useSyncExternalStore, type RefObject } from 'react'
 import type { UserSettings } from '#shared/settings.ts'
+import { prefersReducedMotion } from './utils.ts'
 
 type ThemeMode = UserSettings['theme']
 export type ThemeOrigin = { x: number; y: number }
@@ -38,8 +39,7 @@ function withTransition(apply: () => void, origin?: ThemeOrigin): void {
   const doc = document as Document & {
     startViewTransition?: (cb: () => void) => { ready: Promise<void> }
   }
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  if (!doc.startViewTransition || reduced || !origin) {
+  if (!doc.startViewTransition || prefersReducedMotion() || !origin) {
     apply()
     return
   }

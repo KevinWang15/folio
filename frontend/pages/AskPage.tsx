@@ -1,7 +1,8 @@
 import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
 import { useEffect, useRef } from 'react'
-import { useAskHost } from '../assistant/askHost.ts'
+import { useAskHost } from '../assistant/askHostContext.ts'
+import { mayUseAi } from '#shared/session.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { EmptyState, LoadingStatus } from '../ui/index.ts'
 import { Topbar } from '../workspace/AppFrame.tsx'
@@ -10,7 +11,7 @@ export function AskPage() {
   const { session } = useSession()
   const { acquireEmbeddedSlot } = useAskHost()
   const slotRef = useRef<HTMLDivElement>(null)
-  const canUseAi = Boolean(session?.abilities.global.includes('ai.use'))
+  const canUseAi = mayUseAi(session)
 
   usePageTitle(msg('Ask AI'))
 

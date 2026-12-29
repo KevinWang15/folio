@@ -4,17 +4,18 @@ import Cropper, { type Area, type Point } from 'react-easy-crop'
 import 'react-easy-crop/react-easy-crop.css'
 import {
   ATTACHMENT_IMAGE_ACCEPT,
-  ATTACHMENT_IMAGE_MIME_TYPES,
+  AVATAR_DIMENSION,
   AVATAR_UPLOAD_MAX_BYTES,
 } from '#shared/attachments.ts'
-import { ApiError } from '../api.ts'
+import { errorMessage } from '../api.ts'
 import { removeGroupAvatar, removeUserAvatar, uploadGroupAvatar, uploadUserAvatar } from '../lib/attachments.ts'
+import { isRaster } from '../lib/fileDrop.ts'
 import { notify } from '../lib/notify.ts'
+import { formatBytes } from '../lib/formatBytes.ts'
 import { cx } from '../lib/utils.ts'
 import { Alert, Button, Icon, Modal } from '../ui/index.ts'
 import { readImageAsDataUrl, renderCroppedAvatarFile } from './avatarCrop.ts'
 
-const ACCEPTED_TYPES = new Set<string>(ATTACHMENT_IMAGE_MIME_TYPES)
 const MIN_ZOOM = 1
 const MAX_ZOOM = 3
 
@@ -30,7 +31,7 @@ interface AvatarUploadDialogProps {
 /**
  * Two-step avatar uploader modal for the signed-in user (circular crop) or a group (square crop):
  *   1. Pick, drag-and-drop, or paste a raster image (or remove the current avatar).
- *   2. Pan, zoom, and rotate in `react-easy-crop`, then upload the 512×512 image for server-side
+ *   2. Pan, zoom, and rotate in `react-easy-crop`, then upload the square `AVATAR_DIMENSION` image for server-side
  *      WebP normalization.
  */
 export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, group }: AvatarUploadDialogProps) {
@@ -65,12 +66,12 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
 
   const loadFile = useCallback((file: File | undefined) => {
     if (!file) return
-    if (file.type && !ACCEPTED_TYPES.has(file.type)) {
+    if (file.type && !isRaster(file)) {
       setError(msg('Please choose a PNG, JPEG, WebP, GIF, or AVIF image.'))
       return
     }
     if (file.size > AVATAR_UPLOAD_MAX_BYTES) {
-      setError(msg('Avatar image must be 5 MB or smaller.'))
+      setError(msg('Avatar image must be {limit} or smaller.', { limit: formatBytes(AVATAR_UPLOAD_MAX_BYTES) }))
       return
     }
     setError(null)
@@ -141,7 +142,7 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
       reset()
       onClose()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : msg('Failed to save avatar.'))
+      setError(errorMessage(err, msg('Failed to save avatar.')))
     } finally {
       setSaving(false)
     }
@@ -159,7 +160,7 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
       reset()
       onClose()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : msg('Failed to remove avatar.'))
+      setError(errorMessage(err, msg('Failed to remove avatar.')))
     } finally {
       setRemoving(false)
     }
@@ -232,7 +233,10 @@ export function AvatarUploadDialog({ open, onClose, currentAvatar, onSaved, grou
               {dragging ? msg('Drop image to crop') : msg('Click to choose, drag & drop, or paste an image')}
             </span>
             <span className="fl-avatar-dropzone__hint">
-              {msg('PNG, JPEG, WebP, GIF, or AVIF · up to 5 MB · normalized to 512×512 WebP')}</span>
+              {msg('PNG, JPEG, WebP, GIF, or AVIF · up to {limit} · normalized to {size}×{size} WebP', {
+                limit: formatBytes(AVATAR_UPLOAD_MAX_BYTES),
+                size: AVATAR_DIMENSION,
+              })}</span>
           </button>
         ) : (
           <div className="fl-avatar-crop">

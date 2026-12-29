@@ -1,11 +1,7 @@
 import type { MarkdownEditor } from 'markora'
+import { prefersReducedMotion } from './utils.ts'
 
 const GLOW_MS = 2400
-const stillGlows = new WeakMap<Element, ReturnType<typeof setTimeout>>()
-
-function prefersReducedMotion(): boolean {
-  return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-}
 
 function scrollToShow(element: Element) {
   const height = element.getBoundingClientRect().height
@@ -46,81 +42,51 @@ export function changedBlocks(editor: MarkdownEditor, before: string): Element[]
 }
 
 /**
- * Highlights elements briefly and scrolls them into view.
- * When `overlayIn` is provided (required for ProseMirror-owned DOM), draws a ResizeObserver-tracked
- * overlay box inside `overlayIn` so ProseMirror's DOM is never mutated.
+ * Highlights elements briefly and scrolls them into view. The highlight is a box drawn inside `frame`,
+ * which follows the elements as they resize, so the editor's own DOM is never changed.
  */
-export function revealChanged(elements: readonly Element[], options: { overlayIn?: HTMLElement } = {}): void {
+export function revealChanged(elements: readonly Element[], frame: HTMLElement): void {
   const shown = elements.filter(el => el.isConnected)
   if (shown.length === 0) return
-  const still = prefersReducedMotion()
-  const { overlayIn } = options
-  if (overlayIn) {
-    if (getComputedStyle(overlayIn).position === 'static') {
-      overlayIn.style.position = 'relative'
-    }
-    const box = overlayIn.ownerDocument.createElement('div')
-    box.className = 'fl-reveal-box'
-    box.setAttribute('aria-hidden', 'true')
-    const place = () => {
-      const frame = overlayIn.getBoundingClientRect()
-      const rects = shown.map(el => el.getBoundingClientRect())
-      const top = Math.min(...rects.map(r => r.top))
-      const bottom = Math.max(...rects.map(r => r.bottom))
-      const left = Math.min(...rects.map(r => r.left))
-      const right = Math.max(...rects.map(r => r.right))
-      Object.assign(box.style, {
-        top: `${top - frame.top + overlayIn.scrollTop}px`,
-        left: `${left - frame.left + overlayIn.scrollLeft}px`,
-        width: `${right - left}px`,
-        height: `${bottom - top}px`,
-      })
-    }
-    place()
-    overlayIn.appendChild(box)
-    const observer = new ResizeObserver(place)
-    for (const el of shown) observer.observe(el)
-    let cleaned = false
-    const done = () => {
-      if (cleaned) return
-      cleaned = true
-      clearTimeout(fallbackTimer)
-      observer.disconnect()
-      box.remove()
-    }
-    // Fallback timer ensures ResizeObserver & overlay never leak even if stock CSS animation is disabled.
-    const fallbackTimer = setTimeout(done, GLOW_MS + 300)
-    if (!still) box.addEventListener('animationend', done, { once: true })
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        place()
-        scrollToShow(shown[0]!)
-      }),
-    )
-    return
+  if (getComputedStyle(frame).position === 'static') {
+    frame.style.position = 'relative'
   }
-
-  for (const element of shown) {
-    element.classList.remove('fl-revealed')
-    void (element as HTMLElement).offsetWidth
-    element.classList.add('fl-revealed')
-    if (still) {
-      clearTimeout(stillGlows.get(element))
-      stillGlows.set(
-        element,
-        setTimeout(() => {
-          element.classList.remove('fl-revealed')
-          stillGlows.delete(element)
-        }, GLOW_MS),
-      )
-      continue
-    }
-    const end = (event: Event) => {
-      if (event.target !== element || (event as AnimationEvent).animationName !== 'fl-revealed') return
-      element.classList.remove('fl-revealed')
-      element.removeEventListener('animationend', end)
-    }
-    element.addEventListener('animationend', end)
+  const box = frame.ownerDocument.createElement('div')
+  box.className = 'fl-reveal-box'
+  box.setAttribute('aria-hidden', 'true')
+  const place = () => {
+    const bounds = frame.getBoundingClientRect()
+    const rects = shown.map(el => el.getBoundingClientRect())
+    const top = Math.min(...rects.map(r => r.top))
+    const bottom = Math.max(...rects.map(r => r.bottom))
+    const left = Math.min(...rects.map(r => r.left))
+    const right = Math.max(...rects.map(r => r.right))
+    Object.assign(box.style, {
+      top: `${top - bounds.top + frame.scrollTop}px`,
+      left: `${left - bounds.left + frame.scrollLeft}px`,
+      width: `${right - left}px`,
+      height: `${bottom - top}px`,
+    })
   }
-  scrollToShow(shown[0]!)
+  place()
+  frame.appendChild(box)
+  const observer = new ResizeObserver(place)
+  for (const el of shown) observer.observe(el)
+  let cleaned = false
+  const done = () => {
+    if (cleaned) return
+    cleaned = true
+    clearTimeout(timer)
+    observer.disconnect()
+    box.remove()
+  }
+  // The timer also ends the highlight when no animation does: with reduced motion, or without stock CSS.
+  const timer = setTimeout(done, GLOW_MS + 300)
+  if (!prefersReducedMotion()) box.addEventListener('animationend', done, { once: true })
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      place()
+      scrollToShow(shown[0]!)
+    }),
+  )
 }

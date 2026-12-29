@@ -74,6 +74,7 @@ export async function unsubscribeCurrentBrowserPush(): Promise<void> {
   try {
     const sub = await getExistingPushSubscription()
     if (!sub) return
+    // Plain fetch, past plugins' request.intercept hooks: a plugin must never delay or stop signing out.
     await fetch(withBase(PUSH_SUBSCRIPTION_PATH), {
       method: 'DELETE',
       credentials: 'same-origin',

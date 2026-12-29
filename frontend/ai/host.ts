@@ -1,14 +1,25 @@
 import { connectMcpServers, type McpCallResult } from '@kevinwang15/byok-ai/agent'
 import { asSchema } from 'ai'
-import { AI_CONFIG_PATH, type AiClientConfigResponse, type AiGatewayPublicConfig } from '#shared/ai.ts'
-import { SESSION_PATH, type Session } from '#shared/session.ts'
+import type { AiGatewayPublicConfig } from '#shared/ai.ts'
+import { mayUseAi, SESSION_PATH, type Session } from '#shared/session.ts'
 import { api, isAbortError } from '../api.ts'
+import { msg } from '../i18n/messages.ts'
 import { createFolioReadTools } from '../assistant/folioTools.ts'
-import { buildAssistantProviders, createGatewayMcpServers, GATEWAY_PROVIDER_ID } from '../assistant/gateway.ts'
+import { aiSettingsFailure, buildAssistantProviders, createGatewayMcpServers, GATEWAY_PROVIDER_ID, loadAiGateway } from '../assistant/providers.ts'
 import { keyControllerFor, loadSavedConnection, type KeyState } from '../assistant/keyStore.ts'
-import { endedRun, startAiRun, type AiConnection, type AiRun, type AiRunOptions, type GatewayTools, type JsonSchema } from './run.ts'
+import {
+  endedRun,
+  gatewayUnreachable,
+  startAiRun,
+  type AiConnection,
+  type AiRun,
+  type AiRunOptions,
+  type AiUnavailable,
+  type GatewayTools,
+  type JsonSchema,
+} from './run.ts'
 
-export type AiStatus = 'ready' | 'signedOut' | 'noKey' | 'notAllowed'
+export type AiStatus = 'ready' | AiUnavailable
 
 const KEY_WAIT_MS = 35_000
 
@@ -16,27 +27,32 @@ interface Resolved extends AiConnection {
   gateway: AiGatewayPublicConfig | null
 }
 
-async function resolveConnection(session: Session, signal?: AbortSignal): Promise<Resolved | null> {
-  const username = session.user?.username
-  if (!username) return null
-  const cfg = await api<AiClientConfigResponse>(AI_CONFIG_PATH, { signal }).catch(() => ({ gateway: null }))
-  const providers = buildAssistantProviders(cfg.gateway)
+/** Whether AI can run for whoever is signed in: their connection, why not, or what went wrong (`error`). */
+type Access = { conn: Resolved } | { reason: AiUnavailable } | { error: string }
 
-  const matchSaved = () => {
+async function resolveConnection(username: string, signal?: AbortSignal): Promise<Access> {
+  let gateway: AiGatewayPublicConfig | null
+  try {
+    gateway = await loadAiGateway(signal)
+  } catch (error) {
+    if (isAbortError(error)) throw error
+    return { error: aiSettingsFailure(error) }
+  }
+  const providers = buildAssistantProviders(gateway)
+
+  const matchSaved = (): Access | null => {
     const saved = loadSavedConnection(username)
-    if (!saved) return null
+    if (!saved?.values.model) return null
     const provider = providers.find(p => p.id === saved.providerId)
-      ?? providers.find(p => p.id === 'compatible')
-      ?? providers[0]
-    if (!provider || !saved.values.model) return null
-    return { provider, values: saved.values, gateway: cfg.gateway }
+    if (!provider) return { error: msg('Your saved AI connection uses a provider this Folio doesn’t offer. Connect again in AI settings.') }
+    return { conn: { provider, values: saved.values, gateway } }
   }
 
   const direct = matchSaved()
   if (direct) return direct
 
   const controller = keyControllerFor(username)
-  controller.start(session.abilities.global.includes('ai.use'))
+  controller.start()
   const settled = (s: KeyState) => s.status !== 'idle' && s.status !== 'loading'
   if (!settled(controller.state())) {
     await new Promise<void>(resolve => {
@@ -51,44 +67,47 @@ async function resolveConnection(session: Session, signal?: AbortSignal): Promis
       }
     })
   }
-  return matchSaved()
+  const loaded = matchSaved()
+  if (loaded) return loaded
+  const state = controller.state().status
+  return state === 'failed' || state === 'loading'
+    ? { error: msg('Could not load your saved AI connection. Retry in AI settings.') }
+    : { reason: 'noKey' }
+}
+
+/** The one check before a status, a run or an MCP connection: who is signed in, whether they may use AI, and how. */
+async function aiAccess(signal?: AbortSignal): Promise<Access> {
+  const session = await api<Session>(SESSION_PATH, { signal })
+  if (!session.user) return { reason: 'signedOut' }
+  if (!mayUseAi(session)) return { reason: 'notAllowed' }
+  return resolveConnection(session.user.username, signal)
 }
 
 export async function aiStatus(): Promise<AiStatus> {
-  const session = await api<Session>(SESSION_PATH).catch(() => null)
-  if (!session?.user) return 'signedOut'
-  if (!session.abilities.global.includes('ai.use')) return 'notAllowed'
-  const conn = await resolveConnection(session)
-  return conn ? 'ready' : 'noKey'
+  const access = await aiAccess()
+  if ('error' in access) throw new Error(access.error)
+  return 'conn' in access ? 'ready' : access.reason
 }
 
 export async function runAi(options: AiRunOptions, stop: AbortSignal): Promise<AiRun> {
   const signal = options.signal ? AbortSignal.any([stop, options.signal]) : stop
-  let session: Session
+  let access: Access
   try {
-    session = await api<Session>(SESSION_PATH, { signal })
+    access = await aiAccess(signal)
   } catch (error) {
     if (signal.aborted || isAbortError(error)) return endedRun({ status: 'cancelled' })
-    return endedRun({ status: 'failed', error: 'Could not check your Folio session. Try again.' })
+    return endedRun({ status: 'failed', error: msg('Could not check your Folio session. Try again.') })
   }
-  if (!session.user) return endedRun({ status: 'unavailable', reason: 'signedOut' })
-  if (!session.abilities.global.includes('ai.use')) return endedRun({ status: 'unavailable', reason: 'notAllowed' })
-  const conn = await resolveConnection(session, signal)
   if (signal.aborted) return endedRun({ status: 'cancelled' })
-  if (!conn) {
-    const state = keyControllerFor(session.user.username).state()
-    if (state.status === 'failed' || state.status === 'loading') {
-      return endedRun({ status: 'failed', error: 'Could not load your saved AI connection. Retry in AI settings.' })
-    }
-    return endedRun({ status: 'unavailable', reason: 'noKey' })
-  }
+  if ('error' in access) return endedRun({ status: 'failed', error: access.error })
+  if ('reason' in access) return endedRun({ status: 'unavailable', reason: access.reason })
   let gateway: ReturnType<typeof gatewayTools>
   try {
-    gateway = gatewayTools(conn, options.mcpPath)
+    gateway = gatewayTools(access.conn, options.mcpPath)
   } catch (error) {
     return endedRun({ status: 'failed', error: (error as Error).message })
   }
-  return startAiRun(conn, { ...options, signal }, createFolioReadTools(), gateway)
+  return startAiRun(access.conn, { ...options, signal }, createFolioReadTools(), gateway)
 }
 
 const MCP_PATH = /^\/mcp(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)?$/
@@ -107,24 +126,28 @@ type GatewayAccess = { servers: ReturnType<typeof createGatewayMcpServers> } | {
 /**
  * The workspace gateway's MCP endpoint at `path`, reached with the user's key: `/mcp` is the configured
  * endpoint, `/mcp/<slug>` one of the gateway's Virtual MCPs beside it. The key must be the gateway's: Ask AI
- * connected to the gateway, or to the gateway's own address as an OpenAI-compatible endpoint. Otherwise, why not.
+ * connected to the gateway, or to the gateway's own address as an OpenAI-compatible endpoint. Otherwise
+ * `reason` and `message` say why the tools can't be reached.
  */
 function gatewayAccess(conn: Resolved, path = '/mcp'): GatewayAccess {
   if (typeof path !== 'string' || !MCP_PATH.test(path)) {
-    throw new Error(`"${String(path)}" isn't one of the gateway's MCP endpoints: use "/mcp" or "/mcp/<slug>".`)
+    throw new Error(msg('“{path}” isn’t one of the gateway’s MCP endpoints: use “/mcp” or “/mcp/<slug>”.', { path: String(path) }))
   }
   const { gateway } = conn
   if (!gateway) {
-    return { reason: 'noGateway', message: 'This Folio has no workspace AI gateway, so there are no gateway tools. An administrator sets one up with AI_GATEWAY_URL and AI_GATEWAY_MCP_URL.' }
+    return { reason: 'noGateway', message: msg('This Folio has no workspace AI gateway, so there are no gateway tools. An administrator sets one up with AI_GATEWAY_URL and AI_GATEWAY_MCP_URL.') }
   }
   if (!gateway.mcpUrl) {
-    return { reason: 'noGateway', message: `${gateway.name} has no MCP endpoint in this Folio, so there are no gateway tools. An administrator adds it with AI_GATEWAY_MCP_URL.` }
+    return { reason: 'noGateway', message: msg('{gateway} has no MCP endpoint in this Folio, so there are no gateway tools. An administrator adds it with AI_GATEWAY_MCP_URL.', { gateway: gateway.name }) }
   }
   const viaGateway = conn.provider.id === GATEWAY_PROVIDER_ID || sameEndpoint(String(conn.values.baseURL ?? ''), gateway.url)
   if (!viaGateway) {
     let where = String(conn.provider.name ?? conn.provider.id)
     try { where = new URL(String(conn.values.baseURL)).host } catch { /* a provider without an address */ }
-    return { reason: 'otherProvider', message: `Ask AI is connected to ${where}, not to ${gateway.name}, so its key can't reach the gateway's tools. Connect Ask AI to ${gateway.name} in Settings.` }
+    return {
+      reason: 'otherProvider',
+      message: msg('Ask AI is connected to {provider}, not to {gateway}, so its key can’t reach the gateway’s tools. Connect Ask AI to {gateway} in Settings.', { provider: where, gateway: gateway.name }),
+    }
   }
   const url = gateway.mcpUrl + path.slice('/mcp'.length)
   return { servers: createGatewayMcpServers(gateway).map(server => ({ ...server, url, optional: false })) }
@@ -139,7 +162,7 @@ function gatewayTools(conn: Resolved, path?: string): GatewayTools | { problem: 
   }
 }
 
-export interface McpTool { name: string; description: string; inputSchema: JsonSchema }
+interface McpTool { name: string; description: string; inputSchema: JsonSchema }
 
 /** A connection to the workspace gateway's MCP endpoint, for `ctx.ai.mcp()`. */
 export interface AiMcp {
@@ -148,10 +171,10 @@ export interface AiMcp {
   close: () => Promise<void>
 }
 
-export type AiMcpProblem = 'signedOut' | 'notAllowed' | 'noKey' | 'noGateway' | 'otherProvider' | 'unreachable'
+type AiMcpProblem = AiUnavailable | 'noGateway' | 'otherProvider' | 'unreachable'
 
 /** Why `ctx.ai.mcp()` couldn't connect: `reason` says which, `message` what to do. */
-export class AiMcpError extends Error {
+class AiMcpError extends Error {
   readonly reason: AiMcpProblem
   constructor(reason: AiMcpProblem, message: string) {
     super(message)
@@ -160,21 +183,24 @@ export class AiMcpError extends Error {
   }
 }
 
+const unavailableMessage = (reason: AiUnavailable) =>
+  reason === 'signedOut' ? msg('Sign in to use the gateway’s tools.')
+    : reason === 'notAllowed' ? msg('You are not allowed to use AI here.')
+      : msg('Connect Ask AI in Settings first.')
+
 export async function openMcp(options: { path?: string; signal?: AbortSignal }, stop: AbortSignal): Promise<AiMcp> {
   const signal = options.signal ? AbortSignal.any([stop, options.signal]) : stop
-  const session = await api<Session>(SESSION_PATH, { signal })
-  if (!session.user) throw new AiMcpError('signedOut', 'Sign in to use the gateway\'s tools.')
-  if (!session.abilities.global.includes('ai.use')) throw new AiMcpError('notAllowed', 'You are not allowed to use AI here.')
-  const conn = await resolveConnection(session, signal)
-  if (!conn) throw new AiMcpError('noKey', 'Connect Ask AI in Settings first.')
-  const access = gatewayAccess(conn, options.path)
-  if ('reason' in access) throw new AiMcpError(access.reason, access.message)
+  const access = await aiAccess(signal)
+  if ('error' in access) throw new Error(access.error)
+  if ('reason' in access) throw new AiMcpError(access.reason, unavailableMessage(access.reason))
+  const gateway = gatewayAccess(access.conn, options.path)
+  if ('reason' in gateway) throw new AiMcpError(gateway.reason, gateway.message)
   let connection: Awaited<ReturnType<typeof connectMcpServers>>
   try {
-    connection = await connectMcpServers(access.servers, { values: conn.values, abortSignal: signal })
+    connection = await connectMcpServers(gateway.servers, { values: access.conn.values, abortSignal: signal })
   } catch (error) {
     if (signal.aborted) throw error
-    throw new AiMcpError('unreachable', `Could not reach the gateway's MCP tools: ${error instanceof Error ? error.message : String(error)}`)
+    throw new AiMcpError('unreachable', gatewayUnreachable(error))
   }
   const tools = await Promise.all(Object.entries(connection.tools).map(async ([name, tool]) => ({
     name,

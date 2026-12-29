@@ -1,11 +1,13 @@
 import { msg } from '../i18n/messages.ts'
 import { defaultProviders, type McpServerConfig, type ProviderPreset, type ProviderValues } from '@kevinwang15/byok-ai'
-import type { AiGatewayPublicConfig } from '#shared/ai.ts'
+import { AI_CONFIG_PATH, type AiClientConfigResponse, type AiGatewayPublicConfig } from '#shared/ai.ts'
+import { api, errorMessage } from '../api.ts'
 import { compatibleModel } from './openai.ts'
 import { endpointOf, validateEndpointUrl } from './probe.ts'
 
 export interface AssistantProvider extends ProviderPreset {
-  destination: (values: ProviderValues) => string | null
+  /** Where the browser sends requests, as shown to people: a host name. */
+  destination: (values: ProviderValues) => string
   model: (values: ProviderValues) => string
   baseUrlOf: (values: ProviderValues) => string
   supportsOpenAiProbe?: boolean
@@ -44,20 +46,20 @@ const nativePresets: AssistantProvider[] = defaultProviders
     supportsOpenAiProbe: false,
   }))
 
-/** Optional workspace LLM gateway preset (configured via public `AI_GATEWAY_URL`, zero server proxy). */
 /** The provider id of the workspace gateway, whose keys also reach its MCP endpoint. */
 export const GATEWAY_PROVIDER_ID = 'workspace-gateway'
 
+/** The workspace's LLM gateway (the public `AI_GATEWAY_URL`), which the browser calls directly. */
 function createGatewayProvider(gateway: AiGatewayPublicConfig): AssistantProvider {
   const host = endpointOf(gateway.url)?.host ?? gateway.url
   return {
     id: GATEWAY_PROVIDER_ID,
     name: gateway.name,
-    description: msg('Workspace gateway at {host}', { host }),
+    get description() { return msg('Workspace gateway at {host}', { host }) },
     defaultValues: { baseURL: gateway.url, apiKey: '', model: gateway.models[0] ?? '' },
     fields: [
-      { name: 'apiKey', label: msg('Virtual API key'), type: 'password', placeholder: msg('Enter your gateway key'), required: true },
-      { name: 'model', label: msg('Model ID'), placeholder: gateway.models[0] || msg('Auto-detect'), required: false },
+      { name: 'apiKey', get label() { return msg('Virtual API key') }, type: 'password', get placeholder() { return msg('Enter your gateway key') }, required: true },
+      { name: 'model', get label() { return msg('Model ID') }, get placeholder() { return gateway.models[0] || msg('Auto-detect') }, required: false },
     ],
     validate: values => (!values.apiKey?.trim() ? msg('Enter your gateway API key.') : undefined),
     createModel: values =>
@@ -74,7 +76,7 @@ export function createGatewayMcpServers(gateway: AiGatewayPublicConfig | null | 
   if (!gateway?.mcpUrl) return []
   return [
     {
-      id: 'workspace-gateway',
+      id: GATEWAY_PROVIDER_ID,
       name: gateway.name,
       url: gateway.mcpUrl,
       headers: values => {
@@ -87,6 +89,15 @@ export function createGatewayMcpServers(gateway: AiGatewayPublicConfig | null | 
     },
   ]
 }
+
+/** The workspace gateway this Folio offers, or null when it has none. */
+export async function loadAiGateway(signal?: AbortSignal): Promise<AiGatewayPublicConfig | null> {
+  return (await api<AiClientConfigResponse>(AI_CONFIG_PATH, { signal })).gateway
+}
+
+/** What to tell people when the workspace gateway's settings didn't load. */
+export const aiSettingsFailure = (error: unknown) =>
+  msg('Could not load Folio’s AI settings: {detail}', { detail: errorMessage(error, msg('Folio did not answer.')) })
 
 export function buildAssistantProviders(gateway: AiGatewayPublicConfig | null | undefined): AssistantProvider[] {
   return gateway

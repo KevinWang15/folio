@@ -39,7 +39,7 @@ function normalizedAvatarFilename(originalName: string | undefined, mimeType: st
 
 /**
  * Renders the cropped selection (`croppedAreaPixels` + optional `rotation` degrees) onto a
- * 512×512 canvas and exports a WebP (or PNG fallback) File ready for avatar upload.
+ * square canvas of `AVATAR_DIMENSION` pixels and exports a WebP (or PNG fallback) File ready for avatar upload.
  */
 export async function renderCroppedAvatarFile(
   imageSrc: string,

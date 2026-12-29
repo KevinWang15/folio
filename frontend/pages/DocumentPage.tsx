@@ -6,7 +6,6 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import type { CollabPeer } from 'markora/collab'
 import {
   ATTACHMENT_IMAGE_ACCEPT,
-  formatAttachmentSize,
   type AttachmentMetadata,
 } from '#shared/attachments.ts'
 import { countWords } from '#shared/markdown.ts'
@@ -19,6 +18,7 @@ import { attachmentHref, attachmentDownloadHref, deleteAttachment, listDocumentA
 import { notify } from '../lib/notify.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { pagePartsContext } from '../lib/pageParts.ts'
+import { formatBytes } from '../lib/formatBytes.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
 import { useListHook } from '../plugins/registry.ts'
 import { setActiveDocument, setActiveMarkdown, useActiveDocument } from '../workspace/activeDocument.ts'
@@ -790,7 +790,7 @@ export default function DocumentPage({
                             </a>
                             <div className="fl-attachments-item__meta">
                               {badge && <Badge tone={badge === 'HTML' ? 'accent' : 'neutral'}>{badge}</Badge>}
-                              <span>{formatAttachmentSize(item.sizeBytes)}</span>
+                              <span>{formatBytes(item.sizeBytes)}</span>
                             </div>
                           </div>
                           <div className="fl-attachments-item__actions">

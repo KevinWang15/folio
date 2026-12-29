@@ -1,12 +1,10 @@
 import { msg } from '../i18n/messages.ts'
-import { useState } from 'react'
 import { notify } from '../lib/notify.ts'
-import { Icon } from '../ui/index.ts'
+import { ActionButton, Icon } from '../ui/index.ts'
 import { useSession } from './SessionProvider.tsx'
 
 export function ImpersonationBanner() {
   const { session, stopImpersonating } = useSession()
-  const [stopping, setStopping] = useState(false)
 
   if (!session?.user || !session.impersonator) return null
 
@@ -15,26 +13,15 @@ export function ImpersonationBanner() {
       <div className="fl-row">
         <Icon name="eye" size={16} />
         <span>
-          {msg('Viewing Folio as')} <strong>{session.user.name}</strong> (@{session.user.username})
+          {msg('Viewing Folio as {name} (@{username})', { name: session.user.name, username: session.user.username })}
           {' · '}
-          <span className="fl-impersonation-banner__by">{msg('Signed in as')} {session.impersonator.name}</span>
+          <span className="fl-impersonation-banner__by">{msg('Signed in as {name}', { name: session.impersonator.name })}</span>
         </span>
       </div>
-      <button
-        type="button"
-        disabled={stopping}
-        onClick={() => {
-          setStopping(true)
-          void stopImpersonating()
-            .then(() => notify.success(msg('Stopped impersonating')))
-            .catch(() => {
-              setStopping(false)
-              notify.error(msg('Failed to stop impersonation'))
-            })
-        }}
-      >
-        {stopping ? msg('Stopping…') : msg('Stop impersonating')}
-      </button>
+      {/* On success the page reloads, so the button stays busy until then. */}
+      <ActionButton onClick={() => stopImpersonating().catch(() => notify.error(msg('Failed to stop impersonation')))}>
+        {msg('Stop impersonating')}
+      </ActionButton>
     </div>
   )
 }

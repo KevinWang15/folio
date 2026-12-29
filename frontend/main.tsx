@@ -47,7 +47,6 @@ async function start() {
   // Keep account verification links and new credentials outside plugin hooks.
   if (location.pathname === withBase('/signup') || (!isSafeModeUrl() && !hasActivePluginsFlag())) {
     await loadStockCss({ app: true, fonts: true, markdown: true })
-    setPluginHostMeta({ booted: true, safeMode: false })
   } else {
     try {
       const { bootActivePlugins } = await import('./plugins/runtime.ts')
@@ -55,7 +54,7 @@ async function start() {
     } catch (err) {
       console.error('Plugin boot failed; falling back to stock assets:', err)
       await loadStockCss({ app: true, fonts: true, markdown: true })
-      setPluginHostMeta({ booted: true, safeMode: true })
+      setPluginHostMeta({ safeMode: true })
     }
   }
 

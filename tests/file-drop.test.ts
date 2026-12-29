@@ -29,7 +29,7 @@ test('drop limits match the editor, attachment panel, and image upload caps', ()
   assert.match(dropError([atSize(binary, ATTACHMENT_MAX_BYTES + 1)], 'attachment')!, /500 MB/)
   for (const kind of ['cover', 'attachment', 'insert'] as const) {
     assert.equal(dropError([atSize(image, ATTACHMENT_IMAGE_MAX_BYTES)], kind), undefined)
-    assert.match(dropError([atSize(image, ATTACHMENT_IMAGE_MAX_BYTES + 1)], kind)!, /10\.0 MB/)
+    assert.match(dropError([atSize(image, ATTACHMENT_IMAGE_MAX_BYTES + 1)], kind)!, /10 MB/)
   }
 })
 

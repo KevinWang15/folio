@@ -1,7 +1,7 @@
 import { createContext, useContext, type MouseEvent } from 'react'
 import type { ToolSet } from 'ai'
-import type { IconName } from '../ui/icons.ts'
-import type { AssistantProvider } from './gateway.ts'
+import type { IconName } from '../ui/index.ts'
+import type { AssistantProvider } from './providers.ts'
 
 export interface PageTool {
   tool: ToolSet[string]
@@ -24,18 +24,10 @@ export interface AssistantConfig {
   storagePrefix: string
   title: string
   subtitle?: string
-  systemPrompt: string
   providers?: AssistantProvider[]
   tools?: PageTools
-  workspace?: boolean
-  images?: boolean
-  addFromPage?: boolean
-  maxSteps?: number
-  maxOutputTokens?: number
-  maxToolCalls?: number
   copy: ChatCopy
   isPage?: (path: string) => boolean
-  basePath?: string
   onOpenLink?: (href: string, event: MouseEvent<HTMLElement>) => void
 }
 
@@ -53,5 +45,6 @@ export function useAssistant(): AssistantContextValue {
   return value
 }
 
+/** How far one answer of Ask AI may go: in general, and while co-authoring the open document. */
 export const ASK_LIMITS = { maxSteps: 20, maxOutputTokens: 8192, maxToolCalls: 40 } as const
-export const BUILD_LIMITS = { maxSteps: 30, maxOutputTokens: 16384, maxToolCalls: 60 } as const
+export const COAUTHOR_LIMITS = { maxSteps: 30, maxOutputTokens: 16384, maxToolCalls: 60 } as const

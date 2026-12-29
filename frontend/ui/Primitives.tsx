@@ -46,7 +46,7 @@ export function ActionButton({
   )
 }
 
-export interface ButtonProps extends ActionButtonProps {
+interface ButtonProps extends ActionButtonProps {
   variant?: 'default' | 'primary' | 'ghost' | 'danger' | 'danger-solid'
   size?: 'sm' | 'md' | 'lg'
   icon?: IconName
@@ -255,6 +255,21 @@ export function AvatarGroup({
   )
 }
 
+/**
+ * Where arrow keys, Home and End move in a row of options, skipping disabled ones: the index of the option
+ * to select, or undefined when the key doesn't move. `vertical` also takes the up and down arrows.
+ */
+function rovingTarget(key: string, options: readonly { disabled?: boolean }[], index: number, vertical: boolean): number | undefined {
+  const enabled = options.flatMap((option, idx) => (option.disabled ? [] : [idx]))
+  const pos = enabled.indexOf(index)
+  if (enabled.length < 2 || pos < 0) return undefined
+  if (key === 'ArrowRight' || (vertical && key === 'ArrowDown')) return enabled[(pos + 1) % enabled.length]
+  if (key === 'ArrowLeft' || (vertical && key === 'ArrowUp')) return enabled[(pos - 1 + enabled.length) % enabled.length]
+  if (key === 'Home') return enabled[0]
+  if (key === 'End') return enabled.at(-1)
+  return undefined
+}
+
 export function Segmented<T extends string>({
   value,
   onChange,
@@ -273,25 +288,11 @@ export function Segmented<T extends string>({
   const tabStop = selected >= 0 ? selected : options.findIndex(opt => !opt.disabled)
 
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const enabled = options.map((opt, idx) => ({ opt, idx })).filter(item => !item.opt.disabled)
-    if (enabled.length < 2) return
-    const pos = enabled.findIndex(item => item.idx === index)
-    if (pos < 0) return
-
-    let nextItem: (typeof enabled)[number] | undefined
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-      nextItem = enabled[(pos + 1) % enabled.length]
-    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-      nextItem = enabled[(pos - 1 + enabled.length) % enabled.length]
-    } else if (e.key === 'Home') {
-      nextItem = enabled[0]
-    } else if (e.key === 'End') {
-      nextItem = enabled[enabled.length - 1]
-    }
-    if (!nextItem) return
+    const next = rovingTarget(e.key, options, index, true)
+    if (next === undefined) return
     e.preventDefault()
-    onChange(nextItem.opt.value)
-    btnRefs.current[nextItem.idx]?.focus()
+    onChange(options[next]!.value)
+    btnRefs.current[next]?.focus()
   }
 
   return (
@@ -338,21 +339,11 @@ export function Tabs<T extends string>({
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
 
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const enabled = items.map((item, idx) => ({ item, idx })).filter(entry => !entry.item.disabled)
-    if (enabled.length < 2) return
-    const pos = enabled.findIndex(entry => entry.idx === index)
-    if (pos < 0) return
-
-    let next: (typeof enabled)[number] | undefined
-    if (e.key === 'ArrowRight') next = enabled[(pos + 1) % enabled.length]
-    else if (e.key === 'ArrowLeft') next = enabled[(pos - 1 + enabled.length) % enabled.length]
-    else if (e.key === 'Home') next = enabled[0]
-    else if (e.key === 'End') next = enabled[enabled.length - 1]
-    if (!next) return
-
+    const next = rovingTarget(e.key, items, index, false)
+    if (next === undefined) return
     e.preventDefault()
-    onChange(next.item.value)
-    tabRefs.current[next.idx]?.focus()
+    onChange(items[next]!.value)
+    tabRefs.current[next]?.focus()
   }
 
   return (

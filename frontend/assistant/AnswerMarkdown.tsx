@@ -1,5 +1,6 @@
 import type { MouseEvent } from 'react'
 import { MarkdownText as ByokMarkdownText } from '@kevinwang15/byok-ai'
+import { basePath, withoutBase } from '../lib/base.ts'
 import { useAssistant } from './config.ts'
 import { answerHref } from './links.ts'
 
@@ -17,12 +18,12 @@ export function AnswerMarkdown() {
       window.open(href, '_blank', 'noopener,noreferrer')
       return
     }
-    config.onOpenLink?.(href, event)
+    config.onOpenLink?.(withoutBase(href), event)
     if (event.defaultPrevented) navigated()
   }
   return (
     <ByokMarkdownText
-      resolveLink={href => answerHref(href, { isPage: config.isPage, base: config.basePath })}
+      resolveLink={href => answerHref(href, { isPage: config.isPage, base: basePath() })}
       onOpenLink={onOpenLink}
     />
   )

@@ -5,16 +5,16 @@ import {
   listHookKey,
   PLUGIN_SAFE_MODE_PARAM,
   PLUGINS_ACTIVE_STORAGE_KEY,
+  type ListHookName,
   type PluginHookName,
 } from '#shared/plugins.ts'
+import { readStored } from '../lib/browserStorage.ts'
 import type {
   Dispose,
-  ListHookName,
   PluginContext,
   PluginHostSnapshot,
   PluginHookMap,
   PluginRuntimeEntry,
-  StockCssDecision,
 } from './types.ts'
 
 type Input<K extends PluginHookName> = Parameters<PluginHookMap[K]>[0]
@@ -37,14 +37,12 @@ const hooksByName = new Map<PluginHookName, RegisteredHook[]>()
 const pluginErrors = new Map<string, string>()
 const pluginWarnings = new Map<string, Set<string>>()
 const listeners = new Set<() => void>()
-const eventListeners = new Map<string, Set<(payload: unknown) => void>>()
+const eventListeners = new Map<string, Set<{ pluginId: string; listener: (payload: unknown) => void }>>()
 
 let nextHookId = 1
 let registryVersion = 0
-let stockCssDecision: StockCssDecision = { app: true, fonts: true, markdown: true }
 let safeModeActive = false
 let needsReloadFlag = false
-let bootedFlag = false
 let runtimeEntries: PluginRuntimeEntry[] = []
 let entriesListed = false
 let snapshotCache = buildSnapshot()
@@ -53,8 +51,6 @@ function buildSnapshot(): PluginHostSnapshot {
   return {
     safeMode: safeModeActive,
     needsReload: needsReloadFlag,
-    stockCss: stockCssDecision,
-    booted: bootedFlag,
     listed: entriesListed,
     entries: runtimeEntries.map(entry => ({
       ...entry,
@@ -97,39 +93,22 @@ export function usePluginHostSnapshot(): PluginHostSnapshot {
   return useSyncExternalStore(subscribe, getPluginHostSnapshot, getPluginHostSnapshot)
 }
 
-export function isSafeModeUrl(search: string = typeof window !== 'undefined' ? window.location.search : ''): boolean {
-  try {
-    const params = new URLSearchParams(search)
-    const safe = params.get(PLUGIN_SAFE_MODE_PARAM)
-    if (safe === '1' || safe === 'true') return true
-    const plugins = params.get('plugins')
-    if (plugins === '0' || plugins === 'off' || plugins === 'false') return true
-  } catch { /* ignore */ }
-  return false
+/** Whether this page was opened in safe mode (`?safeMode=1`), with every plugin off. */
+export function isSafeModeUrl(): boolean {
+  return new URLSearchParams(window.location.search).get(PLUGIN_SAFE_MODE_PARAM) === '1'
 }
 
 export function hasActivePluginsFlag(): boolean {
-  try {
-    return localStorage.getItem(PLUGINS_ACTIVE_STORAGE_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-export function setStockCssDecision(next: StockCssDecision): void {
-  stockCssDecision = { ...next }
-  notifyRegistry()
+  return readStored(PLUGINS_ACTIVE_STORAGE_KEY) === '1'
 }
 
 export function setPluginHostMeta(patch: {
   safeMode?: boolean
   needsReload?: boolean
-  booted?: boolean
   entries?: PluginRuntimeEntry[]
 }): void {
   if (patch.safeMode !== undefined) safeModeActive = patch.safeMode
   if (patch.needsReload !== undefined) needsReloadFlag = patch.needsReload
-  if (patch.booted !== undefined) bootedFlag = patch.booted
   if (patch.entries !== undefined) {
     runtimeEntries = [...patch.entries]
     entriesListed = true
@@ -172,10 +151,6 @@ function warn(pluginId: string, message: string): void {
   pluginWarnings.set(pluginId, set)
   console.warn(`[Folio plugin ${pluginId}] ${message}`)
   scheduleNotifyRegistry()
-}
-
-export function hasHooks(name: PluginHookName): boolean {
-  return (hooksByName.get(name)?.length ?? 0) > 0
 }
 
 export function hasScopedHook(pluginId: string, name: PluginHookName): boolean {
@@ -304,7 +279,7 @@ class PluginBoundary extends Component<
 }
 
 /** Renders `children` so an error inside them marks `pluginId` failed instead of breaking the page. */
-export function pluginBoundary(pluginId: string, children: ReactNode, fallback?: () => ReactNode, key?: string): ReactNode {
+function pluginBoundary(pluginId: string, children: ReactNode, fallback?: () => ReactNode, key?: string): ReactNode {
   return createElement(PluginBoundary, { pluginId, fallback, key }, children)
 }
 
@@ -473,25 +448,10 @@ export function renderScopedHook<K extends 'plugin.settings'>(
   }
 }
 
-/** Re-renders when plugins change. */
-export function useHookValue<K extends Exclude<PluginHookName, ListHookName>>(
-  name: K,
-  input: Input<K>,
-  base: (input: Input<K>) => Output<K>,
-): Output<K> {
-  usePluginRegistryVersion()
-  return runHook(name, input, base)
-}
-
 /** Re-renders when plugins change. With a null input (context not ready yet) it returns no entries. */
 export function useListHook<K extends ListHookName>(name: K, input: Input<K> | null): Output<K> {
   usePluginRegistryVersion()
   return input ? runListHook(name, input) : [] as unknown as Output<K>
-}
-
-export function useRenderHook<K extends PluginHookName>(name: K, props: Input<K>, base: (props: Input<K>) => ReactNode): ReactNode {
-  usePluginRegistryVersion()
-  return renderHook(name, props, base)
 }
 
 /** Toast routed through the `notices.toast` hook so plugins can change or replace notifications. */
@@ -504,19 +464,20 @@ export function notifyToast(message: string, tone: 'info' | 'success' | 'warning
   })
 }
 
-export function onPluginEvent(event: string, listener: (payload: unknown) => void): Dispose {
+export function onPluginEvent(pluginId: string, event: string, listener: (payload: unknown) => void): Dispose {
   const set = eventListeners.get(event) ?? new Set()
-  set.add(listener)
+  const entry = { pluginId, listener }
+  set.add(entry)
   eventListeners.set(event, set)
   return () => {
-    set.delete(listener)
+    set.delete(entry)
     if (set.size === 0) eventListeners.delete(event)
   }
 }
 
 export function emitPluginEvent(event: string, payload?: unknown): void {
-  for (const listener of [...(eventListeners.get(event) ?? [])]) {
-    try { listener(payload) } catch (err) { console.error(`[Folio plugin] "${event}" listener failed:`, err) }
+  for (const { pluginId, listener } of [...(eventListeners.get(event) ?? [])]) {
+    try { listener(payload) } catch (err) { console.error(`[Folio plugin ${pluginId}] "${event}" listener failed:`, err) }
   }
 }
 

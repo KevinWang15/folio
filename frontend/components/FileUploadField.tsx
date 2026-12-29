@@ -3,12 +3,13 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import {
   ATTACHMENT_IMAGE_MAX_BYTES,
   ATTACHMENT_MAX_BYTES,
-  formatAttachmentSize,
   type AttachmentKind,
   type UploadedAttachment,
 } from '#shared/attachments.ts'
-import { ApiError, isAbortError } from '../api.ts'
+import { errorMessage, isAbortError } from '../api.ts'
 import { uploadAttachment } from '../lib/attachments.ts'
+import { dropError } from '../lib/fileDrop.ts'
+import { formatBytes } from '../lib/formatBytes.ts'
 import { cx } from '../lib/utils.ts'
 import { useFileDrop } from './useFileDrop.tsx'
 import { Alert, Button, Icon } from '../ui/index.ts'
@@ -22,28 +23,25 @@ interface ActiveTransfer {
 }
 
 interface FileUploadFieldProps {
-  /** Upload target document (optional for standalone uploads). */
+  /** The document the file is uploaded to. */
   documentId: string
   destination: string
   shareRef?: string
-  /** Optional kind hint (`image` enforces 10 MB raster cap; omit for arbitrary files up to 500 MB). */
+  /** `image` takes raster images up to ATTACHMENT_IMAGE_MAX_BYTES; without it, any file up to ATTACHMENT_MAX_BYTES. */
   kind?: Exclude<AttachmentKind, 'avatar'>
   /** File input accept string (e.g. `image/png,image/jpeg,...`). */
   accept?: string
   /** Prompt label shown in the dropzone. */
   prompt?: string
-  /** Helper caption shown below the prompt. */
-  hint?: string
   /** Compact variant for narrow side rails. */
   compact?: boolean
   disabled?: boolean
   onUploaded: (uploaded: UploadedAttachment) => void | Promise<void>
-  onUploadingChange?: (uploading: boolean) => void
 }
 
 /**
- * Reusable drag-and-drop & click-to-browse uploader supporting files up to 500 MB (10 MB for
- * raster images) with live XHR byte progress, cancellation, and `data-file-dropzone` isolation.
+ * Drag-and-drop and click-to-browse uploader with live byte progress, cancellation, and
+ * `data-file-dropzone` isolation. Files are checked as dropped files are (`dropError`).
  */
 export function FileUploadField({
   documentId,
@@ -52,52 +50,43 @@ export function FileUploadField({
   kind,
   accept,
   prompt = msg('Drop a file here or click to upload'),
-  hint,
   compact = false,
   disabled = false,
   onUploaded,
-  onUploadingChange,
 }: FileUploadFieldProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const abortRef = useRef<AbortController | null>(null)
   const onUploadedRef = useRef(onUploaded)
-  const onUploadingChangeRef = useRef(onUploadingChange)
 
   const [transfer, setTransfer] = useState<ActiveTransfer | null>(null)
-  const drop = useFileDrop(kind === 'image' ? 'cover' : 'attachment', `${documentId}:${disabled}`)
+  const dropKind = kind === 'image' ? 'cover' : 'attachment'
+  const drop = useFileDrop(dropKind, `${documentId}:${disabled}`)
   const [error, setError] = useState<string | null>(null)
 
-  const maxBytes = kind === 'image' ? ATTACHMENT_IMAGE_MAX_BYTES : ATTACHMENT_MAX_BYTES
-  const resolvedHint = hint ?? (kind === 'image'
-    ? msg('PNG, JPEG, WebP, GIF, or AVIF · up to 10 MB')
-    : msg('Interactive HTML, PDF, video, archive, or any file · up to 500 MB'))
+  const hint = kind === 'image'
+    ? msg('PNG, JPEG, WebP, GIF, or AVIF · up to {limit}', { limit: formatBytes(ATTACHMENT_IMAGE_MAX_BYTES) })
+    : msg('Interactive HTML, PDF, video, archive, or any file · up to {limit}', { limit: formatBytes(ATTACHMENT_MAX_BYTES) })
 
   useEffect(() => {
     onUploadedRef.current = onUploaded
-    onUploadingChangeRef.current = onUploadingChange
   })
 
   useEffect(() => () => {
     abortRef.current?.abort()
     abortRef.current = null
-    onUploadingChangeRef.current?.(false)
   }, [])
 
   const startUpload = (file: File | undefined) => {
     if (!file || abortRef.current || transfer !== null || disabled) return
-    if (file.size === 0) {
-      setError(msg('Selected file is empty.'))
-      return
-    }
-    if (file.size > maxBytes) {
-      setError(`"${file.name}" (${formatAttachmentSize(file.size)}) exceeds the ${formatAttachmentSize(maxBytes)} limit.`)
+    const problem = dropError([file], dropKind)
+    if (problem) {
+      setError(problem)
       return
     }
 
     setError(null)
     const controller = new AbortController()
     abortRef.current = controller
-    onUploadingChangeRef.current?.(true)
     setTransfer({
       filename: file.name || 'file',
       loadedBytes: 0,
@@ -127,13 +116,12 @@ export function FileUploadField({
       })
       .catch((err: unknown) => {
         if (abortRef.current !== controller || isAbortError(err)) return
-        setError(err instanceof ApiError ? err.message : (err instanceof Error ? err.message : msg('Upload failed.')))
+        setError(errorMessage(err, msg('Upload failed.')))
       })
       .finally(() => {
         if (abortRef.current === controller) {
           abortRef.current = null
           setTransfer(null)
-          onUploadingChangeRef.current?.(false)
         }
         if (fileInputRef.current) fileInputRef.current.value = ''
       })
@@ -143,7 +131,6 @@ export function FileUploadField({
     abortRef.current?.abort()
     abortRef.current = null
     setTransfer(null)
-    onUploadingChangeRef.current?.(false)
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
@@ -187,14 +174,14 @@ export function FileUploadField({
                   {transfer.phase === 'finishing' ? msg('Saving {filename}…', { filename: transfer.filename }) : transfer.filename}
                 </div>
                 <div className="fl-upload-field__meta">
-                  {formatAttachmentSize(transfer.loadedBytes)} / {formatAttachmentSize(transfer.totalBytes)} · {transfer.percent}%
+                  {formatBytes(transfer.loadedBytes)} / {formatBytes(transfer.totalBytes)} · {transfer.percent}%
                 </div>
               </div>
               <Button size="sm" variant="ghost" onClick={cancelUpload}>{msg('Cancel')}</Button>
             </div>
             <div
               role="progressbar"
-              aria-label={msg('Uploading {filename}', { filename: transfer.filename })}
+              aria-label={msg('Uploading {fileName}…', { fileName: transfer.filename })}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={transfer.percent}
@@ -216,7 +203,7 @@ export function FileUploadField({
             <Icon name="upload" size={compact ? 16 : 18} />
             <span className="fl-upload-field__text">
               <span className="fl-upload-field__prompt">{drop.hover ? msg('Drop to review') : prompt}</span>
-              <span className="fl-upload-field__hint">{resolvedHint}</span>
+              <span className="fl-upload-field__hint">{hint}</span>
             </span>
           </button>
         )}

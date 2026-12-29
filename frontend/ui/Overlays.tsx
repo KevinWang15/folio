@@ -14,9 +14,7 @@ export function Modal({
   title,
   ariaLabel,
   wide = false,
-  narrowDrawer = false,
   variant = 'modal',
-  dismissOnBackdrop = true,
   footer,
   children,
 }: {
@@ -25,9 +23,7 @@ export function Modal({
   title?: string
   ariaLabel?: string
   wide?: boolean
-  narrowDrawer?: boolean
   variant?: 'modal' | 'drawer' | 'search'
-  dismissOnBackdrop?: boolean
   footer?: ReactNode
   children: ReactNode
 }) {
@@ -56,7 +52,6 @@ export function Modal({
         'fl-dialog',
         wide && 'fl-dialog--wide',
         variant === 'drawer' && 'fl-dialog--drawer',
-        variant === 'drawer' && narrowDrawer && 'fl-dialog--drawer-sm',
         variant === 'search' && 'fl-dialog--search',
       )}
       onCancel={e => {
@@ -64,7 +59,7 @@ export function Modal({
         onClose()
       }}
       onPointerDown={e => {
-        if (dismissOnBackdrop && e.target === ref.current && !dirtyRef.current) {
+        if (e.target === ref.current && !dirtyRef.current) {
           onClose()
         }
       }}
@@ -113,12 +108,10 @@ export type MenuAnchor =
 function FloatingMenuBody({
   anchor,
   entries,
-  returnFocusTo,
   onClose,
 }: {
   anchor: MenuAnchor
   entries: readonly MenuEntry[]
-  returnFocusTo?: HTMLElement | null
   onClose: () => void
 }) {
   const menuRef = useRef<HTMLDivElement>(null)
@@ -140,13 +133,12 @@ function FloatingMenuBody({
   const triggerRef = useRef<HTMLElement | null>(null)
 
   useLayoutEffect(() => {
-    const fallbackEl = anchor.element instanceof HTMLElement && anchor.element.matches('[aria-haspopup="menu"]')
+    triggerRef.current = anchor.element instanceof HTMLElement && anchor.element.matches('[aria-haspopup="menu"]')
       ? anchor.element
       : document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null
-    triggerRef.current = returnFocusTo ?? fallbackEl
-  }, [returnFocusTo, anchor.element])
+  }, [anchor.element])
 
   useLayoutEffect(() => {
     const el = menuRef.current
@@ -295,16 +287,14 @@ function FloatingMenuBody({
 export function FloatingMenu({
   anchor,
   entries,
-  returnFocusTo,
   onClose,
 }: {
   anchor: MenuAnchor | null
   entries: readonly MenuEntry[]
-  returnFocusTo?: HTMLElement | null
   onClose: () => void
 }) {
   if (!anchor) return null
-  return <FloatingMenuBody anchor={anchor} entries={entries} returnFocusTo={returnFocusTo} onClose={onClose} />
+  return <FloatingMenuBody anchor={anchor} entries={entries} onClose={onClose} />
 }
 
 // A "more actions" button whose entries share one pending-action key.

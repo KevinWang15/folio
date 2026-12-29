@@ -5,6 +5,7 @@ import type { BootSession } from '../session/bootSession.ts'
 import { api, isAbortError } from '../api.ts'
 import { applyLanguage } from '../i18n/language.ts'
 import { msg } from '../i18n/messages.ts'
+import { readStored, writeStored } from './browserStorage.ts'
 import { notify } from './notify.ts'
 import { useResolvedTheme, type ThemeOrigin } from './theme.ts'
 
@@ -15,11 +16,8 @@ function saveSettings(body: SettingsPatch) {
 const browserThemeKey = 'folio.theme'
 
 function guestSettings(): UserSettings {
-  try {
-    const theme = localStorage.getItem(browserThemeKey)
-    if (theme === 'dark' || theme === 'light') return { ...DEFAULT_SETTINGS, theme }
-  } catch { /* Storage may be disabled. */ }
-  return DEFAULT_SETTINGS
+  const theme = readStored(browserThemeKey)
+  return theme === 'dark' || theme === 'light' ? { ...DEFAULT_SETTINGS, theme } : DEFAULT_SETTINGS
 }
 
 // The sign-in screen remembers browser choices. Account settings are never
@@ -93,9 +91,7 @@ export function useSessionPreferences(session: Session | null, boot: BootSession
     }
     originRef.current = point
     setCurrent(prev => prev.userId === userId ? { userId, settings: { ...prev.settings, ...patch } } : prev)
-    if (!userId && patch.theme) {
-      try { localStorage.setItem(browserThemeKey, patch.theme) } catch { /* Session only. */ }
-    }
+    if (!userId && patch.theme) writeStored(browserThemeKey, patch.theme)
     if (!userId || !canWrite || patch.language) return
     try {
       await saveSettings(patch)

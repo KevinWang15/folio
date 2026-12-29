@@ -6,7 +6,7 @@
  */
 
 export const PLUGIN_API_VERSION = 1 as const
-export const PLUGINS_ACTIVE_STORAGE_KEY = 'folio:plugins:active'
+export const PLUGINS_ACTIVE_STORAGE_KEY = 'folio.pluginsActive'
 export const PLUGINS_BROADCAST_CHANNEL = 'folio:plugins'
 export const PLUGIN_SAFE_MODE_PARAM = 'safeMode'
 export const PLUGIN_MAX_UNCOMPRESSED_BYTES = 25 * 1024 * 1024

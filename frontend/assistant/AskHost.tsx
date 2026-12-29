@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { mayUseAi } from '#shared/session.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { AskHostContext } from './askHost.ts'
+import { AskHostContext } from './askHostContext.ts'
 
 const LazyAskRoot = lazy(() => import('./AskRoot.tsx'))
 
@@ -14,16 +15,12 @@ let nextPageReqId = 1
  */
 export function AskHostProvider({ children }: { children: ReactNode }) {
   const { session } = useSession()
-  const canUseAi = Boolean(session?.user && session.abilities.global.includes('ai.use'))
+  const canUseAi = mayUseAi(session)
   const [activated, setActivated] = useState(false)
   const [floatingOpen, setFloatingOpen] = useState(false)
   const [embeddedSlots, setEmbeddedSlots] = useState<Array<{ id: number; el: HTMLDivElement }>>([])
   const [requestedPage, setRequestedPage] = useState<{ id: number; page: 'chat' | 'settings' | 'history' } | null>(null)
   const launcherRef = useRef<HTMLElement | null>(null)
-
-  const activate = useCallback(() => {
-    if (canUseAi) setActivated(true)
-  }, [canUseAi])
 
   const openFloating = useCallback(
     (options?: { page?: 'chat' | 'settings' | 'history' }) => {
@@ -92,9 +89,8 @@ export function AskHostProvider({ children }: { children: ReactNode }) {
       floatingOpen: floatingOpen && embeddedSlot === null,
       acquireEmbeddedSlot,
       setLauncherElement,
-      activate,
     }),
-    [openFloating, closeFloating, toggleFloating, floatingOpen, embeddedSlot, acquireEmbeddedSlot, setLauncherElement, activate],
+    [openFloating, closeFloating, toggleFloating, floatingOpen, embeddedSlot, acquireEmbeddedSlot, setLauncherElement],
   )
 
   return (

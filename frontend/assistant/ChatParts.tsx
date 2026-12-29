@@ -19,7 +19,7 @@ import {
   AskAIVersionCount,
   useAskAI,
 } from '@kevinwang15/byok-ai'
-import { Icon, type IconName } from '../ui/index.ts'
+import { DiffLine, Icon, type IconName } from '../ui/index.ts'
 import { activityOf, activitySummary, callState, toolLabel, type CallState } from './activity.ts'
 import { AnswerMarkdown } from './AnswerMarkdown.tsx'
 import { useAssistant } from './config.ts'
@@ -59,25 +59,15 @@ const STATES: Record<CallState, { label: string; icon: IconName | null }> = {
 }
 
 function PatchPreview({ patch }: { patch: string }) {
-  const lines = patch.split('\n')
   return (
     <div className="fl-diff fl-diff--short">
-      {lines.map((line, i) => {
-        const kind = line.startsWith('+') && !line.startsWith('+++')
+      {patch.split('\n').map((line, i) => {
+        const type = line.startsWith('+') && !line.startsWith('+++')
           ? 'added'
           : line.startsWith('-') && !line.startsWith('---')
             ? 'removed'
-            : 'same'
-        const sigil = kind === 'added' ? '+' : kind === 'removed' ? '-' : ' '
-        const text = kind === 'same' ? line : line.slice(1)
-        return (
-          <div key={i} className={`fl-diff__line${kind !== 'same' ? ` fl-diff__line--${kind}` : ''}`}>
-            <span className="fl-diff__ln">{i + 1}</span>
-            <span className="fl-diff__ln" />
-            <span className="fl-diff__sigil">{sigil}</span>
-            <span>{text}</span>
-          </div>
-        )
+            : 'context'
+        return <DiffLine key={i} type={type} oldLine={i + 1} text={type === 'context' ? line : line.slice(1)} />
       })}
     </div>
   )

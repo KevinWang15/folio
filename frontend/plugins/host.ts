@@ -5,10 +5,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { DOCS_PATH, docContentPath, docPath, FAVORITES_PATH, type CreateDocumentRequest, type DocumentDetail, type DocumentTreeNode, type SidebarPin } from '#shared/documents.ts'
 import type { DriveDocument, DriveResult, DriveView } from '#shared/drive.ts'
+import type { Locale } from '#shared/locale.ts'
+import { docPage, signInPage, spacePage } from '#shared/pages.ts'
 import { searchPath, type SearchResults, type SearchType } from '#shared/search.ts'
 import { SPACES_PATH, spaceTreePath, type SpaceSummary } from '#shared/spaces.ts'
 import { api } from '../api.ts'
-import { useAskHost } from '../assistant/askHost.ts'
+import { useAskHost } from '../assistant/askHostContext.ts'
 import { getLocale, useLanguage } from '../i18n/messages.ts'
 import { withBase } from '../lib/base.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
@@ -44,11 +46,11 @@ export function navigate(to: string, options: { replace?: boolean } = {}): void 
 /** App paths for links and `navigate()`. */
 export const paths = {
   home: '/',
-  doc: (id: string) => `/docs/${id}`,
-  space: (id: string) => `/spaces/${id}`,
+  doc: (id: string) => docPage(id),
+  space: spacePage,
   plugins: '/plugins',
   /** Sign-in, coming back to `returnTo` afterwards. */
-  signIn: (returnTo = '/') => `/login?${new URLSearchParams({ returnTo })}`,
+  signIn: signInPage,
 }
 
 /** Read and write workspace data as the signed-in user. Calls fail with ApiError like Folio's own. */
@@ -111,7 +113,7 @@ export function usePinnedPages(): readonly SidebarPin[] | undefined {
 }
 
 /** The interface language, re-rendering when the user changes it. */
-export function useLocale(): string {
+export function useLocale(): Locale {
   useLanguage()
   return getLocale()
 }

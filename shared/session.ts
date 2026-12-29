@@ -59,6 +59,11 @@ export interface Session {
   impersonator?: { id: string; name: string; username: string }
 }
 
+/** Whether someone is signed in and may use AI: Ask AI, the inline copilot and plugins' `ctx.ai`. */
+export function mayUseAi(session: Session | null): boolean {
+  return Boolean(session?.user && session.abilities.global.includes('ai.use'))
+}
+
 export interface PasswordSignInRequest {
   username: string
   password: string

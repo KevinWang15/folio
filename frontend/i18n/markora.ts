@@ -5,8 +5,9 @@ import { msg } from './messages.ts'
 export function editorMessages(): MarkdownEditorMessageOverrides {
   return {
     assetUploadFailedLabel: ({ fileName }) => msg('Upload failed: {fileName}', { fileName }),
-    assetUploadingLabel: ({ fileName, progress }) => msg('Uploading {fileName}…', { fileName }) +
-      (progress === null ? '' : ' (' + Math.round(progress * 100) + '%)'),
+    assetUploadingLabel: ({ fileName, progress }) => progress === null
+      ? msg('Uploading {fileName}…', { fileName })
+      : msg('Uploading {fileName}… ({percent}%)', { fileName, percent: Math.round(progress * 100) }),
     codeBlockEditorLabel: msg('Code block editor'),
     codeBlockPlainTextLabel: msg('Plain text'),
     codeBlockEditLanguageLabel: ({ languageLabel }) => msg('Edit code block language: {languageLabel}', { languageLabel }),
@@ -17,7 +18,7 @@ export function editorMessages(): MarkdownEditorMessageOverrides {
     imageMissingUrl: msg('Missing image URL'),
     opaqueEditSource: msg('Edit source'),
     opaqueEditSourceLabel: ({ kindLabel }) => msg('Edit {kindLabel} Markdown source', { kindLabel }),
-    opaqueSourceLabel: ({ kindLabel }) => msg('{value} Markdown source', { value: kindLabel }),
+    opaqueSourceLabel: ({ kindLabel }) => msg('{kindLabel} Markdown source', { kindLabel }),
     opaqueKindLabels: {
       'display-math': msg('Display math'),
       'directive-container': msg('Directive container'),

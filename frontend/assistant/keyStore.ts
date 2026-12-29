@@ -17,11 +17,12 @@ export type KeyState =
   | { status: 'empty' }
   | { status: 'failed'; failure: Error }
 
-export interface KeyController {
+interface KeyController {
   state: () => KeyState
   subscribe: (listener: () => void) => () => void
-  start: (allowed: boolean) => void
-  retry: (allowed: boolean) => Promise<Error | undefined>
+  /** Loads the saved key, once. */
+  start: () => void
+  retry: () => Promise<Error | undefined>
   save: (input: SaveAiKeyInput) => Promise<StoredAiKey>
   remove: () => Promise<void>
 }
@@ -99,13 +100,11 @@ function createKeyController(username: string): KeyController {
       listeners.add(listener)
       return () => { listeners.delete(listener) }
     },
-    start(allowed) {
-      if (!allowed || state.status !== 'idle') return
-      void launch()
+    start() {
+      if (state.status === 'idle') void launch()
     },
-    async retry(allowed) {
-      if (!allowed || state.status === 'loading') return
-      return launch()
+    async retry() {
+      if (state.status !== 'loading') return launch()
     },
     async save(input) {
       const runId = ++generation

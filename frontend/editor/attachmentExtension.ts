@@ -14,7 +14,6 @@ import {
 } from 'markora/extension-api'
 import {
   ATTACHMENT_FILENAME_MAX,
-  formatAttachmentSize,
   isPlayableVideoAttachment,
   type AttachmentMetadata,
 } from '#shared/attachments.ts'
@@ -22,6 +21,7 @@ import {
 import {
   attachmentDefinition, attachmentNodeSpec, attachmentUrlResolver, defaultExtractAttachmentId, NODE_NAME, normalizeDisplayName,
 } from '#shared/attachmentSchema.ts'
+import { formatBytes } from '../lib/formatBytes.ts'
 
 const UPGRADE_PLUGIN_KEY = new PluginKey('folioAttachmentUpgrade')
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -678,7 +678,7 @@ export function createFolioAttachmentExtension(options: AttachmentExtensionOptio
           const isVideo = allowVideoPlayer && isPlayableVideoAttachment(cachedMeta?.mimeType, resolvedFilename)
           const metaParts: string[] = []
           if (badge) metaParts.push(badge)
-          if (cachedMeta) metaParts.push(formatAttachmentSize(cachedMeta.sizeBytes))
+          if (cachedMeta) metaParts.push(formatBytes(cachedMeta.sizeBytes))
           const metaLabel = metaParts.join(' · ')
           const href = resolveHref(url)
 

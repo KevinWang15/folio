@@ -1,8 +1,9 @@
 import { msg } from '../i18n/messages.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { InlineAiAction } from '#shared/ai.ts'
+import { mayUseAi } from '#shared/session.ts'
 import type { AiRun } from '../ai/run.ts'
-import { useAskHost } from '../assistant/askHost.ts'
+import { useAskHost } from '../assistant/askHostContext.ts'
 import { loadSavedConnection, useAiKeyStore } from '../assistant/keyStore.ts'
 import { notify } from '../lib/notify.ts'
 import { useSession } from '../session/SessionProvider.tsx'
@@ -40,7 +41,7 @@ function InlineAICopilotBody({
   canWrite,
   onApply,
 }: CopilotBodyProps) {
-  const { session, canGlobal } = useSession()
+  const { session } = useSession()
   const { openFloating } = useAskHost()
   const { state: keyState, controller: keyController } = useAiKeyStore()
   const [customPrompt, setCustomPrompt] = useState('')
@@ -51,12 +52,12 @@ function InlineAICopilotBody({
   const runRef = useRef<AiRun | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
-  const canUseAi = Boolean(session?.user && canGlobal('ai.use'))
+  const canUseAi = mayUseAi(session)
   const username = session?.user?.username ?? null
 
   // Hydrate server-stored AI keys on fresh browsers even if the user hasn't opened Ask AI yet.
   useEffect(() => {
-    if (canUseAi) keyController.start(true)
+    if (canUseAi) keyController.start()
   }, [canUseAi, keyController])
 
   useEffect(() => () => {

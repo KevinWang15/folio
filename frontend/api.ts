@@ -1,24 +1,27 @@
 import { msg, localizeError } from './i18n/messages.ts'
+import { SESSION_PATH } from '#shared/session.ts'
 import type { ErrorAnswer } from '#shared/errors.ts'
 import { withBase } from './lib/base.ts'
-import { hasHooks, runAsyncHook } from './plugins/registry.ts'
+import { appendQueryParam } from './lib/utils.ts'
+import { runAsyncHook } from './plugins/registry.ts'
 
-export const isAbortError = (err: unknown) =>
-  (err instanceof DOMException && err.name === 'AbortError')
-  || (err instanceof Error && err.name === 'AbortError')
+export const isAbortError = (err: unknown) => err instanceof Error && err.name === 'AbortError'
 
 export class ApiError extends Error {
   readonly status: number
   readonly code: ErrorAnswer['code'] | 'unknown'
-  readonly detail?: string
 
   constructor(status: number, body: Partial<ErrorAnswer>) {
     super(localizeError(body) ?? msg('Request failed ({status})', { status }))
     this.name = 'ApiError'
     this.status = status
     this.code = body.code ?? 'unknown'
-    this.detail = body.detail
   }
+}
+
+/** The error a failed response's parsed JSON body describes, or nothing when the body isn't Folio's error. */
+export function errorAnswer(body: unknown): Partial<ErrorAnswer> {
+  return typeof body === 'object' && body !== null ? body as Partial<ErrorAnswer> : {}
 }
 
 /**
@@ -52,12 +55,9 @@ export function onAppUpdate(listener: () => void): () => void {
 
 export async function rawFetch(path: string, options: RequestInit & { shareRef?: string } = {}): Promise<Response> {
   const { shareRef, ...init } = options
-  if (shareRef) path += (path.includes('?') ? '&' : '?') + 'shareRef=' + encodeURIComponent(shareRef)
-  const exec = (req: { path: string; init: RequestInit }) =>
-    fetch(withBase(req.path), { credentials: 'same-origin', ...req.init })
-  const response = hasHooks('request.intercept')
-    ? await runAsyncHook('request.intercept', { path, init }, exec)
-    : await exec({ path, init })
+  if (shareRef) path = appendQueryParam(path, 'shareRef', shareRef)
+  const response = await runAsyncHook('request.intercept', { path, init }, req =>
+    fetch(withBase(req.path), { credentials: 'same-origin', ...req.init }))
 
   const commit = response.headers.get('x-app-commit')
   if (commit && commit !== 'local') {
@@ -82,14 +82,10 @@ export async function api<T>(
 ): Promise<T> {
   const startGen = sessionGeneration
   const headers: Record<string, string> = { ...options.headers }
-  let body: BodyInit | undefined
+  let body: string | undefined
   if (options.body !== undefined) {
-    if (options.body instanceof Blob || options.body instanceof ArrayBuffer || typeof options.body === 'string') {
-      body = options.body
-    } else {
-      headers['Content-Type'] = 'application/json'
-      body = JSON.stringify(options.body)
-    }
+    headers['Content-Type'] = 'application/json'
+    body = JSON.stringify(options.body)
   }
   const response = await rawFetch(path, {
     shareRef: options.shareRef,
@@ -106,9 +102,9 @@ export async function api<T>(
   }
   checkSession()
   if (!response.ok) {
-    const parsed = (await response.json().catch(() => ({}))) as Partial<ErrorAnswer>
+    const parsed = errorAnswer(await response.json().catch(() => null))
     checkSession()
-    if (response.status === 401 && parsed.code === 'signInRequired' && !path.startsWith('/api/session')) {
+    if (response.status === 401 && parsed.code === 'signInRequired' && !path.startsWith(SESSION_PATH)) {
       for (const listener of unauthorizedListeners) listener()
     }
     throw new ApiError(response.status, parsed)

@@ -12,6 +12,7 @@ import {
   type ToolExecutionOptions,
   type ToolSet,
 } from 'ai'
+import { msg } from '../i18n/messages.ts'
 
 /**
  * Browser-direct single AI run for Inline AI Copilot and plugins (`ctx.ai.run`).
@@ -55,13 +56,17 @@ type AiEvent =
   | { type: 'tool-start'; id: string; name: string; input: unknown }
   | { type: 'tool-end'; id: string; name: string; output?: unknown; error?: string }
 
-export interface AiResult {
+/** Why AI can't run: nobody is signed in, they may not use AI, or they haven't connected Ask AI. */
+export type AiUnavailable = 'signedOut' | 'notAllowed' | 'noKey'
+
+interface AiResult {
   status: 'done' | 'limit' | 'cancelled' | 'unavailable' | 'failed'
   text: string
   output?: unknown
   toolCalls: number
   usage?: { inputTokens?: number; outputTokens?: number }
-  reason?: 'signedOut' | 'noKey' | 'notAllowed'
+  reason?: AiUnavailable
+  /** What went wrong, for people to read. */
   error?: string
 }
 
@@ -158,13 +163,18 @@ function eventQueue() {
   }
 }
 
-const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error))
+/** An error's own message, shown after Folio's own; here even a network error's "Failed to fetch" helps. */
+const detailOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+/** Why the workspace gateway's MCP tools couldn't be reached. */
+export const gatewayUnreachable = (error: unknown) =>
+  msg('Could not reach the gateway’s MCP tools: {detail}', { detail: detailOf(error) })
 
 function failure(error: unknown, connection: AiConnection): string {
-  if (NoObjectGeneratedError.isInstance(error)) return 'The answer was not valid JSON.'
+  if (NoObjectGeneratedError.isInstance(error)) return msg('The answer was not valid JSON.')
   const problem = agentProblem(error, { provider: connection.provider, values: connection.values })
-  if (problem.reason === 'connectionLost') return 'Connection to the AI provider was lost.'
-  return problem.detail || 'The request to the AI provider failed.'
+  if (problem.reason === 'connectionLost') return msg('Connection to the AI provider was lost.')
+  return problem.detail || msg('The request to the AI provider failed.')
 }
 
 export function endedRun(outcome: Omit<AiResult, 'text' | 'toolCalls'> & { text?: string }): AiRun {
@@ -187,7 +197,7 @@ export type GatewayTools = (signal: AbortSignal) => Promise<{ tools: ToolSet; cl
  * `gateway` opens the workspace gateway's tools, or says why there are none; a run that names gateway
  * tools then fails with that reason.
  */
-export function startAiRun(connection: AiConnection, options: AiRunOptions, folioReadTools: ToolSet = {}, gateway?: GatewayTools | { problem: string }): AiRun {
+export function startAiRun(connection: AiConnection, options: AiRunOptions, folioReadTools: ToolSet, gateway: GatewayTools | { problem: string }): AiRun {
   const queue = eventQueue()
   const controller = new AbortController()
   const outer = options.signal
@@ -212,21 +222,21 @@ export function startAiRun(connection: AiConnection, options: AiRunOptions, foli
     const namedFolio = options.folioTools ?? []
     const namedGateway = options.gatewayTools ?? []
     if (typeof options.prompt !== 'string' || !options.prompt.trim()) {
-      return finish({ status: 'failed', error: 'AI run requires a non-empty prompt.' })
+      return finish({ status: 'failed', error: msg('An AI run needs a prompt.') })
     }
     const names = [...Object.keys(own), ...namedFolio, ...namedGateway]
     for (const name of names) {
       if (!TOOL_NAME.test(name)) {
-        return finish({ status: 'failed', error: `"${name}" is not a valid tool name (letters, digits, _ and -, up to 64).` })
+        return finish({ status: 'failed', error: msg('“{name}” isn’t a valid tool name: use up to 64 letters, digits, _ and -.', { name }) })
       }
     }
     const twice = names.find((name, index) => names.indexOf(name) !== index)
     if (twice) {
-      return finish({ status: 'failed', error: `The tool "${twice}" is named more than once.` })
+      return finish({ status: 'failed', error: msg('The tool “{name}” is named more than once.', { name: twice }) })
     }
     const hasTools = names.length > 0
     if (options.output && hasTools) {
-      return finish({ status: 'failed', error: 'Structured output cannot be combined with tools.' })
+      return finish({ status: 'failed', error: msg('Structured output can’t be combined with tools.') })
     }
 
     const maxSteps = clamp(options.maxSteps, hasTools ? 4 : 1, AI_LIMITS.maxSteps)
@@ -247,7 +257,7 @@ export function startAiRun(connection: AiConnection, options: AiRunOptions, foli
         || spec.inputSchema === null
         || Array.isArray(spec.inputSchema)
       ) {
-        return finish({ status: 'failed', error: `Tool "${name}" requires description, inputSchema, and execute.` })
+        return finish({ status: 'failed', error: msg('The tool “{name}” needs a description, an inputSchema and execute.', { name }) })
       }
       const execute = spec.execute as (input: unknown, opts: { signal: AbortSignal }) => unknown
       tools[name] = tool({
@@ -266,7 +276,7 @@ export function startAiRun(connection: AiConnection, options: AiRunOptions, foli
       const found = folioReadTools[name]
       const execute = found?.execute
       if (!execute) {
-        return finish({ status: 'failed', error: `The Folio tool "${name}" is not available or does not exist.` })
+        return finish({ status: 'failed', error: msg('Folio has no tool “{name}”.', { name }) })
       }
       tools[name] = {
         ...found,
@@ -278,20 +288,24 @@ export function startAiRun(connection: AiConnection, options: AiRunOptions, foli
     }
 
     if (namedGateway.length) {
-      if (!gateway) return finish({ status: 'failed', error: 'This Folio has no workspace AI gateway, so there are no gateway tools.' })
       if ('problem' in gateway) return finish({ status: 'failed', error: gateway.problem })
       let listed: Awaited<ReturnType<GatewayTools>>
       try {
         listed = await gateway(signal)
       } catch (error) {
         if (signal.aborted) return finish({ status: 'cancelled' })
-        return finish({ status: 'failed', error: `Could not reach the gateway's MCP tools: ${errorMessage(error)}` })
+        return finish({ status: 'failed', error: gatewayUnreachable(error) })
       }
       closeGateway = listed.close
       const missing = namedGateway.filter(name => !listed.tools[name]?.execute)
       if (missing.length) {
-        const have = Object.keys(listed.tools).join(', ') || 'none'
-        return finish({ status: 'failed', error: `The gateway has no tool ${missing.map(n => `"${n}"`).join(', ')} for your key. It has: ${have}.` })
+        const tools = Object.keys(listed.tools)
+        return finish({
+          status: 'failed',
+          error: tools.length
+            ? msg('The gateway has no tool {missing} for your key. It has: {tools}.', { missing: missing.map(n => `“${n}”`).join(', '), tools: tools.join(', ') })
+            : msg('The gateway has no tool {missing} for your key, and no other tools either.', { missing: missing.map(n => `“${n}”`).join(', ') }),
+        })
       }
       for (const name of namedGateway) {
         const found = listed.tools[name]!
@@ -329,7 +343,7 @@ export function startAiRun(connection: AiConnection, options: AiRunOptions, foli
         } else if (ev.type === 'tool-result') {
           emit({ type: 'tool-end', id: ev.toolCallId, name: ev.toolName, output: ev.output })
         } else if (ev.type === 'tool-error') {
-          emit({ type: 'tool-end', id: ev.toolCallId, name: ev.toolName, error: errorMessage(ev.error) })
+          emit({ type: 'tool-end', id: ev.toolCallId, name: ev.toolName, error: detailOf(ev.error) })
         }
         next = await loop.next()
       }
@@ -344,7 +358,7 @@ export function startAiRun(connection: AiConnection, options: AiRunOptions, foli
       if (outputSchema) {
         const mismatch = checkJson(final.output, outputSchema, 'output')
         if (mismatch) {
-          return finish({ status: 'failed', text: final.text, error: `The answer did not match the output schema: ${mismatch}.`, usage })
+          return finish({ status: 'failed', text: final.text, error: msg('The answer didn’t match the output schema: {problem}.', { problem: mismatch }), usage })
         }
         return finish({
           status: final.outcome === 'length' || final.outcome === 'steps' ? 'limit' : 'done',
@@ -355,7 +369,7 @@ export function startAiRun(connection: AiConnection, options: AiRunOptions, foli
       }
 
       if (final.outcome === 'empty' || !final.text) {
-        return finish({ status: 'failed', error: 'The model finished without an answer.', usage })
+        return finish({ status: 'failed', error: msg('The model finished without an answer.'), usage })
       }
       return finish({
         status: final.outcome === 'length' || final.outcome === 'steps' ? 'limit' : 'done',

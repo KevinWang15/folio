@@ -1,5 +1,6 @@
 import { msg } from '../../i18n/messages.ts'
 import { Navigate, useParams } from 'react-router'
+import { mayUseAi } from '#shared/session.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
 import type { IconName } from '../../ui/index.ts'
 import { Topbar } from '../../workspace/AppFrame.tsx'
@@ -19,12 +20,12 @@ const VIEWS: Record<SettingsSectionId, () => React.JSX.Element> = {
 
 export default function SettingsPage() {
   const { section } = useParams()
-  const { canGlobal } = useSession()
+  const { session, canGlobal } = useSession()
   const sections: { id: SettingsSectionId; label: string; icon: IconName }[] = [
     { id: 'profile', label: msg('Profile'), icon: 'user' },
     { id: 'preferences', label: msg('Preferences'), icon: 'settings' },
     ...(canGlobal('notification.read') ? [{ id: 'notifications' as const, label: msg('Notifications'), icon: 'bell' as const }] : []),
-    ...(canGlobal('ai.use') ? [{ id: 'ai' as const, label: msg('AI assistant'), icon: 'sparkles' as const }] : []),
+    ...(mayUseAi(session) ? [{ id: 'ai' as const, label: msg('AI assistant'), icon: 'sparkles' as const }] : []),
     ...(canGlobal('token.read') ? [{ id: 'tokens' as const, label: msg('Access tokens'), icon: 'key' as const }] : []),
   ]
   const current = sections.find(s => s.id === section)

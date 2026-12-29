@@ -3,13 +3,15 @@ import { msg } from '../i18n/messages.ts'
 import { LanguageSelect } from '../i18n/LanguageSelect.tsx'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
-import { formatAttachmentSize, isPlayableVideoAttachment, type AttachmentMetadata } from '#shared/attachments.ts'
+import { isPlayableVideoAttachment, type AttachmentMetadata } from '#shared/attachments.ts'
 import { SHARES_RESOLVE_PATH, type DocumentDetail, type SharingRole, type SharedPage } from '#shared/documents.ts'
+import { signInPage } from '#shared/pages.ts'
 import { api, ApiError } from '../api.ts'
 import { attachmentHref, attachmentDownloadHref, listDocumentAttachments } from '../lib/attachments.ts'
 import { withBase } from '../lib/base.ts'
 import { exportDocument } from '../lib/exportDocument.ts'
 import { pageRows } from '../lib/sharedPages.ts'
+import { formatBytes } from '../lib/formatBytes.ts'
 import { formatDateTime } from '../lib/utils.ts'
 import { Backdrop } from '../ui/Backdrop.tsx'
 import { Alert, LoadingStatus, Button, Field, FolioMark, Icon } from '../ui/index.ts'
@@ -114,7 +116,7 @@ function SharedDocView({ token, root, path, pageId }: {
           </Field>
           <Button type="submit" busy={busy} variant="primary" block>{msg('Unlock document')}</Button>
         </form>
-      ) : needsLogin ? <Link className="fl-btn fl-btn--primary" to={'/login?returnTo=' + encodeURIComponent(location.pathname)}>
+      ) : needsLogin ? <Link className="fl-btn fl-btn--primary" to={signInPage(location.pathname)}>
         {msg('Sign in to open this link')}</Link> : <Alert tone="danger">{error ?? msg('This page is unavailable.')}</Alert>}
     </div>
   </div>
@@ -172,7 +174,7 @@ function Reader({ view, path }: { view: SharedView; path: string }) {
             {isPlayableVideoAttachment(file.mimeType, file.filename) &&
               <video aria-label={file.filename} controls preload="metadata" src={resolveUrl(file.url)} />}
             <a href={attachmentDownloadHref(file.url, shareRef)}>
-              <Icon name="download" size={15} /> {file.filename} <span className="fl-muted">{formatAttachmentSize(file.sizeBytes)}</span>
+              <Icon name="download" size={15} /> {file.filename} <span className="fl-muted">{formatBytes(file.sizeBytes)}</span>
             </a>
           </div>)}
         </section>}

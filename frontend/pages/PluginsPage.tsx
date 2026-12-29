@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { PLUGIN_SAFE_MODE_PARAM } from '#shared/plugins.ts'
 import { withBase } from '../lib/base.ts'
-import { formatBytes } from '../lib/utils.ts'
+import { formatBytes } from '../lib/formatBytes.ts'
 import { notify } from '../lib/notify.ts'
 import { hasScopedHook, renderScopedHook, usePluginHostSnapshot } from '../plugins/registry.ts'
 import {

@@ -3,10 +3,6 @@ import { Fragment, type ReactNode } from 'react'
 import { Lexer, walkTokens, type Token, type Tokens } from 'marked'
 import { safeHref } from '../lib/safeHref.ts'
 
-/**
- * Safe, zero-dangerouslySetInnerHTML React Markdown renderer supporting GFM tables,
- * task checklists, ordered list start offsets, escape unescaping, and verified URLs.
- */
 function renderInline(tokens: Token[] | undefined): ReactNode {
   if (!tokens) return null
   return tokens.map((tok, i) => {
@@ -185,6 +181,10 @@ function renderBlocks(tokens: Token[]): ReactNode {
   })
 }
 
+/**
+ * Renders Markdown as React elements, without dangerouslySetInnerHTML, supporting GFM tables,
+ * task checklists, ordered list start offsets, escape unescaping, and verified URLs.
+ */
 export function MarkdownText({ content, resolveUrl }: { content: string | Token[]; resolveUrl?: (url: string) => string }) {
   const tokens = typeof content === 'string' ? Lexer.lex(content, { gfm: true }) : structuredClone(content)
   if (resolveUrl) walkTokens(tokens, token => {

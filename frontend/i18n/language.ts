@@ -1,20 +1,16 @@
 import { isLanguagePreference, type LanguagePreference } from '#shared/locale.ts'
+import { readStored, writeStored } from '../lib/browserStorage.ts'
 import { getLocale, getPreference, setLanguage, subscribe } from './messages.ts'
 
 const storageKey = 'folio.language'
 function browserPreference(): LanguagePreference {
-  try {
-    const saved = localStorage.getItem(storageKey)
-    if (isLanguagePreference(saved)) return saved
-  } catch { /* Storage can be disabled. */ }
-  return 'system'
+  const saved = readStored(storageKey)
+  return isLanguagePreference(saved) ? saved : 'system'
 }
 
 export function applyLanguage(preference: LanguagePreference | null, remember = false) {
   preference ??= browserPreference()
-  if (remember) {
-    try { localStorage.setItem(storageKey, preference) } catch { /* Session only. */ }
-  }
+  if (remember) writeStored(storageKey, preference)
   return setLanguage(preference, navigator.languages)
 }
 

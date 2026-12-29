@@ -1,6 +1,6 @@
 import { msg } from '../i18n/messages.ts'
-import { docPath } from '#shared/documents.ts'
-import { rawFetch } from '../api.ts'
+import { docExportPath } from '#shared/documents.ts'
+import { ApiError, errorAnswer, errorMessage, rawFetch } from '../api.ts'
 import { notify } from './notify.ts'
 
 export async function exportDocument(
@@ -8,14 +8,11 @@ export async function exportDocument(
 ) {
   try {
     const qs = new URLSearchParams({ format })
-    const res = await rawFetch(`${docPath(doc.id)}/export?${qs.toString()}`, { shareRef })
-    if (!res.ok) {
-      const errBody = await res.json().catch(() => null) as { error?: string } | null
-      throw new Error(errBody?.error || msg('Export failed (HTTP {status})', { status: res.status }))
-    }
+    const res = await rawFetch(`${docExportPath(doc.id)}?${qs.toString()}`, { shareRef })
+    if (!res.ok) throw new ApiError(res.status, errorAnswer(await res.json().catch(() => null)))
     downloadFile(await res.blob(), doc.title, format)
   } catch (err) {
-    notify.error(err instanceof Error ? err.message : msg('Export failed.'))
+    notify.error(errorMessage(err, msg('Export failed.')))
   }
 }
 

@@ -5,8 +5,9 @@ import {
   ATTACHMENT_IMAGE_MIME_TYPES,
   ATTACHMENT_MAX_BYTES,
   ATTACHMENT_MAX_FILES,
-  formatAttachmentSize,
 } from '#shared/attachments.ts'
+import { DOCUMENT_MAX_BYTES } from '#shared/documents.ts'
+import { formatBytes } from './formatBytes.ts'
 
 export type FileDropKind = 'import' | 'insert' | 'attachment' | 'cover'
 
@@ -26,12 +27,12 @@ export function dropError(files: readonly File[], kind: FileDropKind): string | 
       return msg('Drop Markdown or text files here to create pages. For other files, drop them into an open document.')
     }
     if (kind === 'cover' && !isRaster(file)) return msg('Choose a PNG, JPEG, WebP, GIF, or AVIF cover image.')
-    const limit = kind === 'import' ? 4 * 1024 * 1024
+    const limit = kind === 'import' ? DOCUMENT_MAX_BYTES
       : isRaster(file) ? ATTACHMENT_IMAGE_MAX_BYTES
       : kind === 'insert' ? ATTACHMENT_FILE_MAX_BYTES
       : ATTACHMENT_MAX_BYTES
     if (file.size > limit) {
-      const message = msg('“{name}” exceeds the {limit} limit.', { name: file.name, limit: formatAttachmentSize(limit) })
+      const message = msg('“{name}” exceeds the {limit} limit.', { name: file.name, limit: formatBytes(limit) })
       return kind === 'insert' && !isRaster(file) && file.size <= ATTACHMENT_MAX_BYTES
         ? message + ' ' + msg('Use the Attachments panel for larger files.') : message
     }

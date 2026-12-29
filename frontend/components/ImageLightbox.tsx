@@ -19,6 +19,14 @@ const MIN_ZOOM = 1
 const MAX_ZOOM = 5
 const ZOOM_STEP = 1.25
 
+type View = { zoom: number; x: number; y: number }
+
+/** The view zoomed by `factor`, within the limits; back near 1, it also re-centers. */
+const zoomedBy = (factor: number) => (prev: View): View => {
+  const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, prev.zoom * factor))
+  return zoom <= 1.01 ? { zoom, x: 0, y: 0 } : { ...prev, zoom }
+}
+
 /**
  * Full-viewport modal `<dialog>` image viewer with multi-image navigation, pointer/wheel zoom,
  * drag-to-pan, 90° rotation, and keyboard shortcuts (`←`/`→`, `+`/`-`/`0`, `R`/`Shift+R`, `Esc`).
@@ -29,7 +37,7 @@ export function ImageLightbox({ images, index, onIndexChange }: ImageLightboxPro
   const stageRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
 
-  const [view, setView] = useState({ zoom: 1, x: 0, y: 0 })
+  const [view, setView] = useState<View>({ zoom: 1, x: 0, y: 0 })
   const [angle, setAngle] = useState(0)
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null)
   const [failed, setFailed] = useState(false)
@@ -65,13 +73,7 @@ export function ImageLightbox({ images, index, onIndexChange }: ImageLightboxPro
     if (!open || !stage) return
     const onWheel = (event: WheelEvent) => {
       event.preventDefault()
-      const factor = Math.exp(-event.deltaY * (event.deltaMode === 1 ? 0.05 : 0.0015))
-      setView(prev => {
-        const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, prev.zoom * factor))
-        return nextZoom <= 1.01
-          ? { zoom: nextZoom, x: 0, y: 0 }
-          : { ...prev, zoom: nextZoom }
-      })
+      setView(zoomedBy(Math.exp(-event.deltaY * (event.deltaMode === 1 ? 0.05 : 0.0015))))
     }
     stage.addEventListener('wheel', onWheel, { passive: false })
     return () => stage.removeEventListener('wheel', onWheel)
@@ -86,14 +88,7 @@ export function ImageLightbox({ images, index, onIndexChange }: ImageLightboxPro
       onIndexChange((index + delta + images.length) % images.length)
     }
   }
-  const zoomBy = (factor: number) => {
-    setView(prev => {
-      const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, prev.zoom * factor))
-      return nextZoom <= 1.01
-        ? { zoom: nextZoom, x: 0, y: 0 }
-        : { ...prev, zoom: nextZoom }
-    })
-  }
+  const zoomBy = (factor: number) => setView(zoomedBy(factor))
   const resetView = () => {
     setView({ zoom: 1, x: 0, y: 0 })
   }

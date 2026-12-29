@@ -3,11 +3,10 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useAskAI, type ProviderValues } from '@kevinwang15/byok-ai'
 import { isAbortError } from '../api.ts'
 import { notify } from '../lib/notify.ts'
-import { useSession } from '../session/SessionProvider.tsx'
 import { Button, Icon, IconButton } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
 import { useAssistant } from './config.ts'
-import type { AssistantProvider } from './gateway.ts'
+import type { AssistantProvider } from './providers.ts'
 import { endpointOf, findModel, formatKeyProblem, listedModels } from './probe.ts'
 import { useAiKeyStore } from './keyStore.ts'
 import { ModelPicker } from './ModelPicker.tsx'
@@ -27,19 +26,18 @@ interface SetupError {
  */
 export function Setup({ active }: { active: boolean }) {
   const { providers } = useAssistant()
-  const { session } = useSession()
   const { connection, connect, disconnect, setPage, busy, text } = useAskAI()
   const { controller, state: keyState } = useAiKeyStore()
-  const canPersistKey = Boolean(session?.user && session.abilities.global.includes('ai.use'))
 
-  const connected = providers.find(provider => provider.id === connection?.provider.id)
-  const [selected, setSelected] = useState<AssistantProvider | undefined>(connected ?? (providers.length === 1 ? providers[0] : undefined))
+  const [selected, setSelected] = useState<AssistantProvider | undefined>(
+    () => providers.find(provider => provider.id === connection?.provider.id),
+  )
   const [values, setValues] = useState<ProviderValues>(() => {
     if (connection?.values) return { ...connection.values }
     if (keyState.status === 'ready') {
       return { baseURL: keyState.key.baseUrl, apiKey: keyState.key.apiKey, model: keyState.key.model }
     }
-    return { ...(providers.length === 1 ? providers[0]?.defaultValues : undefined) }
+    return {}
   })
   const [revealed, setRevealed] = useState<Record<string, boolean>>({})
   const { busy: checking, run: submit } = usePendingAction()
@@ -120,8 +118,6 @@ export function Setup({ active }: { active: boolean }) {
     }
   }
 
-  const destination = selected?.destination(values)
-
   const handleSubmit = async (skipProbe = false) => {
     if (!selected || !validSettings(selected)) return
 
@@ -156,19 +152,17 @@ export function Setup({ active }: { active: boolean }) {
       reportError({ message: text.connectProblem(problem) })
       return
     }
-    if (canPersistKey) {
-      try {
-        await controller.save({ providerId: selected.id, baseUrl, apiKey, model: resolvedModel })
-      } catch (error) {
-        if (isAbortError(error)) return
-        notify.warning(msg('Connected in this browser, but Folio could not save your AI key to your account. Try saving again in AI settings.'))
-      }
+    try {
+      await controller.save({ providerId: selected.id, baseUrl, apiKey, model: resolvedModel })
+    } catch (error) {
+      if (isAbortError(error)) return
+      notify.warning(msg('Connected in this browser, but Folio could not save your AI key to your account. Try saving again in AI settings.'))
     }
     setPage('chat')
   }
 
   const retrySavedKey = async () => {
-    const failure = await controller.retry(canPersistKey)
+    const failure = await controller.retry()
     if (!failure) return
     if (!isAbortError(failure)) {
       notify.error(msg('Could not load your saved AI key. Try again.'))
@@ -177,21 +171,19 @@ export function Setup({ active }: { active: boolean }) {
 
   const handleDisconnect = async () => {
     probeAbort.current?.abort()
-    if (canPersistKey) {
-      try {
-        await controller.remove()
-      } catch (error) {
-        if (isAbortError(error)) return
-        notify.error(msg('Could not remove your saved AI key. Try disconnecting again.'))
-        return
-      }
+    try {
+      await controller.remove()
+    } catch (error) {
+      if (isAbortError(error)) return
+      notify.error(msg('Could not remove your saved AI key. Try disconnecting again.'))
+      return
     }
     disconnect()
   }
 
   return (
     <section className="fl-ai-setup" aria-labelledby={`${id}-title`}>
-      {selected && providers.length > 1 && (
+      {selected && (
         <button className="fl-ai-back" type="button" disabled={disabled} onClick={() => choose()}>
           <Icon name="arrowLeft" size={15} /> {msg('All providers')}</button>
       )}
@@ -235,7 +227,7 @@ export function Setup({ active }: { active: boolean }) {
           }}
         >
           <fieldset disabled={disabled} className="fl-ai-fields">
-            <legend className="fl-sr-only">{selected.name} settings</legend>
+            <legend className="fl-sr-only">{msg('{provider} settings', { provider: selected.name })}</legend>
             {selected.fields?.map(field => {
               const inputId = `${id}-${field.name}`
               const secret = field.type === 'password'
@@ -274,7 +266,7 @@ export function Setup({ active }: { active: boolean }) {
                           icon={revealed[field.name] ? 'eyeOff' : 'eye'}
                           size="sm"
                           aria-pressed={Boolean(revealed[field.name])}
-                          label={`${revealed[field.name] ? msg('Hide') : msg('Show')} ${field.label.toLowerCase()}`}
+                          label={revealed[field.name] ? msg('Hide {field}', { field: field.label }) : msg('Show {field}', { field: field.label })}
                           onClick={() => setRevealed({ ...revealed, [field.name]: !revealed[field.name] })}
                         />
                       )}
@@ -299,8 +291,8 @@ export function Setup({ active }: { active: boolean }) {
           <div className="fl-ai-note">
             <Icon name="lock" size={14} />
             <p>
-              {msg('Your browser sends requests directly to {destination}.', { destination: destination ?? msg('the configured endpoint') })}{' '}
-              {canPersistKey ? msg('Folio saves your API key to your account.') : msg('Your key stays in this browser.')}
+              {msg('Your browser sends requests directly to {destination}.', { destination: selected.destination(values) })}{' '}
+              {msg('Folio saves your API key to your account.')}
             </p>
           </div>
 
@@ -344,7 +336,7 @@ export function Setup({ active }: { active: boolean }) {
       {connection && (
         <div className="fl-ai-disconnect">
           <p>
-            <strong>{msg('Connected to')} {connection.provider.name}.</strong> {msg('Disconnecting removes the saved key while keeping your conversation history.')}</p>
+            <strong>{msg('Connected to {provider}.', { provider: connection.provider.name })}</strong> {msg('Disconnecting removes the saved key while keeping your conversation history.')}</p>
           <Button disabled={disabled} busy={disconnecting} onClick={() => removeKey(handleDisconnect)}>{msg('Disconnect')}</Button>
         </div>
       )}

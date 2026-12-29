@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-export interface ConfirmOptions {
+interface ConfirmOptions {
   title: string
   message: ReactNode
   confirmLabel?: string

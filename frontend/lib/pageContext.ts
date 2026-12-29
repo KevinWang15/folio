@@ -1,45 +1,16 @@
 import { msg } from '../i18n/messages.ts'
 import { useEffect } from 'react'
+import { pageContextAttributes, type PageContextAttributes, type PageSource } from '@kevinwang15/byok-ai'
 
 /**
- * Attributes declaring a page region that the AI assistant can pick via "Add from page"
- * and inspect via `page__read_element`. Plain DOM attributes — zero runtime cost when unused.
+ * Regions of the page that Ask AI can pick with "Add from page" and read with `page__read_element` are
+ * marked with byok-ai's attributes. The `page-data` reader gives a region's live data, which the
+ * component showing it offers with `usePageData`.
  */
-export const CONTEXT_ATTRIBUTES = {
-  description: 'data-ai-context',
-  data: 'data-ai-context-data',
-  source: 'data-ai-context-source',
-} as const
-
-const { description: DESCRIPTION, data: DATA, source: SOURCE } = CONTEXT_ATTRIBUTES
-
-interface PageContextAttributes {
-  [DESCRIPTION]: string
-  [DATA]?: string
-  [SOURCE]?: string
-}
-
-export type PageSource =
-  | { mcp: string; params?: Record<string, unknown> }
-  | { reader: string; args?: unknown }
-  | { [part: string]: PageSource }
-  | readonly PageSource[]
-  | string
-  | number
-  | boolean
-  | null
-
-export function pageContext(description: string, source?: PageSource): PageContextAttributes {
-  return source === undefined
-    ? { [DESCRIPTION]: description }
-    : { [DESCRIPTION]: description, [SOURCE]: JSON.stringify(source) }
-}
-
 export const PAGE_DATA_READER = 'page-data'
-const pageDataSource = (key: string): PageSource => ({ reader: PAGE_DATA_READER, args: key })
 
 export const pageDataContext = (description: string, key: string): PageContextAttributes =>
-  pageContext(description, pageDataSource(key))
+  pageContextAttributes(description, { reader: PAGE_DATA_READER, args: key })
 
 type PageDataBuild = () => unknown | Promise<unknown>
 const offered = new Map<string, PageDataBuild>()

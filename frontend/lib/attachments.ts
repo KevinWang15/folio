@@ -13,28 +13,16 @@ import {
   type UploadedAttachment,
 } from '#shared/attachments.ts'
 import { docAttachmentsPath } from '#shared/documents.ts'
-import type { ErrorAnswer } from '#shared/errors.ts'
-import { api, ApiError } from '../api.ts'
-import { withBase } from './base.ts'
+import { api, ApiError, errorAnswer } from '../api.ts'
+import { withBase, withoutBase } from './base.ts'
+import { appendQueryParam } from './utils.ts'
 
-export interface UploadAttachmentOptions {
+interface UploadAttachmentOptions {
   kind?: Exclude<AttachmentKind, 'avatar'>
   documentId: string
   shareRef?: string
   signal?: AbortSignal
   onProgress?: (ratio: number) => void
-}
-
-function parseErrorBody(raw: string): Partial<ErrorAnswer> {
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    if (typeof parsed === 'object' && parsed !== null) {
-      return parsed as Partial<ErrorAnswer>
-    }
-  } catch {
-    // Non-JSON response
-  }
-  return {}
 }
 
 function uploadBinary<T>(
@@ -57,6 +45,8 @@ function uploadBinary<T>(
     const xhr = new XMLHttpRequest()
     xhr.open('POST', withBase(path))
     xhr.withCredentials = true
+    // Parsed as JSON by the browser: null when the body isn't JSON.
+    xhr.responseType = 'json'
     xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream')
     if (file.name) {
       xhr.setRequestHeader(ATTACHMENT_FILENAME_HEADER, encodeURIComponent(file.name))
@@ -84,32 +74,20 @@ function uploadBinary<T>(
     xhr.onload = () => {
       cleanup()
       if (xhr.status < 200 || xhr.status >= 300) {
-        const parsed = parseErrorBody(xhr.responseText)
-        reject(new ApiError(xhr.status, { ...parsed, error: parsed.error ?? msg('Upload failed (HTTP {status})', { status: xhr.status }) }))
+        reject(new ApiError(xhr.status, errorAnswer(xhr.response)))
         return
       }
-      try {
-        resolve(JSON.parse(xhr.responseText) as T)
-      } catch {
-        reject(new Error(msg('Invalid upload response from server')))
-      }
+      if (xhr.response === null) reject(new Error(msg('Invalid upload response from server')))
+      else resolve(xhr.response as T)
     }
 
     xhr.send(file)
   })
 }
 
-function appendQueryParam(url: string, key: string, value: string): string {
-  const hashIndex = url.indexOf('#')
-  const base = hashIndex >= 0 ? url.slice(0, hashIndex) : url
-  const hash = hashIndex >= 0 ? url.slice(hashIndex) : ''
-  const sep = base.includes('?') ? '&' : '?'
-  return `${base}${sep}${encodeURIComponent(key)}=${encodeURIComponent(value)}${hash}`
-}
-
 export function attachmentHref(url: string, shareRef?: string): string {
-  const baseUrl = url.startsWith('/api/attachments/') ? withBase(url) : url
-  if (!shareRef || !url.startsWith('/api/attachments/')) return baseUrl
+  const baseUrl = url.startsWith(`${ATTACHMENTS_PATH}/`) ? withBase(url) : url
+  if (!shareRef || !url.startsWith(`${ATTACHMENTS_PATH}/`)) return baseUrl
   return appendQueryParam(baseUrl, 'shareRef', shareRef)
 }
 
@@ -120,9 +98,7 @@ export function attachmentDownloadHref(url: string, shareRef?: string): string {
 export function extractAttachmentIdFromHref(href: string): string | null {
   const trimmed = href.trim()
   if (!trimmed) return null
-  const withoutQuery = trimmed.split(/[?#]/, 1)[0]
-  const basePrefix = withBase('/')
-  let normalized = withoutQuery
+  let normalized = trimmed.split(/[?#]/, 1)[0]
   if (normalized.startsWith('http://') || normalized.startsWith('https://')) {
     try {
       normalized = new URL(normalized).pathname
@@ -130,10 +106,7 @@ export function extractAttachmentIdFromHref(href: string): string | null {
       return null
     }
   }
-  if (basePrefix !== '/' && normalized.startsWith(basePrefix)) {
-    normalized = `/${normalized.slice(basePrefix.length)}`
-  }
-  return attachmentIdFromPath(normalized)
+  return attachmentIdFromPath(withoutBase(normalized))
 }
 
 export function uploadAttachment(file: File, options: UploadAttachmentOptions): Promise<UploadedAttachment> {

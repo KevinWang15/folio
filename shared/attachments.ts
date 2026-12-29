@@ -100,12 +100,3 @@ export interface AttachmentMetadata extends UploadedAttachment {
 export interface UploadAvatarResponse {
   avatar: string
 }
-
-/** Formats a byte count into a concise human-readable file size (e.g. `24.8 MB`). */
-export function formatAttachmentSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return '0 B'
-  if (bytes < 1024) return `${Math.round(bytes)} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(bytes < 100 * 1024 * 1024 ? 1 : 0)} MB`
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
-}

@@ -18,6 +18,8 @@ export class ZipExtractError extends Error {
   }
 }
 
+const TOO_LARGE = `Plugin ZIP exceeds the ${PLUGIN_MAX_UNCOMPRESSED_BYTES / (1024 * 1024)} MiB uncompressed size limit.`
+
 const MIME_BY_EXT: Record<string, string> = {
   js: 'text/javascript; charset=utf-8',
   mjs: 'text/javascript; charset=utf-8',
@@ -82,7 +84,7 @@ async function inflateRaw(compressed: Uint8Array<ArrayBuffer>, expectedSize: num
     total += value.byteLength
     if (total > PLUGIN_MAX_UNCOMPRESSED_BYTES || (expectedSize > 0 && total > expectedSize + 64)) {
       await reader.cancel().catch(() => undefined)
-      throw new ZipExtractError('tooLarge', 'Plugin ZIP exceeds the maximum uncompressed size.')
+      throw new ZipExtractError('tooLarge', TOO_LARGE)
     }
     chunks.push(value)
   }
@@ -178,7 +180,7 @@ export async function extractPluginZip(buffer: ArrayBuffer): Promise<Map<string,
 
     totalUncompressed += uncompressedSize
     if (totalUncompressed > PLUGIN_MAX_UNCOMPRESSED_BYTES) {
-      throw new ZipExtractError('tooLarge', 'Plugin ZIP exceeds the 25 MiB uncompressed size limit.')
+      throw new ZipExtractError('tooLarge', TOO_LARGE)
     }
 
     if (localHeaderOffset + 30 > bytes.byteLength || view.getUint32(localHeaderOffset, true) !== SIG_LOCAL) {

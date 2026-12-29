@@ -5,6 +5,8 @@ import {
   DOCS_PATH,
   docCommentsPath,
   docPath,
+  docVersionDiffPath,
+  docVersionPath,
   docVersionsPath,
   type CommentThreadView,
   type DocumentDetail,
@@ -15,18 +17,17 @@ import {
   type VersionDiffResponse,
 } from '#shared/documents.ts'
 import { extractHeadings, extractMarkdownSection } from '#shared/markdown.ts'
+import { docPage, spacePage } from '#shared/pages.ts'
 import { searchPath, type SearchResults } from '#shared/search.ts'
 import { SPACES_PATH, spaceTreePath, type SpaceSummary } from '#shared/spaces.ts'
 import { applyPatch, excerpt, PATCH_MAX } from '#shared/textPatch.ts'
-import { api } from '../api.ts'
+import { api, errorMessage } from '../api.ts'
 import type { ActiveDocument } from '../workspace/activeDocument.ts'
 import type { UserSettings } from '#shared/settings.ts'
 import type { PageTool, PageTools } from './config.ts'
 
-
-function safeError(err: unknown): string {
-  return err instanceof Error ? err.message : 'Request failed'
-}
+/** What a tool returns when it fails; the model reads `error`. */
+const failed = (err: unknown) => ({ ok: false, error: errorMessage(err, 'Request failed') }) as const
 
 /** Read-only workspace tools shared between Ask AI and plugins' `ctx.ai`. */
 export function createFolioReadTools(
@@ -66,7 +67,7 @@ export function createFolioReadTools(
             })),
           }
         } catch (err) {
-          return { ok: false, error: safeError(err), hits: [] }
+          return { ...failed(err), hits: [] }
         }
       },
     }),
@@ -88,7 +89,7 @@ export function createFolioReadTools(
             total: res.documents.length,
             documents: res.documents.slice(0, limit).map(d => ({
               id: d.id,
-              url: `/docs/${d.id}`,
+              url: docPage(d.id),
               title: d.title,
               spaceId: d.spaceId,
               spaceName: d.spaceName,
@@ -100,7 +101,7 @@ export function createFolioReadTools(
             })),
           }
         } catch (err) {
-          return { ok: false, error: safeError(err), documents: [] }
+          return { ...failed(err), documents: [] }
         }
       },
     }),
@@ -121,7 +122,7 @@ export function createFolioReadTools(
           const headings = extractHeadings(doc.markdown).map(h => h.text)
           const base = {
             id: doc.id,
-            url: `/docs/${doc.id}`,
+            url: docPage(doc.id),
             title: doc.title,
             spaceId: doc.spaceId,
             spaceName: doc.spaceName,
@@ -161,7 +162,7 @@ export function createFolioReadTools(
             markdown: truncated ? doc.markdown.slice(0, maxChars) : doc.markdown,
           }
         } catch (err) {
-          return { ok: false, error: safeError(err) }
+          return failed(err)
         }
       },
     }),
@@ -175,7 +176,7 @@ export function createFolioReadTools(
           const res = await api<{ threads: CommentThreadView[] }>(docCommentsPath(documentId))
           return {
             documentId,
-            url: `/docs/${documentId}`,
+            url: docPage(documentId),
             threads: res.threads.map(t => ({
               id: t.id,
               status: t.status,
@@ -191,7 +192,7 @@ export function createFolioReadTools(
             })),
           }
         } catch (err) {
-          return { ok: false, error: safeError(err), threads: [] }
+          return { ...failed(err), threads: [] }
         }
       },
     }),
@@ -205,7 +206,7 @@ export function createFolioReadTools(
           return {
             spaces: res.spaces.map(s => ({
               id: s.id,
-              url: `/spaces/${s.id}`,
+              url: spacePage(s.id),
               name: s.name,
               kind: s.kind,
               description: s.description,
@@ -215,7 +216,7 @@ export function createFolioReadTools(
             })),
           }
         } catch (err) {
-          return { ok: false, error: safeError(err), spaces: [] }
+          return { ...failed(err), spaces: [] }
         }
       },
     }),
@@ -228,12 +229,12 @@ export function createFolioReadTools(
           const tree = await fetchTree(spaceId)
           return { spaceId, tree }
         } catch (err) {
-          return { ok: false, error: safeError(err), tree: [] }
+          return { ...failed(err), tree: [] }
         }
       },
     }),
 
-    get_document_versions: tool({
+    list_document_versions: tool({
       description: 'Inspect revision history (auto-snapshots and named milestones) of a Folio document.',
       inputSchema: z.object({ documentId: z.string().uuid() }).strict(),
       execute: async ({ documentId }) => {
@@ -251,7 +252,7 @@ export function createFolioReadTools(
             })),
           }
         } catch (err) {
-          return { ok: false, error: safeError(err), versions: [] }
+          return { ...failed(err), versions: [] }
         }
       },
     }),
@@ -261,7 +262,7 @@ export function createFolioReadTools(
       inputSchema: z.object({ documentId: z.string().uuid(), versionId: z.string().uuid() }).strict(),
       execute: async ({ documentId, versionId }) => {
         try {
-          const ver = await api<DocumentVersionDetail>(`${docVersionsPath(documentId)}/${versionId}`)
+          const ver = await api<DocumentVersionDetail>(docVersionPath(documentId, versionId))
           return {
             id: ver.id,
             versionNumber: ver.versionNumber,
@@ -273,7 +274,7 @@ export function createFolioReadTools(
             markdown: ver.markdown.slice(0, 32_000),
           }
         } catch (err) {
-          return { ok: false, error: safeError(err) }
+          return failed(err)
         }
       },
     }),
@@ -293,19 +294,28 @@ export function createFolioReadTools(
           if (from) qs.set('from', from)
           if (to) qs.set('to', to)
           const suffix = qs.toString() ? `?${qs.toString()}` : ''
-          return await api<VersionDiffResponse>(`${docVersionsPath(documentId)}/diff${suffix}`)
+          return await api<VersionDiffResponse>(`${docVersionDiffPath(documentId)}${suffix}`)
         } catch (err) {
-          return { ok: false, error: safeError(err) }
+          return failed(err)
         }
       },
     }),
   }
 }
 
+const PATCH_INPUT = z
+  .object({
+    patch: z
+      .string()
+      .max(PATCH_MAX)
+      .describe('*** Begin Patch, then hunks (@@ [heading], " " kept, "-" removed, "+" added), then *** End Patch'),
+  })
+  .strict()
+
 /**
- * Full browser-side tool set for Ask AI & Document Studio co-authoring.
- * Uses a ref-backed getter for `activeDoc` so tool identities & systemPrompt stay stable
- * across document title edits without breaking LLM prompt caching.
+ * Ask AI's whole tool set, for the workspace and for co-authoring the open document. Tools read the open
+ * document through `getActiveDoc` when they run, so their identities and the system prompt stay stable
+ * while its title changes, which keeps the model's prompt cache working.
  */
 export function createFolioTools({
   updateSettings,
@@ -329,7 +339,7 @@ export function createFolioTools({
     list_document_comments: { label: msg('List comments'), tool: readTools.list_document_comments },
     list_spaces: { label: msg('List spaces'), tool: readTools.list_spaces },
     get_space_tree: { label: msg('List space pages'), tool: readTools.get_space_tree },
-    get_document_versions: { label: msg('List versions'), tool: readTools.get_document_versions },
+    list_document_versions: { label: msg('List versions'), tool: readTools.list_document_versions },
     get_document_version: { label: msg('Read version'), tool: readTools.get_document_version },
     diff_document_versions: { label: msg('Diff versions'), tool: readTools.diff_document_versions },
 
@@ -345,7 +355,7 @@ export function createFolioTools({
           .strict(),
         execute: async ({ path }) => {
           if (!path.startsWith('/') || path.startsWith('//') || path.includes('\\')) {
-            return { ok: false, problems: ['Path must be a relative in-app path starting with "/".'] }
+            return { ok: false, error: 'Path must be a relative in-app path starting with "/".' }
           }
           navigate(path)
           return { ok: true, path }
@@ -374,10 +384,10 @@ export function createFolioTools({
               body: { spaceId, parentId, title, markdown },
             })
             await Promise.all([loadTree(spaceId).catch(() => undefined), refreshSpaces().catch(() => undefined)])
-            if (open) navigate(`/docs/${created.id}`)
-            return { ok: true, id: created.id, title: created.title, url: `/docs/${created.id}` }
+            if (open) navigate(docPage(created.id))
+            return { ok: true, id: created.id, title: created.title, url: docPage(created.id) }
           } catch (err) {
-            return { ok: false, problems: [safeError(err)] }
+            return failed(err)
           }
         },
       }),
@@ -431,10 +441,10 @@ export function createFolioTools({
           .strict(),
         execute: async ({ title, markdown }) => {
           const doc = getActiveDoc()
-          if (!doc) return { ok: false, problems: ['No document is currently open.'] }
-          if (!doc.canWrite) return { ok: false, problems: ['You do not have edit permission on the open document.'] }
+          if (!doc) return { ok: false, error: 'No document is currently open.' }
+          if (!doc.canWrite) return { ok: false, error: 'You do not have edit permission on the open document.' }
           if (title === undefined && markdown === undefined) {
-            return { ok: false, problems: ['Provide title and/or markdown.'] }
+            return { ok: false, error: 'Provide title and/or markdown.' }
           }
           const changed: string[] = []
           if (title !== undefined) {
@@ -456,33 +466,8 @@ export function createFolioTools({
       tool: tool({
         description:
           'Apply an atomic apply_patch hunk edit directly to the open Markora document. Unchanged sections stay untouched. Call get_draft first so kept/removed lines match verbatim.',
-        inputSchema: z
-          .object({
-            patch: z
-              .string()
-              .max(PATCH_MAX)
-              .describe('*** Begin Patch, then hunks (@@ [heading], " " kept, "-" removed, "+" added), then *** End Patch'),
-          })
-          .strict(),
-        execute: async ({ patch }) => {
-          const doc = getActiveDoc()
-          if (!doc) return { ok: false, problems: ['No document is currently open.'] }
-          if (!doc.canWrite) return { ok: false, problems: ['You do not have edit permission on the open document.'] }
-          const before = doc.getMarkdown()
-          const patched = applyPatch(before, patch)
-          if (!patched.ok) {
-            return {
-              ok: false,
-              problems: [
-                patched.error,
-                `Current draft starts with:\n${excerpt(before.split('\n'), 0, 12)}`,
-              ],
-            }
-          }
-          const ok = doc.applyPatch(patch, false)
-          if (!ok) return { ok: false, problems: ['Editor could not apply the patch cleanly.'] }
-          return { ok: true, hunks: patched.hunks, mode: 'direct' }
-        },
+        inputSchema: PATCH_INPUT,
+        execute: async ({ patch }) => patchDraft(getActiveDoc(), patch, false),
       }),
     },
 
@@ -492,38 +477,28 @@ export function createFolioTools({
       tool: tool({
         description:
           'Apply an atomic apply_patch hunk edit as Markora Tracked Suggestions (inline insertions/deletions highlighted for human review). Prefer this when asked to review, polish, or propose changes.',
-        inputSchema: z
-          .object({
-            patch: z
-              .string()
-              .max(PATCH_MAX)
-              .describe('*** Begin Patch, then hunks (@@ [heading], " " kept, "-" removed, "+" added), then *** End Patch'),
-          })
-          .strict(),
-        execute: async ({ patch }) => {
-          const doc = getActiveDoc()
-          if (!doc) return { ok: false, problems: ['No document is currently open.'] }
-          if (!doc.canSuggest) return { ok: false, problems: ['You do not have suggestion permission on the open document.'] }
-          const before = doc.getMarkdown()
-          const patched = applyPatch(before, patch)
-          if (!patched.ok) {
-            return {
-              ok: false,
-              problems: [
-                patched.error,
-                `Current draft starts with:\n${excerpt(before.split('\n'), 0, 12)}`,
-              ],
-            }
-          }
-          const ok = doc.applyPatch(patch, true)
-          if (!ok) return { ok: false, problems: ['Editor could not apply suggestion patch.'] }
-          return { ok: true, hunks: patched.hunks, mode: 'tracked-suggestion' }
-        },
+        inputSchema: PATCH_INPUT,
+        execute: async ({ patch }) => patchDraft(getActiveDoc(), patch, true),
       }),
     },
   }
 
   return tools
+}
+
+/** Applies an apply_patch edit to the open document: directly, or as tracked suggestions. */
+function patchDraft(doc: ActiveDocument | null, patch: string, asSuggestion: boolean) {
+  if (!doc) return { ok: false, error: 'No document is currently open.' }
+  if (!(asSuggestion ? doc.canSuggest : doc.canWrite)) {
+    return { ok: false, error: `You do not have ${asSuggestion ? 'suggestion' : 'edit'} permission on the open document.` }
+  }
+  const before = doc.getMarkdown()
+  const patched = applyPatch(before, patch)
+  if (!patched.ok) {
+    return { ok: false, error: patched.error, draftStart: excerpt(before.split('\n'), 0, 12) }
+  }
+  if (!doc.applyPatch(patch, asSuggestion)) return { ok: false, error: 'Editor could not apply the patch cleanly.' }
+  return { ok: true, hunks: patched.hunks, mode: asSuggestion ? 'tracked-suggestion' : 'direct' }
 }
 
 /**
@@ -537,7 +512,7 @@ export function buildFolioSystemPrompt(): string {
 - search_documents: hybrid lexical + cross-language semantic search across authorized documents, comments, spaces, and orgs (works across English & Chinese).
 - list_documents, list_spaces, get_space_tree: browse recent/favorite docs or explore space hierarchies when no specific keywords are known.
 - read_document: read full Markdown, headings, breadcrumbs, and openCommentCount (pass \`section\` to read a specific heading in long docs).
-- list_document_comments, get_document_versions, get_document_version, diff_document_versions: inspect review discussions, decisions, and version diffs.
+- list_document_comments, list_document_versions, get_document_version, diff_document_versions: inspect review discussions, decisions, and version diffs.
 - open_document, create_document, set_theme: navigate in-app, create docs, or switch light/dark theme.
 - get_draft, update_draft, edit_body, suggest_body_edit: inspect and co-author the open Markora document (always call get_draft first).
 - workspace__* and page__read_element: run sandboxed JS/notes or inspect page regions attached via "Add from page".`,

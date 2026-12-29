@@ -9,7 +9,8 @@ import {
   type Session,
 } from '#shared/session.ts'
 import type { GlobalCapability, OrganizationCapability } from '#shared/capabilities.ts'
-import { api, endSession, isAbortError, onUnauthorized } from '../api.ts'
+import { signInPage } from '#shared/pages.ts'
+import { api, endSession, errorMessage, isAbortError, onUnauthorized } from '../api.ts'
 import { clearCachedConnection } from '../assistant/keyStore.ts'
 import { withBase } from '../lib/base.ts'
 import { unsubscribeCurrentBrowserPush } from '../notifications/desktopPush.ts'
@@ -65,7 +66,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       if (refreshSeqRef.current !== seq) return
       if (isAbortError(err)) return
-      setLoadError(err instanceof Error ? err.message : msg('Unable to reach Folio server.'))
+      setLoadError(errorMessage(err, msg('Unable to reach Folio server.')))
       setLoading(false)
     }
   }, [acceptSession])
@@ -99,32 +100,30 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return next
   }, [acceptSession])
 
-  // Reload after an explicit sign-out or impersonation change to close editor
-  // connections and discard the previous account's workspace and assistant state.
+  // Load `path` afresh after an explicit sign-out or impersonation change, which closes editor
+  // connections and discards the previous account's workspace and assistant state.
+  const username = session?.user?.username ?? null
+  const leave = useCallback((path: string) => {
+    endSession()
+    clearCachedConnection(username)
+    window.location.assign(withBase(path))
+  }, [username])
+
   const signOut = useCallback(async () => {
-    const prevUser = session?.user?.username ?? null
     await unsubscribeCurrentBrowserPush()
     await api<Session>(SESSION_PATH, { method: 'DELETE' })
-    endSession()
-    clearCachedConnection(prevUser)
-    window.location.assign(withBase('/login'))
-  }, [session?.user?.username])
+    leave(signInPage())
+  }, [leave])
 
   const impersonate = useCallback(async (userId: string) => {
-    const prevUser = session?.user?.username ?? null
     await api<Session>(IMPERSONATION_PATH, { method: 'PUT', body: { userId } })
-    endSession()
-    clearCachedConnection(prevUser)
-    window.location.assign(withBase('/'))
-  }, [session?.user?.username])
+    leave('/')
+  }, [leave])
 
   const stopImpersonating = useCallback(async () => {
-    const prevUser = session?.user?.username ?? null
     await api<Session>(IMPERSONATION_PATH, { method: 'DELETE' })
-    endSession()
-    clearCachedConnection(prevUser)
-    window.location.assign(withBase('/'))
-  }, [session?.user?.username])
+    leave('/')
+  }, [leave])
 
   const canGlobal = useCallback(
     (cap: GlobalCapability) => Boolean(session?.abilities.global.includes(cap)),

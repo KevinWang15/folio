@@ -159,15 +159,3 @@ export function rewritePluginCssUrls(
     return url ? `url("${url}${suffix}")` : full
   })
 }
-
-export function collectRelativeModuleImports(source: string, modulePath: string): string[] {
-  const deps = new Set<string>()
-  rewritePluginModuleSpecifiers(source, modulePath, (specifier, fromPath) => {
-    if (specifier.startsWith('./') || specifier.startsWith('../')) {
-      const resolved = resolveRelativePath(fromPath, specifier)
-      if (resolved) deps.add(resolved)
-    }
-    return null
-  })
-  return [...deps]
-}

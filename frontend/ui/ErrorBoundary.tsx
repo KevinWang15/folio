@@ -3,10 +3,10 @@ import { PLUGIN_SAFE_MODE_PARAM } from '#shared/plugins.ts'
 import { hasActivePluginsFlag } from '../plugins/registry.ts'
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { withBase } from '../lib/base.ts'
+import { Button } from './Primitives.tsx'
 
 interface Props {
   children: ReactNode
-  fallback?: (error: Error, reset: () => void) => ReactNode
   label?: string
 }
 
@@ -14,10 +14,7 @@ interface State {
   error: Error | null
 }
 
-/**
- * Reusable React error boundary so uncaught render errors in pages, the editor,
- * or plugin render slots fail cleanly instead of white-screening the entire app.
- */
+/** Shows a render error in the app or the editor as a message with a way out, instead of a blank page. */
 export class ErrorBoundary extends Component<Props, State> {
   override state: State = { error: null }
 
@@ -36,7 +33,6 @@ export class ErrorBoundary extends Component<Props, State> {
   override render() {
     const { error } = this.state
     if (!error) return this.props.children
-    if (this.props.fallback) return this.props.fallback(error, this.reset)
 
     return (
       <main className="fl-auth-page" role="alert">
@@ -46,10 +42,8 @@ export class ErrorBoundary extends Component<Props, State> {
             {error.message || msg('An unexpected rendering error occurred.')}
           </p>
           <div className="fl-row fl-row--wrap">
-            <button type="button" className="fl-btn fl-btn--primary" onClick={this.reset}>
-              {msg('Try again')}</button>
-            <button type="button" className="fl-btn" onClick={() => window.location.reload()}>
-              {msg('Reload page')}</button>
+            <Button variant="primary" onClick={this.reset}>{msg('Try again')}</Button>
+            <Button onClick={() => window.location.reload()}>{msg('Reload page')}</Button>
             {hasActivePluginsFlag() && (
               <a className="fl-btn fl-btn--ghost" href={withBase(`/plugins?${PLUGIN_SAFE_MODE_PARAM}=1`)}>
                 {msg('Open plugins in safe mode')}</a>

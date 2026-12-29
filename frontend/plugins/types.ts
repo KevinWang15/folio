@@ -4,12 +4,12 @@ import type { DiscoveredHookFile, PluginHookName, PluginManifest } from '#shared
 import type { SearchResults, SearchType } from '#shared/search.ts'
 import type { AiMcp, AiStatus } from '../ai/host.ts'
 import type { AiRun, AiRunOptions } from '../ai/run.ts'
-import type { IconName } from '../ui/Icon.tsx'
+import type { IconName } from '../ui/index.ts'
 import type { ActiveDocument } from '../workspace/activeDocument.ts'
 
 export type Dispose = () => void
 
-export type HookMiddleware<TInput, TResult = TInput> = (
+type HookMiddleware<TInput, TResult = TInput> = (
   input: TInput,
   next: (input: TInput) => TResult,
   ctx: PluginContext,
@@ -21,11 +21,11 @@ export interface StockCssDecision {
   markdown: boolean
 }
 
-export interface BootMountInfo {
+interface BootMountInfo {
   stockCss: StockCssDecision
 }
 
-export interface ApiRequest {
+interface ApiRequest {
   path: string
   init: RequestInit
 }
@@ -38,7 +38,7 @@ export interface SidebarNavItem {
   icon: IconName
 }
 
-export interface RenderItem {
+interface RenderItem {
   id: string
   render: () => ReactNode
 }
@@ -56,30 +56,30 @@ export interface RouteDefinition {
 }
 
 /** Input to every list hook: the entries so far plus the hook's context. Return the new array. */
-export type ListInput<T, C = object> = C & { items: T[] }
+type ListInput<T, C = object> = C & { items: T[] }
 
-export interface SearchDialogProps {
+interface SearchDialogProps {
   open: boolean
   onClose: () => void
 }
 
-export interface SearchResultsHookInput {
+interface SearchResultsHookInput {
   query: string
   type?: SearchType
   results: SearchResults
 }
 
-export interface EditorConfigureInput {
+interface EditorConfigureInput {
   documentId: string
   options: CreateEditorOptions
 }
 
-export interface PluginSettingsProps {
+interface PluginSettingsProps {
   onClose: () => void
 }
 
 /** What the stock app frame is made of, for plugins that replace `shell.layout`. */
-export interface ShellLayoutProps {
+interface ShellLayoutProps {
   /** The stock frame: sidebar and page area. Render it to keep Folio's layout. */
   children: ReactNode
   /** Folio's page area, holding the current page. */
@@ -90,11 +90,11 @@ export interface ShellLayoutProps {
   pathname: string
 }
 
-export interface ShellSidebarProps {
+interface ShellSidebarProps {
   collapsed: boolean
 }
 
-export interface ShellTopbarProps {
+interface ShellTopbarProps {
   /** The stock topbar contents: menu button, page title, page actions and app actions. */
   children: ReactNode
   title: ReactNode
@@ -125,7 +125,7 @@ export interface PluginHookMap {
 }
 
 /** An entry in the editor's More formatting menu, under Plugins. */
-export interface EditorAction {
+interface EditorAction {
   id: string
   label: string
   icon?: IconName
@@ -133,12 +133,10 @@ export interface EditorAction {
 }
 
 /** A panel in the document's side rail. It gets a button in the document header. */
-export interface SidebarPanel extends RenderItem {
+interface SidebarPanel extends RenderItem {
   title: string
   icon: IconName
 }
-
-export type { ListHookName } from '#shared/plugins.ts'
 
 export interface PluginContext {
   readonly plugin: {
@@ -181,7 +179,6 @@ export interface PluginRuntimeEntry {
   id: string
   manifest: PluginManifest
   hookFiles: DiscoveredHookFile[]
-  hasBootHooks: boolean
   enabled: boolean
   order: number
   sizeBytes: number
@@ -197,8 +194,6 @@ export interface PluginRuntimeEntry {
 export interface PluginHostSnapshot {
   safeMode: boolean
   needsReload: boolean
-  stockCss: StockCssDecision
-  booted: boolean
   /** Whether `entries` has been read from this browser's installed plugins yet. */
   listed: boolean
   entries: readonly PluginRuntimeEntry[]

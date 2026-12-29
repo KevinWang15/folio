@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router'
 import { DOCS_PATH, docPath } from '#shared/documents.ts'
 import type { DriveDocument, DriveQuery, DriveResult, DriveView, HomeCounts } from '#shared/drive.ts'
 import { api } from '../api.ts'
+import { readStored, writeStored } from '../lib/browserStorage.ts'
 import { notify } from '../lib/notify.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { cx, formatRelativeTime } from '../lib/utils.ts'
@@ -108,9 +109,7 @@ export function DocumentList({ view: route }: { view: 'home' | 'trash' }) {
   const [owner, setOwner] = useState<NonNullable<DriveQuery['owner']>>('all')
   const [sort, setSort] = useState<NonNullable<DriveQuery['sort']>>('activity')
   const [page, setPage] = useState(0)
-  const [grid, setGrid] = useState(() => {
-    try { return localStorage.getItem('folio.driveLayout') === 'grid' } catch { return false }
-  })
+  const [grid, setGrid] = useState(() => readStored('folio.driveLayout') === 'grid')
   const limit = 30
   const query = new URLSearchParams({
     view, owner: selected === 'owned' ? 'mine' : owner, sort,
@@ -164,7 +163,7 @@ export function DocumentList({ view: route }: { view: 'home' | 'trash' }) {
             {(['list', 'grid'] as const).map(layout => <IconButton key={layout} icon={layout} size="sm"
               label={layout === 'grid' ? msg('Grid view') : msg('List view')} aria-pressed={grid === (layout === 'grid')} onClick={() => {
                 setGrid(layout === 'grid')
-                try { localStorage.setItem('folio.driveLayout', layout) } catch { /* Storage may be disabled. */ }
+                writeStored('folio.driveLayout', layout)
               }} />)}
           </div>
         </div>

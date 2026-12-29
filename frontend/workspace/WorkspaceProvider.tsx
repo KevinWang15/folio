@@ -5,6 +5,7 @@ import { SPACES_PATH, type SpaceSummary } from '#shared/spaces.ts'
 import { api, isAbortError } from '../api.ts'
 import { setActiveDocument } from './activeDocument.ts'
 import { updateTreeItem, useDocumentChange } from './documentActions.ts'
+import { readStored, writeStored } from '../lib/browserStorage.ts'
 import { notify } from '../lib/notify.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { setSearchOpener } from './searchOpener.ts'
@@ -42,12 +43,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [workspaceError, setWorkspaceError] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [sidebarWidth, setSidebarWidthState] = useState<number>(() => {
-    try {
-      const saved = Number(localStorage.getItem('folio.sidebarWidth'))
-      return Number.isFinite(saved) && saved >= 210 && saved <= 420 ? saved : 264
-    } catch {
-      return 264
-    }
+    const saved = Number(readStored('folio.sidebarWidth'))
+    return Number.isFinite(saved) && saved >= 210 && saved <= 420 ? saved : 264
   })
   const [spaceOpenOverrides, setSpaceOpenOverrides] = useState<Record<string, boolean>>({})
   const [expandedDocs, setExpandedDocs] = useState<Set<string>>(() => new Set())
@@ -55,7 +52,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const setSidebarWidth = useCallback((width: number) => {
     const clamped = Math.max(210, Math.min(420, Math.round(width)))
     setSidebarWidthState(clamped)
-    try { localStorage.setItem('folio.sidebarWidth', String(clamped)) } catch { /* ignore */ }
+    writeStored('folio.sidebarWidth', String(clamped))
   }, [])
 
   const spacesRequest = useRef<AbortController | null>(null)

@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import type { CommentThreadView, DocumentDetail } from '#shared/documents.ts'
 import { countWords, markdownText } from '#shared/markdown.ts'
 import { formatDateTime, formatRelativeTime } from '../lib/utils.ts'
+import { mayUseAi } from '#shared/session.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { Avatar, Icon, Modal, type MenuEntry } from '../ui/index.ts'
 import { DocumentMenuButton } from '../workspace/DocumentMenu.tsx'
@@ -38,7 +39,7 @@ export function DocumentToolsMenu({ doc, shareRef, allowExport, editor }: {
   allowExport: boolean
   editor?: EditorTools
 }) {
-  const { session, canGlobal } = useSession()
+  const { session } = useSession()
   const [tool, setTool] = useState<Tool>()
   const close = useCallback(() => setTool(undefined), [])
   const snapshot = (kind: 'present' | 'print' | 'translate' | 'info') => () => {
@@ -47,7 +48,7 @@ export function DocumentToolsMenu({ doc, shareRef, allowExport, editor }: {
       markdown: editor?.ref.current?.getMarkdown() ?? doc.markdown,
     } })
   }
-  const canUseAi = session?.user && canGlobal('ai.use') && !shareRef
+  const canUseAi = mayUseAi(session) && !shareRef
   const sections: EditorMenuSections = { layout: [], output: [], details: [], more: [] }
   if (editor) {
     sections.layout.push({

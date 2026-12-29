@@ -1,4 +1,4 @@
-import { msg } from '../i18n/messages.ts'
+import { getLocale, msg } from '../i18n/messages.ts'
 import type { PageTools } from './config.ts'
 
 type ActivityKind = 'read' | 'calculate' | 'file' | 'edit'
@@ -27,8 +27,7 @@ export function activityOf(toolName: string, tools: PageTools = {}): ActivityKin
 }
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
-const sentence = (parts: string[]) =>
-  capitalized(parts.length < 2 ? parts.join('') : msg('{value} and {value2}', { value: parts.slice(0, -1).join(', '), value2: parts.at(-1)! }))
+const sentence = (parts: string[]) => capitalized(new Intl.ListFormat(getLocale()).format(parts))
 
 export type CallState = 'running' | 'done' | 'failed' | 'stopped'
 

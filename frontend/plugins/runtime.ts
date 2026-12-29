@@ -27,9 +27,8 @@ import {
   registerPluginHook,
   runAsyncHook,
   setPluginHostMeta,
-  setStockCssDecision,
 } from './registry.ts'
-import { collectRelativeModuleImports, rewritePluginCssUrls, rewritePluginModuleSpecifiers } from './rewrite.ts'
+import { rewritePluginCssUrls, rewritePluginModuleSpecifiers } from './rewrite.ts'
 import {
   disableAllStoredPlugins,
   getStoredPlugin,
@@ -117,9 +116,6 @@ function createInstance(record: StoredPluginRecord, files: Map<string, Extracted
     resolving.add(normalized)
     try {
       const source = decoder.decode(file.bytes)
-      for (const dep of collectRelativeModuleImports(source, normalized)) {
-        if (files.has(dep) && isJsModule(dep) && !moduleUrls.has(dep)) buildModuleUrl(dep)
-      }
       const rewritten = rewritePluginModuleSpecifiers(source, normalized, (spec, fromPath) => {
         const host = bridgeUrls.get(spec)
         if (host) return host
@@ -204,7 +200,7 @@ function createInstance(record: StoredPluginRecord, files: Map<string, Extracted
     },
     events: {
       on: (event, listener) => {
-        const off = onPluginEvent(event, listener)
+        const off = onPluginEvent(record.id, event, listener)
         disposers.push(off)
         return off
       },
@@ -226,10 +222,10 @@ function createInstance(record: StoredPluginRecord, files: Map<string, Extracted
       },
     },
     log: {
-      debug: (...args) => console.debug(`[Plugin:${record.id}]`, ...args),
-      info: (...args) => console.info(`[Plugin:${record.id}]`, ...args),
-      warn: (...args) => console.warn(`[Plugin:${record.id}]`, ...args),
-      error: (...args) => console.error(`[Plugin:${record.id}]`, ...args),
+      debug: (...args) => console.debug(`[Folio plugin ${record.id}]`, ...args),
+      info: (...args) => console.info(`[Folio plugin ${record.id}]`, ...args),
+      warn: (...args) => console.warn(`[Folio plugin ${record.id}]`, ...args),
+      error: (...args) => console.error(`[Folio plugin ${record.id}]`, ...args),
     },
   }
 
@@ -279,7 +275,7 @@ async function activateRuntime(instance: LoadedPlugin): Promise<void> {
   }
   if (instance.ctx.assets.has(PLUGIN_ENTRY_PATH)) {
     const mod = await import(/* @vite-ignore */ instance.buildModuleUrl(PLUGIN_ENTRY_PATH)) as Record<string, unknown>
-    const stray = Object.keys(mod).filter(k => k !== 'activate' && k !== 'default')
+    const stray = Object.keys(mod).filter(k => k !== 'activate')
     if (stray.length > 0) {
       throw new Error(`${PLUGIN_ENTRY_PATH} exports unsupported symbol(s): ${stray.join(', ')}.`)
     }
@@ -327,7 +323,6 @@ async function publishEntries(records?: StoredPluginRecord[]): Promise<PluginRun
       id: rec.id,
       manifest: rec.manifest,
       hookFiles: rec.hookFiles,
-      hasBootHooks: rec.hasBootHooks,
       enabled: rec.enabled,
       order: rec.order,
       sizeBytes: rec.sizeBytes,
@@ -353,7 +348,6 @@ async function activateStored(record: StoredPluginRecord, preloaded?: Map<string
   clearPluginProblems(record.id)
   if (replacementConflicts.has(record.id)) return
   try {
-    ensurePluginBridge()
     const files = preloaded ?? await getStoredPluginFiles(record.id)
     const instance = createInstance(record, files)
     loadedPlugins.set(record.id, instance)
@@ -429,19 +423,23 @@ function reconcilePluginsFromStorage(): Promise<PluginRuntimeEntry[]> {
   })
 }
 
-export async function bootActivePlugins(loadStockCss: (decision: StockCssDecision) => Promise<void>): Promise<StockCssDecision> {
+/** A plugin that fails while the page loads is stopped, and isn't retried until it changes or is re-enabled. */
+function failAtBoot(record: StoredPluginRecord, error: unknown): void {
+  deactivate(record.id)
+  failedVersions.set(record.id, record.updatedAt)
+  recordPluginError(record.id, error)
+}
+
+export async function bootActivePlugins(loadStockCss: (decision: StockCssDecision) => Promise<void>): Promise<void> {
   ensureCrossTabSync()
   const safeMode = isSafeModeUrl()
   const records = await listStoredPlugins()
   if (safeMode) {
-    setPluginHostMeta({ safeMode: true, booted: true })
+    setPluginHostMeta({ safeMode: true })
     await publishEntries(records)
-    const stock: StockCssDecision = { app: true, fonts: true, markdown: true }
-    setStockCssDecision(stock)
-    await loadStockCss(stock)
-    return stock
+    await loadStockCss({ app: true, fonts: true, markdown: true })
+    return
   }
-  ensurePluginBridge()
   replacementConflicts = findReplacementConflicts(records.filter(isRunnable))
   const bootInstances: LoadedPlugin[] = []
   for (const record of records) {
@@ -458,24 +456,21 @@ export async function bootActivePlugins(loadStockCss: (decision: StockCssDecisio
       }
       bootInstances.push(instance)
     } catch (error) {
-      deactivate(record.id)
-      recordPluginError(record.id, error)
+      failAtBoot(record, error)
     }
   }
   const raw = await runAsyncHook('boot.stockCss', { app: true, fonts: true, markdown: true }, v => v)
   const decision: StockCssDecision = { app: raw?.app !== false, fonts: raw?.fonts !== false, markdown: raw?.markdown !== false }
-  setStockCssDecision(decision)
   await loadStockCss(decision)
   for (const inst of bootInstances) {
-    if (loadedPlugins.has(inst.record.id)) await inst.addStyles().catch(e => { deactivate(inst.record.id); recordPluginError(inst.record.id, e) })
+    if (loadedPlugins.has(inst.record.id)) await inst.addStyles().catch(e => failAtBoot(inst.record, e))
   }
   await runAsyncHook('boot.beforeMount', { stockCss: decision }, () => undefined)
   for (const inst of bootInstances) {
-    if (loadedPlugins.has(inst.record.id)) await activateRuntime(inst).catch(e => { deactivate(inst.record.id); recordPluginError(inst.record.id, e) })
+    if (loadedPlugins.has(inst.record.id)) await activateRuntime(inst).catch(e => failAtBoot(inst.record, e))
   }
-  setPluginHostMeta({ safeMode: false, booted: true })
+  setPluginHostMeta({ safeMode: false })
   await publishEntries(records)
-  return decision
 }
 
 export async function syncPluginList(): Promise<PluginRuntimeEntry[]> {
@@ -495,7 +490,7 @@ export function installAndActivatePluginZip(file: File | ArrayBuffer) {
     const bootChanged = (record.hasBootHooks || previousRecord?.hasBootHooks) && !safeMode
     if (bootChanged) setPluginHostMeta({ needsReload: true })
     await publishEntries(all)
-    return { record, upgraded, needsReload: Boolean(bootChanged) }
+    return { record, upgraded }
   })
 }
 

@@ -262,6 +262,9 @@ export const DOCS_PATH = '/api/docs'
 export const docPath = (id: string) => `${DOCS_PATH}/${encodeURIComponent(id)}`
 export const docContentPath = (id: string) => `${docPath(id)}/content`
 export const docVersionsPath = (id: string) => `${docPath(id)}/versions`
+export const docVersionPath = (id: string, versionId: string) => `${docVersionsPath(id)}/${encodeURIComponent(versionId)}`
+export const docVersionDiffPath = (id: string) => `${docVersionsPath(id)}/diff`
+export const docExportPath = (id: string) => `${docPath(id)}/export`
 export const docMentionsPath = (id: string) => `${docPath(id)}/mentions`
 export const docCommentsPath = (id: string) => `${docPath(id)}/comments`
 export const docSharesPath = (id: string) => `${docPath(id)}/shares`

@@ -1,5 +1,5 @@
 import { msg } from '../i18n/messages.ts'
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 import {
@@ -8,27 +8,25 @@ import {
   AskAIMessages,
   AskAIProvider,
   AskAIThread,
-  memoryConversationStore,
   useAskAI,
   usePanelLayout,
   type ResizeEdge,
 } from '@kevinwang15/byok-ai'
-import { AI_CONFIG_PATH, type AiClientConfigResponse, type AiGatewayPublicConfig } from '#shared/ai.ts'
-import { api } from '../api.ts'
+import type { AiGatewayPublicConfig } from '#shared/ai.ts'
 import { notify } from '../lib/notify.ts'
 import { PAGE_DATA_READER, readPageData } from '../lib/pageContext.ts'
 import { PAGE_PARTS_READER, pagePartsReader } from '../lib/pageParts.ts'
-import { hasHooks, runHook, usePluginRegistryVersion } from '../plugins/registry.ts'
+import { runHook, usePluginRegistryVersion } from '../plugins/registry.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { Icon, IconButton } from '../ui/index.ts'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 import { getActiveDocument, useActiveDocument } from '../workspace/activeDocument.ts'
-import { ASK_LIMITS, AssistantContext, BUILD_LIMITS, type AssistantConfig } from './config.ts'
+import { ASK_LIMITS, AssistantContext, COAUTHOR_LIMITS, type AssistantConfig } from './config.ts'
 import { buildFolioSystemPrompt, createFolioTools } from './folioTools.ts'
-import { buildAssistantProviders, createGatewayMcpServers } from './gateway.ts'
+import { aiSettingsFailure, buildAssistantProviders, createGatewayMcpServers, loadAiGateway } from './providers.ts'
 import { askConnectionKey, askScopeKey, useAiKeyStore } from './keyStore.ts'
-import { AssistantMessage, Composer, EditComposer, EmptyChat, UserMessage } from './messages.tsx'
-import { FOLIO_ASSISTANT_ID } from './askHost.ts'
+import { AssistantMessage, Composer, EditComposer, EmptyChat, UserMessage } from './ChatParts.tsx'
+import { FOLIO_ASSISTANT_ID } from './askHostContext.ts'
 import { createServerConversationStore } from './serverStore.ts'
 import { ProviderMark } from './ProviderMark.tsx'
 import { Setup } from './Setup.tsx'
@@ -46,7 +44,6 @@ const HANDLES: { edge: ResizeEdge; label: string }[] = [
   { edge: 'sw', get label() { return msg('bottom left') } },
   { edge: 'se', get label() { return msg('bottom right') } },
 ]
-const GUEST_STORE = memoryConversationStore()
 
 function isFolioAppPath(path: string): boolean {
   return path === '/'
@@ -59,9 +56,7 @@ function isFolioAppPath(path: string): boolean {
 }
 
 function useNarrowViewport(): boolean {
-  const [narrow, setNarrow] = useState(() =>
-    typeof window !== 'undefined' ? window.matchMedia('(max-width: 720px)').matches : false,
-  )
+  const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 720px)').matches)
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 720px)')
     const onChange = () => setNarrow(mq.matches)
@@ -76,8 +71,9 @@ function AssistantNotices() {
   const { error, text } = useAskAI()
   useEffect(() => {
     if (error?.reason === 'failed') {
-      const status = error.status ? ` (HTTP ${error.status})` : ''
-      notify.error(msg('AI request failed{status}. See the conversation for details.', { status }))
+      notify.error(error.status
+        ? msg('AI request failed (HTTP {status}). See the conversation for details.', { status: error.status })
+        : msg('AI request failed. See the conversation for details.'))
     } else if (error?.reason === 'connectionLost' || error?.reason === 'empty' || error?.reason === 'attachmentFailed') {
       notify.error(text.problem(error))
     }
@@ -246,7 +242,7 @@ function AssistantSurface({
   )
 }
 
-export interface AskRootProps {
+interface AskRootProps {
   embeddedSlot: HTMLDivElement | null
   floatingOpen: boolean
   requestedPage: { id: number; page: 'chat' | 'settings' | 'history' } | null
@@ -271,43 +267,32 @@ export default function AskRoot({
   const [gateway, setGateway] = useState<AiGatewayPublicConfig | null>(null)
   const [configLoaded, setConfigLoaded] = useState(false)
 
-  const canUseAi = Boolean(session?.user && session.abilities.global.includes('ai.use'))
-  const username = session?.user?.username ?? null
+  // AskHost mounts AskRoot only for someone signed in who may use AI.
+  const username = session!.user!.username
 
-  // Tools read the document when they run, so their identities and the system prompt stay stable.
-  const getActiveDoc = getActiveDocument
-
-  const signedInUserId = session?.user?.id ?? null
   useEffect(() => {
-    if (!signedInUserId) {
-      queueMicrotask(() => setConfigLoaded(true))
-      return
-    }
     const abort = new AbortController()
-    void api<AiClientConfigResponse>(AI_CONFIG_PATH, { signal: abort.signal })
-      .then(res => { if (!abort.signal.aborted) setGateway(res.gateway) })
-      .catch(() => undefined)
+    void loadAiGateway(abort.signal)
+      .then(next => { if (!abort.signal.aborted) setGateway(next) }, error => {
+        if (!abort.signal.aborted) notify.error(aiSettingsFailure(error))
+      })
       .finally(() => { if (!abort.signal.aborted) setConfigLoaded(true) })
     return () => abort.abort()
-  }, [signedInUserId])
+  }, [])
 
-  useEffect(() => {
-    if (canUseAi) controller.start(true)
-  }, [canUseAi, controller])
+  useEffect(() => controller.start(), [controller])
 
   const providers = useMemo(() => buildAssistantProviders(gateway), [gateway])
   const mcpServers = useMemo(() => createGatewayMcpServers(gateway), [gateway])
   const scopeKey = askScopeKey(username)
   const connectionKey = askConnectionKey(username)
 
-  const conversationStore = useMemo(
-    () => (canUseAi && username ? createServerConversationStore() : GUEST_STORE),
-    [canUseAi, username],
-  )
+  const conversationStore = useMemo(() => createServerConversationStore(), [])
 
+  // Tools read the document when they run, so their identities and the system prompt stay stable.
   const pageTools = useMemo(
-    () => createFolioTools({ getActiveDoc, navigate, refreshSpaces, loadTree, updateSettings }),
-    [getActiveDoc, navigate, refreshSpaces, loadTree, updateSettings],
+    () => createFolioTools({ getActiveDoc: getActiveDocument, navigate, refreshSpaces, loadTree, updateSettings }),
+    [navigate, refreshSpaces, loadTree, updateSettings],
   )
   const clientTools = useMemo(
     () => Object.fromEntries(Object.entries(pageTools).map(([name, entry]) => [name, entry.tool])),
@@ -317,10 +302,7 @@ export default function AskRoot({
   // Stable system prompt (never mutates when document title changes) so LLM KV/prefix caching works.
   const systemPrompt = useMemo(() => {
     void pluginVersion
-    const stockPrompt = buildFolioSystemPrompt()
-    return hasHooks('ask.systemPrompt')
-      ? runHook('ask.systemPrompt', stockPrompt, prompt => prompt)
-      : stockPrompt
+    return runHook('ask.systemPrompt', buildFolioSystemPrompt(), prompt => prompt)
   }, [pluginVersion])
 
   const pageReaders = useMemo(() => {
@@ -329,7 +311,7 @@ export default function AskRoot({
   }, [])
 
   const onOpenLink = useCallback(
-    (href: string, event: React.MouseEvent<HTMLElement>) => {
+    (href: string, event: MouseEvent<HTMLElement>) => {
       if (isFolioAppPath(href)) {
         event.preventDefault()
         navigate(href)
@@ -338,26 +320,26 @@ export default function AskRoot({
     [navigate],
   )
 
-  const limits = activeDoc ? BUILD_LIMITS : ASK_LIMITS
+  const limits = activeDoc ? COAUTHOR_LIMITS : ASK_LIMITS
 
-  const config: AssistantConfig = useMemo(
-    () => ({
+  const config: AssistantConfig = useMemo(() => {
+    const history = {
+      title: msg('Conversations'),
+      description: msg('Saved across your Folio sessions.'),
+      empty: msg('No past conversations yet.'),
+    }
+    return {
       id: FOLIO_ASSISTANT_ID,
       storagePrefix: scopeKey,
       title: msg('Ask AI'),
       subtitle: activeDoc?.title,
-      systemPrompt,
       providers,
       tools: pageTools,
-      workspace: true,
-      images: true,
-      addFromPage: true,
       isPage: isFolioAppPath,
       onOpenLink,
-      ...limits,
       copy: activeDoc
         ? {
-            heading: msg('Co-author "{title}"', { title: activeDoc.title }),
+            heading: msg('Co-author “{title}”', { title: activeDoc.title }),
             intro: msg('Ask about this document or suggest edits for review.'),
             placeholder: msg('Ask or request an edit…'),
             suggestions: [
@@ -365,11 +347,7 @@ export default function AskRoot({
               { icon: 'suggest', label: msg('Suggest clearer wording'), prompt: 'Read the open draft and propose clarity and conciseness improvements as Tracked Suggestions.' },
               { icon: 'search', label: msg('Find related documents'), prompt: 'Search the workspace for documents related to this open draft and link them.' },
             ],
-            history: {
-              title: msg('Conversations'),
-              description: msg('Saved across your Folio sessions.'),
-              empty: msg('No past conversations yet.'),
-            },
+            history,
           }
         : {
             heading: msg('What would you like to work on?'),
@@ -380,15 +358,10 @@ export default function AskRoot({
               { icon: 'search', label: msg('Find remote work policies'), prompt: 'Search our docs for remote work and reimbursement policies (including Chinese guides) and summarize them.' },
               { icon: 'edit', label: msg('Draft an engineering RFC'), prompt: 'Create a structured Engineering RFC document in my Personal Space with context, goals, architecture, and rollout sections.' },
             ],
-            history: {
-              title: msg('Conversations'),
-              description: msg('Saved across your Folio sessions.'),
-              empty: msg('No past conversations yet.'),
-            },
+            history,
           },
-    }),
-    [scopeKey, activeDoc, systemPrompt, providers, pageTools, onOpenLink, limits],
-  )
+    }
+  }, [scopeKey, activeDoc, providers, pageTools, onOpenLink])
 
   const navigated = useCallback(() => {
     if (narrow && !embeddedSlot) onCloseFloating()
@@ -399,9 +372,7 @@ export default function AskRoot({
     [config, providers, navigated],
   )
 
-  if (!canUseAi || !configLoaded) return null
-
-  const portalTarget = embeddedSlot ?? (typeof document !== 'undefined' ? document.body : null)
+  if (!configLoaded) return null
 
   return (
     <AskAIProvider
@@ -424,18 +395,17 @@ export default function AskRoot({
     >
       <AssistantNotices />
       <AssistantContext.Provider value={contextValue}>
-        {portalTarget &&
-          createPortal(
-            <AssistantSurface
-              config={config}
-              embedded={embeddedSlot !== null}
-              open={floatingOpen}
-              requestedPage={requestedPage}
-              onPageHandled={onPageHandled}
-              onClose={onCloseFloating}
-            />,
-            portalTarget,
-          )}
+        {createPortal(
+          <AssistantSurface
+            config={config}
+            embedded={embeddedSlot !== null}
+            open={floatingOpen}
+            requestedPage={requestedPage}
+            onPageHandled={onPageHandled}
+            onClose={onCloseFloating}
+          />,
+          embeddedSlot ?? document.body,
+        )}
       </AssistantContext.Provider>
     </AskAIProvider>
   )

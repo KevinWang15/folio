@@ -5,7 +5,7 @@ import { DOCS_PATH } from '#shared/documents.ts'
 import type { DriveResult } from '#shared/drive.ts'
 import { searchPath, type HighlightedText, type SearchHit, type SearchResults, type SearchType } from '#shared/search.ts'
 import { api, ApiError } from '../api.ts'
-import { hasHooks, runAsyncHook, usePluginRegistryVersion } from '../plugins/registry.ts'
+import { runAsyncHook, usePluginRegistryVersion } from '../plugins/registry.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { Alert, Badge, Icon, Modal } from '../ui/index.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
@@ -64,10 +64,8 @@ function GlobalSearchBody({ onClose, searchTypes }: { onClose: () => void; searc
     const timer = setTimeout(async () => {
       try {
         const type = typeFilter === 'all' ? undefined : typeFilter
-        let res = await api<SearchResults>(searchPath({ q: trimmed, type, limit: 24 }), { signal: controller.signal })
-        if (hasHooks('search.results')) {
-          res = await runAsyncHook('search.results', { query: trimmed, type, results: res }, i => i.results)
-        }
+        const searched = await api<SearchResults>(searchPath({ q: trimmed, type, limit: 24 }), { signal: controller.signal })
+        const res = await runAsyncHook('search.results', { query: trimmed, type, results: searched }, i => i.results)
         if (controller.signal.aborted) return
         setFound({ key, results: res })
         setSelectedIndex(0)
