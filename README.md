@@ -226,18 +226,26 @@ email. Editing the email clears its verification and disables email login.
 
 ## Optional: Cross-Language Semantic Search Embedder
 
-Start the optional local ONNX `bge-m3-int8` embedding service:
+The optional embedder serves `bge-m3` (int8 ONNX, 1024 dimensions) on CPU. It reads the model from `.models/`, which git ignores:
 
 ```bash
+mkdir -p .models
+curl -fL -o .models/model_int8.onnx https://huggingface.co/Xenova/bge-m3/resolve/main/onnx/model_int8.onnx
+curl -fL -o .models/tokenizer.json https://huggingface.co/Xenova/bge-m3/resolve/main/tokenizer.json
+sha256sum .models/*
+# a206e10e995aa2a833924bcd725ba5dd6c3425cd34bac3cf2b5677cd2a1c51d6  .models/model_int8.onnx
+# 6710678b12670bc442b99edc952c4d996ae309a7020c1fa0096dd245c2faf790  .models/tokenizer.json
 docker compose --profile embeddings up -d
 ```
 
-Then set in `.env`:
+Where Hugging Face is slow, `https://modelscope.cn/models/Xenova/bge-m3/resolve/master/...` serves the same files. Then set in `.env` and restart the server, which reindexes with vectors:
 
 ```env
 EMBEDDINGS_URL=http://127.0.0.1:8081/v1/embeddings
 EMBEDDINGS_MODEL=bge-m3-int8
 ```
+
+`npm run search:eval` measures search quality against the running embedder: it indexes a small English, Chinese and Japanese corpus into a throwaway database and index, runs same-language, cross-language and unrelated queries, and prints recall and noise for several values of `EMBEDDINGS_MIN_SIMILARITY`.
 
 ## Scripts
 

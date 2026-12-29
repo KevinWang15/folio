@@ -89,6 +89,12 @@ interface FolioIndexContents {
 export interface FolioSearch {
   readonly semanticEnabled: boolean
   readonly configured: boolean
+  /**
+   * Embeddings are configured, but semantic search is off or some records were indexed without vectors
+   * because the embedder failed. A reindex fixes it once `embeddingsAvailable()` is true.
+   */
+  readonly vectorsIncomplete: boolean
+  embeddingsAvailable(): Promise<boolean>
   search(query: string, access: SearchAccess, options?: { type?: SearchType; spaceId?: string; limit?: number }): Promise<SearchResults>
   reindexAll(contents: FolioIndexContents): Promise<void>
   putDocuments(docs: readonly IndexedDocumentRecord[]): Promise<void>
@@ -125,23 +131,69 @@ interface SearchRecord {
 }
 
 const EMBEDDER_NAME = 'default'
-const CHUNK_TARGET_CHARS = 1400
-const CHUNK_OVERLAP_CHARS = 180
+// bge-m3 reads at most 512 tokens per text. Chunks aim below that, measured in estimated tokens so
+// Chinese and Japanese text (about 1.6 and 2 characters a token) isn't cut off the way a character budget
+// sized for English (about 4.3 characters a token) cuts it.
+const CHUNK_TARGET_TOKENS = 420
+const CHUNK_OVERLAP_TOKENS = 48
+const MIN_BODY_TOKENS = 120
 const MAX_DOC_CHUNKS = 16
 const MATCH_START = '\u0002'
 const MATCH_END = '\u0003'
 const CROP_WORDS = 42
 
+// Function words that otherwise match almost every page: with matchingStrategy 'frequency' a query such as
+// "how to train a puppy" kept only "to" and listed unrelated pages, and a Japanese query matched on の.
+// Measured with npm run search:eval. Meilisearch drops them from pages and queries alike.
+const STOP_WORDS = [
+  'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'do', 'does', 'for', 'from', 'how', 'i', 'in', 'is', 'it',
+  'of', 'on', 'or', 'that', 'the', 'this', 'to', 'what', 'when', 'where', 'which', 'who', 'why', 'with',
+  '的', '了', '和', '是', '在', '吗', '呢', '吧', '怎么', '什么', '如何', '哪些', '一个',
+  'の', 'に', 'は', 'を', 'が', 'で', 'と', 'も', 'へ', 'や', 'から', 'まで', 'です', 'ます', 'する', 'こと', 'について',
+]
+
 const SETTINGS: Settings = {
   searchableAttributes: ['title', 'headings', 'body', 'authors', 'spaceName', 'orgPath'],
+  stopWords: STOP_WORDS,
   filterableAttributes: ['docType', 'entityId', 'docId', 'spaceId', 'orgNodeId', 'ownerId', 'trashed'],
   sortableAttributes: ['updatedAt'],
   rankingRules: ['words', 'typo', 'proximity', 'attribute', 'sort', 'exactness'],
 }
 
+const WIDE_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
+
 /**
- * Splits long documents into heading-aware overlapping chunks (up to MAX_DOC_CHUNKS) so
- * cross-language semantic embeddings cover the full document instead of only the first 512 tokens.
+ * Roughly how many bge-m3 tokens a text takes, erring high: 0.7 per Han, kana or Hangul character and one
+ * per 3.2 other characters. Measured against the model's tokenizer: English 4.3, Chinese 1.6, Japanese 2.0
+ * and code 2.7 characters a token.
+ */
+export function estimateTokens(text: string): number {
+  let wide = 0
+  let other = 0
+  for (const char of text) {
+    if (WIDE_SCRIPT.test(char)) wide++
+    else other++
+  }
+  return Math.ceil(wide * 0.7 + other / 3.2)
+}
+
+/** How many characters from the start of `text` (or from its end) fit in `tokens`. */
+function charsWithin(text: string, tokens: number, fromEnd = false): number {
+  const chars = [...text]
+  if (fromEnd) chars.reverse()
+  let used = 0
+  let count = 0
+  for (const char of chars) {
+    used += WIDE_SCRIPT.test(char) ? 0.7 : 1 / 3.2
+    if (used > tokens) break
+    count += char.length
+  }
+  return count
+}
+
+/**
+ * Splits long documents into overlapping chunks of about CHUNK_TARGET_TOKENS (up to MAX_DOC_CHUNKS), each
+ * starting with the title and context, so embeddings cover the whole document in any language.
  */
 export function chunkTextForEmbedding(
   title: string,
@@ -151,7 +203,7 @@ export function chunkTextForEmbedding(
   const header = [title.trim(), metaPrefix.trim()].filter(Boolean).join('\n')
   const trimmedBody = body.trim()
   if (!trimmedBody) return header ? [header] : []
-  if (header.length + trimmedBody.length + 1 <= CHUNK_TARGET_CHARS) {
+  if (estimateTokens(header) + estimateTokens(trimmedBody) <= CHUNK_TARGET_TOKENS) {
     return [[header, trimmedBody].filter(Boolean).join('\n')]
   }
 
@@ -165,23 +217,27 @@ export function chunkTextForEmbedding(
     chunks.push(header ? `${header}\n${text}` : text)
   }
 
+  const budget = Math.max(MIN_BODY_TOKENS, CHUNK_TARGET_TOKENS - estimateTokens(header))
   for (const para of paragraphs) {
     if (chunks.length >= MAX_DOC_CHUNKS) break
-    const budget = Math.max(400, CHUNK_TARGET_CHARS - header.length - 2)
-    if (para.length > budget) {
+    if (estimateTokens(para) > budget) {
       if (current) {
         flush()
         current = ''
       }
-      for (let start = 0; start < para.length && chunks.length < MAX_DOC_CHUNKS; start += budget - CHUNK_OVERLAP_CHARS) {
-        const piece = para.slice(start, start + budget).trim()
+      let rest = para
+      while (rest && chunks.length < MAX_DOC_CHUNKS) {
+        const take = Math.max(1, charsWithin(rest, budget))
+        const piece = rest.slice(0, take).trim()
         if (piece) chunks.push(header ? `${header}\n${piece}` : piece)
+        if (take >= rest.length) break
+        rest = rest.slice(Math.max(1, take - charsWithin(rest.slice(0, take), CHUNK_OVERLAP_TOKENS, true)))
       }
       continue
     }
-    if (current && current.length + para.length + 2 > budget) {
+    if (current && estimateTokens(current) + estimateTokens(para) > budget) {
       flush()
-      const tail = current.slice(-CHUNK_OVERLAP_CHARS).trim()
+      const tail = current.slice(current.length - charsWithin(current, CHUNK_OVERLAP_TOKENS, true)).trim()
       current = tail ? `${tail}\n\n${para}` : para
     } else {
       current = current ? `${current}\n\n${para}` : para
@@ -203,7 +259,7 @@ export function chunkMarkdownForEmbedding(
   const baseHeader = [title.trim(), spaceName ? `Space: ${spaceName.trim()}` : ''].filter(Boolean).join('\n')
   const plainFull = markdownParagraphText(markdown)
   if (!plainFull) return baseHeader ? [baseHeader] : []
-  if (baseHeader.length + plainFull.length + 1 <= CHUNK_TARGET_CHARS) {
+  if (estimateTokens(baseHeader) + estimateTokens(plainFull) <= CHUNK_TARGET_TOKENS) {
     return [[baseHeader, plainFull].filter(Boolean).join('\n')]
   }
 
@@ -283,9 +339,14 @@ interface IndexedSearchItem {
   chunks: string[]
 }
 
-function toRuns(formatted: string): HighlightedText {
+// Highlights grow to whole words, except in Han, kana and Hangul runs, which have no spaces between words:
+// there the match itself is highlighted, not the whole run of characters around it.
+const WORD_CHAR = '[[\\p{L}\\p{N}]--[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}]]'
+
+/** Meilisearch's formatted text (matches between MATCH_START and MATCH_END) as highlighted runs. */
+export function toRuns(formatted: string): HighlightedText {
   const words = formatted.replace(
-    new RegExp(`([\\p{L}\\p{N}]*)${MATCH_START}([^${MATCH_END}]*)${MATCH_END}([\\p{L}\\p{N}]*)`, 'gu'),
+    new RegExp(`(${WORD_CHAR}*)${MATCH_START}([^${MATCH_END}]*)${MATCH_END}(${WORD_CHAR}*)`, 'gv'),
     `${MATCH_START}$1$2$3${MATCH_END}`,
   )
   return words
@@ -342,13 +403,19 @@ function highlightPlain(text: string, query: string): HighlightedText {
   return runs.length > 0 ? runs : [{ text, match: false }]
 }
 
-function isWeakSemanticOnlyHit(hit: Hit<SearchRecord>, minSimilarity: number): boolean {
-  const details = hit._rankingScoreDetails
-  if (!details) return false
-  if ('words' in details) return false
-  const vectorSort = details.vectorSort as { similarity?: unknown } | undefined
-  if (!vectorSort) return false
-  return typeof vectorSort.similarity !== 'number' || vectorSort.similarity < minSimilarity
+const similarityOf = (hit: Hit<SearchRecord>): number | null => {
+  const similarity = (hit._rankingScoreDetails?.vectorSort as { similarity?: unknown } | undefined)?.similarity
+  return typeof similarity === 'number' ? similarity : null
+}
+
+/**
+ * Drops meaning-only hits below `minSimilarity`, and those more than `spread` below the best meaning-only hit:
+ * far below the best match, they are its neighbours rather than answers.
+ */
+export function withoutWeakSemanticHits(hits: readonly Hit<SearchRecord>[], minSimilarity: number, spread: number): Hit<SearchRecord>[] {
+  const best = Math.max(-Infinity, ...hits.filter(isSemanticOnlyHit).map(hit => similarityOf(hit) ?? -Infinity))
+  const floor = Math.max(minSimilarity, best - spread)
+  return hits.filter(hit => !isSemanticOnlyHit(hit) || (similarityOf(hit) ?? -Infinity) >= floor)
 }
 
 function isSemanticOnlyHit(hit: Hit<SearchRecord>): boolean {
@@ -391,7 +458,7 @@ const toSpaceRecord = (s: IndexedSpaceRecord): SearchRecord => ({
   updatedAt: s.updatedAt,
 })
 
-const toCommentRecord = (c: IndexedCommentRecord): SearchRecord => ({
+export const toCommentRecord = (c: IndexedCommentRecord): SearchRecord => ({
   id: `comment_${c.id}`,
   docType: 'comment',
   entityId: c.id,
@@ -400,9 +467,11 @@ const toCommentRecord = (c: IndexedCommentRecord): SearchRecord => ({
   orgNodeId: c.orgNodeId,
   ownerId: c.ownerId,
   trashed: c.trashed,
-  title: c.documentTitle,
-  headings: c.quoteText ? [c.quoteText] : [],
-  body: [c.quoteText, ...c.bodies.map(markdownText)].filter(Boolean).join('\n\n'),
+  // A thread is found by what it quotes and says. Its page's title stays out of the searched fields, or every
+  // thread on a page would match the page's title as strongly as the page itself.
+  title: c.quoteText ?? '',
+  headings: [],
+  body: c.bodies.map(markdownText).filter(Boolean).join('\n\n'),
   authors: c.authors,
   spaceName: c.spaceName,
   documentTitle: c.documentTitle,
@@ -455,8 +524,10 @@ function hitToSearchHit(hit: Hit<SearchRecord>): SearchHit {
   const formatted = hit._formatted as Partial<SearchRecord> | undefined
   const titleHighlight = toRuns(formatted?.title ?? hit.title)
   const formattedBody = formatted?.body ?? hit.body ?? ''
-  let rawSnippet = formattedBody
-  if (!formattedBody.includes(MATCH_START)) {
+  // For a comment, a match in the quoted passage counts as much as one in the messages.
+  const formattedQuote = hit.docType === 'comment' && formatted?.title?.includes(MATCH_START) ? formatted.title : ''
+  let rawSnippet = formattedQuote && !formattedBody.includes(MATCH_START) ? `“${formattedQuote}” ${formattedBody}`.trim() : formattedBody
+  if (!rawSnippet.includes(MATCH_START)) {
     const matchedHeading = Array.isArray(formatted?.headings)
       ? formatted.headings.find(h => typeof h === 'string' && h.includes(MATCH_START))
       : undefined
@@ -481,8 +552,9 @@ function hitToSearchHit(hit: Hit<SearchRecord>): SearchHit {
   return {
     kind: hit.docType,
     id: hit.entityId,
-    title: hit.title,
-    titleHighlight,
+    // A comment is listed under its page's title; what matched in it is the snippet.
+    title: hit.docType === 'comment' ? hit.documentTitle ?? hit.title : hit.title,
+    titleHighlight: hit.docType === 'comment' ? [{ text: hit.documentTitle ?? hit.title, match: false }] : titleHighlight,
     snippet,
     ...(hit.docType === 'document' && hit.headings.length > 0 && { headings: hit.headings.slice(0, 10) }),
     ...(hit.spaceId && { spaceId: hit.spaceId }),
@@ -507,6 +579,8 @@ export function createFolioSearch(options: {
   const embedder = options.embedder
   // Only activate vector search once `rebuild()` confirms the live Meilisearch index has an embedder configured.
   let activeDimensions: number | null = null
+  // Set when a record went into the index without the vectors its chunks should have had.
+  let vectorGaps = false
   const index = () => client.index<SearchRecord>(live)
 
   function settingsFor(dimensions: number | null): Settings {
@@ -523,8 +597,8 @@ export function createFolioSearch(options: {
     }
   }
 
-  async function attachVectors(items: readonly IndexedSearchItem[]): Promise<{ records: SearchRecord[]; detectedDims: number | null }> {
-    if (!embedder || items.length === 0) return { records: items.map(i => i.record), detectedDims: null }
+  async function attachVectors(items: readonly IndexedSearchItem[]): Promise<{ records: SearchRecord[]; detectedDims: number | null; gaps: boolean }> {
+    if (!embedder || items.length === 0) return { records: items.map(i => i.record), detectedDims: null, gaps: false }
     const flatInputs: string[] = []
     const slices: Array<{ start: number; count: number }> = []
     for (const item of items) {
@@ -533,6 +607,7 @@ export function createFolioSearch(options: {
     }
     const flatVectors = flatInputs.length > 0 ? await embedder.embedDocuments(flatInputs) : []
     let detectedDims: number | null = null
+    let gaps = false
     const enriched = items.map((item, i) => {
       const { start, count } = slices[i]!
       const vecs: number[][] = []
@@ -543,15 +618,17 @@ export function createFolioSearch(options: {
           vecs.push(v)
         }
       }
+      if (vecs.length < count) gaps = true
       const value = vecs.length === 0 ? null : vecs.length === 1 ? vecs[0] : vecs
       return { ...item.record, _vectors: { [EMBEDDER_NAME]: value } }
     })
-    return { records: enriched, detectedDims }
+    return { records: enriched, detectedDims, gaps }
   }
 
   async function withVectors(items: readonly IndexedSearchItem[]): Promise<SearchRecord[]> {
     if (!embedder || activeDimensions === null || items.length === 0) return items.map(i => i.record)
-    const { records } = await attachVectors(items)
+    const { records, gaps } = await attachVectors(items)
+    if (gaps) vectorGaps = true
     return records
   }
 
@@ -570,6 +647,10 @@ export function createFolioSearch(options: {
     get semanticEnabled() {
       return Boolean(embedder && activeDimensions !== null)
     },
+    get vectorsIncomplete() {
+      return Boolean(embedder) && (activeDimensions === null || vectorGaps)
+    },
+    embeddingsAvailable: () => embedder?.available() ?? Promise.resolve(false),
 
     configured: true,
 
@@ -600,9 +681,7 @@ export function createFolioSearch(options: {
           throw new SearchUnavailableError(error)
         })
 
-      const filtered = hybrid && embedder
-        ? result.hits.filter(hit => !isWeakSemanticOnlyHit(hit, embedder.minSimilarity))
-        : result.hits
+      const filtered = hybrid && embedder ? withoutWeakSemanticHits(result.hits, embedder.minSimilarity, embedder.semanticSpread) : result.hits
 
       return {
         query: text,
@@ -621,13 +700,16 @@ export function createFolioSearch(options: {
       ]
       let indexed = items.map(i => i.record)
       let nextDimensions: number | null = null
+      let nextGaps = false
       if (embedder) {
-        const { records: enriched, detectedDims } = await attachVectors(items)
+        const { records: enriched, detectedDims, gaps } = await attachVectors(items)
         nextDimensions = detectedDims ?? await embedder.dimensions()
         if (nextDimensions !== null) indexed = enriched
+        nextGaps = gaps
       }
       await rebuild(client, live, settingsFor(nextDimensions), indexed)
       activeDimensions = nextDimensions
+      vectorGaps = nextGaps
     },
 
     async putDocuments(docs) {
@@ -687,6 +769,8 @@ export function createFallbackSearch(db?: Database): FolioSearch {
   return {
     semanticEnabled: false,
     configured: false,
+    vectorsIncomplete: false,
+    embeddingsAvailable: () => Promise.resolve(false),
     async search(query, access, opts) {
       const text = query.trim()
       const availableTypes = availableSearchTypes(access)

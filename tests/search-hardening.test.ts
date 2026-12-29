@@ -7,7 +7,7 @@ import { PASSWORD_SESSION_PATH } from '#shared/session.ts'
 import { SPACES_PATH, type SpaceSummary } from '#shared/spaces.ts'
 import { createAccounts } from '../backend/auth/accounts.ts'
 import { defaultQueryPrefixForModel } from '../backend/config.ts'
-import { chunkMarkdownForEmbedding, chunkTextForEmbedding, type FolioSearch } from '../backend/search/index.ts'
+import { chunkMarkdownForEmbedding, chunkTextForEmbedding, estimateTokens, toCommentRecord, toRuns, type FolioSearch } from '../backend/search/index.ts'
 import { createTestHarness, extractSessionCookie } from './helpers.ts'
 
 test('chunkTextForEmbedding, chunkMarkdownForEmbedding, extractMarkdownSection, and defaultQueryPrefixForModel', () => {
@@ -55,6 +55,39 @@ test('chunkTextForEmbedding, chunkMarkdownForEmbedding, extractMarkdownSection, 
   assert.ok(defaultQueryPrefixForModel('Qwen3-Embedding-8B').startsWith('Instruct:'))
   assert.equal(defaultQueryPrefixForModel('intfloat/multilingual-e5-large'), 'query: ')
   assert.equal(defaultQueryPrefixForModel('bge-m3-int8'), '')
+})
+
+test('chunks fit bge-m3\'s 512-token input in Chinese and Japanese too', () => {
+  // Estimates err high against the model's tokenizer (English 4.3, Chinese 1.6, Japanese 2.0 characters a token).
+  assert.ok(estimateTokens('新员工入职指南与协作规范') >= 12 * 0.62)
+  assert.ok(estimateTokens('Folio is a collaborative Markdown document') <= 43 / 3)
+  const zh = Array.from({ length: 12 }, (_, i) => `## 第${i + 1}节\n\n${'本节介绍团队协作的基本约定，包括代码评审、发布流程和值班安排。'.repeat(12)}`).join('\n\n')
+  const ja = Array.from({ length: 6 }, () => 'チームでの協力の基本的なルールとコードレビューの流れを説明します。'.repeat(40)).join('\n\n')
+  for (const chunks of [chunkMarkdownForEmbedding('协作规范', '公司手册', zh), chunkTextForEmbedding('協力のルール', 'ハンドブック', ja)]) {
+    assert.ok(chunks.length >= 2)
+    for (const chunk of chunks) assert.ok(estimateTokens(chunk) <= 512, `a chunk of about ${estimateTokens(chunk)} tokens would be cut off`)
+  }
+  // A 1,400-character Chinese chunk, as the old character budget allowed, would not have fit.
+  assert.ok(estimateTokens('协'.repeat(1400)) > 512)
+})
+
+test('highlights stop at the match in Chinese and Japanese, and grow to whole words elsewhere', () => {
+  const mark = (text: string) => text.replace(/\[(.*?)\]/g, '\u0002$1\u0003')
+  const matched = (formatted: string) => toRuns(mark(formatted)).filter(run => run.match).map(run => run.text)
+  assert.deepEqual(matched('员工每周可申请两天[远程]办公，需提前审批'), ['远程'])
+  assert.deepEqual(matched('リモート[勤務]について'), ['勤務'])
+  assert.deepEqual(matched('real-time colla[bor]ation tools'), ['collaboration'])
+})
+
+test('a comment thread is found by its own words, not its page\'s title', () => {
+  const record = toCommentRecord({
+    id: 't1', documentId: 'd1', spaceId: 's1', orgNodeId: null, ownerId: 'u1', trashed: false,
+    documentTitle: 'Release Pipeline', spaceName: 'Engineering', quoteText: 'p99 exceeds 450ms',
+    bodies: ['Should this be **400ms**?'], authors: ['Ada'], updatedAt: '2026-12-29T00:00:00.000Z',
+  } as Parameters<typeof toCommentRecord>[0])
+  assert.equal(record.title, 'p99 exceeds 450ms')
+  assert.doesNotMatch(`${record.title} ${record.headings.join(' ')} ${record.body}`, /Release Pipeline/)
+  assert.equal(record.documentTitle, 'Release Pipeline')
 })
 
 test('PostgreSQL fallback search respects RBAC and hides trashed/private docs', async t => {
@@ -113,6 +146,8 @@ test('defense-in-depth search hydration drops stale, trashed, or unauthorized hi
   const fakeSearch: FolioSearch = {
     configured: true,
     semanticEnabled: false,
+    vectorsIncomplete: false,
+    embeddingsAvailable: async () => false,
     async search(query, _access) {
       return {
         query,

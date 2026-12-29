@@ -20,6 +20,7 @@ export interface EmbeddingsConfig {
   dimensions?: number
   semanticRatio: number
   minSimilarity: number
+  semanticSpread: number
   distribution: { mean: number; sigma: number }
   queryTimeoutMs: number
 }
@@ -143,7 +144,7 @@ export function defaultQueryPrefixForModel(model: string): string {
   return ''
 }
 
-function readEmbeddingsConfig(): EmbeddingsConfig | undefined {
+export function readEmbeddingsConfig(): EmbeddingsConfig | undefined {
   const rawUrl = process.env.EMBEDDINGS_URL?.trim()
   const model = process.env.EMBEDDINGS_MODEL?.trim()
   const apiKey = readSecret('EMBEDDINGS_API_KEY', process.env.EMBEDDINGS_API_KEY, process.env.EMBEDDINGS_API_KEY_FILE)
@@ -171,7 +172,10 @@ function readEmbeddingsConfig(): EmbeddingsConfig | undefined {
     queryPrefix,
     ...(dimensions !== undefined && { dimensions }),
     semanticRatio: unitFloat('EMBEDDINGS_SEMANTIC_RATIO', 0.5),
+    // Measured with npm run search:eval against bge-m3: 0.50 keeps every expected page and no unrelated
+    // query finds anything; a spread of 0.10 cuts extra results from 1.9 to 0.3 a query.
     minSimilarity: unitFloat('EMBEDDINGS_MIN_SIMILARITY', 0.5),
+    semanticSpread: unitFloat('EMBEDDINGS_SEMANTIC_SPREAD', 0.1),
     distribution: { mean, sigma: sigma > 0 ? sigma : 0.06 },
     queryTimeoutMs: Number.isInteger(queryTimeoutMs) && queryTimeoutMs >= 500 ? queryTimeoutMs : 4000,
   }

@@ -162,8 +162,12 @@ export function createIndexSync(
     reindexAll: runReindex,
 
     async reconcileIfNeeded() {
-      if (!search.configured) return
-      if (!pendingRetry && lastReindexedAt !== null) return
+      if (!search.configured || indexing) return
+      const failed = pendingRetry || lastReindexedAt === null
+      // The embedder was down for a reindex or a batch: once it answers, reindex so every record gets its
+      // vectors. Unchanged texts come from the embedder's cache, so only the missing ones are embedded.
+      const missingVectors = !failed && search.vectorsIncomplete && await search.embeddingsAvailable()
+      if (!failed && !missingVectors) return
       await runReindex().catch(() => undefined)
     },
 

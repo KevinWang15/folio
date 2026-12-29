@@ -1603,4 +1603,6 @@ export default {
   "Open Help": "ヘルプを開く",
   "Breadcrumb": "パンくずリスト",
   "All Help pages": "すべてのヘルプページ",
+  "Basic search": "基本検索",
+  "The search service is unavailable, so Folio searches page text directly. Results may be fewer.": "検索サービスが利用できないため、Folio はページの本文を直接検索しています。結果が少なくなることがあります。",
 } as const

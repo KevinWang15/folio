@@ -176,7 +176,11 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
               </button>
             ))}
           </div>
-          {results?.semanticEnabled && (
+          {results?.degraded && (
+            <span className="fl-faint fl-small" title={msg('The search service is unavailable, so Folio searches page text directly. Results may be fewer.')}>
+              <Icon name="alert" size={12} /> {msg('Basic search')}</span>
+          )}
+          {results?.semanticEnabled && !results.degraded && (
             <span className="fl-faint fl-small" title={msg('Results include pages with a similar meaning, in any language.')}>
               <Icon name="sparkles" size={12} /> {msg('Matching meaning too')}</span>
           )}

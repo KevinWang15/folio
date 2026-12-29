@@ -1603,4 +1603,6 @@ export default {
   "Open Help": "打开帮助",
   "Breadcrumb": "导航路径",
   "All Help pages": "所有帮助页面",
+  "Basic search": "基础搜索",
+  "The search service is unavailable, so Folio searches page text directly. Results may be fewer.": "搜索服务暂不可用，Folio 正直接搜索页面文本，结果可能较少。",
 } as const

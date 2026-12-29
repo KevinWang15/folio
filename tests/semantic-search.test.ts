@@ -60,6 +60,7 @@ test('cross-language semantic search retrieves Chinese docs from English query w
     dimensions: 4,
     semanticRatio: 0.6,
     minSimilarity: 0.55,
+    semanticSpread: 0.1,
     distribution: { mean: 0.74, sigma: 0.06 },
     queryTimeoutMs: 2000,
   })
@@ -128,8 +129,27 @@ test('cross-language semantic search retrieves Chinese docs from English query w
     },
   })).json<DocumentDetail>()
 
+  const enDoc = (await app.inject({
+    method: 'POST',
+    url: DOCS_PATH,
+    headers: { cookie: adaCookie },
+    payload: { spaceId: hrSpace.id, title: 'Kubernetes deploy checklist', markdown: 'Roll out the new release to the cluster, then watch the error rate.' },
+  })).json<DocumentDetail>()
+
   await folio.reindexAll()
   assert.equal(search.semanticEnabled, true)
+  assert.equal(search.vectorsIncomplete, false)
+  const query = async (q: string, cookie = adaCookie) => (await app.inject({
+    method: 'GET', url: `${SEARCH_PATH}?q=${encodeURIComponent(q)}`, headers: { cookie },
+  })).json<SearchResults>()
+
+  // Chinese query finds the English document by meaning alone.
+  const zhToEn = await query('容器部署流程')
+  assert.equal(zhToEn.hits[0]?.id, enDoc.id)
+  assert.equal(zhToEn.hits[0]?.semanticMatch, true)
+
+  // An unrelated query matches nothing: weak semantic neighbours are filtered out.
+  assert.deepEqual((await query('banana smoothie recipe')).hits.map(h => h.title), [])
 
   // 1. English query retrieves Chinese document semantically for authorized admin!
   const crossLangRes = (await app.inject({
@@ -160,4 +180,23 @@ test('cross-language semantic search retrieves Chinese docs from English query w
   })
   assert.equal(fallbackRes.statusCode, 200)
   assert.ok(fallbackRes.json<SearchResults>().hits.some(h => h.id === zhDoc.id))
+
+  // A page written while the embedder is down is indexed without vectors (unchanged pages reuse cached
+  // ones); once the embedder answers again, the reconcile tick fills them in.
+  const lateDoc = (await app.inject({
+    method: 'POST',
+    url: DOCS_PATH,
+    headers: { cookie: adaCookie },
+    payload: { spaceId: hrSpace.id, title: 'Deploy rollback runbook', markdown: 'How to roll a bad release back.' },
+  })).json<DocumentDetail>()
+  await folio.reindexAll()
+  assert.equal(search.vectorsIncomplete, true)
+  await folio.sync.reconcileIfNeeded()
+  assert.equal(search.vectorsIncomplete, true, 'no reindex while the embedder is still down')
+  failEmbedder = false
+  await folio.sync.reconcileIfNeeded()
+  assert.equal(search.semanticEnabled, true)
+  assert.equal(search.vectorsIncomplete, false)
+  const repaired = await query('容器部署流程')
+  assert.ok(repaired.hits.some(h => h.id === lateDoc.id && h.semanticMatch), 'the page written during the outage is found by meaning')
 })

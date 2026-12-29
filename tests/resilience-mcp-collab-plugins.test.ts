@@ -28,6 +28,8 @@ test('BASE_PATH index rewriting, /llms.txt, bare prefix redirect, and transparen
   const brokenSearch: FolioSearch = {
     configured: true,
     semanticEnabled: false,
+    vectorsIncomplete: false,
+    embeddingsAvailable: async () => false,
     search: async () => { throw new SearchUnavailableError(new Error('Meilisearch restarting')) },
     reindexAll: async () => undefined,
     putDocuments: async () => undefined,

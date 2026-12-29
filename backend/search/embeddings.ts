@@ -4,9 +4,13 @@ import type { EmbeddingsConfig } from '../config.ts'
 export interface Embedder {
   readonly semanticRatio: number
   readonly minSimilarity: number
+  /** Meaning-only hits more than this below the best one are dropped. */
+  readonly semanticSpread: number
   readonly distribution: { mean: number; sigma: number }
   readonly configuredDimensions: number | null
   dimensions(): Promise<number | null>
+  /** Whether the embeddings endpoint answers right now (not cached). */
+  available(): Promise<boolean>
   embedDocuments(texts: readonly string[]): Promise<(number[] | null)[]>
   embedQuery(query: string): Promise<number[] | null>
 }
@@ -105,6 +109,7 @@ export function createEmbedder(
   return {
     semanticRatio: config.semanticRatio,
     minSimilarity: config.minSimilarity,
+    semanticSpread: config.semanticSpread,
     distribution: config.distribution,
     configuredDimensions: config.dimensions ?? null,
 
@@ -116,6 +121,15 @@ export function createEmbedder(
       } catch (error) {
         onWarn?.(error, 'Embeddings endpoint unavailable; falling back to lexical search')
         return null
+      }
+    },
+
+    async available() {
+      try {
+        await requestEmbeddings(['ping'], DOC_TIMEOUT_MS)
+        return true
+      } catch {
+        return false
       }
     },
 
