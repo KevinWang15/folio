@@ -46,6 +46,13 @@ export interface RenderItem {
 export interface RouteDefinition {
   path: string
   element: ReactNode
+  /** Only for signed-in people: everyone else is sent to sign in, then back. */
+  signedIn?: boolean
+  /**
+   * Whether the page sits in Folio's frame (sidebar, dialogs, plugin layouts), which stays mounted as you
+   * move between such pages. Defaults to true; sign-in and shared links set false and draw the whole screen.
+   */
+  frame?: boolean
 }
 
 /** Input to every list hook: the entries so far plus the hook's context. Return the new array. */
@@ -73,16 +80,17 @@ export interface PluginSettingsProps {
 
 /** What the stock app frame is made of, for plugins that replace `shell.layout`. */
 export interface ShellLayoutProps {
-  /** The stock frame: sidebar, topbar, page and dialogs. Render it to keep Folio's layout. */
+  /** The stock frame: sidebar, page area and dialogs. Render it to keep Folio's layout. */
   children: ReactNode
-  /** Folio's main area: the topbar above the current page. */
+  /** Folio's page area, holding the current page. */
   main: ReactNode
-  /** The current page alone. */
+  /** The current page, with its top bar. */
   page: ReactNode
   sidebar: ReactNode
-  topbar: ReactNode
   /** Search, dialogs, plugin overlays and import progress. A replacement layout must render these too. */
   dialogs: ReactNode
+  /** Says so while an administrator views Folio as someone else. A replacement layout must render it too. */
+  banner: ReactNode
   pathname: string
 }
 

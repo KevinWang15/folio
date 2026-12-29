@@ -60,7 +60,9 @@ Input `{ path, init }` for each request Folio makes to its API. Return a promise
 
 ### `shell.layout`
 
-The whole app frame. Props: `children` (the stock frame), `main` (topbar and page), `page`, `sidebar`, `topbar`, `dialogs` and `pathname`. A replacement layout must render `dialogs`, which holds search, dialogs, plugin overlays and import progress.
+The whole app frame. Props: `children` (the stock frame), `main` (the page area), `page` (the current page with its top bar), `sidebar`, `dialogs`, `banner` and `pathname`. A replacement layout must render `dialogs`, which holds search, dialogs, plugin overlays and import progress, and `banner`, which says so while an administrator views Folio as someone else.
+
+The frame stays mounted while people move between pages, so a layout keeps its state from page to page. To show pages somewhere else, such as in windows or tabs, render `PageView` from `@folio/host` for each one instead of `page`.
 
 ### `shell.sidebar`
 
@@ -72,7 +74,7 @@ List hook of `{ id, to, label, group, icon }`. `group` is `main`, `admin` or `fo
 
 ### `shell.topbar`
 
-The topbar. Props: `children` (the stock contents), `title` and `actions` (what the page put on each side).
+Each page's top bar. Props: `children` (the stock contents), `title` and `actions` (what the page put on each side).
 
 ### `shell.topbarActions`
 
@@ -84,7 +86,7 @@ List hook of `{ id, render }`, rendered once on every page above the content. Co
 
 ### `router.routes`
 
-List hook of `{ path, element }`, using react-router path patterns. Wrap pages that need a signed-in user in `RequireAuth` and pages that should look like Folio in `AppFrame`, both from `@folio/host`.
+List hook of `{ path, element, signedIn, frame }`, using react-router path patterns. Set `signedIn: true` for pages only signed-in people may see; everyone else is sent to sign in, then back. Pages sit in Folio's frame unless `frame` is `false`, which gives the page the whole screen, as sign-in has. Give a framed page a top bar with `AppFrame` from `@folio/host`.
 
 ### `search.dialog`
 

@@ -1,5 +1,5 @@
 import { msg } from '../i18n/messages.ts'
-import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { Link, useLinkClickHandler, useLocation, useNavigate, type LinkProps } from 'react-router'
 import type { DocumentTreeNode } from '#shared/documents.ts'
@@ -25,6 +25,7 @@ import { ThemeToggle } from './ThemeToggle.tsx'
 import { usePageImport } from './usePageImport.ts'
 import { sidebarPinKey } from './useSidebarPins.ts'
 import { opensByDefault } from './sidebarSpaces.ts'
+import { FrameContext, type FrameApi } from './frameContext.ts'
 import { useWorkspace } from './WorkspaceProvider.tsx'
 import { useAdminSections } from '../pages/admin/sections.ts'
 
@@ -167,18 +168,95 @@ function DocTreeBranch({
   )
 }
 
-export function AppFrame({
-  topbarLeft,
-  topbarRight,
-  activeDocId,
-  children,
-}: {
+
+/**
+ * A page's place in Folio's frame: its title and actions go in the top bar above it. Inside the frame
+ * (every page Folio routes with `frame` on) this draws only the page; anywhere else, such as the shared
+ * editor, it draws the whole frame around the page.
+ */
+export function AppFrame(props: { topbarLeft?: ReactNode; topbarRight?: ReactNode; activeDocId?: string; children: ReactNode }) {
+  const frame = useContext(FrameContext)
+  return frame ? <PageChrome {...props} frame={frame} /> : <ShellFrame><AppFrame {...props} /></ShellFrame>
+}
+
+function PageChrome({ topbarLeft, topbarRight, activeDocId, children, frame }: {
   topbarLeft?: ReactNode
   topbarRight?: ReactNode
   activeDocId?: string
   children: ReactNode
+  frame: FrameApi
 }) {
+  const shell = frame.kind === 'shell' ? frame : null
+  const { session, canGlobal } = useSession()
+  const askHost = useAskHost()
+  const location = useLocation()
+  const setActiveDocId = shell?.setActiveDocId
+  useLayoutEffect(() => {
+    if (!setActiveDocId) return
+    setActiveDocId(activeDocId)
+    return () => setActiveDocId(undefined)
+  }, [setActiveDocId, activeDocId])
+
+  usePluginRegistryVersion()
+  const extraTopbarActions = useListHook('shell.topbarActions', shell ? { items: [], pathname: location.pathname } : null)
+  const showAskFloatingButton = Boolean(shell && session?.user && canGlobal('ai.use') && location.pathname !== '/ask')
+
+  // In a page view, the top bar holds only what the page put there; Folio's app actions stay in its frame.
+  const topbarInner = (
+    <>
+      <div className="fl-topbar__left">
+        {shell && (
+          <IconButton
+            icon="menu"
+            label={msg('Open navigation menu')}
+            size="sm"
+            className="fl-mobile-menu-btn"
+            aria-expanded={shell.mobileNavOpen}
+            onClick={shell.toggleMobileNav}
+          />
+        )}
+        {topbarLeft}
+      </div>
+      <div className="fl-topbar__right">
+        {topbarRight}
+        {extraTopbarActions.map(item => <Fragment key={item.id}>{item.render()}</Fragment>)}
+        {showAskFloatingButton && (
+          <IconButton
+            size="sm"
+            variant={askHost.floatingOpen ? 'primary' : 'ghost'}
+            icon="sparkles"
+            label={msg('Ask AI')}
+            className="fl-drawer-only"
+            aria-expanded={askHost.floatingOpen}
+            onClick={event => {
+              askHost.setLauncherElement(event.currentTarget)
+              askHost.toggleFloating()
+            }}
+          />
+        )}
+        {shell && <ThemeToggle />}
+        {shell && <NotificationBell />}
+      </div>
+    </>
+  )
+
+  return (
+    <>
+      {renderHook('shell.topbar', { children: topbarInner, title: topbarLeft, actions: topbarRight }, props => (
+        <header className="fl-topbar">{props.children}</header>
+      ))}
+      {children}
+    </>
+  )
+}
+
+/**
+ * Folio's frame: sidebar, the page area and the app's dialogs. It stays mounted while you move between the
+ * pages inside it, and it is what `shell.layout` replaces.
+ */
+export function ShellFrame({ children }: { children: ReactNode }) {
   const { session, loading: sessionLoading, signOut, canGlobal, canAnyOrg, settings, updateSettings } = useSession()
+  const [activeDocId, setActiveDocId] = useState<string>()
   const {
     pins, setPinned,
     spaces,
@@ -215,6 +293,12 @@ export function AppFrame({
       return target ? location.pathname : null
     })
   }
+  const frameApi = useMemo<FrameApi>(() => ({
+    kind: 'shell',
+    setActiveDocId,
+    mobileNavOpen,
+    toggleMobileNav: () => setMobileNavOpenPath(prev => prev === location.pathname ? null : location.pathname),
+  }), [mobileNavOpen, location.pathname])
   const [dragging, setDragging] = useState(false)
   const { create } = useCreatePage()
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
@@ -386,7 +470,6 @@ export function AppFrame({
   ]
   usePluginRegistryVersion()
   const navItems = useListHook('shell.sidebarItems', { items: defaultNavItems })
-  const extraTopbarActions = useListHook('shell.topbarActions', { items: [], pathname: location.pathname })
   const pluginOverlays = useListHook('shell.overlays', { items: [], pathname: location.pathname })
 
   const sidebarLinks = (group: SidebarNavItem['group']) =>
@@ -643,47 +726,7 @@ export function AppFrame({
     </aside>
   )
 
-  const topbarInner = (
-    <>
-      <div className="fl-topbar__left">
-        <IconButton
-          icon="menu"
-          label={msg('Open navigation menu')}
-          size="sm"
-          className="fl-mobile-menu-btn"
-          aria-expanded={mobileNavOpen}
-          onClick={() => setMobileNavOpen(v => !v)}
-        />
-        {topbarLeft}
-      </div>
-      <div className="fl-topbar__right">
-        {topbarRight}
-        {extraTopbarActions.map(item => <Fragment key={item.id}>{item.render()}</Fragment>)}
-        {showAskFloatingButton && (
-          <IconButton
-            size="sm"
-            variant={askHost.floatingOpen ? 'primary' : 'ghost'}
-            icon="sparkles"
-            label={msg('Ask AI')}
-            className="fl-drawer-only"
-            aria-expanded={askHost.floatingOpen}
-            onClick={event => {
-              askHost.setLauncherElement(event.currentTarget)
-              askHost.toggleFloating()
-            }}
-          />
-        )}
-        <ThemeToggle />
-        <NotificationBell />
-      </div>
-    </>
-  )
-
   const sidebar = renderHook('shell.sidebar', { collapsed }, () => defaultSidebar)
-  const topbar = renderHook('shell.topbar', { children: topbarInner, title: topbarLeft, actions: topbarRight }, props => (
-    <header className="fl-topbar">{props.children}</header>
-  ))
-
   // Dialogs, overlays and import progress: everything a replacement layout must still render.
   const dialogs = (
     <>
@@ -716,9 +759,10 @@ export function AppFrame({
     </>
   )
 
+  const banner = <ImpersonationBanner />
+
   const main = (
     <main id="main" tabIndex={-1} className="fl-main">
-      {topbar}
       {children}
     </main>
   )
@@ -726,7 +770,7 @@ export function AppFrame({
   const frame = (
     <div className="fl-shell" onDragOver={preventFileNavigation} onDrop={preventFileNavigation}>
       <a href="#main" className="fl-skip-link">{msg('Skip to content')}</a>
-      <ImpersonationBanner />
+      {banner}
       <div className="fl-shell__body">
         {mobileNavOpen && (
           <div
@@ -765,9 +809,11 @@ export function AppFrame({
   )
 
   return (
-    <DocumentMenuProvider>
-      {renderHook('shell.layout', { children: frame, main, page: children, sidebar, topbar, dialogs, pathname: location.pathname }, props => props.children)}
-    </DocumentMenuProvider>
+    <FrameContext value={frameApi}>
+      <DocumentMenuProvider>
+        {renderHook('shell.layout', { children: frame, main, page: children, sidebar, dialogs, banner, pathname: location.pathname }, props => props.children)}
+      </DocumentMenuProvider>
+    </FrameContext>
   )
 }
 

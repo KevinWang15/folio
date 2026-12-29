@@ -1647,4 +1647,5 @@ export default {
   "All permissions": "すべての権限",
   "Sets every permission below at once.": "下のすべての権限をまとめて設定します。",
   "Mixed. Choose one to set every permission below.": "権限ごとに異なります。選ぶと下のすべての権限に適用されます。",
+  "This page doesn’t exist.": "このページはありません。",
 } as const

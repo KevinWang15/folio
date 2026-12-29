@@ -1647,4 +1647,5 @@ export default {
   "All permissions": "全部权限",
   "Sets every permission below at once.": "一次设置下面的每一项权限。",
   "Mixed. Choose one to set every permission below.": "各项不同。选择一项即可设置下面的每一项权限。",
+  "This page doesn’t exist.": "此页面不存在。",
 } as const

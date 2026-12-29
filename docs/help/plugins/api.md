@@ -21,7 +21,8 @@ Import these by name; Folio supplies them at run time, so don't bundle them.
 
 - `navigate(path)`: opens an app path without reloading.
 - `paths`: `home`, `plugins`, `doc(id)` and `space(id)` for links.
-- `workspace`: data as the signed-in user. `spaces()`, `tree(spaceId)`, `document(id)`, `recent(limit)`, `search(query, { type, spaceId, limit })` and `createPage({ spaceId, parentId, title, markdown })`, which also refreshes the sidebar.
+- `workspace`: data as the signed-in user. `spaces()`, `tree(spaceId)`, `document(id)`, `recent(limit)`, `search(query, { type, spaceId, limit })`, `pins()` for the pages pinned to the sidebar, and `createPage({ spaceId, parentId, title, markdown })`, which also refreshes the sidebar.
+- `openSearch()`: opens global search, as Ctrl K does.
 - `notify`: `notify.success(message)`, and likewise `info`, `warning` and `error`. Goes through `notices.toast`.
 - `confirm({ title, message, confirmLabel, tone })`: Folio's confirmation dialog; resolves to `true` or `false`.
 - `useSession()`: the signed-in user, their settings and permissions.
@@ -35,7 +36,9 @@ Import these by name; Folio supplies them at run time, so don't bundle them.
 - `usePluginStorage(ctx, key, fallback)`: a stored value as React state. Returns `[value, setValue, loaded]`; every component using the key updates together.
 - `useListHook(name, input)`: runs a list hook, for a replacement layout that shows other plugins' entries.
 - `usePageTitle(title)`: sets the browser tab title.
-- `AppFrame`: Folio's frame for a plugin page. Props `topbarLeft`, `topbarRight` and `children`.
+- `useAppRoutes()`: every page Folio routes, after plugins, as `{ path, element, signedIn, frame }`.
+- `AppFrame`: a page's top bar. Props `topbarLeft`, `topbarRight` and `children`, the page. Pages in Folio's frame are already inside it; outside it, `AppFrame` draws the whole frame around the page.
+- `PageView`: any Folio page drawn where you put it, for a layout that shows pages in windows, tabs or side by side. Props `location` (`{ pathname, search, hash }`) and `onTitle(title)`, which receives the page's title instead of the browser tab; keep it stable. The page keeps its own top bar.
 - `RequireAuth`: renders its children for signed-in users and sends everyone else to sign in.
 - `MarkdownText`: renders Markdown the way Folio's comments and shared pages do. Prop `content`.
 

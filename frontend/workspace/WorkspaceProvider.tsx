@@ -7,6 +7,7 @@ import { setActiveDocument } from './activeDocument.ts'
 import { updateTreeItem, useDocumentChange } from './documentActions.ts'
 import { notify } from '../lib/notify.ts'
 import { useSession } from '../session/SessionProvider.tsx'
+import { setSearchOpener } from './searchOpener.ts'
 import { PRELOADED_TREES } from './sidebarSpaces.ts'
 import { useSidebarPins } from './useSidebarPins.ts'
 
@@ -153,6 +154,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       requests.clear()
     }
   }, [userId, refreshSpaces, loadTree])
+
+  useEffect(() => {
+    if (!userId) return
+    setSearchOpener(() => setSearchOpen(true))
+    return () => setSearchOpener(null)
+  }, [userId])
 
   // Global Cmd+K / Ctrl+K shortcut for hybrid search (only while signed in)
   useEffect(() => {

@@ -1,7 +1,7 @@
 import { msg, useLanguage } from './i18n/messages.ts'
 import { Suspense, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router'
+import { BrowserRouter, matchRoutes, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { Toaster } from 'sonner'
 import { onAppUpdate } from './api.ts'
 import { AskHostProvider } from './assistant/AskHost.tsx'
@@ -21,11 +21,13 @@ import { setPluginNavigate } from './plugins/host.ts'
 import { useListHook } from './plugins/registry.ts'
 import type { RouteDefinition } from './plugins/types.ts'
 import { NotificationsProvider } from './notifications/NotificationsProvider.tsx'
-import { SessionProvider } from './session/SessionProvider.tsx'
+import { SessionProvider, useSession } from './session/SessionProvider.tsx'
 import { Button, ConfirmHost } from './ui/index.ts'
 import { ErrorBoundary } from './ui/ErrorBoundary.tsx'
+import { AppRoutesContext, routeElement } from './workspace/appRoutes.tsx'
+import { ShellFrame } from './workspace/AppFrame.tsx'
 import { WorkspaceProvider } from './workspace/WorkspaceProvider.tsx'
-import { RequireAuth, RouteFallback } from './session/RequireAuth.tsx'
+import { RouteFallback } from './session/RequireAuth.tsx'
 
 
 function UpdateBanner() {
@@ -45,42 +47,60 @@ function UpdateBanner() {
 
 function AppRoutes() {
   const baseRoutes: RouteDefinition[] = [
-    { path: '/login', element: <LoginPage /> },
-    { path: '/signup', element: <SignupPage /> },
-    { path: '/s/:token/:pageId?', element: <SharedDocPage /> },
-    { path: '/p/:root/:pageId?', element: <SharedDocPage /> },
-    { path: '/invitations', element: <InvitationsPage /> },
-    // Intentionally outside RequireAuth so a broken client plugin can always be rescued at /plugins
+    { path: '/login', element: <LoginPage />, frame: false },
+    { path: '/signup', element: <SignupPage />, frame: false },
+    { path: '/s/:token/:pageId?', element: <SharedDocPage />, frame: false },
+    { path: '/p/:root/:pageId?', element: <SharedDocPage />, frame: false },
+    { path: '/invitations', element: <InvitationsPage />, frame: false },
+    // Open to everyone, so a broken client plugin can always be rescued at /plugins
     { path: '/plugins', element: <PluginsPage /> },
     // Help works signed out too, and plugins can't change it.
     { path: '/help/*', element: <HelpPage /> },
-    { path: '/', element: <RequireAuth><HomePage /></RequireAuth> },
-    ...drivePaths.map(view => ({
-      path: '/' + view, element: <RequireAuth><DrivePage key={view} view={view} /></RequireAuth>,
-    })),
+    { path: '/', element: <HomePage />, signedIn: true },
+    ...drivePaths.map(view => ({ path: '/' + view, element: <DrivePage key={view} view={view} />, signedIn: true })),
     // These lists became Home tabs. Keep saved links working.
-    { path: '/recent', element: <Navigate to="/" replace /> },
-    { path: '/favorites', element: <Navigate to="/?tab=favorites" replace /> },
-    { path: '/shared', element: <Navigate to="/?tab=shared" replace /> },
-    { path: '/spaces/:id', element: <RequireAuth><SpacePage /></RequireAuth> },
-    { path: '/docs/:id', element: <RequireAuth><DocumentPage /></RequireAuth> },
-    { path: '/ask', element: <RequireAuth><AskPage /></RequireAuth> },
-    { path: '/notifications', element: <RequireAuth><NotificationsPage /></RequireAuth> },
-    { path: '/settings/:section?', element: <RequireAuth><SettingsPage /></RequireAuth> },
-    { path: '/admin/:section?', element: <RequireAuth><AdminPage /></RequireAuth> },
+    { path: '/recent', element: <Navigate to="/" replace />, frame: false },
+    { path: '/favorites', element: <Navigate to="/?tab=favorites" replace />, frame: false },
+    { path: '/shared', element: <Navigate to="/?tab=shared" replace />, frame: false },
+    { path: '/spaces/:id', element: <SpacePage />, signedIn: true },
+    { path: '/docs/:id', element: <DocumentPage />, signedIn: true },
+    { path: '/ask', element: <AskPage />, signedIn: true },
+    { path: '/notifications', element: <NotificationsPage />, signedIn: true },
+    { path: '/settings/:section?', element: <SettingsPage />, signedIn: true },
+    { path: '/admin/:section?', element: <AdminPage />, signedIn: true },
   ]
 
   const routes = useListHook('router.routes', { items: baseRoutes })
 
   return (
-    <Suspense fallback={<RouteFallback>{msg('Loading page…')}</RouteFallback>}>
-      <Routes>
-        {routes.map(r => (
-          <Route key={r.path} path={r.path} element={r.element} />
-        ))}
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </Suspense>
+    <AppRoutesContext value={routes}>
+      <Suspense fallback={<RouteFallback>{msg('Loading page…')}</RouteFallback>}>
+        <Routes>
+          {routes.filter(r => r.frame === false).map(r => <Route key={r.path} path={r.path} element={routeElement(r)} />)}
+          {/* One frame for every framed page, so it stays mounted from page to page. */}
+          <Route element={<FramedPages routes={routes} />}>
+            {routes.filter(r => r.frame !== false).map(r => <Route key={r.path} path={r.path} element={routeElement(r)} />)}
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
+    </AppRoutesContext>
+  )
+}
+
+// A page that is still loading shows inside the frame, so the frame doesn't blink away. A page for signed-in
+// people, while nobody is, goes without the frame: RequireAuth sends the visitor to sign in.
+function FramedPages({ routes }: { routes: readonly RouteDefinition[] }) {
+  const { session } = useSession()
+  const location = useLocation()
+  const page = matchRoutes(routes.filter(r => r.frame !== false).map(r => ({ path: r.path, handle: r })), location)?.at(-1)
+  if (page?.route.handle.signedIn && !session?.user) return <Outlet />
+  return (
+    <ShellFrame>
+      <Suspense fallback={<RouteFallback>{msg('Loading page…')}</RouteFallback>}>
+        <Outlet />
+      </Suspense>
+    </ShellFrame>
   )
 }
 
