@@ -2,10 +2,12 @@ import { diffLines } from 'diff'
 import type { DocumentVersionDetail, DocumentVersionSummary, VersionDiffLine, VersionDiffResponse } from '#shared/documents.ts'
 import { countWords } from '#shared/markdown.ts'
 import { writeAudit, type AuditActor } from '../audit.ts'
-import type { Database } from '../db.ts'
+import { UNKNOWN_USER_NAME } from '../auth/accounts.ts'
+import type { Client, Database } from '../db.ts'
 import { transaction } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import { authorize, authorizeReview } from '../access/authorize.ts'
+import type { DocTarget } from '../access/documentScope.ts'
 import { loadReader, withShareGrant } from '../access/load.ts'
 import { onDocument } from '../access/policy.ts'
 import type { ResolvedShareGrant } from '../shares/repository.ts'
@@ -15,12 +17,61 @@ export interface VersionRepository {
   get(userId: string | null, documentId: string, versionId: string, share?: ResolvedShareGrant | null): Promise<DocumentVersionDetail>
   createNamed(userId: string, documentId: string, input: { label: string; description?: string }, share?: ResolvedShareGrant | null): Promise<DocumentVersionSummary>
   diff(userId: string | null, documentId: string, fromId: string | null, toId: string | null, share?: ResolvedShareGrant | null): Promise<VersionDiffResponse>
-  restore(userId: string, documentId: string, versionId: string, auditActor?: AuditActor, share?: ResolvedShareGrant | null): Promise<{ restoredVersion: DocumentVersionSummary; yjsEpoch: number }>
+  restore(userId: string, documentId: string, versionId: string, auditActor: AuditActor, share?: ResolvedShareGrant | null): Promise<{ restoredVersion: DocumentVersionSummary; yjsEpoch: number }>
+}
+
+/** A version's summary columns, for `document_versions v LEFT JOIN users u ON u.id = v.created_by`. */
+const VERSION_COLUMNS = `v.id, v.document_id AS "documentId", v.version_number AS "versionNumber",
+       v.title, v.label, v.description, v.is_named AS "isNamed",
+       v.change_summary AS "changeSummary", v.word_count AS "wordCount",
+       v.created_by AS "createdBy", u.name AS "createdByName", v.created_at AS "createdAt"`
+
+interface VersionRow extends Omit<DocumentVersionSummary, 'createdByName' | 'createdAt'> {
+  createdByName: string | null
+  createdAt: Date
+}
+
+function toVersion<Row extends VersionRow>({ createdByName, createdAt, ...row }: Row) {
+  return { ...row, createdByName: createdByName ?? UNKNOWN_USER_NAME, createdAt: createdAt.toISOString() }
+}
+
+/** A new version of a document. Versions with a label are named versions. */
+export interface NewVersion {
+  title: string
+  markdown: string
+  wordCount: number
+  createdBy: string | null
+  changeSummary: string | null
+  yjsState?: Buffer | null
+  label?: string
+  description?: string | null
+}
+
+/**
+ * Inserts the next version of a document and returns its summary. The caller holds the document's
+ * row lock, or created the document in the same transaction, so version numbers can't race.
+ */
+export async function insertVersion(client: Client, documentId: string, version: NewVersion): Promise<DocumentVersionSummary> {
+  const { rows: [row] } = await client.query<VersionRow>(
+    `WITH v AS (
+       INSERT INTO document_versions (document_id, version_number, title, markdown, yjs_state, label, description,
+                                      is_named, change_summary, word_count, created_by)
+       VALUES ($1, (SELECT COALESCE(MAX(version_number), 0) + 1 FROM document_versions WHERE document_id = $1),
+               $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       RETURNING *
+     )
+     SELECT ${VERSION_COLUMNS} FROM v LEFT JOIN users u ON u.id = v.created_by`,
+    [
+      documentId, version.title, version.markdown, version.yjsState ?? null, version.label ?? null,
+      version.description ?? null, version.label !== undefined, version.changeSummary, version.wordCount, version.createdBy,
+    ],
+  )
+  return toVersion(row)
 }
 
 export function createVersionRepository(
   db: Database,
-  hooks: { onRestored?: (docId: string, yjsEpoch: number) => void } = {},
+  hooks: { onRestored?: (docId: string) => void } = {},
 ): VersionRepository {
   async function loadDoc(documentId: string) {
     const { rows: [doc] } = await db.query<{
@@ -30,10 +81,9 @@ export function createVersionRepository(
       ownerId: string
       title: string
       markdown: string
-      yjsState: Buffer | null
     }>(
       `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId",
-              d.owner_id AS "ownerId", d.title, d.markdown, d.yjs_state AS "yjsState"
+              d.owner_id AS "ownerId", d.title, d.markdown
          FROM documents d
          JOIN spaces sp ON sp.id = d.space_id
         WHERE d.id = $1 AND d.trashed_at IS NULL`,
@@ -43,37 +93,16 @@ export function createVersionRepository(
     return doc
   }
 
-  async function loadVersionRow(documentId: string, versionId: string): Promise<DocumentVersionDetail> {
-    const { rows: [r] } = await db.query<{
-      id: string
-      documentId: string
-      versionNumber: number
-      title: string
-      markdown: string
-      label: string | null
-      description: string | null
-      isNamed: boolean
-      changeSummary: string | null
-      wordCount: number
-      createdBy: string | null
-      createdByName: string | null
-      createdAt: Date
-    }>(
-      `SELECT v.id, v.document_id AS "documentId", v.version_number AS "versionNumber",
-              v.title, v.markdown, v.label, v.description, v.is_named AS "isNamed",
-              v.change_summary AS "changeSummary", v.word_count AS "wordCount",
-              v.created_by AS "createdBy", u.name AS "createdByName", v.created_at AS "createdAt"
+  async function loadVersion(documentId: string, versionId: string): Promise<DocumentVersionDetail> {
+    const { rows: [row] } = await db.query<VersionRow & { markdown: string }>(
+      `SELECT ${VERSION_COLUMNS}, v.markdown
          FROM document_versions v
          LEFT JOIN users u ON u.id = v.created_by
         WHERE v.id = $1 AND v.document_id = $2`,
       [versionId, documentId],
     )
-    if (!r) throw new ApiProblem('versionNotFound')
-    return {
-      ...r,
-      createdByName: r.createdByName ?? 'System',
-      createdAt: r.createdAt.toISOString(),
-    }
+    if (!row) throw new ApiProblem('versionNotFound')
+    return toVersion(row)
   }
 
   return {
@@ -81,24 +110,8 @@ export function createVersionRepository(
       const doc = await loadDoc(documentId)
       const reader = withShareGrant(await loadReader(db, userId), share, doc)
       authorizeReview(reader, doc)
-      const { rows } = await db.query<{
-        id: string
-        documentId: string
-        versionNumber: number
-        title: string
-        label: string | null
-        description: string | null
-        isNamed: boolean
-        changeSummary: string | null
-        wordCount: number
-        createdBy: string | null
-        createdByName: string | null
-        createdAt: Date
-      }>(
-        `SELECT v.id, v.document_id AS "documentId", v.version_number AS "versionNumber",
-                v.title, v.label, v.description, v.is_named AS "isNamed",
-                v.change_summary AS "changeSummary", v.word_count AS "wordCount",
-                v.created_by AS "createdBy", u.name AS "createdByName", v.created_at AS "createdAt"
+      const { rows } = await db.query<VersionRow>(
+        `SELECT ${VERSION_COLUMNS}
            FROM document_versions v
            LEFT JOIN users u ON u.id = v.created_by
           WHERE v.document_id = $1
@@ -106,18 +119,14 @@ export function createVersionRepository(
           LIMIT 200`,
         [documentId],
       )
-      return rows.map(r => ({
-        ...r,
-        createdByName: r.createdByName ?? 'System',
-        createdAt: r.createdAt.toISOString(),
-      }))
+      return rows.map(toVersion)
     },
 
     async get(userId, documentId, versionId, share = null) {
       const doc = await loadDoc(documentId)
       const reader = withShareGrant(await loadReader(db, userId), share, doc)
       authorizeReview(reader, doc)
-      return loadVersionRow(documentId, versionId)
+      return loadVersion(documentId, versionId)
     },
 
     async createNamed(userId, documentId, input, share = null) {
@@ -144,46 +153,17 @@ export function createVersionRepository(
         authorizeReview(reader, doc)
         authorize(reader, 'doc.write', onDocument(doc), { ownerId: doc.ownerId })
 
-        const { title, markdown } = doc
-        const words = countWords(markdown)
-
-        const { rows: [latest] } = await client.query<{ maxNum: number }>(
-          'SELECT COALESCE(MAX(version_number), 0) AS "maxNum" FROM document_versions WHERE document_id = $1',
-          [documentId],
-        )
-        const nextNum = latest.maxNum + 1
-        const { rows: [inserted] } = await client.query<{ id: string; createdAt: Date }>(
-          `INSERT INTO document_versions (document_id, version_number, title, markdown, yjs_state, label, description, is_named, change_summary, word_count, created_by)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8, $9, $10)
-           RETURNING id, created_at AS "createdAt"`,
-          [
-            documentId,
-            nextNum,
-            title,
-            markdown,
-            doc.yjsState,
-            input.label.trim(),
-            input.description?.trim() || null,
-            `Named version: ${input.label.trim()}`,
-            words,
-            userId,
-          ],
-        )
-        const { rows: [author] } = await client.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [userId])
-        return {
-          id: inserted.id,
-          documentId,
-          versionNumber: nextNum,
-          title,
-          label: input.label.trim(),
-          description: input.description?.trim() || null,
-          isNamed: true,
-          changeSummary: `Named version: ${input.label.trim()}`,
-          wordCount: words,
+        const label = input.label.trim()
+        return insertVersion(client, documentId, {
+          title: doc.title,
+          markdown: doc.markdown,
+          yjsState: doc.yjsState,
+          wordCount: countWords(doc.markdown),
           createdBy: userId,
-          createdByName: author?.name ?? 'User',
-          createdAt: inserted.createdAt.toISOString(),
-        }
+          label,
+          description: input.description?.trim() || null,
+          changeSummary: `Named version: ${label}`,
+        })
       })
     },
 
@@ -193,8 +173,8 @@ export function createVersionRepository(
       authorizeReview(reader, doc)
 
       const [fromVer, toVer] = await Promise.all([
-        fromId ? loadVersionRow(documentId, fromId) : Promise.resolve(null),
-        toId ? loadVersionRow(documentId, toId) : Promise.resolve(null),
+        fromId ? loadVersion(documentId, fromId) : Promise.resolve(null),
+        toId ? loadVersion(documentId, toId) : Promise.resolve(null),
       ])
 
       const oldText = fromVer?.markdown ?? ''
@@ -251,12 +231,7 @@ export function createVersionRepository(
       const words = countWords(target.markdown)
 
       const { restoredVersion, yjsEpoch } = await transaction(db, async client => {
-        const { rows: [doc] } = await client.query<{
-          id: string
-          spaceId: string
-          orgNodeId: string | null
-          ownerId: string
-        }>(
+        const { rows: [doc] } = await client.query<DocTarget>(
           `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
              FROM documents d
              JOIN spaces sp ON sp.id = d.space_id
@@ -269,11 +244,6 @@ export function createVersionRepository(
         authorizeReview(reader, doc)
         authorize(reader, 'doc.version.restore', onDocument(doc), { ownerId: doc.ownerId })
 
-        const { rows: [latest] } = await client.query<{ maxNum: number }>(
-          'SELECT COALESCE(MAX(version_number), 0) AS "maxNum" FROM document_versions WHERE document_id = $1',
-          [documentId],
-        )
-        const nextNum = latest.maxNum + 1
         const summary = `Restored from v${target.versionNumber}${target.label ? ` (${target.label})` : ''}`
 
         // Atomically restore markdown, clear stale yjs_state, and bump yjs_epoch in one transaction.
@@ -291,39 +261,19 @@ export function createVersionRepository(
           [documentId, target.title, target.markdown, words, userId],
         )
 
-        const { rows: [inserted] } = await client.query<{ id: string; createdAt: Date }>(
-          `INSERT INTO document_versions (document_id, version_number, title, markdown, change_summary, word_count, created_by)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)
-           RETURNING id, created_at AS "createdAt"`,
-          [documentId, nextNum, target.title, target.markdown, summary, words, userId],
-        )
-        const { rows: [author] } = await client.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [userId])
-        await writeAudit(client, auditActor ?? { type: 'user', userId }, {
+        const restoredVersion = await insertVersion(client, documentId, {
+          title: target.title, markdown: target.markdown, wordCount: words, createdBy: userId, changeSummary: summary,
+        })
+        await writeAudit(client, auditActor, {
           action: 'document.version_restore',
           targetType: 'Document',
           targetId: documentId,
-          after: { restoredFromVersion: target.versionNumber, newVersion: nextNum, yjsEpoch: updatedDoc.yjsEpoch },
+          after: { restoredFromVersion: target.versionNumber, newVersion: restoredVersion.versionNumber, yjsEpoch: updatedDoc.yjsEpoch },
         })
-        return {
-          yjsEpoch: updatedDoc.yjsEpoch,
-          restoredVersion: {
-            id: inserted.id,
-            documentId,
-            versionNumber: nextNum,
-            title: target.title,
-            label: null,
-            description: null,
-            isNamed: false,
-            changeSummary: summary,
-            wordCount: words,
-            createdBy: userId,
-            createdByName: author?.name ?? 'User',
-            createdAt: inserted.createdAt.toISOString(),
-          },
-        }
+        return { restoredVersion, yjsEpoch: updatedDoc.yjsEpoch }
       })
 
-      hooks.onRestored?.(documentId, yjsEpoch)
+      hooks.onRestored?.(documentId)
       return { restoredVersion, yjsEpoch }
     },
   }

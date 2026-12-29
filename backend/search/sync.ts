@@ -6,7 +6,7 @@ import type { DocumentChangeEvent, DocumentRepository } from '../documents/repos
 import type { SpaceRepository } from '../spaces/repository.ts'
 import { orgsForIndex, type FolioSearch } from './index.ts'
 
-export interface IndexSyncStatus {
+interface IndexSyncStatus {
   indexing: boolean
   lastReindexedAt: string | null
   lastError: string | null
@@ -121,15 +121,14 @@ export function createIndexSync(
           await search.removeCommentsForSpace(spaceId)
           return
         }
-        const allSpaces = await spaces.listAllForIndex()
-        const hit = allSpaces.find(s => s.id === spaceId)
-        if (hit) await search.putSpaces([hit])
+        const space = await spaces.getIndexed(spaceId)
+        if (space) await search.putSpaces([space])
         if (options.cascade) {
           const spaceDocs = await docs.listForSpaceIndex(spaceId)
           if (spaceDocs.length > 0) await search.putDocuments(spaceDocs)
           await search.removeCommentsForSpace(spaceId)
-          const allComments = (await comments.listAllForIndex()).filter(c => c.spaceId === spaceId)
-          if (allComments.length > 0) await search.putComments(allComments)
+          const spaceComments = await comments.listForSpaceIndex(spaceId)
+          if (spaceComments.length > 0) await search.putComments(spaceComments)
         }
       }),
 

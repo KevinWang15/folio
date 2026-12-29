@@ -152,7 +152,7 @@ test('strict RBAC: zero unmodelled access, no owner bypass, private attachments,
 
   // 4. Revoking ALL of Alice's RBAC bindings immediately revokes listing, reading, AND searching her own docs!
   //    (Proves ZERO unconditional `OR owner_id = userId` bypass in SQL or Meilisearch!)
-  await folio.reindexAll()
+  await folio.sync.reindexAll()
   await db.query('DELETE FROM bindings WHERE user_id = $1', [alice.id])
 
   const aliceHomeAfterRevoke = (await app.inject({
@@ -196,7 +196,7 @@ test('strict RBAC: zero unmodelled access, no owner bypass, private attachments,
     headers: { cookie: adaCookie },
     payload: { spaceId: secretSpace.id, title: 'TopSecret Ada Private', markdown: 'Ada only alpha-99' },
   })).json<DocumentDetail>()
-  await folio.reindexAll()
+  await folio.sync.reindexAll()
 
   const ownReaderRole = (await app.inject({
     method: 'POST',

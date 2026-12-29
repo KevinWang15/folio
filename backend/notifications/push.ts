@@ -11,7 +11,7 @@ const PENDING_TEST_TTL_MS = 60_000
 const TEST_RATE_WINDOW_MS = 60_000
 const TEST_RATE_LIMIT = 10
 
-export interface PushEndpointInfo {
+interface PushEndpointInfo {
   endpoint: string
   origin: string
   pushService: string
@@ -121,12 +121,10 @@ export interface WebPushService {
   removeSubscription(userId: string, endpoint: string): Promise<void>
   /** Sends non-blocking zero-data wake-up pings to all registered browsers of `userIds`. */
   wakeUsers(userIds: readonly string[]): void
-  /** Sends (immediately or after `delaySeconds`) a real wake-up ping to one registered browser of `userId`. */
-  sendTest(input: { userId: string; endpoint: string; delaySeconds: number }): Promise<SendPushTestResponse>
+  /** Sends a real wake-up ping to one registered browser of `userId`. */
+  sendTest(input: { userId: string; endpoint: string }): Promise<SendPushTestResponse>
   /** Consumes an unexpired test-ping marker for `userId` (preferring the matching `endpoint`), if one was just triggered. */
   consumePendingTest(userId: string, endpoint?: string): boolean
-  /** Clears any scheduled delayed test timers on graceful server shutdown. */
-  close(): void
 }
 
 interface PushDeliveryResult {
@@ -137,14 +135,13 @@ interface PushDeliveryResult {
   error?: string
 }
 
-export interface CreateWebPushOptions {
+interface CreateWebPushOptions {
   db: Database
   /** VAPID `sub` claim: Folio's site URL (e.g. `https://folio.example.com`). */
   subject: string
   vapidPublicKey: string
   vapidPrivateKey: KeyObject
   allowLocal?: boolean
-  fetchImpl?: typeof fetch
   logger?: { warn(obj: unknown, msg: string): void }
 }
 
@@ -159,11 +156,9 @@ export function vapidSubjectOf(site: string): string {
 
 export function createWebPushService(options: CreateWebPushOptions): WebPushService {
   const { db, subject, vapidPublicKey, vapidPrivateKey, allowLocal = false, logger } = options
-  const fetchFn = options.fetchImpl ?? fetch
 
   const pendingTests = new Map<string, number>()
   const testAttempts = new Map<string, number[]>()
-  const pendingTimers = new Set<ReturnType<typeof setTimeout>>()
 
   function checkTestRateLimit(userId: string) {
     const now = Date.now()
@@ -176,7 +171,7 @@ export function createWebPushService(options: CreateWebPushOptions): WebPushServ
   async function sendWakePing(endpoint: string, origin: string): Promise<PushDeliveryResult> {
     const started = Date.now()
     try {
-      const response = await fetchFn(endpoint, {
+      const response = await fetch(endpoint, {
         method: 'POST',
         redirect: 'error',
         signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
@@ -288,7 +283,7 @@ export function createWebPushService(options: CreateWebPushOptions): WebPushServ
       })
     },
 
-    async sendTest({ userId, endpoint, delaySeconds }) {
+    async sendTest({ userId, endpoint }) {
       const parsed = parsePushEndpoint(endpoint, { allowLocal })
       if (!parsed) throw new ApiProblem('invalidPushEndpoint')
       const { rows: [row] } = await db.query<{ id: string; endpoint: string }>(
@@ -298,26 +293,12 @@ export function createWebPushService(options: CreateWebPushOptions): WebPushServ
       if (!row) throw new ApiProblem('pushSubscriptionNotFound')
       checkTestRateLimit(userId)
 
-      const delay = Math.max(0, Math.min(PUSH_LIMITS.testDelayMaxSeconds, Math.trunc(delaySeconds)))
       const pendingKey = `${userId}\0${parsed.endpoint}`
-      pendingTests.set(pendingKey, Date.now() + PENDING_TEST_TTL_MS + delay * 1000)
-
-      if (delay > 0) {
-        const timer = setTimeout(() => {
-          pendingTimers.delete(timer)
-          void deliverAndMaintain(row).catch((error: unknown) => {
-            logger?.warn({ err: error }, 'Delayed Web Push test ping failed')
-          })
-        }, delay * 1000)
-        timer.unref()
-        pendingTimers.add(timer)
-        return { scheduled: true, delaySeconds: delay, pushService: parsed.pushService }
-      }
+      pendingTests.set(pendingKey, Date.now() + PENDING_TEST_TTL_MS)
 
       const result = await deliverAndMaintain(row)
       if (!result.ok) pendingTests.delete(pendingKey)
       return {
-        scheduled: false,
         ok: result.ok,
         pushService: parsed.pushService,
         status: result.status,
@@ -344,11 +325,6 @@ export function createWebPushService(options: CreateWebPushOptions): WebPushServ
         if (expiresAt >= now) return true
       }
       return false
-    },
-
-    close() {
-      for (const timer of pendingTimers) clearTimeout(timer)
-      pendingTimers.clear()
     },
   }
 }

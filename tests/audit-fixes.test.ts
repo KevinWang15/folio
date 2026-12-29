@@ -365,19 +365,19 @@ test('audit hardening: delegated privilege guards, credential isolation, share s
   assert.equal(htmlExport.statusCode, 200)
   assert.match(htmlExport.body, /http-equiv="Content-Security-Policy"/)
 
-  // 7. Editor save with stale yjsEpoch returns 409 conflict
+  // 7. A save with a stale yjsEpoch returns 409 conflict
   const apiSave = await app.inject({
     method: 'PUT',
     url: docContentPath(childDoc.id),
     headers: { cookie: adminCookie },
-    payload: { markdown: 'api updated', source: 'api' },
+    payload: { markdown: 'api updated' },
   })
   assert.equal(apiSave.statusCode, 200)
   const staleEditorSave = await app.inject({
     method: 'PUT',
     url: docContentPath(childDoc.id),
     headers: { cookie: adminCookie },
-    payload: { markdown: 'stale overwrite', source: 'editor', yjsEpoch: childDoc.yjsEpoch },
+    payload: { markdown: 'stale overwrite', yjsEpoch: childDoc.yjsEpoch },
   })
   assert.equal(staleEditorSave.statusCode, 409)
 

@@ -1,14 +1,15 @@
 /**
  * Idempotent development seed script (`npm run db:seed`):
  * Populates Company org hierarchy, 4 realistic users (matching Mock OIDC + local password `Password123!`),
- * groups with delegated managers, Wiki spaces (company-wide + org-private!), nested bilingual EN/ZH
- * Markdown documents, version history snapshots, review comments, and reusable starter templates.
+ * groups with delegated managers, Wiki spaces (company-wide + org-private), nested bilingual EN/ZH
+ * Markdown documents with a named first version each, and reusable starter templates.
  */
 import './env.ts'
 import { readConfig } from './config.ts'
 import { createDatabase, migrate, transaction } from './db.ts'
 import { ADMINISTRATOR, bindSystemRole, writeSystemRoles } from './access/roles.ts'
 import { createAccounts } from './auth/accounts.ts'
+import { insertVersion } from './versions/repository.ts'
 import { countWords } from '#shared/markdown.ts'
 
 const config = readConfig()
@@ -74,9 +75,9 @@ try {
       [sam.id, '4f011000-0000-4000-8000-000000000104'],
     ] as const) {
       await client.query(
-        `INSERT INTO user_identities (user_id, provider, tenant_id, object_id)
-         VALUES ($1, 'oidc', $2, $3)
-         ON CONFLICT (provider, tenant_id, object_id) DO NOTHING`,
+        `INSERT INTO user_identities (user_id, tenant_id, object_id)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (tenant_id, object_id) DO NOTHING`,
         [userId, DEV_TENANT, oid],
       )
     }
@@ -169,7 +170,7 @@ try {
       mei.id,
     )
 
-    // Allow all signed-in members to comment/suggest in Company Handbook
+    // Linus and Mei edit the Company Handbook's pages; Sam comments on them.
     await bindSystemRole(client, { type: 'user', id: linus.id }, 'DocEditor', { kind: 'space', spaceId: handbookId })
     await bindSystemRole(client, { type: 'user', id: mei.id }, 'DocEditor', { kind: 'space', spaceId: handbookId })
     await bindSystemRole(client, { type: 'user', id: sam.id }, 'DocCommenter', { kind: 'space', spaceId: handbookId })
@@ -183,7 +184,6 @@ try {
       markdown: string
       ownerId: string
       sortOrder: number
-      isPinned?: boolean
     }): Promise<string> => {
       const existing = await client.query<{ id: string }>(
         'SELECT id FROM documents WHERE space_id = $1 AND title = $2 AND trashed_at IS NULL LIMIT 1',
@@ -192,16 +192,19 @@ try {
       if (existing.rows[0]) return existing.rows[0].id
       const words = countWords(spec.markdown)
       const { rows: [doc] } = await client.query<{ id: string }>(
-        `INSERT INTO documents (space_id, parent_id, sort_order, title, icon, doc_type, markdown, owner_id, created_by, updated_by, word_count, is_pinned)
-         VALUES ($1, $2, $3, $4, $5, 'doc', $6, $7, $7, $7, $8, $9)
+        `INSERT INTO documents (space_id, parent_id, sort_order, title, icon, doc_type, markdown, owner_id, created_by, updated_by, word_count)
+         VALUES ($1, $2, $3, $4, $5, 'doc', $6, $7, $7, $7, $8)
          RETURNING id`,
-        [spec.spaceId, spec.parentId ?? null, spec.sortOrder, spec.title, spec.icon, spec.markdown, spec.ownerId, words, spec.isPinned ?? false],
+        [spec.spaceId, spec.parentId ?? null, spec.sortOrder, spec.title, spec.icon, spec.markdown, spec.ownerId, words],
       )
-      await client.query(
-        `INSERT INTO document_versions (document_id, version_number, title, markdown, label, is_named, change_summary, word_count, created_by)
-         VALUES ($1, 1, $2, $3, 'v1.0 Initial Release', true, 'Seeded initial milestone', $4, $5)`,
-        [doc.id, spec.title, spec.markdown, words, spec.ownerId],
-      )
+      await insertVersion(client, doc.id, {
+        title: spec.title,
+        markdown: spec.markdown,
+        wordCount: words,
+        createdBy: spec.ownerId,
+        label: 'v1.0 Initial Release',
+        changeSummary: 'Seeded initial milestone',
+      })
       return doc.id
     }
 
@@ -211,7 +214,6 @@ try {
       icon: 'sparkles',
       ownerId: ada.id,
       sortOrder: 100,
-      isPinned: true,
       markdown: `> [!TIP]\n> Press **⌘K** (or **Ctrl+K**) anywhere to search across documents, spaces, and comments in English or Chinese.\n\n## What is Folio?\n\n**Folio** is a collaborative Markdown document and Wiki knowledge base designed for engineering and product teams.\n\n### Core Capabilities\n\n- **Real-time Collaboration:** Co-edit seamlessly with live remote cursors powered by CRDT sync.\n- **Track Changes (Suggesting Mode):** Switch from *Editing* to *Suggesting* in the top bar to propose inline insertions and deletions for review.\n- **Inline Comments & Highlights:** Select any phrase—even inside code blocks—to leave threaded comments and \`@mention\` teammates like @linus or @mei.\n- **Version History & Visual Diff:** Save named milestones, inspect line-by-line diffs, and restore any revision in one click.\n- **Ask AI & Inline Copilot:** Type \`/ai\` or select text to summarize, polish, translate, or propose edits as tracked suggestions.\n\n### Demo Accounts\n\n| Username | Password | Role |\n| --- | --- | --- |\n| \`ada\` | \`Password123!\` | Full Administrator (can impersonate users) |\n| \`linus\` | \`Password123!\` | Engineering Editor & Group Manager |\n| \`mei\` | \`Password123!\` | Product Editor & Engineering Commenter |\n| \`sam\` | \`Password123!\` | Standard Member |\n`,
     })
 
@@ -231,8 +233,7 @@ try {
       icon: 'search',
       ownerId: linus.id,
       sortOrder: 100,
-      isPinned: true,
-      markdown: `> [!IMPORTANT]\n> **Visibility:** Engineering-scoped space. Colleagues outside Engineering cannot see or search this space unless granted explicit access.\n\n## Architecture Overview\n\nFolio combines **Meilisearch** typo-tolerant lexical retrieval with **multilingual dense embeddings** (\`bge-m3-int8\` or any OpenAI-compatible \`/v1/embeddings\` endpoint).\n\n\`\`\`ts\nconst hybrid = {\n  embedder: 'default',\n  semanticRatio: 0.5,\n  minSimilarity: 0.58,\n}\n\`\`\`\n\n## Security Invariant\n\nEvery search query compiles the caller's live 4-scope RBAC grants (\`orgNodeId\`, \`spaceId\`, \`docId\`, \`ownerId\`) directly into Meilisearch \`filter\` predicates. Private results require a matching grant. Trashed documents are excluded.\n\n## Calibration & Graceful Degradation\n\n1. Lexical hits are always preserved unconditionally (zero lexical regression).\n2. Purely semantic hits below \`minSimilarity\` are filtered out.\n3. If the embedding endpoint times out, queries fall back to lexical search seamlessly.\n`,
+      markdown: `> [!IMPORTANT]\n> **Visibility:** Engineering-scoped space. Colleagues outside Engineering cannot see or search this space unless granted explicit access.\n\n## Architecture Overview\n\nFolio combines **Meilisearch** typo-tolerant lexical retrieval with **multilingual dense embeddings** (\`bge-m3-int8\` or any OpenAI-compatible \`/v1/embeddings\` endpoint).\n\n\`\`\`ts\nconst hybrid = {\n  embedder: 'default',\n  semanticRatio: 0.5,\n  minSimilarity: 0.5,\n}\n\`\`\`\n\n## Security Invariant\n\nEvery search query compiles the caller's live 4-scope RBAC grants (\`orgNodeId\`, \`spaceId\`, \`docId\`, \`ownerId\`) directly into Meilisearch \`filter\` predicates. Private results require a matching grant. Trashed documents are excluded.\n\n## Calibration & Graceful Degradation\n\n1. Lexical hits are always preserved unconditionally (zero lexical regression).\n2. Purely semantic hits below \`minSimilarity\` are filtered out.\n3. If the embedding endpoint times out, queries fall back to lexical search seamlessly.\n`,
     })
 
     await ensureDoc({
@@ -242,7 +243,7 @@ try {
       icon: 'server',
       ownerId: linus.id,
       sortOrder: 200,
-      markdown: `## Real-Time Sync Topology\n\nCollaborative editing runs over authenticated WebSocket rooms at \`/ws/docs/:docId\`.\n\n- On upgrade, the server validates the session cookie or link session and checks live RBAC (\`doc.read\`, \`doc.review\`, \`doc.comment\`, \`doc.write\`).\n- Reviewers receive live CRDT updates and remote cursors, while unauthorized mutations are rejected server-side.\n- Room state is compacted and persisted to PostgreSQL \`documents.yjs_state\` on a 2-second debounce and on graceful shutdown.\n\n## Restoring a Historical Version\n\nRestoring a version creates a new non-destructive revision, clears stale CRDT state, increments \`yjs_epoch\`, and broadcasts close code \`4001\` so active clients resync cleanly.\n`,
+      markdown: `## Real-Time Sync Topology\n\nCollaborative editing runs over authenticated WebSocket rooms at \`/ws/docs/:docId\`.\n\n- On upgrade, the server validates the session cookie or link session and checks live RBAC (\`doc.read\`, \`doc.review\`, \`doc.comment\`, \`doc.write\`).\n- Reviewers receive live CRDT updates and remote cursors, while unauthorized mutations are rejected server-side.\n- Room state is compacted and persisted to PostgreSQL \`documents.yjs_state\` within 650 ms of a change and on graceful shutdown.\n\n## Restoring a Historical Version\n\nRestoring a version creates a new non-destructive revision, clears stale CRDT state, increments \`yjs_epoch\`, and broadcasts close code \`4001\` so active clients resync cleanly.\n`,
     })
 
     await ensureDoc({
@@ -251,7 +252,6 @@ try {
       icon: 'map',
       ownerId: mei.id,
       sortOrder: 100,
-      isPinned: true,
       markdown: `## Strategic Themes\n\n1. **Frictionless Authoring:** Markora visual Markdown editor with slash commands, tables, code blocks, and media uploads.\n2. **Trustworthy Governance:** Principled RBAC, org-private spaces, share link passwords & expiry, and admin impersonation for support debugging.\n3. **AI-Native Workflows:** Ask AI grounded in authorized workspace knowledge + inline writing copilot outputting directly to Tracked Suggestions.\n\n| Milestone | Target | Owner |\n| --- | --- | --- |\n| Collaborative Studio & Tracked Changes | Done | @linus |\n| Hybrid Cross-Lingual Search | Done | @ada |\n| Client-Side Plugin Ecosystem | Done | @mei |\n`,
     })
 

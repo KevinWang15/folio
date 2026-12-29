@@ -9,24 +9,19 @@ import {
   USERS_PATH,
   type NewBinding,
 } from '#shared/access.ts'
-import { isCapability, ORG_REACHES, DOCUMENT_REACHES, type BindingScope, type Capability } from '#shared/capabilities.ts'
-import { actorFromRequest } from '../audit.ts'
+import { isCapability, ORG_REACHES, DOCUMENT_REACHES, type BindingScope } from '#shared/capabilities.ts'
+import { PASSWORD_LOGIN_LIMITS } from '#shared/session.ts'
+import { auditActor } from '../audit.ts'
 import type { Authentication } from '../auth/authentication.ts'
 import { routeAccess } from '../auth/routeAuthz.ts'
 import { ApiProblem } from '../errors.ts'
-import { filled, nullableText, optionalText, sharingFields, uuid } from '../schemas.ts'
+import { filled, idParams, nullableText, optionalText, sharingFields, uuid } from '../schemas.ts'
 import type { AccessService } from './service.ts'
 
 export function accessRoutes(
   app: FastifyInstance,
   { service, authn }: { service: AccessService; authn: Authentication },
 ) {
-  async function auditActor(request: Parameters<Authentication['caller']>[0], userId: string) {
-    const caller = await authn.caller(request)
-    const impId = caller?.via === 'session' ? caller.impersonator?.id : undefined
-    return actorFromRequest(request, userId, impId)
-  }
-
   // Organization tree
   app.get(ORG_PATH, { config: routeAccess.reader() }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store')
@@ -50,7 +45,7 @@ export function accessRoutes(
     async (request, reply) => {
       const user = await authn.require(request, 'access:write')
       return reply.status(201).send(
-        await service.createOrgNode(user.id, request.body.parentId, request.body.name, await auditActor(request, user.id)),
+        await service.createOrgNode(user.id, request.body.parentId, request.body.name, await auditActor(authn, request)),
       )
     },
   )
@@ -60,7 +55,7 @@ export function accessRoutes(
     {
       config: routeAccess.authenticated(),
       schema: {
-        params: { type: 'object', required: ['id'], properties: { id: uuid } },
+        params: idParams,
         body: {
           type: 'object',
           minProperties: 1,
@@ -71,16 +66,16 @@ export function accessRoutes(
     },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.updateOrgNode(user.id, request.params.id, request.body, await auditActor(request, user.id))
+      return service.updateOrgNode(user.id, request.params.id, request.body, await auditActor(authn, request))
     },
   )
 
   app.delete<{ Params: { id: string } }>(
     `${ORG_PATH}/nodes/:id`,
-    { config: routeAccess.authenticated(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    { config: routeAccess.authenticated(), schema: { params: idParams } },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.deleteOrgNode(user.id, request.params.id, await auditActor(request, user.id))
+      return service.deleteOrgNode(user.id, request.params.id, await auditActor(authn, request))
     },
   )
 
@@ -110,7 +105,7 @@ export function accessRoutes(
     },
     async (request, reply) => {
       const user = await authn.require(request, 'access:write')
-      return reply.status(201).send(await service.createRole(user.id, request.body, await auditActor(request, user.id)))
+      return reply.status(201).send(await service.createRole(user.id, request.body, await auditActor(authn, request)))
     },
   )
 
@@ -119,7 +114,7 @@ export function accessRoutes(
     {
       config: routeAccess.authenticated(),
       schema: {
-        params: { type: 'object', required: ['id'], properties: { id: uuid } },
+        params: idParams,
         body: {
           type: 'object',
           minProperties: 1,
@@ -134,16 +129,16 @@ export function accessRoutes(
     },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.updateRole(user.id, request.params.id, request.body, await auditActor(request, user.id))
+      return service.updateRole(user.id, request.params.id, request.body, await auditActor(authn, request))
     },
   )
 
   app.delete<{ Params: { id: string } }>(
     `${ROLES_PATH}/:id`,
-    { config: routeAccess.authenticated(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    { config: routeAccess.authenticated(), schema: { params: idParams } },
     async (request, reply) => {
       const user = await authn.require(request, 'access:write')
-      await service.deleteRole(user.id, request.params.id, await auditActor(request, user.id))
+      await service.deleteRole(user.id, request.params.id, await auditActor(authn, request))
       return reply.status(204).send()
     },
   )
@@ -170,7 +165,7 @@ export function accessRoutes(
     },
     async (request, reply) => {
       const user = await authn.require(request, 'access:write')
-      return reply.status(201).send(await service.createGroup(user.id, request.body, await auditActor(request, user.id)))
+      return reply.status(201).send(await service.createGroup(user.id, request.body, await auditActor(authn, request)))
     },
   )
 
@@ -179,7 +174,7 @@ export function accessRoutes(
     {
       config: routeAccess.authenticated(),
       schema: {
-        params: { type: 'object', required: ['id'], properties: { id: uuid } },
+        params: idParams,
         body: {
           type: 'object',
           minProperties: 1,
@@ -190,16 +185,16 @@ export function accessRoutes(
     },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.updateGroup(user.id, request.params.id, request.body, await auditActor(request, user.id))
+      return service.updateGroup(user.id, request.params.id, request.body, await auditActor(authn, request))
     },
   )
 
   app.delete<{ Params: { id: string } }>(
     `${GROUPS_PATH}/:id`,
-    { config: routeAccess.authenticated(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    { config: routeAccess.authenticated(), schema: { params: idParams } },
     async (request, reply) => {
       const user = await authn.require(request, 'access:write')
-      await service.deleteGroup(user.id, request.params.id, await auditActor(request, user.id))
+      await service.deleteGroup(user.id, request.params.id, await auditActor(authn, request))
       return reply.status(204).send()
     },
   )
@@ -209,7 +204,7 @@ export function accessRoutes(
     { config: routeAccess.authenticated(), schema: { params: { type: 'object', required: ['id', 'userId'], properties: { id: uuid, userId: uuid } } } },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.setGroupMember(user.id, request.params.id, request.params.userId, true, await auditActor(request, user.id))
+      return service.setGroupMember(user.id, request.params.id, request.params.userId, true, await auditActor(authn, request))
     },
   )
 
@@ -218,7 +213,7 @@ export function accessRoutes(
     { config: routeAccess.authenticated(), schema: { params: { type: 'object', required: ['id', 'userId'], properties: { id: uuid, userId: uuid } } } },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.setGroupMember(user.id, request.params.id, request.params.userId, false, await auditActor(request, user.id))
+      return service.setGroupMember(user.id, request.params.id, request.params.userId, false, await auditActor(authn, request))
     },
   )
 
@@ -227,7 +222,7 @@ export function accessRoutes(
     { config: routeAccess.authenticated(), schema: { params: { type: 'object', required: ['id', 'userId'], properties: { id: uuid, userId: uuid } } } },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.setGroupManager(user.id, request.params.id, request.params.userId, true, await auditActor(request, user.id))
+      return service.setGroupManager(user.id, request.params.id, request.params.userId, true, await auditActor(authn, request))
     },
   )
 
@@ -236,7 +231,7 @@ export function accessRoutes(
     { config: routeAccess.authenticated(), schema: { params: { type: 'object', required: ['id', 'userId'], properties: { id: uuid, userId: uuid } } } },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.setGroupManager(user.id, request.params.id, request.params.userId, false, await auditActor(request, user.id))
+      return service.setGroupManager(user.id, request.params.id, request.params.userId, false, await auditActor(authn, request))
     },
   )
 
@@ -302,16 +297,16 @@ export function accessRoutes(
     },
     async (request, reply) => {
       const user = await authn.require(request, 'access:write')
-      return reply.status(201).send(await service.createBinding(user.id, request.body, await auditActor(request, user.id)))
+      return reply.status(201).send(await service.createBinding(user.id, request.body, await auditActor(authn, request)))
     },
   )
 
   app.delete<{ Params: { id: string } }>(
     `${BINDINGS_PATH}/:id`,
-    { config: routeAccess.authenticated(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    { config: routeAccess.authenticated(), schema: { params: idParams } },
     async (request, reply) => {
       const user = await authn.require(request, 'access:write')
-      await service.deleteBinding(user.id, request.params.id, await auditActor(request, user.id))
+      await service.deleteBinding(user.id, request.params.id, await auditActor(authn, request))
       return reply.status(204).send()
     },
   )
@@ -336,7 +331,7 @@ export function accessRoutes(
             name: filled(120),
             username: filled(120),
             email: optionalText(200),
-            password: { type: 'string', minLength: 8, maxLength: 256 },
+            password: { type: 'string', minLength: PASSWORD_LOGIN_LIMITS.passwordMin, maxLength: PASSWORD_LOGIN_LIMITS.passwordMax },
             orgNodeId: uuid,
           },
         },
@@ -344,7 +339,7 @@ export function accessRoutes(
     },
     async (request, reply) => {
       const user = await authn.require(request, 'access:write')
-      return reply.status(201).send(await service.createUser(user.id, request.body, await auditActor(request, user.id)))
+      return reply.status(201).send(await service.createUser(user.id, request.body, await auditActor(authn, request)))
     },
   )
 
@@ -353,7 +348,7 @@ export function accessRoutes(
     {
       config: routeAccess.authenticated(),
       schema: {
-        params: { type: 'object', required: ['id'], properties: { id: uuid } },
+        params: idParams,
         body: {
           type: 'object',
           minProperties: 1,
@@ -362,14 +357,14 @@ export function accessRoutes(
             name: filled(120),
             email: nullableText(200),
             orgNodeId: uuid,
-            password: { type: 'string', minLength: 8, maxLength: 256 },
+            password: { type: 'string', minLength: PASSWORD_LOGIN_LIMITS.passwordMin, maxLength: PASSWORD_LOGIN_LIMITS.passwordMax },
           },
         },
       },
     },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.updateUser(user.id, request.params.id, request.body, await auditActor(request, user.id))
+      return service.updateUser(user.id, request.params.id, request.body, await auditActor(authn, request))
     },
   )
 
@@ -378,13 +373,13 @@ export function accessRoutes(
     {
       config: routeAccess.authenticated(),
       schema: {
-        params: { type: 'object', required: ['id'], properties: { id: uuid } },
+        params: idParams,
         body: { type: 'object', additionalProperties: false, required: ['disabled'], properties: { disabled: { type: 'boolean' } } },
       },
     },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.setUserDisabled(user.id, request.params.id, request.body.disabled, await auditActor(request, user.id))
+      return service.setUserDisabled(user.id, request.params.id, request.body.disabled, await auditActor(authn, request))
     },
   )
 
@@ -393,40 +388,40 @@ export function accessRoutes(
     {
       config: routeAccess.authenticated(),
       schema: {
-        params: { type: 'object', required: ['id'], properties: { id: uuid } },
+        params: idParams,
         body: { type: 'object', additionalProperties: false, required: ['toUserId'], properties: { toUserId: uuid } },
       },
     },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.transferUserOwnership(user.id, request.params.id, request.body.toUserId, await auditActor(request, user.id))
+      return service.transferUserOwnership(user.id, request.params.id, request.body.toUserId, await auditActor(authn, request))
     },
   )
 
   app.delete<{ Params: { id: string } }>(
     `${USERS_PATH}/:id/password`,
-    { config: routeAccess.authenticated(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    { config: routeAccess.authenticated(), schema: { params: idParams } },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.removeUserPassword(user.id, request.params.id, await auditActor(request, user.id))
+      return service.removeUserPassword(user.id, request.params.id, await auditActor(authn, request))
     },
   )
 
   app.post<{ Params: { id: string } }>(
     `${USERS_PATH}/:id/revoke-sessions`,
-    { config: routeAccess.authenticated(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    { config: routeAccess.authenticated(), schema: { params: idParams } },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.revokeUserSessions(user.id, request.params.id, await auditActor(request, user.id))
+      return service.revokeUserSessions(user.id, request.params.id, await auditActor(authn, request))
     },
   )
 
   app.delete<{ Params: { id: string } }>(
     `${USERS_PATH}/:id`,
-    { config: routeAccess.authenticated(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    { config: routeAccess.authenticated(), schema: { params: idParams } },
     async (request, reply) => {
       const user = await authn.require(request, 'access:write')
-      await service.deleteUser(user.id, request.params.id, await auditActor(request, user.id))
+      await service.deleteUser(user.id, request.params.id, await auditActor(authn, request))
       return reply.status(204).send()
     },
   )
@@ -436,13 +431,13 @@ export function accessRoutes(
     {
       config: routeAccess.authenticated(),
       schema: {
-        params: { type: 'object', required: ['id'], properties: { id: uuid } },
+        params: idParams,
         body: { type: 'object', additionalProperties: false, required: ['admin'], properties: { admin: { type: 'boolean' } } },
       },
     },
     async request => {
       const user = await authn.require(request, 'access:write')
-      return service.setFullAdmin(user.id, request.params.id, request.body.admin, await auditActor(request, user.id))
+      return service.setFullAdmin(user.id, request.params.id, request.body.admin, await auditActor(authn, request))
     },
   )
 
@@ -474,7 +469,7 @@ export function accessRoutes(
   )
 
   // Access policy explainer
-  app.get<{ Querystring: { userId?: string; capability: string; kind?: string; targetId?: string } }>(
+  app.get<{ Querystring: { userId?: string; capability: string; kind?: BindingScope['kind']; targetId?: string } }>(
     EXPLAIN_PATH,
     {
       config: routeAccess.authenticated(),
@@ -484,7 +479,7 @@ export function accessRoutes(
           additionalProperties: false,
           required: ['capability'],
           properties: {
-            userId: { anyOf: [uuid, { const: '' }] },
+            userId: uuid,
             capability: { type: 'string', minLength: 1, maxLength: 64 },
             kind: { type: 'string', enum: ['global', 'organization', 'space', 'document'] },
             targetId: uuid,
@@ -498,9 +493,9 @@ export function accessRoutes(
       const { userId, capability, kind = 'global', targetId } = request.query
       if (!isCapability(capability)) throw new ApiProblem('invalidInput', { detail: 'Unknown capability.' })
       return service.explainAccess(user.id, {
-        userId: userId || null,
-        capability: capability as Capability,
-        kind: kind as BindingScope['kind'],
+        userId: userId ?? null,
+        capability,
+        kind,
         targetId,
       })
     },

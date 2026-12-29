@@ -204,6 +204,8 @@ Self-service registration is off by default. To enable it, set
 `FOLIO_SIGNUP_ENABLED=true`, the public HTTPS origin in `SITE_URL`, a verified
 sender in `FOLIO_EMAIL_FROM`, and one mail provider. When OIDC is configured,
 the callback origin determines the public site. Set `BASE_PATH` separately.
+Mail is configured on its own: with a sender and a provider set, Folio also
+emails document invitations, whether or not public sign-up is on.
 
 - For `FOLIO_EMAIL=engagelab`, provide `ENGAGE_LAB_USERNAME` and
   `ENGAGE_LAB_API_KEY`. The server sends text and HTML over HTTPS.

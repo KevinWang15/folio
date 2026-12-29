@@ -32,7 +32,6 @@ function FlatTreeList({ nodes, depth = 0 }: { nodes: readonly DocumentTreeNode[]
             <Link to={docPage(node.id)} className="fl-menu__item" style={{ '--depth': Math.min(depth, 5) } as CSSProperties}>
               <Icon name={node.docType === 'folder' ? 'folder' : 'file'} size={15} />
               <strong title={node.title}>{node.title}</strong>
-              {node.isPinned && <Badge tone="accent">{msg('Pinned')}</Badge>}
               <span className="fl-faint fl-small fl-hide-mobile">{formatRelativeTime(node.updatedAt)}</span>
             </Link>
             <DocumentMenuButton doc={node} />

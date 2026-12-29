@@ -4,6 +4,7 @@
  *   npm run access:admin -- password <username> <password> [Display Name]
  */
 import './env.ts'
+import { PASSWORD_LOGIN_LIMITS } from '#shared/session.ts'
 import { readConfig } from './config.ts'
 import { createDatabase, migrate, transaction } from './db.ts'
 import { ADMINISTRATOR, bindSystemRole, writeSystemRoles } from './access/roles.ts'
@@ -23,8 +24,8 @@ try {
   const accounts = createAccounts(db)
 
   if (command === 'password') {
-    if (!arg3 || arg3.length < 8) {
-      console.error('Password must be at least 8 characters.')
+    if (!arg3 || arg3.length < PASSWORD_LOGIN_LIMITS.passwordMin) {
+      console.error(`Password must be at least ${PASSWORD_LOGIN_LIMITS.passwordMin} characters.`)
       process.exit(1)
     }
     const res = await accounts.setPassword({ username, password: arg3, ...(arg4 && { name: arg4 }) })

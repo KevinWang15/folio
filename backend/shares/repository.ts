@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { isUuid } from '#shared/ids.ts'
 import { cookieNames } from '../auth/authentication.ts'
 import type { CreatedShareLinkResponse, CreateShareLinkRequest, SharingRole, ShareLinkScope, ShareLinkView } from '#shared/documents.ts'
@@ -8,9 +8,11 @@ import { ApiProblem } from '../errors.ts'
 import { authorize } from '../access/authorize.ts'
 import { loadReader } from '../access/load.ts'
 import { withAccessLock } from '../access/lock.ts'
-import { checkDocumentGrant } from '../access/documentScope.ts'
+import { checkDocumentGrant, loadDocTarget } from '../access/documentScope.ts'
 import { onDocument, sharingRole } from '../access/policy.ts'
 import { createPasswordRateLimiter, hashPassword, verifyPassword } from '../auth/password.ts'
+import { UNKNOWN_USER_NAME } from '../auth/accounts.ts'
+import { hashToken } from '../tokens/secret.ts'
 
 export interface ResolvedShareGrant {
   id: string
@@ -33,8 +35,8 @@ interface ShareSession {
 
 export interface ShareRepository {
   listForDocument(userId: string, documentId: string): Promise<ShareLinkView[]>
-  createForDocument(userId: string, documentId: string, req: CreateShareLinkRequest, site: string, auditActor?: AuditActor): Promise<CreatedShareLinkResponse>
-  revoke(userId: string, documentId: string, shareId: string, auditActor?: AuditActor): Promise<void>
+  createForDocument(userId: string, documentId: string, req: CreateShareLinkRequest, site: string, auditActor: AuditActor): Promise<CreatedShareLinkResponse>
+  revoke(userId: string, documentId: string, shareId: string, auditActor: AuditActor): Promise<void>
   open(token: string, options: {
     signedIn: boolean; password?: string; cookies: ShareRequest['cookies']; clientIp: string
   }): Promise<ShareSession>
@@ -42,24 +44,15 @@ export interface ShareRepository {
   resume(ref: unknown, readCookie: (name: string) => string | undefined, signedIn: boolean): Promise<ResolvedShareGrant | null>
 }
 
-const hashToken = (token: string) => createHash('sha256').update(token).digest()
-
 export function createShareRepository(
   db: Database,
-  secure: boolean,
-  hooks: { onShareRevoked?: (shareId: string) => void } = {},
+  { secure, onShareRevoked }: { secure: boolean; onShareRevoked?: (shareId: string) => void },
 ): ShareRepository {
   const sessionName = (id: string) => cookieNames(secure).shareSession + '_' + id
   const passwordLimiter = createPasswordRateLimiter({ maxUserFailures: 8, maxIpFailures: 40, windowMs: 15 * 60_000 })
 
-  async function loadDocTarget(documentId: string, client: Client = db) {
-    const { rows: [doc] } = await client.query<{ id: string; spaceId: string; orgNodeId: string | null; ownerId: string }>(
-      `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
-         FROM documents d
-         JOIN spaces sp ON sp.id = d.space_id
-        WHERE d.id = $1 AND d.trashed_at IS NULL`,
-      [documentId],
-    )
+  async function documentTarget(client: Client, documentId: string) {
+    const doc = await loadDocTarget(client, documentId)
     if (!doc) throw new ApiProblem('documentNotFound')
     return doc
   }
@@ -67,7 +60,7 @@ export function createShareRepository(
   return {
     async listForDocument(userId, documentId) {
       const reader = await loadReader(db, userId)
-      const doc = await loadDocTarget(documentId)
+      const doc = await documentTarget(db, documentId)
       authorize(reader, 'doc.share', onDocument(doc), { ownerId: doc.ownerId })
       const { rows } = await db.query<{
         id: string
@@ -108,7 +101,7 @@ export function createShareRepository(
         allowExport: r.allowExport,
         expiresAt: r.expiresAt?.toISOString() ?? null,
         revokedAt: r.revokedAt?.toISOString() ?? null,
-        createdByName: r.createdByName ?? 'Unknown',
+        createdByName: r.createdByName ?? UNKNOWN_USER_NAME,
         createdAt: r.createdAt.toISOString(),
       }))
     },
@@ -116,7 +109,7 @@ export function createShareRepository(
     async createForDocument(userId, documentId, req, site, auditActor) {
       // Pre-check before spending scrypt CPU; re-verified atomically inside ACCESS_LOCK below.
       const preReader = await loadReader(db, userId)
-      const preDoc = await loadDocTarget(documentId)
+      const preDoc = await documentTarget(db, documentId)
       const preTarget = onDocument(preDoc)
       const preCtx = { ownerId: preDoc.ownerId }
       authorize(preReader, 'doc.share', preTarget, preCtx)
@@ -135,79 +128,72 @@ export function createShareRepository(
       }
       const token = randomBytes(24).toString('base64url')
       const tokenPreview = `${token.slice(0, 6)}…${token.slice(-4)}`
-      const passwordHash = rawPassword ? await hashPassword(rawPassword, 8) : null
+      const passwordHash = rawPassword ? await hashPassword(rawPassword) : null
       const expiresAt = req.expiresInDays && req.expiresInDays > 0
         ? new Date(Date.now() + req.expiresInDays * 86_400_000)
         : null
 
-      return withAccessLock(
-        db,
-        async client => {
-          const reader = await loadReader(client, userId)
-          await checkDocumentGrant(client, reader, documentId, req, 'doc.share', permissions)
+      return withAccessLock(db, auditActor, async client => {
+        const reader = await loadReader(client, userId)
+        await checkDocumentGrant(client, reader, documentId, req, 'doc.share', permissions)
 
-          const { rows: [row] } = await client.query<{ id: string; createdAt: Date }>(
-            `INSERT INTO share_links (document_id, token_hash, token_preview, role, access_scope, password_hash, allow_export, expires_at, created_by,
-               document_reach, excluded_ids)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-             RETURNING id, created_at AS "createdAt"`,
-            [documentId, hashToken(token), tokenPreview, req.role, req.accessScope, passwordHash, req.allowExport ?? true, expiresAt, userId,
-              req.reach ?? 'self', req.excludedIds ?? []],
-          )
-          await writeAudit(client, auditActor ?? { type: 'user', userId }, {
-            action: 'document.share_create',
-            targetType: 'ShareLink',
-            targetId: row.id,
-            after: { documentId, reach: req.reach ?? 'self', excludedIds: req.excludedIds ?? [], role: req.role, accessScope: req.accessScope, hasPassword: passwordHash !== null },
-          })
-          const { rows: [creator] } = await client.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [userId])
-          return {
-            link: {
-              id: row.id,
-              documentId,
-              reach: req.reach ?? 'self',
-              excludedIds: req.excludedIds ?? [],
-              tokenPreview,
-              role: req.role,
-              accessScope: req.accessScope,
-              hasPassword: passwordHash !== null,
-              allowExport: req.allowExport ?? true,
-              expiresAt: expiresAt?.toISOString() ?? null,
-              revokedAt: null,
-              createdByName: creator?.name ?? 'User',
-              createdAt: row.createdAt.toISOString(),
-            },
-            token,
-            url: `${site}/s/${token}`,
-          }
-        },
-        { impersonatorUserId: auditActor?.impersonatorUserId },
-      )
+        const { rows: [row] } = await client.query<{ id: string; createdAt: Date }>(
+          `INSERT INTO share_links (document_id, token_hash, token_preview, role, access_scope, password_hash, allow_export, expires_at, created_by,
+             document_reach, excluded_ids)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+           RETURNING id, created_at AS "createdAt"`,
+          [documentId, hashToken(token), tokenPreview, req.role, req.accessScope, passwordHash, req.allowExport ?? true, expiresAt, userId,
+            req.reach ?? 'self', req.excludedIds ?? []],
+        )
+        await writeAudit(client, auditActor, {
+          action: 'document.share_create',
+          targetType: 'ShareLink',
+          targetId: row.id,
+          after: { documentId, reach: req.reach ?? 'self', excludedIds: req.excludedIds ?? [], role: req.role, accessScope: req.accessScope, hasPassword: passwordHash !== null },
+        })
+        // The link's created_by reference holds the creator's row until this transaction ends.
+        const { rows: [creator] } = await client.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [userId])
+        return {
+          link: {
+            id: row.id,
+            documentId,
+            reach: req.reach ?? 'self',
+            excludedIds: req.excludedIds ?? [],
+            tokenPreview,
+            role: req.role,
+            accessScope: req.accessScope,
+            hasPassword: passwordHash !== null,
+            allowExport: req.allowExport ?? true,
+            expiresAt: expiresAt?.toISOString() ?? null,
+            revokedAt: null,
+            createdByName: creator.name,
+            createdAt: row.createdAt.toISOString(),
+          },
+          token,
+          url: `${site}/s/${token}`,
+        }
+      })
     },
 
     async revoke(userId, documentId, shareId, auditActor) {
-      await withAccessLock(
-        db,
-        async client => {
-          const reader = await loadReader(client, userId)
-          const doc = await loadDocTarget(documentId, client)
-          authorize(reader, 'doc.share', onDocument(doc), { ownerId: doc.ownerId })
-          const { rowCount } = await client.query(
-            'UPDATE share_links SET revoked_at = now() WHERE id = $1 AND document_id = $2 AND revoked_at IS NULL',
-            [shareId, documentId],
-          )
-          if (!rowCount) throw new ApiProblem('shareNotFound')
-          await client.query('DELETE FROM share_sessions WHERE link_id = $1', [shareId])
-          await writeAudit(client, auditActor ?? { type: 'user', userId }, {
-            action: 'document.share_revoke',
-            targetType: 'ShareLink',
-            targetId: shareId,
-            before: { documentId },
-          })
-        },
-        { impersonatorUserId: auditActor?.impersonatorUserId },
-      )
-      hooks.onShareRevoked?.(shareId)
+      await withAccessLock(db, auditActor, async client => {
+        const reader = await loadReader(client, userId)
+        const doc = await documentTarget(client, documentId)
+        authorize(reader, 'doc.share', onDocument(doc), { ownerId: doc.ownerId })
+        const { rowCount } = await client.query(
+          'UPDATE share_links SET revoked_at = now() WHERE id = $1 AND document_id = $2 AND revoked_at IS NULL',
+          [shareId, documentId],
+        )
+        if (!rowCount) throw new ApiProblem('shareNotFound')
+        await client.query('DELETE FROM share_sessions WHERE link_id = $1', [shareId])
+        await writeAudit(client, auditActor, {
+          action: 'document.share_revoke',
+          targetType: 'ShareLink',
+          targetId: shareId,
+          before: { documentId },
+        })
+      })
+      onShareRevoked?.(shareId)
     },
 
     // The secret link and optional password are exchanged only at this endpoint.

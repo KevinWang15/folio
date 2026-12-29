@@ -255,10 +255,9 @@ access alone does not put a page in Recent or Shared with me. Favorites
 requires a saved star and current read access.
 
 Sidebar pins are personal shortcuts stored in `sidebar_pins`. They use
-`favorite.read` and `favorite.write` and are independent of stars and
-the shared `documents.is_pinned` space ordering. Adding a pin requires
-current document read access without a share session. Listing pins
-rechecks visibility and excludes Trash and archived spaces. A user can
+`favorite.read` and `favorite.write` and are independent of stars.
+Adding a pin requires current document read access without a share
+session. Listing pins rechecks visibility and excludes Trash. A user can
 remove their own shortcut even after access is revoked. Tokens need both
 `favorites:read` and `docs:read` to list titles, and `favorites:write`
 to change pins.

@@ -37,7 +37,6 @@ const testBody = {
   required: ['endpoint'],
   properties: {
     endpoint: { type: 'string', minLength: 1, maxLength: PUSH_LIMITS.endpoint },
-    delaySeconds: { type: 'integer', minimum: 0, maximum: PUSH_LIMITS.testDelayMaxSeconds },
   },
 } as const
 
@@ -123,11 +122,7 @@ export function pushRoutes(
       const user = await requireNotificationReader(request, 'notifications:write')
       if (!webPush) throw new ApiProblem('pushDisabled')
       reply.header('Cache-Control', 'no-store')
-      return webPush.sendTest({
-        userId: user.id,
-        endpoint: request.body.endpoint,
-        delaySeconds: request.body.delaySeconds ?? 0,
-      })
+      return webPush.sendTest({ userId: user.id, endpoint: request.body.endpoint })
     },
   )
 
@@ -135,14 +130,15 @@ export function pushRoutes(
     PUSH_LATEST_PATH,
     { config: routeAccess.authenticated(), schema: { querystring: latestQuery } },
     async (request, reply): Promise<PushLatestResponse> => {
-      const user = await requireNotificationReader(request, 'notifications:read')
+      const user = await authn.require(request, 'notifications:read')
       reply.header('Cache-Control', 'no-store')
+      // Listing the inbox authorizes `notification.read`.
+      const inbox = await notifications.list(user.id, { unreadOnly: true, limit: 1 })
 
       if (webPush?.consumePendingTest(user.id, request.query.endpoint)) {
         return { kind: 'test', ...formatTestPush(), unreadCount: 0 }
       }
 
-      const inbox = await notifications.list(user.id, { unreadOnly: true, limit: 1 })
       const newest = inbox.notifications[0]
       if (!newest) {
         return { kind: 'empty', ...formatEmptyPushFallback(), unreadCount: inbox.unreadCount }

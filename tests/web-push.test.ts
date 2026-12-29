@@ -148,8 +148,14 @@ test('zero-data Web Push end-to-end: VAPID wake-up pings, zero payload leak, tes
       databaseUrl: '',
       meilisearch: null,
       auth: null,
+      signupEnabled: false,
       site: 'https://folio.example.com',
+      allowedOrigins: [],
       attachmentsDir: disabledHarness.attachmentsDir,
+      trustProxy: false,
+      webPushEnabled: true,
+      commit: 'local',
+      production: false,
     },
     db: disabledHarness.db,
     searchOverride: createFallbackSearch(disabledHarness.db),
@@ -209,11 +215,10 @@ test('zero-data Web Push end-to-end: VAPID wake-up pings, zero payload leak, tes
     method: 'POST',
     url: PUSH_TEST_PATH,
     headers: { cookie: adaCookie },
-    payload: { endpoint: localEndpoint, delaySeconds: 0 },
+    payload: { endpoint: localEndpoint },
   })
   assert.equal(testRes.statusCode, 200)
   const testBody = testRes.json<SendPushTestResponse>()
-  assert.equal(testBody.scheduled, false)
   assert.equal(testBody.ok, true)
   assert.equal(received.length, 1)
   assert.equal(received[0]?.body, '', 'Zero-data push must never send text payload to relay')
@@ -295,7 +300,6 @@ test('zero-data Web Push end-to-end: VAPID wake-up pings, zero payload leak, tes
     headers: { cookie: bobCookie },
     payload: { endpoint: localEndpoint },
   })).json<SendPushTestResponse>()
-  assert.equal(expiredRes.scheduled, false)
   assert.equal(expiredRes.ok, false)
   assert.equal(expiredRes.expired, true)
   const { rows: remaining } = await disabledHarness.db.query('SELECT id FROM push_subscriptions WHERE endpoint = $1', [localEndpoint])

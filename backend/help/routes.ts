@@ -5,6 +5,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify'
 import {
   buildHelpCatalog,
   HELP_IMAGE_PATTERN,
+  HELP_IMAGES_PATH,
   HELP_PATH,
   helpPageMarkdown,
   helpSlugOf,
@@ -61,8 +62,8 @@ export function helpRoutes(app: FastifyInstance, { dir, site, live }: { dir: str
   app.get(LLMS_FULL_PATH, { config: routeAccess.public() }, async (_request, reply) => text(reply, 'text/plain; charset=utf-8', llmsFullTxt(current(), site)))
 
   const answer = async (path: string, accept: string | undefined, reply: FastifyReply) => {
-    if (path.startsWith(`${HELP_PATH}/images/`)) {
-      const name = path.slice(`${HELP_PATH}/images/`.length)
+    if (path.startsWith(HELP_IMAGES_PATH)) {
+      const name = path.slice(HELP_IMAGES_PATH.length)
       const file = join(dir, 'images', name)
       if (!/^[a-z0-9][a-z0-9._-]*$/i.test(name) || !HELP_IMAGE_PATTERN.test(name) || !existsSync(file)) return notFound(reply, path)
       return reply.header('Cache-Control', cache).type(IMAGE_TYPES[name.split('.').pop()!.toLowerCase()]!).send(readFileSync(file))

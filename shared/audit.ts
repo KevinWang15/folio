@@ -25,7 +25,7 @@ interface AuditActorView {
 
 export interface AuditEntryView {
   id: string
-  actorType: 'user' | 'system' | 'anonymous'
+  actorType: 'user' | 'anonymous'
   actor: AuditActorView | null
   impersonator: AuditActorView | null
   action: AuditAction

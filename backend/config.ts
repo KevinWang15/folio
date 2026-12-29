@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import type { AiGatewayPublicConfig } from '#shared/ai.ts'
 import { CALLBACK_PATH } from '#shared/session.ts'
-import { readSignupMailer, type SignupMailer } from './auth/mail.ts'
 import { normalizeRootPrefix, type S3StorageConfig } from './attachments/storage.ts'
+import { createMailer, emailAddress, type MailConfig, type Mailer } from './mail.ts'
 
 export interface AuthConfig {
-  provider: 'oidc' | 'entra' | 'adfs'
+  provider: 'oidc' | 'adfs'
   issuer: URL
   clientId: string
   clientSecret: string
@@ -25,17 +26,6 @@ export interface EmbeddingsConfig {
   queryTimeoutMs: number
 }
 
-/**
- * Optional public browser-direct LLM gateway configuration (no secrets).
- * Browsers connect directly to the gateway using the user's own stored key.
- */
-export interface AiGatewayConfig {
-  name: string
-  url: string
-  models: string[]
-  mcpUrl?: string
-}
-
 export interface Config {
   port: number
   host: string
@@ -43,16 +33,24 @@ export interface Config {
   databaseUrl: string
   meilisearch: { url: string; apiKey: string; index: string } | null
   auth: AuthConfig | null
-  signupMailer?: SignupMailer
+  /** Set whenever mail is configured. Sign-up links and document invitations go through it. */
+  mailer?: Mailer
+  /** Public self-service sign-up. It needs `mailer`. */
+  signupEnabled: boolean
   site: string
-  allowedOrigins?: string[]
+  allowedOrigins: string[]
   attachmentsDir: string
   attachmentsS3?: S3StorageConfig
   embeddings?: EmbeddingsConfig
-  aiGateway?: AiGatewayConfig
-  trustProxy?: boolean | string | string[]
-  /** Zero-data Web Push desktop notifications; enabled by default unless WEB_PUSH_ENABLED=false. */
-  webPushEnabled?: boolean
+  /** A public browser-direct LLM gateway (no secrets). Browsers connect with the user's own stored key. */
+  aiGateway?: AiGatewayPublicConfig
+  /** Fastify's `trustProxy`: which proxies may set `X-Forwarded-*`. */
+  trustProxy: boolean | string | string[]
+  /** Zero-data Web Push desktop notifications; enabled unless WEB_PUSH_ENABLED=false. */
+  webPushEnabled: boolean
+  /** The build's commit, from APP_COMMIT. */
+  commit: string
+  production: boolean
 }
 
 const BASE_PATH_RE = /^\/[A-Za-z0-9/_-]*$/
@@ -113,8 +111,8 @@ export function readAuthConfig(): AuthConfig | null {
     throw new Error('AUTH_ISSUER, AUTH_CLIENT_ID, AUTH_CLIENT_SECRET (or AUTH_CLIENT_SECRET_FILE), and AUTH_REDIRECT_URI must all be set together')
   }
   const providerRaw = (process.env.AUTH_PROVIDER ?? 'oidc').trim()
-  if (providerRaw !== 'oidc' && providerRaw !== 'entra' && providerRaw !== 'adfs') {
-    throw new Error('AUTH_PROVIDER must be oidc, entra, or adfs')
+  if (providerRaw !== 'oidc' && providerRaw !== 'adfs') {
+    throw new Error('AUTH_PROVIDER must be oidc or adfs')
   }
   const issuer = parseUrl('AUTH_ISSUER', issuerRaw)
   const redirectUri = parseUrl('AUTH_REDIRECT_URI', redirectRaw)
@@ -159,9 +157,13 @@ export function readEmbeddingsConfig(): EmbeddingsConfig | undefined {
   if (dimensions !== undefined && (!Number.isInteger(dimensions) || dimensions < 1)) {
     throw new Error('EMBEDDINGS_DIMENSIONS must be a positive integer')
   }
-  const queryTimeoutMs = Number(process.env.EMBEDDINGS_QUERY_TIMEOUT_MS ?? 4000)
+  const queryTimeoutMs = Number(process.env.EMBEDDINGS_QUERY_TIMEOUT_MS?.trim() || 4000)
+  if (!Number.isInteger(queryTimeoutMs) || queryTimeoutMs < 500) {
+    throw new Error('EMBEDDINGS_QUERY_TIMEOUT_MS must be an integer of at least 500')
+  }
   const mean = unitFloat('EMBEDDINGS_DIST_MEAN', 0.72)
   const sigma = unitFloat('EMBEDDINGS_DIST_SIGMA', 0.06)
+  if (sigma === 0) throw new Error('EMBEDDINGS_DIST_SIGMA must be greater than 0')
   const queryPrefix = process.env.EMBEDDINGS_QUERY_PREFIX !== undefined
     ? process.env.EMBEDDINGS_QUERY_PREFIX
     : defaultQueryPrefixForModel(model)
@@ -176,12 +178,12 @@ export function readEmbeddingsConfig(): EmbeddingsConfig | undefined {
     // query finds anything; a spread of 0.10 cuts extra results from 1.9 to 0.3 a query.
     minSimilarity: unitFloat('EMBEDDINGS_MIN_SIMILARITY', 0.5),
     semanticSpread: unitFloat('EMBEDDINGS_SEMANTIC_SPREAD', 0.1),
-    distribution: { mean, sigma: sigma > 0 ? sigma : 0.06 },
-    queryTimeoutMs: Number.isInteger(queryTimeoutMs) && queryTimeoutMs >= 500 ? queryTimeoutMs : 4000,
+    distribution: { mean, sigma },
+    queryTimeoutMs,
   }
 }
 
-function readAiGatewayConfig(): AiGatewayConfig | undefined {
+function readAiGatewayConfig(): AiGatewayPublicConfig | undefined {
   const rawUrl = process.env.AI_GATEWAY_URL?.trim()
   if (!rawUrl) return undefined
   parseUrl('AI_GATEWAY_URL', rawUrl)
@@ -199,9 +201,9 @@ function readAiGatewayConfig(): AiGatewayConfig | undefined {
   }
 }
 
-function readTrustProxy(): boolean | string | string[] | undefined {
+function readTrustProxy(): boolean | string | string[] {
   const raw = process.env.TRUST_PROXY?.trim()
-  if (!raw) return undefined
+  if (!raw) return false
   if (raw === 'true') return true
   if (raw === 'false') return false
   const parts = raw.split(',').map(p => p.trim()).filter(Boolean)
@@ -241,6 +243,51 @@ function readAttachmentsS3Config(): S3StorageConfig | undefined {
     secretAccessKey,
     forcePathStyle: process.env.ATTACHMENTS_S3_FORCE_PATH_STYLE?.trim() !== 'false',
   }
+}
+
+/**
+ * Mail is configured by FOLIO_EMAIL (engagelab or smtp) and FOLIO_EMAIL_FROM. Public sign-up
+ * (FOLIO_SIGNUP_ENABLED=true) needs mail, and in production an HTTPS site.
+ */
+export function readMail(site: string, env: NodeJS.ProcessEnv = process.env): { mailer?: Mailer; signupEnabled: boolean } {
+  const signup = env.FOLIO_SIGNUP_ENABLED?.trim()
+  if (signup && signup !== 'true' && signup !== 'false') throw new Error('FOLIO_SIGNUP_ENABLED must be true or false')
+  const signupEnabled = signup === 'true'
+  const config = readMailConfig(env)
+  if (signupEnabled && !config) throw new Error('Public sign-up needs mail: set FOLIO_EMAIL and FOLIO_EMAIL_FROM')
+  if (signupEnabled && env.NODE_ENV === 'production' && !site.startsWith('https://')) {
+    throw new Error('Public sign-up requires an HTTPS site URL in production')
+  }
+  return { ...(config && { mailer: createMailer(config) }), signupEnabled }
+}
+
+function readMailConfig(env: NodeJS.ProcessEnv): MailConfig | undefined {
+  const provider = env.FOLIO_EMAIL?.trim()
+  if (!provider) return undefined
+  const from = env.FOLIO_EMAIL_FROM?.trim()
+  if (!from || !emailAddress.safeParse(from).success) throw new Error('Set FOLIO_EMAIL_FROM to a valid sender address')
+
+  if (provider === 'engagelab') {
+    const username = env.ENGAGE_LAB_USERNAME?.trim()
+    const apiKey = env.ENGAGE_LAB_API_KEY?.trim()
+    if (!username || !apiKey) throw new Error('EngageLab requires ENGAGE_LAB_USERNAME and ENGAGE_LAB_API_KEY')
+    return { provider, from, username, apiKey }
+  }
+
+  if (provider !== 'smtp') throw new Error('Set FOLIO_EMAIL to smtp or engagelab')
+  const host = env.FOLIO_SMTP_HOST?.trim()
+  if (!host) throw new Error('Set FOLIO_SMTP_HOST')
+  const security = env.FOLIO_SMTP_SECURITY || (env.FOLIO_SMTP_PORT === '465' ? 'tls' : 'starttls')
+  if (security !== 'tls' && security !== 'starttls' && security !== 'none') {
+    throw new Error('FOLIO_SMTP_SECURITY must be tls, starttls or none')
+  }
+  const port = Number(env.FOLIO_SMTP_PORT || (security === 'tls' ? 465 : security === 'starttls' ? 587 : 25))
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid FOLIO_SMTP_PORT')
+  const user = env.FOLIO_SMTP_USERNAME?.trim()
+  const pass = env.FOLIO_SMTP_PASSWORD
+  if (Boolean(user) !== Boolean(pass)) throw new Error('Set both SMTP credentials or neither')
+  if (security === 'none' && (user || env.NODE_ENV === 'production')) throw new Error('SMTP requires TLS in production or with credentials')
+  return { provider, from, host, port, security, ...(user && pass && { credentials: { user, pass } }) }
 }
 
 function readWebPushEnabled(): boolean {
@@ -288,7 +335,7 @@ export function readConfig(): Config {
     meilisearch,
     auth,
     site,
-    signupMailer: readSignupMailer(site),
+    ...readMail(site),
     allowedOrigins: readAllowedOrigins(),
     attachmentsDir,
     attachmentsS3: readAttachmentsS3Config(),
@@ -296,5 +343,7 @@ export function readConfig(): Config {
     aiGateway: readAiGatewayConfig(),
     trustProxy: readTrustProxy(),
     webPushEnabled: readWebPushEnabled(),
+    commit: process.env.APP_COMMIT?.trim() || 'local',
+    production: process.env.NODE_ENV === 'production',
   }
 }

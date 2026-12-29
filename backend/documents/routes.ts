@@ -2,61 +2,34 @@ import { DRIVE_OWNERS, DRIVE_SORTS, type DriveQuery, type DriveView } from '#sha
 import type { FastifyInstance } from 'fastify'
 import {
   DOCS_PATH,
+  DOCUMENT_MAX_BYTES,
   FAVORITES_PATH,
   SIDEBAR_PINS_PATH,
-  SHARES_RESOLVE_PATH,
-  SHARING_ROLES,
   TEMPLATES_PATH,
   type CreateDocumentRequest,
-  type CreateShareLinkRequest,
   type MoveDocumentRequest,
   type SaveDocumentContentRequest,
   type UpdateDocumentMetaRequest,
 } from '#shared/documents.ts'
 import { SPACES_PATH } from '#shared/spaces.ts'
 import { marked } from 'marked'
-import { actorFromRequest } from '../audit.ts'
-import { cookieOptions, type Authentication } from '../auth/authentication.ts'
+import { auditActor } from '../audit.ts'
+import type { Authentication } from '../auth/authentication.ts'
 import { routeAccess } from '../auth/routeAuthz.ts'
 import { ApiProblem } from '../errors.ts'
 import { escapeHtml, sanitizeExportHtml } from '../lib/sanitizeHtml.ts'
-import { filled, nullableText, nullableUuid, optionalText, sharingFields, uuid } from '../schemas.ts'
-import type { Database } from '../db.ts'
-import { readablePage, scopedPages } from '../access/documentScope.ts'
-import { loadReader, withShareGrant } from '../access/load.ts'
+import { filled, flagQuery, idParams, limitQuery, nullableText, nullableUuid, optionalText, parseLimit, shareQuery, uuid } from '../schemas.ts'
 import type { ShareRepository } from '../shares/repository.ts'
 import type { DocumentRepository } from './repository.ts'
 
 export function documentRoutes(
   app: FastifyInstance,
-  {
-    db,
-    docs,
-    shares,
-    authn,
-    site,
-    secure,
-  }: {
-    db: Database
-    docs: DocumentRepository
-    shares: ShareRepository
-    authn: Authentication
-    site: string
-    secure: boolean
-  },
+  { docs, shares, authn }: { docs: DocumentRepository; shares: ShareRepository; authn: Authentication },
 ) {
-  const shareCookieOpts = cookieOptions(secure)
-
-  async function auditActor(request: Parameters<Authentication['caller']>[0], userId: string | null) {
-    const caller = await authn.caller(request)
-    const impId = caller?.via === 'session' ? caller.impersonator?.id : undefined
-    return actorFromRequest(request, userId, impId)
-  }
-
   // Space document hierarchy tree
   app.get<{ Params: { id: string } }>(
     `${SPACES_PATH}/:id/tree`,
-    { config: routeAccess.reader(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    { config: routeAccess.reader(), schema: { params: idParams } },
     async request => {
       const user = await authn.reader(request, 'docs:read')
       return { tree: await docs.getTree(user?.id ?? null, request.params.id) }
@@ -66,22 +39,22 @@ export function documentRoutes(
   // Home views: recent, favorites, shared, trash, all
   app.get<{ Querystring: Omit<DriveQuery, 'offset' | 'limit'> & { view?: DriveView | 'all'; limit?: string; offset?: string } }>(DOCS_PATH, {
     config: routeAccess.authenticated(),
-    schema: { querystring: { type: 'object', properties: {
+    schema: { querystring: { type: 'object', additionalProperties: false, properties: {
       view: { type: 'string', enum: ['recent', 'favorites', 'shared', 'trash', 'all'] },
       q: { type: 'string', maxLength: 200 },
       counts: { type: 'string', enum: ['home'] },
       owner: { type: 'string', enum: DRIVE_OWNERS },
       sort: { type: 'string', enum: DRIVE_SORTS },
-      limit: { type: 'string', pattern: '^[1-9][0-9]?$' },
+      limit: limitQuery,
       offset: { type: 'string', pattern: '^[0-9]{1,9}$' },
     } } },
   }, async request => {
-    const { view = 'recent', limit = '80', offset = '0', ...filters } = request.query
-    if (Number(limit) > 80) throw new ApiProblem('invalidInput')
+    const { view = 'recent', limit: rawLimit, offset = '0', ...filters } = request.query
+    const limit = parseLimit(rawLimit, 80, 80)
     const user = await authn.require(request, 'docs:read')
     if (filters.counts && (view === 'trash' || view === 'all')) throw new ApiProblem('invalidInput')
     if (view === 'favorites' || filters.counts === 'home') await authn.require(request, 'favorites:read')
-    return docs.listHome(user.id, view, { ...filters, limit: Number(limit), offset: Number(offset) })
+    return docs.listHome(user.id, view, { ...filters, limit, offset: Number(offset) })
   })
 
   // Create document
@@ -89,7 +62,7 @@ export function documentRoutes(
     DOCS_PATH,
     {
       config: routeAccess.authenticated(),
-      bodyLimit: 4 * 1024 * 1024,
+      bodyLimit: DOCUMENT_MAX_BYTES,
       schema: {
         body: {
           type: 'object',
@@ -109,14 +82,14 @@ export function documentRoutes(
     },
     async (request, reply) => {
       const user = await authn.require(request, 'docs:write')
-      return reply.status(201).send(await docs.create(user.id, request.body, await auditActor(request, user.id)))
+      return reply.status(201).send(await docs.create(user.id, request.body, await auditActor(authn, request)))
     },
   )
 
   // Read a document using the request principal and any link session.
   app.get<{ Params: { id: string }; Querystring: { shareRef?: string } }>(
     `${DOCS_PATH}/:id`,
-    { config: routeAccess.reader(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    { config: routeAccess.reader(), schema: { params: idParams, querystring: shareQuery } },
     async request => {
       const user = await authn.reader(request, 'docs:read')
       const share = await shares.forRequest(request, user !== null)
@@ -132,7 +105,8 @@ export function documentRoutes(
     {
       config: routeAccess.reader(),
       schema: {
-        params: { type: 'object', required: ['id'], properties: { id: uuid } },
+        params: idParams,
+        querystring: shareQuery,
         body: {
           type: 'object',
           minProperties: 1,
@@ -141,7 +115,6 @@ export function documentRoutes(
             title: optionalText(240),
             icon: nullableText(60),
             coverUrl: nullableText(2048),
-            isPinned: { type: 'boolean' },
           },
         },
       },
@@ -150,7 +123,7 @@ export function documentRoutes(
       const user = await authn.reader(request, 'docs:write')
       const share = await shares.forRequest(request, user !== null)
       if (!user && !share) throw new ApiProblem('signInRequired')
-      return docs.updateMeta(user?.id ?? null, request.params.id, request.body, share, await auditActor(request, user?.id ?? null))
+      return docs.updateMeta(user?.id ?? null, request.params.id, request.body, share, await auditActor(authn, request))
     },
   )
 
@@ -159,9 +132,10 @@ export function documentRoutes(
     `${DOCS_PATH}/:id/content`,
     {
       config: routeAccess.reader(),
-      bodyLimit: 4 * 1024 * 1024,
+      bodyLimit: DOCUMENT_MAX_BYTES,
       schema: {
-        params: { type: 'object', required: ['id'], properties: { id: uuid } },
+        params: idParams,
+        querystring: shareQuery,
         body: {
           type: 'object',
           additionalProperties: false,
@@ -171,7 +145,6 @@ export function documentRoutes(
             title: optionalText(240),
             changeSummary: optionalText(240),
             createSnapshot: { type: 'boolean' },
-            source: { type: 'string', enum: ['editor', 'api'] },
             yjsEpoch: { type: 'integer', minimum: 1 },
           },
         },
@@ -191,7 +164,7 @@ export function documentRoutes(
     {
       config: routeAccess.authenticated(),
       schema: {
-        params: { type: 'object', required: ['id'], properties: { id: uuid } },
+        params: idParams,
         body: {
           type: 'object',
           additionalProperties: false,
@@ -207,28 +180,31 @@ export function documentRoutes(
     },
     async request => {
       const user = await authn.require(request, 'docs:write')
-      return docs.move(user.id, request.params.id, request.body, await auditActor(request, user.id))
+      return docs.move(user.id, request.params.id, request.body, await auditActor(authn, request))
     },
   )
 
   // Duplicate
   app.post<{ Params: { id: string } }>(
     `${DOCS_PATH}/:id/duplicate`,
-    { config: routeAccess.authenticated(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    { config: routeAccess.authenticated(), schema: { params: idParams } },
     async (request, reply) => {
       const user = await authn.require(request, 'docs:write')
-      return reply.status(201).send(await docs.duplicate(user.id, request.params.id, await auditActor(request, user.id)))
+      return reply.status(201).send(await docs.duplicate(user.id, request.params.id, await auditActor(authn, request)))
     },
   )
 
   // Trash / Restore / Purge
-  app.delete<{ Params: { id: string }; Querystring: { purge?: string } }>(
+  app.delete<{ Params: { id: string }; Querystring: { purge?: '1' } }>(
     `${DOCS_PATH}/:id`,
-    { config: routeAccess.authenticated(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    { config: routeAccess.authenticated(), schema: {
+      params: idParams,
+      querystring: { type: 'object', additionalProperties: false, properties: { purge: flagQuery } },
+    } },
     async (request, reply) => {
       const user = await authn.require(request, 'docs:write')
-      const actor = await auditActor(request, user.id)
-      if (request.query.purge === '1') {
+      const actor = await auditActor(authn, request)
+      if (request.query.purge) {
         await docs.purge(user.id, request.params.id, actor)
       } else {
         await docs.trash(user.id, request.params.id, actor)
@@ -239,17 +215,22 @@ export function documentRoutes(
 
   app.post<{ Params: { id: string } }>(
     `${DOCS_PATH}/:id/restore`,
-    { config: routeAccess.authenticated(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    { config: routeAccess.authenticated(), schema: { params: idParams } },
     async request => {
       const user = await authn.require(request, 'docs:write')
-      return docs.restoreFromTrash(user.id, request.params.id, await auditActor(request, user.id))
+      return docs.restoreFromTrash(user.id, request.params.id, await auditActor(authn, request))
     },
   )
 
   // Export Markdown or sanitized HTML
-  app.get<{ Params: { id: string }; Querystring: { format?: string; shareRef?: string } }>(
+  app.get<{ Params: { id: string }; Querystring: { format?: 'md' | 'html'; shareRef?: string } }>(
     `${DOCS_PATH}/:id/export`,
-    { config: routeAccess.reader(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    { config: routeAccess.reader(), schema: {
+      params: idParams,
+      querystring: { type: 'object', additionalProperties: false, properties: {
+        format: { type: 'string', enum: ['md', 'html'] }, shareRef: uuid,
+      } },
+    } },
     async (request, reply) => {
       const user = await authn.reader(request, 'docs:read')
       const share = await shares.forRequest(request, user !== null)
@@ -257,7 +238,6 @@ export function documentRoutes(
       const doc = await docs.get(user?.id ?? null, request.params.id, share)
       const safeName = doc.title.replace(/[/\\?%*:|"<>]/g, '_').slice(0, 120) || 'document'
       reply.header('Cache-Control', 'no-store')
-      reply.header('X-Content-Type-Options', 'nosniff')
       if (request.query.format === 'html') {
         const rendered = sanitizeExportHtml(await marked.parse(doc.markdown, { gfm: true }))
         const safeTitle = escapeHtml(doc.title)
@@ -289,7 +269,7 @@ export function documentRoutes(
   for (const method of ['PUT', 'DELETE'] as const) {
     app.route<{ Params: { id: string } }>({
       method, url: `${SIDEBAR_PINS_PATH}/:id`, config: routeAccess.authenticated(),
-      schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } },
+      schema: { params: idParams },
       async handler(request, reply) {
         const user = await authn.require(request, 'favorites:write')
         await docs.setSidebarPin(user.id, request.params.id, method === 'PUT')
@@ -337,113 +317,6 @@ export function documentRoutes(
     async (request, reply) => {
       const user = await authn.require(request, 'docs:write')
       return reply.status(201).send(await docs.createTemplate(user.id, request.body))
-    },
-  )
-
-  // Share Links
-  app.get<{ Params: { id: string } }>(
-    `${DOCS_PATH}/:id/shares`,
-    { config: routeAccess.authenticated(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
-    async (request, reply) => {
-      reply.header('Cache-Control', 'no-store')
-      const user = await authn.require(request, 'shares:read')
-      return { links: await shares.listForDocument(user.id, request.params.id) }
-    },
-  )
-
-  app.post<{ Params: { id: string }; Body: CreateShareLinkRequest }>(
-    `${DOCS_PATH}/:id/shares`,
-    {
-      config: routeAccess.authenticated(),
-      schema: {
-        params: { type: 'object', required: ['id'], properties: { id: uuid } },
-        body: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['role', 'accessScope'],
-          properties: {
-            ...sharingFields,
-            role: { type: 'string', enum: [...SHARING_ROLES] },
-            accessScope: { type: 'string', enum: ['anyone', 'signed_in'] },
-            password: nullableText(128),
-            allowExport: { type: 'boolean' },
-            expiresInDays: { anyOf: [{ type: 'null' }, { type: 'integer', minimum: 1, maximum: 365 }] },
-          },
-        },
-      },
-    },
-    async (request, reply) => {
-      reply.header('Cache-Control', 'no-store')
-      const user = await authn.require(request, 'shares:write')
-      return reply.status(201).send(
-        await shares.createForDocument(user.id, request.params.id, request.body, site, await auditActor(request, user.id)),
-      )
-    },
-  )
-
-  app.delete<{ Params: { id: string; shareId: string } }>(
-    `${DOCS_PATH}/:id/shares/:shareId`,
-    { config: routeAccess.authenticated(), schema: { params: { type: 'object', required: ['id', 'shareId'], properties: { id: uuid, shareId: uuid } } } },
-    async (request, reply) => {
-      const user = await authn.require(request, 'shares:write')
-      await shares.revoke(user.id, request.params.id, request.params.shareId, await auditActor(request, user.id))
-      return reply.status(204).send()
-    },
-  )
-
-  // A published tree has an anonymous reader just like any other request. Bound
-  // navigation to the public binding rooted here, even when the visitor is staff.
-  app.get<{ Params: { id: string }; Querystring: { pageId?: string } }>(
-    '/api/publications/:id',
-    { config: routeAccess.reader(), schema: {
-      params: { type: 'object', required: ['id'], properties: { id: uuid } },
-      querystring: { type: 'object', properties: { pageId: uuid } },
-    } },
-    async (request, reply) => {
-      reply.header('Cache-Control', 'no-store')
-      const reader = await loadReader(db, null)
-      const root = request.params.id
-      reader.principal = { ...reader.principal, bindings: reader.principal.bindings.filter(b =>
-        b.via.type === 'anyone' && b.place.kind === 'document' && b.place.documentId === root,
-      ) }
-      if (!reader.principal.bindings.length) throw new ApiProblem('documentNotFound')
-      const visible = (await scopedPages(db, root, { reach: 'subtree' })).filter(page => readablePage(reader, page))
-      const id = request.query.pageId ?? root
-      if (!visible.some(p => p.id === root) || !visible.some(p => p.id === id)) throw new ApiProblem('documentNotFound')
-      const doc = await docs.get(null, id)
-      return {
-        pages: visible.map(p => ({ id: p.id, title: p.title, parentId: p.id === root ? null : p.parentId })),
-        document: { id, title: doc.title, markdown: doc.markdown, coverUrl: doc.coverUrl, updatedAt: doc.updatedAt },
-      }
-    },
-  )
-
-  app.post<{ Body: { token: string; password?: string; pageId?: string } }>(
-    SHARES_RESOLVE_PATH,
-    {
-      config: routeAccess.reader(),
-      schema: {
-        body: { type: 'object', required: ['token'], additionalProperties: false,
-          properties: { token: filled(120), password: optionalText(128), pageId: uuid } },
-      },
-    },
-    async (request, reply) => {
-      reply.header('Cache-Control', 'no-store')
-      const user = await authn.reader(request, 'docs:read')
-      const { grant, cookie } = await shares.open(request.body.token, {
-        signedIn: user !== null, password: request.body.password, cookies: request.cookies, clientIp: request.ip,
-      })
-      const id = request.body.pageId ?? grant.documentId
-      if (!grant.coveredIds.has(id)) throw new ApiProblem('documentNotFound')
-      const doc = await docs.get(user?.id ?? null, id, grant)
-      const guest = await loadReader(db, null)
-      const pages = grant.coveredIds.size === 1
-        ? [{ id: doc.id, title: doc.title, parentId: null }]
-        : (await scopedPages(db, grant.documentId, { reach: 'subtree' }))
-          .filter(p => grant.coveredIds.has(p.id) && readablePage(withShareGrant(guest, grant, p), p))
-          .map(p => ({ id: p.id, title: p.title, parentId: p.id === grant.documentId ? null : p.parentId }))
-      if (cookie) reply.setCookie(cookie.name, cookie.value, { ...shareCookieOpts, expires: grant.expiresAt })
-      return { grant: { id: grant.id, role: grant.role, allowExport: grant.allowExport }, pages, document: doc }
     },
   )
 }

@@ -246,7 +246,7 @@ test('spaces, documents, shares, versions, comments, Yjs collab, Meilisearch RBA
   assert.equal(rightPass.json<{ document: DocumentDetail }>().document.id, parentDoc.id)
 
   // 7. Meilisearch indexing & RBAC search isolation
-  await folio.reindexAll()
+  await folio.sync.reindexAll()
   // Give Meilisearch a moment if async task commit is finishing (reindexAll awaits tasks already)
   const linusSearch = (await app.inject({
     method: 'GET',

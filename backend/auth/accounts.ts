@@ -1,11 +1,18 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { attachmentUrl } from '#shared/attachments.ts'
+import type { User } from '#shared/session.ts'
 import type { TokenPermissions } from '#shared/tokens.ts'
-import { transaction, type Client, type Database } from '../db.ts'
+import { isPgError, transaction, type Client, type Database } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
-import type { SignedInUser } from './authentication.ts'
+import { hashToken } from '../tokens/secret.ts'
 import { hashPassword, verifyAgainstDummy, verifyPassword } from './password.ts'
 import { provisionAccount } from './provisioning.ts'
+
+/** The name shown for a user who no longer exists, or a record with no user. */
+export const UNKNOWN_USER_NAME = 'Unknown user'
+
+/** The `users` columns behind a `User`, for a query that aliases the table as `u`. Read rows with `toUser`. */
+export const USER_COLUMNS = 'u.id, u.name, u.username, u.email, u.given_name AS "givenName", u.avatar_id AS "avatarId"'
 
 export interface Identity {
   tenantId: string
@@ -19,7 +26,6 @@ export interface Identity {
 
 interface SetPasswordOptions {
   userId?: string
-  loginUsername?: string
   username: string
   password: string
   name?: string
@@ -44,8 +50,8 @@ const SESSION_DAYS = 30
 const SESSION_RENEW_WITHIN_DAYS = 5
 
 interface FoundSession {
-  user: SignedInUser
-  actingAs?: SignedInUser
+  user: User
+  actingAs?: User
   /** Set for a session made from a personal access token: the token's current permissions. */
   token?: { id: string; permissions: TokenPermissions }
   expires: Date
@@ -57,14 +63,16 @@ export interface Accounts {
   createAccount(client: Client, options: CreateAccountOptions): Promise<{ id: string }>
   setPassword(options: SetPasswordOptions, client?: Client): Promise<{ id: string; created: boolean; loginUsername: string }>
   removePassword(userId: string, client?: Client): Promise<boolean>
-  verifyUserPassword(userId: string, password: string): Promise<boolean>
   verifyUserPasswordWithHash(userId: string, password: string): Promise<{ passwordHash: string } | null>
-  authenticatePassword(username: string, password: string): Promise<SignedInUser | undefined>
-  authenticatePasswordWithHash(username: string, password: string): Promise<{ user: SignedInUser; passwordHash: string } | undefined>
+  authenticatePasswordWithHash(username: string, password: string): Promise<{ user: User; passwordHash: string } | undefined>
+  /** The password hash of an active account, for re-checking a verified password inside a transaction. */
+  activePasswordHash(userId: string, client: Client): Promise<string | undefined>
+  /** Records a password or sign-up sign-in on the user and their password. */
+  recordPasswordSignIn(userId: string, client: Client): Promise<void>
   /** With `fromToken`, the session keeps that token's permissions and ends no later than the token. */
   startSession(userId: string, client?: Client, fromToken?: { id: string; expiresAt: Date | null }): Promise<{ token: string; expires: Date }>
   findSession(token: string, client?: Client): Promise<FoundSession | undefined>
-  actAs(token: string, userId: string, client?: Client): Promise<SignedInUser | undefined>
+  actAs(token: string, userId: string, client?: Client): Promise<User | undefined>
   stopActing(token: string, client?: Client): Promise<void>
   clearActingAsIf(token: string, actingAsUserId: string): Promise<void>
   endSession(token: string, client?: Client): Promise<void>
@@ -72,9 +80,7 @@ export interface Accounts {
   pruneSessions(): Promise<number>
 }
 
-const hashToken = (token: string) => createHash('sha256').update(token).digest()
-
-interface AccountRow {
+export interface UserRow {
   id: string
   name: string
   username: string
@@ -83,7 +89,7 @@ interface AccountRow {
   avatarId: string | null
 }
 
-const signedInUser = ({ id, name, username, email, givenName, avatarId }: AccountRow): SignedInUser => ({
+export const toUser = ({ id, name, username, email, givenName, avatarId }: UserRow): User => ({
   id,
   name,
   username,
@@ -95,19 +101,18 @@ const signedInUser = ({ id, name, username, email, givenName, avatarId }: Accoun
 export function createAccounts(db: Database): Accounts {
   async function upsertPasswordOnClient(
     client: Client,
-    { userId, loginUsername, username, name, email, givenName }: SetPasswordOptions,
+    { userId, username, name, email, givenName }: SetPasswordOptions,
     passwordHash: string,
   ): Promise<{ id: string; created: boolean; loginUsername: string }> {
     const normalizedUsername = username.trim()
-    const normalizedLogin = (loginUsername ?? normalizedUsername).trim()
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`pw:${normalizedLogin.toLowerCase()}`])
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`pw:${normalizedUsername.toLowerCase()}`])
     let targetId = userId
     let created = false
 
     if (!targetId) {
       const byLogin = await client.query<{ user_id: string }>(
         'SELECT user_id FROM user_passwords WHERE lower(login_username) = lower($1)',
-        [normalizedLogin],
+        [normalizedUsername],
       )
       targetId = byLogin.rows[0]?.user_id
     }
@@ -124,7 +129,7 @@ export function createAccounts(db: Database): Accounts {
         `INSERT INTO users (name, username, email, given_name)
          VALUES ($1, $2, $3, $4)
          RETURNING id`,
-        [(name ?? normalizedUsername).trim(), normalizedUsername, email ?? null, givenName?.trim() || null],
+        [(name ?? normalizedUsername).trim(), normalizedUsername, email?.trim() || null, givenName?.trim() || null],
       )
       targetId = inserted.id
       created = true
@@ -133,11 +138,11 @@ export function createAccounts(db: Database): Accounts {
       await client.query(
         `UPDATE users
             SET name = COALESCE($2, name),
-                email_verified_at = CASE WHEN $3::boolean AND email IS DISTINCT FROM $4 THEN NULL ELSE email_verified_at END,
+                email_verified_at = CASE WHEN $3::boolean AND lower(email) IS DISTINCT FROM lower($4) THEN NULL ELSE email_verified_at END,
                 email = CASE WHEN $3::boolean THEN $4 ELSE email END,
                 given_name = CASE WHEN $5::boolean THEN $6 ELSE given_name END
           WHERE id = $1`,
-        [targetId, name?.trim() || null, email !== undefined, email ?? null, givenName !== undefined, givenName?.trim() || null],
+        [targetId, name?.trim() || null, email !== undefined, email?.trim() || null, givenName !== undefined, givenName?.trim() || null],
       )
     }
 
@@ -146,24 +151,41 @@ export function createAccounts(db: Database): Accounts {
         `INSERT INTO user_passwords (user_id, login_username, password_hash, updated_at)
          VALUES ($1, $2, $3, now())
          ON CONFLICT (user_id) DO UPDATE
-           SET login_username = CASE WHEN $4::boolean THEN excluded.login_username ELSE user_passwords.login_username END,
-               password_hash = excluded.password_hash,
+           SET password_hash = excluded.password_hash,
                updated_at = now()`,
-        [targetId, normalizedLogin, passwordHash, loginUsername !== undefined],
+        [targetId, normalizedUsername, passwordHash],
       )
     } catch (err: unknown) {
-      if ((err as { code?: string })?.code === '23505') {
+      if (isPgError(err, 'uniqueViolation')) {
         throw new ApiProblem('duplicateName', { detail: 'This login username is already in use.' })
       }
       throw err
     }
 
-    return { id: targetId, created, loginUsername: normalizedLogin }
+    return { id: targetId, created, loginUsername: normalizedUsername }
+  }
+
+  // Refreshes the profile from the identity provider. A derived name never replaces a real one. For an
+  // account that already had this identity, a stored name equal to the username counts as derived too.
+  async function syncProfile(client: Client, userId: string, identity: Identity, linking: boolean) {
+    const { name, username, givenName } = identity
+    const derived = identity.nameDerived === true || name.toLowerCase() === username.toLowerCase()
+    await client.query(
+      `UPDATE users
+          SET name = CASE WHEN $6::boolean AND btrim(name) <> '' AND ($7::boolean OR lower(name) <> lower(username)) THEN name ELSE $2 END,
+              username = $3,
+              email = COALESCE($4, email),
+              given_name = CASE WHEN $6::boolean THEN COALESCE(given_name, $5) ELSE COALESCE($5, given_name) END,
+              last_signed_in_at = now(),
+              last_active_at = now()
+        WHERE id = $1`,
+      [userId, name, username, identity.email?.trim() || null, givenName, derived, linking],
+    )
   }
 
   return {
-    provision({ tenantId, objectId, name, username, email, givenName, nameDerived = false }) {
-      const fallbackName = nameDerived || name.toLowerCase() === username.toLowerCase()
+    provision(identity) {
+      const { tenantId, objectId, name, username, email, givenName } = identity
       return transaction(db, async client => {
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [tenantId, objectId])
 
@@ -171,7 +193,7 @@ export function createAccounts(db: Database): Accounts {
           `SELECT ui.user_id, u.disabled_at
              FROM user_identities ui
              JOIN users u ON u.id = ui.user_id
-            WHERE ui.provider = 'oidc' AND ui.tenant_id = $1 AND ui.object_id = $2`,
+            WHERE ui.tenant_id = $1 AND ui.object_id = $2`,
           [tenantId, objectId],
         )
         if (existing.rows[0]) {
@@ -182,20 +204,10 @@ export function createAccounts(db: Database): Accounts {
           await client.query(
             `UPDATE user_identities
                 SET last_signed_in_at = now()
-              WHERE provider = 'oidc' AND tenant_id = $1 AND object_id = $2`,
+              WHERE tenant_id = $1 AND object_id = $2`,
             [tenantId, objectId],
           )
-          await client.query(
-            `UPDATE users
-                SET name = CASE WHEN $6::boolean AND btrim(name) <> '' AND lower(name) <> lower(username) THEN name ELSE $2 END,
-                    username = $3,
-                    email = COALESCE($4, email),
-                    given_name = CASE WHEN $6::boolean THEN COALESCE(given_name, $5) ELSE COALESCE($5, given_name) END,
-                    last_signed_in_at = now(),
-                    last_active_at = now()
-              WHERE id = $1`,
-            [userId, name, username, email, givenName, fallbackName],
-          )
+          await syncProfile(client, userId, identity, false)
           return { id: userId, created: false }
         }
 
@@ -204,7 +216,7 @@ export function createAccounts(db: Database): Accounts {
           `SELECT u.id, u.disabled_at, u.self_registered
              FROM users u
             WHERE lower(u.username) = lower($1)
-              AND NOT EXISTS (SELECT 1 FROM user_identities ui WHERE ui.user_id = u.id AND ui.provider = 'oidc')
+              AND NOT EXISTS (SELECT 1 FROM user_identities ui WHERE ui.user_id = u.id)
             ORDER BY u.created_at ASC
             LIMIT 1`,
           [username],
@@ -220,21 +232,10 @@ export function createAccounts(db: Database): Accounts {
           }
           const userId = preProvisioned.rows[0].id
           await client.query(
-            `INSERT INTO user_identities (user_id, provider, tenant_id, object_id)
-             VALUES ($1, 'oidc', $2, $3)`,
+            'INSERT INTO user_identities (user_id, tenant_id, object_id) VALUES ($1, $2, $3)',
             [userId, tenantId, objectId],
           )
-          await client.query(
-            `UPDATE users
-                SET name = CASE WHEN $6::boolean AND btrim(name) <> '' THEN name ELSE $2 END,
-                    username = $3,
-                    email = COALESCE($4, email),
-                    given_name = CASE WHEN $6::boolean THEN COALESCE(given_name, $5) ELSE COALESCE($5, given_name) END,
-                    last_signed_in_at = now(),
-                    last_active_at = now()
-              WHERE id = $1`,
-            [userId, name, username, email, givenName, fallbackName],
-          )
+          await syncProfile(client, userId, identity, true)
           return { id: userId, created: false }
         }
 
@@ -242,11 +243,10 @@ export function createAccounts(db: Database): Accounts {
           `INSERT INTO users (name, username, email, given_name, last_signed_in_at, last_active_at)
            VALUES ($1, $2, $3, $4, now(), now())
            RETURNING id`,
-          [name, username, email, givenName],
+          [name, username, email?.trim() || null, givenName],
         )
         await client.query(
-          `INSERT INTO user_identities (user_id, provider, tenant_id, object_id)
-           VALUES ($1, 'oidc', $2, $3)`,
+          'INSERT INTO user_identities (user_id, tenant_id, object_id) VALUES ($1, $2, $3)',
           [created.id, tenantId, objectId],
         )
         await provisionAccount(client, created.id, username, 'staff')
@@ -266,7 +266,7 @@ export function createAccounts(db: Database): Accounts {
           `INSERT INTO users (name, username, email, given_name, org_node_id, self_registered, email_verified_at)
            VALUES ($1, $2, $3, $4, COALESCE($5::uuid, org_root()), $6, CASE WHEN $6 THEN now() END)
            RETURNING id`,
-          [normalizedName, normalizedUsername, email ?? null, givenName?.trim() || null, orgNodeId ?? null, Boolean(signup)],
+          [normalizedName, normalizedUsername, email?.trim() || null, givenName?.trim() || null, orgNodeId ?? null, Boolean(signup)],
         )
         await provisionAccount(client, inserted.id, normalizedUsername, signup ? 'personal' : 'staff')
         if (passwordHash) {
@@ -278,11 +278,10 @@ export function createAccounts(db: Database): Accounts {
         }
         return { id: inserted.id }
       } catch (err: unknown) {
-        const code = (err as { code?: string })?.code
-        if (code === '23505') {
+        if (isPgError(err, 'uniqueViolation')) {
           throw new ApiProblem('duplicateName', { detail: 'A user with this username already exists.' })
         }
-        if (code === '23503') {
+        if (isPgError(err, 'foreignKeyViolation')) {
           throw new ApiProblem('notFound', { detail: 'Organization node not found.' })
         }
         throw err
@@ -290,11 +289,7 @@ export function createAccounts(db: Database): Accounts {
     },
 
     async setPassword(options, existingClient) {
-      const normalizedUsername = options.username.trim()
-      const normalizedLogin = (options.loginUsername ?? normalizedUsername).trim()
-      if (!normalizedUsername || !normalizedLogin) {
-        throw new Error('username and loginUsername must be non-empty')
-      }
+      if (!options.username.trim()) throw new Error('username must be non-empty')
       const passwordHash = await hashPassword(options.password)
       if (existingClient) {
         return upsertPasswordOnClient(existingClient, options, passwordHash)
@@ -306,10 +301,6 @@ export function createAccounts(db: Database): Accounts {
       const q = existingClient ?? db
       const { rowCount } = await q.query('DELETE FROM user_passwords WHERE user_id = $1', [userId])
       return (rowCount ?? 0) > 0
-    },
-
-    async verifyUserPassword(userId, password) {
-      return (await this.verifyUserPasswordWithHash(userId, password)) !== null
     },
 
     async verifyUserPasswordWithHash(userId, password) {
@@ -328,25 +319,14 @@ export function createAccounts(db: Database): Accounts {
       return valid ? { passwordHash: row.passwordHash } : null
     },
 
-    async authenticatePassword(login, password) {
-      const found = await this.authenticatePasswordWithHash(login, password)
-      if (!found) return undefined
-      await Promise.all([
-        db.query('UPDATE users SET last_signed_in_at = now(), last_active_at = now() WHERE id = $1', [found.user.id]),
-        db.query('UPDATE user_passwords SET last_signed_in_at = now() WHERE user_id = $1', [found.user.id]),
-      ])
-      return found.user
-    },
-
     async authenticatePasswordWithHash(login, password) {
       const candidate = login.trim()
       if (!candidate || !password) {
         await verifyAgainstDummy(password || 'x')
         return undefined
       }
-      const { rows: [row] } = await db.query<AccountRow & { passwordHash: string }>(
-        `SELECT u.id, u.name, u.username, u.email, u.given_name AS "givenName", u.avatar_id AS "avatarId",
-                up.password_hash AS "passwordHash"
+      const { rows: [row] } = await db.query<UserRow & { passwordHash: string }>(
+        `SELECT ${USER_COLUMNS}, up.password_hash AS "passwordHash"
            FROM user_passwords up
            JOIN users u ON u.id = up.user_id
           WHERE (lower(up.login_username) = lower($1) OR lower(u.username) = lower($1)
@@ -362,7 +342,23 @@ export function createAccounts(db: Database): Accounts {
       }
       const valid = await verifyPassword(password, row.passwordHash)
       if (!valid) return undefined
-      return { user: signedInUser(row), passwordHash: row.passwordHash }
+      return { user: toUser(row), passwordHash: row.passwordHash }
+    },
+
+    async activePasswordHash(userId, client) {
+      const { rows: [row] } = await client.query<{ passwordHash: string }>(
+        `SELECT up.password_hash AS "passwordHash"
+           FROM user_passwords up
+           JOIN users u ON u.id = up.user_id
+          WHERE up.user_id = $1 AND u.disabled_at IS NULL`,
+        [userId],
+      )
+      return row?.passwordHash
+    },
+
+    async recordPasswordSignIn(userId, client) {
+      await client.query('UPDATE users SET last_signed_in_at = now(), last_active_at = now() WHERE id = $1', [userId])
+      await client.query('UPDATE user_passwords SET last_signed_in_at = now() WHERE user_id = $1', [userId])
     },
 
     async startSession(userId, existingClient, fromToken) {
@@ -380,10 +376,10 @@ export function createAccounts(db: Database): Accounts {
 
     async findSession(token, existingClient) {
       const q = existingClient ?? db
-      const { rows: [row] } = await q.query<AccountRow & {
+      const { rows: [row] } = await q.query<UserRow & {
         expires: Date
         renewedExpires: Date | null
-        acting: AccountRow | null
+        acting: UserRow | null
         tokenId: string | null
         tokenPermissions: TokenPermissions | null
       }>(
@@ -410,7 +406,7 @@ export function createAccounts(db: Database): Accounts {
               AND sessions.absolute_expires_at > now()
               AND (users.last_active_at IS NULL OR users.last_active_at < now() - interval '1 minute')
          )
-         SELECT u.id, u.name, u.username, u.email, u.given_name AS "givenName", u.avatar_id AS "avatarId",
+         SELECT ${USER_COLUMNS},
                 COALESCE((SELECT expires_at FROM renewed), s.expires_at) AS expires,
                 (SELECT expires_at FROM renewed) AS "renewedExpires",
                 CASE WHEN acting.id IS NULL OR acting.disabled_at IS NOT NULL THEN NULL ELSE json_build_object(
@@ -435,8 +431,8 @@ export function createAccounts(db: Database): Accounts {
       )
       if (!row) return undefined
       return {
-        user: signedInUser(row),
-        ...(row.acting && !row.tokenId && { actingAs: signedInUser(row.acting) }),
+        user: toUser(row),
+        ...(row.acting && !row.tokenId && { actingAs: toUser(row.acting) }),
         ...(row.tokenId && { token: { id: row.tokenId, permissions: row.tokenPermissions ?? {} } }),
         expires: row.expires,
         renewed: row.renewedExpires !== null,
@@ -445,7 +441,7 @@ export function createAccounts(db: Database): Accounts {
 
     async actAs(token, userId, existingClient) {
       const q = existingClient ?? db
-      const { rows: [row] } = await q.query<AccountRow>(
+      const { rows: [row] } = await q.query<UserRow>(
         `UPDATE sessions s
             SET acting_as = u.id
            FROM users u
@@ -454,10 +450,10 @@ export function createAccounts(db: Database): Accounts {
             AND s.absolute_expires_at > now()
             AND u.id = $2
             AND u.disabled_at IS NULL
-          RETURNING u.id, u.name, u.username, u.email, u.given_name AS "givenName", u.avatar_id AS "avatarId"`,
+          RETURNING ${USER_COLUMNS}`,
         [hashToken(token), userId],
       )
-      return row ? signedInUser(row) : undefined
+      return row ? toUser(row) : undefined
     },
 
     async stopActing(token, existingClient) {

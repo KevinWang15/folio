@@ -76,7 +76,7 @@ export const workspace = {
    */
   savePage: async (id: string, { markdown, title, yjsEpoch }: { markdown: string; title?: string; yjsEpoch: number }): Promise<{ yjsEpoch: number; updatedAt: string }> => {
     const saved = await api<{ yjsEpoch: number; updatedAt: string }>(docContentPath(id), {
-      method: 'PUT', body: { markdown, ...(title !== undefined && { title }), source: 'api', yjsEpoch },
+      method: 'PUT', body: { markdown, ...(title !== undefined && { title }), yjsEpoch },
     })
     if (title !== undefined) await documentChanged()
     return { yjsEpoch: saved.yjsEpoch, updatedAt: saved.updatedAt }

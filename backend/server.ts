@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { writeSystemRoles } from './access/roles.ts'
 import { createApp } from './app.ts'
+import { pruneSignupRequests } from './auth/signup.ts'
 import { readConfig } from './config.ts'
 import { createDatabase, migrate } from './db.ts'
 
@@ -15,11 +16,11 @@ await writeSystemRoles(db)
 const clientDir = fileURLToPath(new URL('../client/', import.meta.url))
 const frontendRoot = existsSync(clientDir) ? clientDir : undefined
 
-const { app, collab, search, sync, accounts, tokens, reindexAll } = await createApp({
+const { app, collab, search, sync, accounts, tokens } = await createApp({
   config,
   db,
   frontendRoot,
-  logger: process.env.NODE_ENV !== 'test',
+  logger: true,
 })
 
 // Attach Yjs collaborative WebSocket upgrade handler onto Fastify's HTTP server.
@@ -28,19 +29,19 @@ collab.attach(app.server)
 const address = await app.listen({ port: config.port, host: config.host })
 console.log(`Server listening at ${address}`)
 
-// Prune expired sessions & long-expired PATs on boot and once daily.
+// Prune expired sessions, long-expired PATs and stale sign-up requests on boot and once daily.
 async function runRetention() {
   try {
-    await db.query("DELETE FROM signup_requests WHERE COALESCE(expires_at, requested_at + interval '24 hours') <= now() AND requested_at < now() - interval '1 hour'")
-    const [prunedSessions, prunedTokens] = await Promise.all([
+    const [prunedSessions, prunedTokens, prunedSignupRequests] = await Promise.all([
       accounts.pruneSessions(),
       tokens.pruneExpired(),
+      pruneSignupRequests(db),
     ])
-    if (prunedSessions > 0 || prunedTokens > 0) {
-      app.log.info({ prunedSessions, prunedTokens }, 'Pruned expired credentials')
+    if (prunedSessions > 0 || prunedTokens > 0 || prunedSignupRequests > 0) {
+      app.log.info({ prunedSessions, prunedTokens, prunedSignupRequests }, 'Pruned expired sessions, tokens and sign-up requests')
     }
   } catch (err) {
-    app.log.warn(err, 'Credential retention pruning failed')
+    app.log.warn(err, 'Retention pruning failed')
   }
 }
 void runRetention()
@@ -53,9 +54,9 @@ let bootSyncTimer: ReturnType<typeof setTimeout> | undefined
 async function bootSync(attempt = 1): Promise<void> {
   if (stopping || !search.configured) return
   try {
-    await reindexAll()
+    await sync.reindexAll()
     console.log(`Search index synchronized${search.semanticEnabled ? ' (semantic enabled)' : ''}`)
-    // If embeddings are configured but were still warming up at boot, retry once after 15s.
+    // If embeddings are configured but were still warming up at boot, retry every 15 s, up to three times.
     if (config.embeddings && !search.semanticEnabled && attempt <= 3) {
       bootSyncTimer = setTimeout(() => void bootSync(attempt + 1), 15_000)
       bootSyncTimer.unref()
@@ -86,7 +87,7 @@ async function shutdown(signal: string): Promise<void> {
   const hardExit = setTimeout(() => process.exit(1), 10_000)
   hardExit.unref()
   try {
-    app.server.closeIdleConnections?.()
+    app.server.closeIdleConnections()
     await collab.close()
     await sync.drain()
     await app.close()

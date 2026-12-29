@@ -96,7 +96,7 @@ async function evaluate(minSimilarity: number) {
       const created = (await app.inject({ method: 'POST', url: DOCS_PATH, headers: { cookie }, payload: { spaceId: space.id, ...doc } })).json<DocumentDetail>()
       ids.set(created.id, key)
     }
-    await harness.folio.reindexAll()
+    await harness.folio.sync.reindexAll()
     if (!search.semanticEnabled) throw new Error('Semantic search did not turn on; is the embedder running?')
 
     let top1 = 0, top3 = 0, expected = 0, noise = 0, unrelatedWithHits = 0, unrelated = 0

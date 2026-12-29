@@ -1,4 +1,4 @@
-type SpaceKind = 'wiki' | 'personal'
+export type SpaceKind = 'wiki' | 'personal'
 
 export interface SpaceSummary {
   id: string

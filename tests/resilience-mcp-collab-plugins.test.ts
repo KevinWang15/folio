@@ -229,8 +229,11 @@ test('MCP Origin enforcement on Bearer requests, missing-scope detail, and expan
   assert.equal(patchRes.statusCode, 200)
   const patchPayload = patchRes.json<{ result: { isError?: boolean; content: [{ text: string }] } }>().result
   assert.equal(patchPayload.isError, undefined)
-  const patchSummary = JSON.parse(patchPayload.content[0].text) as { ok: boolean; hunksApplied: number; yjsEpoch: number }
+  const patchSummary = JSON.parse(patchPayload.content[0].text) as { ok: boolean; id: string; title: string; url: string; hunksApplied: number; yjsEpoch: number }
   assert.equal(patchSummary.ok, true)
+  assert.equal(patchSummary.id, createdDoc.id)
+  assert.equal(patchSummary.title, 'Spec')
+  assert.ok(patchSummary.url.endsWith(`/docs/${createdDoc.id}`))
   assert.equal(patchSummary.hunksApplied, 1)
   assert.ok(patchSummary.yjsEpoch >= 2)
 

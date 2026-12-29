@@ -18,8 +18,10 @@
  */
 import { Lexer, type Token, type Tokens } from 'marked'
 import { resolveRelativePath } from './paths.ts'
+import { MCP_PATH } from './tokens.ts'
 
 export const HELP_PATH = '/help'
+export const HELP_IMAGES_PATH = '/help/images/'
 const HELP_FILES_PATH = '/help/files/'
 export const LLMS_PATH = '/llms.txt'
 export const LLMS_FULL_PATH = '/llms-full.txt'
@@ -386,7 +388,7 @@ export function llmsTxt(catalog: HelpCatalog, site: string): string {
     'Every page below is plain Markdown. For the API and MCP server, start with the API section. To build a plugin, read the plugin pages; coding agents should also read Developing plugins with AI agents.',
     '',
     `- All pages in one file: ${site}${LLMS_FULL_PATH}`,
-    `- MCP server (Streamable HTTP, Bearer token): ${site}/mcp`,
+    `- MCP server (Streamable HTTP, Bearer token): ${site}${MCP_PATH}`,
     `- Plugin test script: ${site}${PLUGIN_HARNESS_PATH}`,
     ...catalog.sections.flatMap(section => [
       '',

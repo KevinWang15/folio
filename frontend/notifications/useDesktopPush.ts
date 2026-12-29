@@ -37,7 +37,7 @@ interface DesktopPushState {
   testing: boolean
   error: string | null
   toggle: (next: boolean) => Promise<void>
-  sendTest: (delaySeconds?: number) => Promise<void>
+  sendTest: () => Promise<void>
 }
 
 function isPushServiceNetworkError(error: unknown): boolean {
@@ -206,19 +206,15 @@ export function useDesktopPush(options: { toastErrors?: boolean } = {}): Desktop
     else await disable()
   }, [enable, disable])
 
-  const sendTest = useCallback(async (delaySeconds = 0) => {
+  const sendTest = useCallback(async () => {
     if (!endpoint || testing) return
     setTesting(true)
     setError(null)
     try {
       const res = await api<SendPushTestResponse>(PUSH_TEST_PATH, {
         method: 'POST',
-        body: { endpoint, delaySeconds } satisfies SendPushTestBody,
+        body: { endpoint } satisfies SendPushTestBody,
       })
-      if (res.scheduled) {
-        notify.success(msg('Test notification scheduled in {delaySeconds}s via {pushService}', { delaySeconds: res.delaySeconds, pushService: res.pushService }))
-        return
-      }
       if (res.ok) {
         notify.success(msg('Test notification sent via {pushService} ({latencyMs}ms)', { pushService: res.pushService, latencyMs: res.latencyMs }))
       } else if (res.expired) {

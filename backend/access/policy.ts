@@ -344,13 +344,24 @@ const PRIVILEGED_GLOBAL_CAPS: readonly Capability[] = [
 
 /**
  * True when an account holds full admin or delegated administrative capabilities
- * (user/role/binding write, impersonation, or org-binding write). Delegated admins
- * cannot impersonate, reset passwords on, revoke sessions of, or delete such accounts.
+ * (user/role/binding write, impersonation, or org-binding write). Impersonating or managing
+ * such an account takes full administrator authority, except editing your own profile and
+ * revoking your own sessions.
  */
 export function isPrivilegedAccount(tree: OrgTree, principal: Principal): boolean {
   if (isFullAdministrator(tree, principal)) return true
   if (PRIVILEGED_GLOBAL_CAPS.some(cap => can(tree, principal, cap, GLOBAL))) return true
   return grantedOrgNodes(tree, principal, 'org-binding.write').size > 0
+}
+
+/** The target a binding at `place` is checked against. */
+export function targetOf(place: Place): Target {
+  switch (place.kind) {
+    case 'global': return GLOBAL
+    case 'organization': return atOrg(place.nodeId)
+    case 'space': return { kind: 'space', spaceId: place.spaceId, orgNodeId: place.orgNodeId }
+    case 'document': return { kind: 'document', documentId: place.documentId, spaceId: place.spaceId, orgNodeId: place.orgNodeId }
+  }
 }
 
 export function bindingScope(place: Place): BindingScope {
@@ -402,15 +413,7 @@ export function bindingAuthorityProblem(
   place: Place,
   resource?: ResourceContext,
 ): string | undefined {
-  const target: Target =
-    place.kind === 'global'
-      ? GLOBAL
-      : place.kind === 'organization'
-        ? atOrg(place.nodeId)
-        : place.kind === 'space'
-          ? { kind: 'space', spaceId: place.spaceId, orgNodeId: place.orgNodeId }
-          : { kind: 'document', documentId: place.documentId, spaceId: place.spaceId, orgNodeId: place.orgNodeId }
-
+  const target = targetOf(place)
   const [capability] = bindingCapability(target, 'write')
   const granting = grantingBindings(tree, actor, capability, target, resource)
   if (granting.length === 0) return missingCapability(capability, target.kind)

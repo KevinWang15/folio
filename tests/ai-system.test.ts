@@ -98,21 +98,6 @@ test('browser-direct AI endpoints: /api/ai/config, /api/ai/keys RBAC & validatio
   const bobKey = await app.inject({ method: 'GET', url: AI_KEYS_PATH, headers: { cookie: bobCookie } })
   assert.equal(bobKey.json<AiKeyResponse>().key, null)
 
-  const missingModel = await app.inject({
-    method: 'PATCH', url: AI_KEYS_PATH, headers: { cookie: aliceCookie }, payload: { model: null },
-  })
-  assert.equal(missingModel.statusCode, 400)
-
-  // Patch model
-  const patched = await app.inject({
-    method: 'PATCH',
-    url: AI_KEYS_PATH,
-    headers: { cookie: aliceCookie },
-    payload: { model: 'gpt-4o' },
-  })
-  assert.equal(patched.statusCode, 200)
-  assert.equal(patched.json<StoredAiKey>().model, 'gpt-4o')
-
   // Delete key
   const deleted = await app.inject({ method: 'DELETE', url: AI_KEYS_PATH, headers: { cookie: aliceCookie } })
   assert.equal(deleted.statusCode, 204)

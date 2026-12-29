@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { readSignupMailer, signupMessage, type SignupMessage } from '../backend/auth/mail.ts'
+import { signupMessage } from '../backend/auth/signup.ts'
+import { readMail } from '../backend/config.ts'
+import type { MailMessage } from '../backend/mail.ts'
 import {
   PASSWORD_SESSION_PATH, SESSION_PATH, SIGNUP_REQUEST_PATH, SIGNUP_VERIFY_PATH, SIGNUP_COMPLETE_PATH, SIGNUP_USERNAME_PATTERN, type Session,
 } from '../shared/session.ts'
@@ -16,7 +18,7 @@ async function waitFor(check: () => boolean | Promise<boolean>) {
   assert.fail('Timed out awaiting mail worker')
 }
 
-function tokenOf(mail: SignupMessage) {
+function tokenOf(mail: MailMessage) {
   const match = mail.text.match(/\/signup#([a-zA-Z0-9_-]{43})/)
   assert.ok(match)
   return match[1]
@@ -40,20 +42,20 @@ test('public sign-up is opt-in and mail configuration fails closed', async t => 
   assert.equal((await app.inject({ url: SIGNUP_REQUEST_PATH, method: 'POST', payload: {} })).statusCode, 404)
   const site = 'https://folio.example'
   const env = { FOLIO_SIGNUP_ENABLED: 'true', FOLIO_EMAIL_FROM: 'folio@example.com', FOLIO_EMAIL: 'smtp', FOLIO_SMTP_HOST: 'localhost' }
-  assert.equal(readSignupMailer(site, {}), undefined)
-  assert.throws(() => readSignupMailer(site, { ...env, FOLIO_SMTP_USERNAME: 'sender' }), /credentials/)
-  assert.throws(() => readSignupMailer(site, { ...env, NODE_ENV: 'production', FOLIO_SMTP_SECURITY: 'none' }), /TLS/)
-  assert.throws(() => readSignupMailer(site, { ...env, FOLIO_EMAIL: 'engagelab' }), /EngageLab/)
-  assert.throws(() => readSignupMailer('http://folio.example', { ...env, NODE_ENV: 'production' }), /HTTPS/)
-  assert.ok(readSignupMailer(site, env))
+  assert.equal(readMail(site, {}).mailer, undefined)
+  assert.throws(() => readMail(site, { ...env, FOLIO_SMTP_USERNAME: 'sender' }), /credentials/)
+  assert.throws(() => readMail(site, { ...env, NODE_ENV: 'production', FOLIO_SMTP_SECURITY: 'none' }), /TLS/)
+  assert.throws(() => readMail(site, { ...env, FOLIO_EMAIL: 'engagelab' }), /EngageLab/)
+  assert.throws(() => readMail('http://folio.example', { ...env, NODE_ENV: 'production' }), /HTTPS/)
+  assert.ok(readMail(site, env).mailer)
 })
 
 test('EngageLab sends Folio text and HTML to one recipient using the hosted mail contract', async t => {
   const site = 'https://folio.example/wiki'
-  const send = readSignupMailer(site, {
+  const send = readMail(site, {
     FOLIO_SIGNUP_ENABLED: 'true', FOLIO_EMAIL_FROM: 'folio@example.com', FOLIO_EMAIL: 'engagelab',
     ENGAGE_LAB_USERNAME: 'mock', ENGAGE_LAB_API_KEY: 'mock-key',
-  })!
+  }).mailer!
   const mail = signupMessage('test@example.com', site, 'test-token')
   const mock = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     assert.equal(url, 'https://email.api.engagelab.cc/v1/mail/send')
@@ -70,10 +72,11 @@ test('EngageLab sends Folio text and HTML to one recipient using the hosted mail
 })
 
 test('verified registration is atomic, private, case-insensitive and separate from staff provisioning', async t => {
-  const messages: SignupMessage[] = []
+  const messages: MailMessage[] = []
   const harness = await createTestHarness({
     site: 'https://folio.example/wiki', basePath: '/wiki',
-    signupMailer: async message => { messages.push(message) },
+    mailer: async message => { messages.push(message) },
+    signupEnabled: true,
   })
   t.after(() => harness.close())
   const { db, folio: { accounts, app, registeredRoutes } } = harness
@@ -152,16 +155,16 @@ test('verified registration is atomic, private, case-insensitive and separate fr
 })
 
 test('expired links, resend invalidation, request limits and recovery of queued mail', async t => {
-  const received: SignupMessage[] = []
+  const received: MailMessage[] = []
   let fail = true
-  const harness = await createTestHarness({ signupMailer: async mail => {
+  const harness = await createTestHarness({ signupEnabled: true, mailer: async mail => {
     if (fail) { fail = false; throw new Error('temporary mail outage') }
     received.push(mail)
   } })
   t.after(() => harness.close())
   const { db, folio: { app } } = harness
   const send = () => app.inject({ method: 'POST', url: SIGNUP_REQUEST_PATH, payload: { email: 'test@example.org' } })
-  const verify = (mail: SignupMessage) => app.inject({ method: 'POST', url: SIGNUP_VERIFY_PATH, payload: { token: tokenOf(mail) } })
+  const verify = (mail: MailMessage) => app.inject({ method: 'POST', url: SIGNUP_VERIFY_PATH, payload: { token: tokenOf(mail) } })
   assert.equal((await send()).statusCode, 202)
   await waitFor(async () => (await db.query("SELECT 1 FROM signup_requests WHERE attempts=1 AND next_attempt_at < now()+interval '1 min'")).rowCount === 1)
   await db.query('UPDATE signup_requests SET next_attempt_at=now()')

@@ -6,7 +6,7 @@ export interface OrgNodeView {
   name: string
   path: string[]
   readable: boolean
-  writable?: boolean
+  writable: boolean
   memberCount: number
   spaceCount: number
 }
@@ -66,8 +66,8 @@ export interface BindingView {
   scope: BindingScope
   scopeLabel: string
   publication: boolean
-  inherited?: boolean
-  removable?: boolean
+  inherited: boolean
+  removable: boolean
   createdAt: string
 }
 

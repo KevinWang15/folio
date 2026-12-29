@@ -136,7 +136,7 @@ test('cross-language semantic search retrieves Chinese docs from English query w
     payload: { spaceId: hrSpace.id, title: 'Kubernetes deploy checklist', markdown: 'Roll out the new release to the cluster, then watch the error rate.' },
   })).json<DocumentDetail>()
 
-  await folio.reindexAll()
+  await folio.sync.reindexAll()
   assert.equal(search.semanticEnabled, true)
   assert.equal(search.vectorsIncomplete, false)
   const query = async (q: string, cookie = adaCookie) => (await app.inject({
@@ -189,7 +189,7 @@ test('cross-language semantic search retrieves Chinese docs from English query w
     headers: { cookie: adaCookie },
     payload: { spaceId: hrSpace.id, title: 'Deploy rollback runbook', markdown: 'How to roll a bad release back.' },
   })).json<DocumentDetail>()
-  await folio.reindexAll()
+  await folio.sync.reindexAll()
   assert.equal(search.vectorsIncomplete, true)
   await folio.sync.reconcileIfNeeded()
   assert.equal(search.vectorsIncomplete, true, 'no reindex while the embedder is still down')

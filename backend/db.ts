@@ -1,9 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises'
 import pg from 'pg'
 
-// Keep DATE columns as YYYY-MM-DD strings.
-pg.types.setTypeParser(pg.types.builtins.DATE, value => value)
-
 export type Database = pg.Pool
 export type Client = Pick<Database, 'query'>
 
@@ -37,6 +34,30 @@ export async function transaction<T>(db: Database, work: (client: pg.PoolClient)
   } finally {
     client.release(rollbackFailed ? true : undefined)
   }
+}
+
+/** Runs `work` in a read-only transaction that sees one committed snapshot for every query. */
+export function readSnapshot<T>(db: Database, work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+  return transaction(db, async client => {
+    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+    return work(client)
+  })
+}
+
+const PG_ERROR_CODES = {
+  uniqueViolation: '23505',
+  foreignKeyViolation: '23503',
+  restrictViolation: '23001',
+} as const
+
+/** Whether `err` is a PostgreSQL error with the given SQLSTATE. */
+export function isPgError(err: unknown, code: keyof typeof PG_ERROR_CODES): boolean {
+  return (err as { code?: unknown } | null)?.code === PG_ERROR_CODES[code]
+}
+
+/** Escapes `%`, `_` and `\` for a LIKE pattern that uses `ESCAPE '\'`. */
+export function escapeLike(text: string): string {
+  return text.replace(/[%_\\]/g, '\\$&')
 }
 
 const MIGRATION_LOCK = 819_452_001

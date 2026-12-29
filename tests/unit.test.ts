@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
+import type { IncomingMessage } from 'node:http'
 import test from 'node:test'
 import { atOrg, can, onDocument, type EffectiveBinding } from '../backend/access/policy.ts'
 import { OrgTree, type TreeNode } from '../backend/access/tree.ts'
 import { createPasswordRateLimiter, hashPassword, verifyPassword } from '../backend/auth/password.ts'
-import { isWellFormed, newSecret, secretHash } from '../backend/tokens/secret.ts'
+import { isWellFormed, newSecret, hashToken } from '../backend/tokens/secret.ts'
+import { clientAddress, isAllowedOrigin, proxyTrust, rawRequestOrigin } from '../backend/origin.ts'
 import { permission } from '../shared/capabilities.ts'
 import { countWords, extractHeadings, markdownText } from '../shared/markdown.ts'
 import {
@@ -68,7 +70,7 @@ test('password scrypt hashing, verification, and throttle rate limiting', async 
   assert.equal(await verifyPassword('CorrectHorseBatteryStaple1!', hash), true)
   assert.equal(await verifyPassword('wrong-password', hash), false)
 
-  const limiter = createPasswordRateLimiter({ maxFailures: 3, windowMs: 60_000 })
+  const limiter = createPasswordRateLimiter({ maxUserFailures: 3, windowMs: 60_000 })
   assert.doesNotThrow(() => limiter.check('127.0.0.1', 'u1'))
   limiter.recordFailure('127.0.0.1', 'u1')
   limiter.recordFailure('127.0.0.1', 'u1')
@@ -82,7 +84,7 @@ test('PAT flpat_ minting and CRC32 checksum verification', () => {
   const secret = newSecret()
   assert.ok(secret.startsWith('flpat_'))
   assert.equal(isWellFormed(secret), true)
-  assert.equal(secretHash(secret).byteLength, 32)
+  assert.equal(hashToken(secret).byteLength, 32)
 
   // Flipping a single character breaks checksum immediately
   const tampered = secret.slice(0, -1) + (secret.endsWith('0') ? '1' : '0')
@@ -165,4 +167,23 @@ test('plugin manifest validation, path traversal prevention, and replacement con
   ])
   assert.equal(conflicts.has('p1'), false)
   assert.equal(conflicts.has('p2'), true)
+})
+
+test('raw requests honor APP_ORIGINS and trust X-Forwarded-* only from the configured proxies', () => {
+  const request = (remoteAddress: string, headers: Record<string, string>) =>
+    ({ socket: { remoteAddress, encrypted: false }, headers }) as unknown as IncomingMessage
+  const forwarded = { host: 'wiki.example', 'x-forwarded-for': '198.51.100.7', 'x-forwarded-proto': 'https' }
+  const cidr = proxyTrust('10.0.0.0/8')
+  assert.equal(clientAddress(request('203.0.113.5', forwarded), cidr), '203.0.113.5')
+  assert.equal(clientAddress(request('10.1.2.3', forwarded), cidr), '198.51.100.7')
+  assert.equal(rawRequestOrigin(request('203.0.113.5', forwarded), cidr), 'http://wiki.example')
+  assert.equal(rawRequestOrigin(request('10.1.2.3', forwarded), cidr), 'https://wiki.example')
+  assert.equal(clientAddress(request('203.0.113.5', forwarded), proxyTrust(false)), '203.0.113.5')
+
+  const origins = { siteOrigin: 'https://wiki.example', allowedOrigins: ['https://desk.example'] }
+  assert.ok(isAllowedOrigin('https://desk.example', undefined, origins))
+  assert.ok(isAllowedOrigin('https://wiki.example/page?q=1', undefined, origins))
+  assert.ok(isAllowedOrigin('http://127.0.0.1:3000', 'http://127.0.0.1:3000', origins))
+  assert.ok(!isAllowedOrigin('https://evil.example', 'http://wiki.example', origins))
+  assert.ok(!isAllowedOrigin('not a url', undefined, origins))
 })

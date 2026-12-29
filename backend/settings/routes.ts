@@ -1,7 +1,7 @@
 import { languagePreferences } from '#shared/locale.ts'
 import type { FastifyInstance } from 'fastify'
 import { transaction, type Database } from '../db.ts'
-import { actorFromRequest, writeAudit } from '../audit.ts'
+import { auditActor, writeAudit } from '../audit.ts'
 import type { Access } from '../access/access.ts'
 import { authorize } from '../access/authorize.ts'
 import type { Authentication } from '../auth/authentication.ts'
@@ -48,8 +48,7 @@ export function settingsRoutes(
       const user = await authn.require(request, 'settings:write')
       authorize(await access.reader(user.id), 'setting.write')
       const b = request.body
-      const caller = await authn.caller(request)
-      const impId = caller?.via === 'session' ? caller.impersonator?.id : undefined
+      const actor = await auditActor(authn, request)
 
       await transaction(db, async client => {
         await client.query(
@@ -69,7 +68,7 @@ export function settingsRoutes(
             b.language ?? null,
           ],
         )
-        await writeAudit(client, actorFromRequest(request, user.id, impId), {
+        await writeAudit(client, actor, {
           action: 'settings.update',
           targetType: 'Settings',
           targetId: user.id,

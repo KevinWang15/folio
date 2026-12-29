@@ -7,7 +7,7 @@ function page(id: string, children: DocumentTreeNode[] = []): DocumentTreeNode {
   return {
     id, title: id, spaceId: 's', parentId: null, docType: 'doc', sortOrder: 0, icon: null,
     capabilities: { canWrite: true, canShare: false, canManageAccess: false, canDelete: false, canCreateChild: false, canDuplicate: false },
-    updatedAt: '2026-01-01', isFavorite: false, isPinned: false,
+    updatedAt: '2026-01-01', isFavorite: false,
     children: children.map(child => ({ ...child, parentId: id })),
   }
 }

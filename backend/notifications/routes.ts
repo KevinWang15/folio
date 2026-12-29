@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import {
+  NOTIFICATION_LIMIT_DEFAULT,
   NOTIFICATION_LIMIT_MAX,
   NOTIFICATIONS_DELETE_PATH,
   NOTIFICATIONS_PATH,
@@ -10,21 +11,15 @@ import {
 import type { Authentication } from '../auth/authentication.ts'
 import { routeAccess } from '../auth/routeAuthz.ts'
 import { ApiProblem } from '../errors.ts'
-import { uuid } from '../schemas.ts'
+import { flagQuery, idParams, limitQuery, parseLimit, uuid } from '../schemas.ts'
 import type { NotificationRepository } from './repository.ts'
-
-const idParams = {
-  type: 'object',
-  required: ['id'],
-  properties: { id: uuid },
-} as const
 
 const listQuery = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    unread: { type: 'string', enum: ['1', '0', 'true', 'false'] },
-    limit: { type: 'string', pattern: '^[1-9][0-9]{0,2}$' },
+    unread: flagQuery,
+    limit: limitQuery,
   },
 } as const
 
@@ -53,14 +48,9 @@ export function notificationRoutes(
     async (request, reply): Promise<NotificationsResponse> => {
       const user = await authn.require(request, 'notifications:read')
       reply.header('Cache-Control', 'no-store')
-      const unreadOnly = request.query.unread === '1' || request.query.unread === 'true'
-      const parsedLimit = request.query.limit !== undefined ? Number(request.query.limit) : undefined
-      if (parsedLimit !== undefined && (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > NOTIFICATION_LIMIT_MAX)) {
-        throw new ApiProblem('invalidInput', { detail: `limit must be between 1 and ${NOTIFICATION_LIMIT_MAX}.` })
-      }
       return notifications.list(user.id, {
-        unreadOnly,
-        ...(parsedLimit !== undefined && { limit: parsedLimit }),
+        unreadOnly: request.query.unread === '1',
+        limit: parseLimit(request.query.limit, NOTIFICATION_LIMIT_DEFAULT, NOTIFICATION_LIMIT_MAX),
       })
     },
   )

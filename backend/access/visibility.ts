@@ -17,7 +17,7 @@ import {
  * place is covered by an actual conditional RBAC binding. Never grants unconditional owner access.
  */
 
-export interface DocVisibility {
+interface DocVisibility {
   userId: string | null
   orgNodes: string[]
   spaces: string[]
@@ -27,7 +27,7 @@ export interface DocVisibility {
   ownDocuments: string[]
 }
 
-export interface SpaceVisibility {
+interface SpaceVisibility {
   userId: string | null
   orgNodes: string[]
   spaces: string[]

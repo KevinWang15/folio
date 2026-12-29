@@ -1,5 +1,8 @@
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto'
+import { PASSWORD_LOGIN_LIMITS } from '#shared/session.ts'
 import { ApiProblem } from '../errors.ts'
+
+const { passwordMin, passwordMax } = PASSWORD_LOGIN_LIMITS
 
 const SCRYPT_N = 16_384
 const SCRYPT_R = 8
@@ -18,9 +21,9 @@ function deriveScrypt(password: string, salt: Buffer, n: number, r: number, p: n
 }
 
 /** Hashes a password with scrypt in self-describing PHC format: `$scrypt$N=...,r=...,p=...$<salt>$<key>`. */
-export async function hashPassword(password: string, minLength = 8): Promise<string> {
-  if (password.length < minLength || password.length > 256) {
-    throw new Error(`Password must be between ${minLength} and 256 characters`)
+export async function hashPassword(password: string): Promise<string> {
+  if (password.length < passwordMin || password.length > passwordMax) {
+    throw new Error(`Password must be between ${passwordMin} and ${passwordMax} characters`)
   }
   const salt = randomBytes(SALT_BYTES)
   const key = await deriveScrypt(password, salt, SCRYPT_N, SCRYPT_R, SCRYPT_P, KEY_BYTES)
@@ -29,7 +32,7 @@ export async function hashPassword(password: string, minLength = 8): Promise<str
 
 /** Verifies password against stored scrypt hash in constant time. */
 export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
-  if (!password || password.length > 256) return false
+  if (!password || password.length > passwordMax) return false
   const parts = storedHash.split('$')
   if (parts.length !== 5 || parts[1] !== 'scrypt') return false
   const params = Object.fromEntries(
@@ -68,12 +71,11 @@ export interface PasswordRateLimiter {
 
 export function createPasswordRateLimiter(
   {
-    maxFailures,
-    maxUserFailures = maxFailures ?? 6,
-    maxIpFailures = maxFailures ?? 30,
+    maxUserFailures = 6,
+    maxIpFailures = 30,
     windowMs = 15 * 60_000,
     maxKeys = 10_000,
-  }: { maxFailures?: number; maxUserFailures?: number; maxIpFailures?: number; windowMs?: number; maxKeys?: number } = {},
+  }: { maxUserFailures?: number; maxIpFailures?: number; windowMs?: number; maxKeys?: number } = {},
 ): PasswordRateLimiter {
   const byIp = new Map<string, number[]>()
   const byUser = new Map<string, number[]>()

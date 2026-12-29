@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import {
+  COMMENT_MAX_LENGTH,
   DOCS_PATH,
   docCommentsPath,
   docContentPath,
@@ -17,6 +18,7 @@ import {
 } from '#shared/documents.ts'
 import type { ErrorAnswer } from '#shared/errors.ts'
 import { extractHeadings, extractMarkdownSection } from '#shared/markdown.ts'
+import { docPage } from '#shared/pages.ts'
 import { SEARCH_LIMIT_MAX, SEARCH_QUERY_MAX, SEARCH_TYPES, searchPath, type SearchResults } from '#shared/search.ts'
 import { SESSION_PATH, type Session } from '#shared/session.ts'
 import { SPACES_PATH, spaceTreePath, type SpaceSummary } from '#shared/spaces.ts'
@@ -140,7 +142,7 @@ export function createMcpServer({ api, site, version }: { api: ApiCaller; site: 
         updatedAt: d.updatedAt,
         wordCount: d.wordCount,
         excerpt: d.excerpt,
-        url: `${site}/docs/${d.id}`,
+        url: `${site}${docPage(d.id)}`,
       })),
     }
   }))
@@ -192,7 +194,7 @@ export function createMcpServer({ api, site, version }: { api: ApiCaller; site: 
           totalChars: matched.content.length,
           truncated,
           markdown: truncated ? matched.content.slice(0, maxChars) : matched.content,
-          url: `${site}/docs/${doc.id}`,
+          url: `${site}${docPage(doc.id)}`,
         }
       }
       return {
@@ -202,7 +204,7 @@ export function createMcpServer({ api, site, version }: { api: ApiCaller; site: 
         totalChars: doc.markdown.length,
         truncated: doc.markdown.length > maxChars,
         markdown: doc.markdown.slice(0, maxChars),
-        url: `${site}/docs/${doc.id}`,
+        url: `${site}${docPage(doc.id)}`,
       }
     }
     const truncated = doc.markdown.length > maxChars
@@ -212,7 +214,7 @@ export function createMcpServer({ api, site, version }: { api: ApiCaller; site: 
       totalChars: doc.markdown.length,
       truncated,
       markdown: truncated ? doc.markdown.slice(0, maxChars) : doc.markdown,
-      url: `${site}/docs/${doc.id}`,
+      url: `${site}${docPage(doc.id)}`,
     }
   }))
 
@@ -228,7 +230,7 @@ export function createMcpServer({ api, site, version }: { api: ApiCaller; site: 
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   }, input => runTool(async () => {
     const doc = await api<DocumentDetail>('POST', DOCS_PATH, input)
-    return { id: doc.id, title: doc.title, url: `${site}/docs/${doc.id}` }
+    return { id: doc.id, title: doc.title, url: `${site}${docPage(doc.id)}` }
   }))
 
   server.registerTool('update_document', {
@@ -243,7 +245,7 @@ export function createMcpServer({ api, site, version }: { api: ApiCaller; site: 
       yjsEpoch: z.number().int().min(1).optional(),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  }, ({ id, ...body }) => runTool(() => api('PUT', docContentPath(id), { ...body, source: 'api' })))
+  }, ({ id, ...body }) => runTool(() => api('PUT', docContentPath(id), body)))
 
   server.registerTool('patch_document', {
     title: 'Patch a document surgically',
@@ -266,22 +268,23 @@ export function createMcpServer({ api, site, version }: { api: ApiCaller; site: 
         detail: `Call read_document to inspect exact lines. Document starts with:\n${excerpt(current.markdown.split('\n'), 0, 12)}`,
       })
     }
-    const saved = await api<DocumentDetail>('PUT', docContentPath(id), {
+    const saved = await api<{ wordCount: number; yjsEpoch: number }>('PUT', docContentPath(id), {
       markdown: applied.text,
       ...(title !== undefined && { title }),
       ...(changeSummary !== undefined && { changeSummary }),
       ...(createSnapshot !== undefined && { createSnapshot }),
-      source: 'api',
       yjsEpoch: current.yjsEpoch,
     })
+    // The save answers with the new epoch and word count. A new title is read back as the server stored it.
+    const doc = title === undefined ? current : await api<DocumentDetail>('GET', docPath(id))
     return {
       ok: true,
-      id: saved.id,
-      title: saved.title,
+      id,
+      title: doc.title,
       hunksApplied: applied.hunks,
       yjsEpoch: saved.yjsEpoch,
       wordCount: saved.wordCount,
-      url: `${site}/docs/${saved.id}`,
+      url: `${site}${docPage(id)}`,
     }
   }))
 
@@ -353,7 +356,7 @@ export function createMcpServer({ api, site, version }: { api: ApiCaller; site: 
     inputSchema: {
       id: z.string().uuid(),
       quoteText: z.string().max(2000).optional(),
-      body: z.string().min(1).max(10_000),
+      body: z.string().min(1).max(COMMENT_MAX_LENGTH),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   }, ({ id, quoteText, body }) => runTool(() =>
@@ -366,7 +369,7 @@ export function createMcpServer({ api, site, version }: { api: ApiCaller; site: 
     inputSchema: {
       id: z.string().uuid(),
       threadId: z.string().min(1).max(120),
-      body: z.string().min(1).max(10_000),
+      body: z.string().min(1).max(COMMENT_MAX_LENGTH),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   }, ({ id, threadId, body }) => runTool(() =>

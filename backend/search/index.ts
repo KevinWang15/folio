@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { Meilisearch, type Hit, type RecordAny, type Settings } from 'meilisearch'
 import { extractHeadings, markdownParagraphText, markdownText } from '#shared/markdown.ts'
+import { docPage, orgNodePage, spacePage } from '#shared/pages.ts'
 import {
   SEARCH_LIMIT_DEFAULT,
   type HighlightedText,
@@ -18,8 +19,9 @@ import {
 } from '../access/visibility.ts'
 import type { OrgTree } from '../access/tree.ts'
 import type { IndexedCommentRecord } from '../comments/repository.ts'
-import type { Database } from '../db.ts'
+import { escapeLike, type Database } from '../db.ts'
 import type { IndexedDocumentRecord } from '../documents/repository.ts'
+import type { IndexedSpaceRecord } from '../spaces/repository.ts'
 import type { Embedder } from './embeddings.ts'
 
 export class SearchUnavailableError extends Error {
@@ -61,18 +63,7 @@ async function rebuild<T extends RecordAny>(client: Meilisearch, live: string, s
   }
 }
 
-interface IndexedSpaceRecord {
-  id: string
-  name: string
-  description: string
-  kind: 'wiki' | 'personal'
-  orgNodeId: string | null
-  ownerId: string | null
-  orgPath: string[]
-  updatedAt: string
-}
-
-export interface IndexedOrgRecord {
+interface IndexedOrgRecord {
   id: string
   name: string
   path: string[]
@@ -411,7 +402,7 @@ const similarityOf = (hit: Hit<SearchRecord>): number | null => {
  * Drops meaning-only hits below `minSimilarity`, and those more than `spread` below the best meaning-only hit:
  * far below the best match, they are its neighbours rather than answers.
  */
-export function withoutWeakSemanticHits(hits: readonly Hit<SearchRecord>[], minSimilarity: number, spread: number): Hit<SearchRecord>[] {
+function withoutWeakSemanticHits(hits: readonly Hit<SearchRecord>[], minSimilarity: number, spread: number): Hit<SearchRecord>[] {
   const best = Math.max(-Infinity, ...hits.filter(isSemanticOnlyHit).map(hit => similarityOf(hit) ?? -Infinity))
   const floor = Math.max(minSimilarity, best - spread)
   return hits.filter(hit => !isSemanticOnlyHit(hit) || (similarityOf(hit) ?? -Infinity) >= floor)
@@ -468,7 +459,7 @@ export const toCommentRecord = (c: IndexedCommentRecord): SearchRecord => ({
   trashed: c.trashed,
   // A thread is found by what it quotes and says. Its page's title stays out of the searched fields, or every
   // thread on a page would match the page's title as strongly as the page itself.
-  title: c.quoteText ?? '',
+  title: c.quoteText,
   headings: [],
   body: c.bodies.map(markdownText).filter(Boolean).join('\n\n'),
   authors: c.authors,
@@ -541,12 +532,12 @@ function hitToSearchHit(hit: Hit<SearchRecord>): SearchHit {
   const snippet = toRuns(rawSnippet)
   const url =
     hit.docType === 'document'
-      ? `/docs/${hit.entityId}`
+      ? docPage(hit.entityId)
       : hit.docType === 'space'
-        ? `/spaces/${hit.entityId}`
+        ? spacePage(hit.entityId)
         : hit.docType === 'comment'
-          ? `/docs/${hit.docId ?? ''}?comment=${encodeURIComponent(hit.entityId)}`
-          : `/admin/organizations?node=${encodeURIComponent(hit.entityId)}`
+          ? docPage(hit.docId!, { comment: hit.entityId })
+          : orgNodePage(hit.entityId)
 
   return {
     kind: hit.docType,
@@ -759,10 +750,10 @@ export function createFolioSearch(options: {
 }
 
 /**
- * Genuine PostgreSQL ILIKE fallback search used when Meilisearch is unconfigured.
- * Uses the exact same RBAC `docSeenWhere` / `spaceSeenWhere` / `orgIds` visibility rules.
+ * PostgreSQL ILIKE search, used when Meilisearch is not configured and when a Meilisearch query fails.
+ * It applies the same visibility rules as the index: `docSeenWhere`, `spaceSeenWhere` and `access.orgs`.
  */
-export function createFallbackSearch(db?: Database): FolioSearch {
+export function createFallbackSearch(db: Database): FolioSearch {
   return {
     semanticEnabled: false,
     configured: false,
@@ -770,14 +761,13 @@ export function createFallbackSearch(db?: Database): FolioSearch {
     embeddingsAvailable: () => Promise.resolve(false),
     async search(query, access, opts) {
       const text = query.trim()
-      if (!text || !db) {
+      if (!text) {
         return { query: text, semanticEnabled: false, hits: [] }
       }
       const limit = opts?.limit ?? SEARCH_LIMIT_DEFAULT
       const tokens = tokenizeFallbackQuery(text)
-      const patterns = tokens.map(tok => `%${tok.replace(/[%_\\]/g, '\\$&')}%`)
-      const escaped = text.replace(/[%_\\]/g, '\\$&')
-      const pattern = `%${escaped}%`
+      const patterns = tokens.map(tok => `%${escapeLike(tok)}%`)
+      const pattern = `%${escapeLike(text)}%`
       const hits: SearchHit[] = []
       const mixed = !opts?.type
       const docLimit = mixed ? Math.max(4, Math.ceil(limit * 0.6)) : limit
@@ -834,7 +824,7 @@ export function createFallbackSearch(db?: Database): FolioSearch {
             documentId: r.id,
             updatedAt: r.updatedAt.toISOString(),
             semanticMatch: false,
-            url: `/docs/${r.id}`,
+            url: docPage(r.id),
           })
         }
       }
@@ -857,7 +847,7 @@ export function createFallbackSearch(db?: Database): FolioSearch {
                   c.updated_at AS "updatedAt"
              FROM document_comments c
              JOIN documents d ON d.id = c.document_id AND d.trashed_at IS NULL
-             JOIN spaces sp ON sp.id = d.space_id AND sp.archived_at IS NULL
+             JOIN spaces sp ON sp.id = d.space_id
              LEFT JOIN document_comment_messages m ON m.thread_id = c.id
             WHERE ($2::uuid IS NULL OR d.space_id = $2)
               AND ${docSeenWhere(3, 'd', 'sp')}
@@ -887,7 +877,7 @@ export function createFallbackSearch(db?: Database): FolioSearch {
             documentTitle: r.documentTitle,
             updatedAt: r.updatedAt.toISOString(),
             semanticMatch: false,
-            url: `/docs/${r.documentId}?comment=${encodeURIComponent(r.id)}`,
+            url: docPage(r.documentId, { comment: r.id }),
           })
         }
       }
@@ -901,8 +891,7 @@ export function createFallbackSearch(db?: Database): FolioSearch {
         }>(
           `SELECT sp.id, sp.name, sp.description, sp.updated_at AS "updatedAt"
              FROM spaces sp
-            WHERE sp.archived_at IS NULL
-              AND (sp.name ILIKE $1 ESCAPE '\\' OR sp.description ILIKE $1 ESCAPE '\\')
+            WHERE (sp.name ILIKE $1 ESCAPE '\\' OR sp.description ILIKE $1 ESCAPE '\\')
               AND ${spaceSeenWhere(2, 'sp')}
             ORDER BY sp.name ASC
             LIMIT $${2 + spaceSeenParams(access.spaces).length}`,
@@ -919,7 +908,7 @@ export function createFallbackSearch(db?: Database): FolioSearch {
             spaceName: r.name,
             updatedAt: r.updatedAt.toISOString(),
             semanticMatch: false,
-            url: `/spaces/${r.id}`,
+            url: spacePage(r.id),
           })
         }
       }
@@ -937,7 +926,7 @@ export function createFallbackSearch(db?: Database): FolioSearch {
             titleHighlight: highlightPlain(r.name, text),
             snippet: [{ text: r.name, match: false }],
             semanticMatch: false,
-            url: `/admin/organizations?node=${encodeURIComponent(r.id)}`,
+            url: orgNodePage(r.id),
           })
         }
       }

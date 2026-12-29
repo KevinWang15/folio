@@ -5,11 +5,26 @@ import { authorize } from './authorize.ts'
 import type { Reader } from './load.ts'
 import { can, onDocument } from './policy.ts'
 
-export interface PageTarget {
+/** What an access check needs to know about a document. */
+export interface DocTarget {
   id: string
   spaceId: string
   orgNodeId: string | null
   ownerId: string
+}
+
+/** Loads a document's access target. Trashed documents are found only with `includeTrash`. */
+export async function loadDocTarget(client: Client, id: string, { includeTrash = false } = {}): Promise<DocTarget | undefined> {
+  const { rows: [doc] } = await client.query<DocTarget>(
+    `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
+       FROM documents d JOIN spaces sp ON sp.id = d.space_id
+      WHERE d.id = $1 AND ($2 OR d.trashed_at IS NULL)`,
+    [id, includeTrash],
+  )
+  return doc
+}
+
+export interface PageTarget extends DocTarget {
   parentId: string | null
   title: string
   sortOrder: number
@@ -31,7 +46,7 @@ export function readablePage(reader: Reader, page: PageTarget) {
   return can(reader.tree, reader.principal, 'doc.read', onDocument(page), { ownerId: page.ownerId })
 }
 
-// Always check the anchor, even for children-only grants. Call under ACCESS_LOCK.
+// Always check the anchor, even for children-only grants. Call inside `withAccessLock`.
 // Traversal is dynamic. New pages inherit, and moves require delegation authority.
 export async function checkDocumentGrant(
   client: Client, reader: Reader, root: string, scope: DocumentScope,

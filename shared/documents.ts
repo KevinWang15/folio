@@ -1,4 +1,6 @@
-type DocumentType = 'doc' | 'folder'
+import type { SpaceKind } from './spaces.ts'
+
+export type DocumentType = 'doc' | 'folder'
 
 /** Server-evaluated controls shared by tree, drive and editor. Rechecked on mutation. */
 export interface DocumentActionCapabilities {
@@ -26,7 +28,6 @@ export interface DocumentTreeNode extends DocumentActionTarget {
   sortOrder: number
   icon: string | null
   docType: DocumentType
-  isPinned: boolean
   updatedAt: string
   children: DocumentTreeNode[]
 }
@@ -35,14 +36,13 @@ export interface DocumentSummary {
   id: string
   spaceId: string
   spaceName: string
-  spaceKind: 'wiki' | 'personal'
+  spaceKind: SpaceKind
   parentId: string | null
   title: string
   icon: string | null
   docType: DocumentType
   excerpt: string
   wordCount: number
-  isPinned: boolean
   isFavorite: boolean
   ownerId: string
   ownerName: string
@@ -83,7 +83,6 @@ export interface UpdateDocumentMetaRequest {
   title?: string
   icon?: string | null
   coverUrl?: string | null
-  isPinned?: boolean
 }
 
 export interface MoveDocumentRequest {
@@ -98,8 +97,6 @@ export interface SaveDocumentContentRequest {
   title?: string
   changeSummary?: string
   createSnapshot?: boolean
-  /** Whole-document writes replace the room. Live editors must use WebSocket sync. */
-  source?: 'editor' | 'api'
   /** Optional optimistic precondition for a whole-document replacement. */
   yjsEpoch?: number
 }
@@ -170,7 +167,6 @@ export interface CommentMessageView {
   threadId: string
   authorId: string | null
   authorName: string
-  authorColor?: string
   body: string
   mentions: string[]
   createdAt: string
@@ -178,6 +174,7 @@ export interface CommentMessageView {
 }
 
 export type CommentTarget = 'document' | 'passage'
+export type CommentStatus = 'open' | 'resolved'
 
 export interface CommentThreadView {
   target: CommentTarget
@@ -188,7 +185,7 @@ export interface CommentThreadView {
   quoteText: string
   anchor: CommentAnchor | null
   color: string
-  status: 'open' | 'resolved'
+  status: CommentStatus
   createdBy: string | null
   createdByName: string
   createdAt: string

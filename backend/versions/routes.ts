@@ -1,11 +1,13 @@
 import type { FastifyInstance } from 'fastify'
 import { DOCS_PATH } from '#shared/documents.ts'
-import { actorFromRequest } from '../audit.ts'
+import { auditActor } from '../audit.ts'
 import type { Authentication } from '../auth/authentication.ts'
 import { routeAccess } from '../auth/routeAuthz.ts'
-import { filled, optionalText, uuid } from '../schemas.ts'
+import { filled, idParams, optionalText, shareQuery, uuid } from '../schemas.ts'
 import type { ShareRepository } from '../shares/repository.ts'
 import type { VersionRepository } from './repository.ts'
+
+const versionParams = { type: 'object', required: ['id', 'versionId'], properties: { id: uuid, versionId: uuid } } as const
 
 export function versionRoutes(
   app: FastifyInstance,
@@ -13,7 +15,7 @@ export function versionRoutes(
 ) {
   app.get<{ Params: { id: string }; Querystring: { shareRef?: string } }>(
     `${DOCS_PATH}/:id/versions`,
-    { config: routeAccess.reader(), schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } } },
+    { config: routeAccess.reader(), schema: { params: idParams, querystring: shareQuery } },
     async request => {
       const user = await authn.reader(request, 'versions:read')
       const share = await shares.forRequest(request, user !== null)
@@ -26,7 +28,7 @@ export function versionRoutes(
     {
       config: routeAccess.reader(),
       schema: {
-        params: { type: 'object', required: ['id'], properties: { id: uuid } },
+        params: idParams,
         querystring: {
           type: 'object',
           additionalProperties: false,
@@ -53,7 +55,7 @@ export function versionRoutes(
 
   app.get<{ Params: { id: string; versionId: string }; Querystring: { shareRef?: string } }>(
     `${DOCS_PATH}/:id/versions/:versionId`,
-    { config: routeAccess.reader(), schema: { params: { type: 'object', required: ['id', 'versionId'], properties: { id: uuid, versionId: uuid } } } },
+    { config: routeAccess.reader(), schema: { params: versionParams, querystring: shareQuery } },
     async request => {
       const user = await authn.reader(request, 'versions:read')
       const share = await shares.forRequest(request, user !== null)
@@ -61,13 +63,13 @@ export function versionRoutes(
     },
   )
 
-  app.post<{ Params: { id: string }; Body: { label: string; description?: string } }>(
+  app.post<{ Params: { id: string }; Querystring: { shareRef?: string }; Body: { label: string; description?: string } }>(
     `${DOCS_PATH}/:id/versions`,
     {
       config: routeAccess.authenticated(),
-      bodyLimit: 4 * 1024 * 1024,
       schema: {
-        params: { type: 'object', required: ['id'], properties: { id: uuid } },
+        params: idParams,
+        querystring: shareQuery,
         body: {
           type: 'object',
           additionalProperties: false,
@@ -85,14 +87,12 @@ export function versionRoutes(
     },
   )
 
-  app.post<{ Params: { id: string; versionId: string } }>(
+  app.post<{ Params: { id: string; versionId: string }; Querystring: { shareRef?: string } }>(
     `${DOCS_PATH}/:id/versions/:versionId/restore`,
-    { config: routeAccess.authenticated(), schema: { params: { type: 'object', required: ['id', 'versionId'], properties: { id: uuid, versionId: uuid } } } },
+    { config: routeAccess.authenticated(), schema: { params: versionParams, querystring: shareQuery } },
     async request => {
       const user = await authn.require(request, 'versions:write')
-      const caller = await authn.caller(request)
-      const impId = caller?.via === 'session' ? caller.impersonator?.id : undefined
-      return versions.restore(user.id, request.params.id, request.params.versionId, actorFromRequest(request, user.id, impId), await shares.forRequest(request, true))
+      return versions.restore(user.id, request.params.id, request.params.versionId, await auditActor(authn, request), await shares.forRequest(request, true))
     },
   )
 }

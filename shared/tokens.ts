@@ -16,11 +16,11 @@ export const TOKEN_RESOURCES = [
 
 type TokenResource = (typeof TOKEN_RESOURCES)[number]
 type TokenAccess = 'read' | 'write'
-export type Permission = `${TokenResource}:${TokenAccess}`
+export type TokenScope = `${TokenResource}:${TokenAccess}`
 
 export type TokenPermissions = Partial<Record<TokenResource, TokenAccess>>
 
-export function grants(permissions: TokenPermissions, required: Permission): boolean {
+export function grants(permissions: TokenPermissions, required: TokenScope): boolean {
   const [resource, action] = required.split(':') as [TokenResource, TokenAccess]
   const held = permissions[resource]
   if (!held) return false
@@ -58,4 +58,7 @@ export interface CreatedTokenResponse {
 
 export const TOKENS_PATH = '/api/tokens'
 export const tokenPath = (id: string) => `${TOKENS_PATH}/${encodeURIComponent(id)}`
+
+/** Folio's MCP server (Streamable HTTP), authenticated with a personal access token. */
+export const MCP_PATH = '/mcp'
 export const tokenRegeneratePath = (id: string) => `${tokenPath(id)}/regenerate`

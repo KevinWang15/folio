@@ -1,5 +1,7 @@
-export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-export const UUID_PATTERN = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+/** A UUID without anchors, for embedding in larger patterns. */
+export const UUID_SOURCE = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
+export const UUID_PATTERN = `^${UUID_SOURCE}$`
+const UUID_RE = new RegExp(UUID_PATTERN)
 
 export function isUuid(value: string): boolean {
   return UUID_RE.test(value)

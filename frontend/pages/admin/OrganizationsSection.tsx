@@ -68,7 +68,7 @@ export function OrganizationsSection() {
   }
 
   const renderBranch = (branch: OrgBranch, depth = 0) => {
-    const canEditNode = canWriteAny && branch.node.writable !== false
+    const canEditNode = canWriteAny && branch.node.writable
     const isHighlighted = highlightNodeId === branch.node.id
     return (
       <div key={branch.node.id} id={`org-node-${branch.node.id}`} className="fl-org-branch" data-root={depth === 0 || undefined}>

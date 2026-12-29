@@ -8,7 +8,8 @@ import { join } from 'node:path'
 import pg from 'pg'
 import { createApp, type FolioApp } from '../backend/app.ts'
 import { writeSystemRoles } from '../backend/access/roles.ts'
-import type { AiGatewayConfig, Config } from '../backend/config.ts'
+import type { AiGatewayPublicConfig } from '#shared/ai.ts'
+import type { Config } from '../backend/config.ts'
 import { createDatabase, migrate, type Database } from '../backend/db.ts'
 import type { WebPushService } from '../backend/notifications/push.ts'
 import { createFallbackSearch, type FolioSearch } from '../backend/search/index.ts'
@@ -28,8 +29,9 @@ export interface TestHarness {
 export async function createTestHarness(options: {
   meilisearch?: { url: string; apiKey: string; index: string } | null
   searchOverride?: FolioSearch
-  aiGateway?: AiGatewayConfig
-  signupMailer?: Config['signupMailer']
+  aiGateway?: AiGatewayPublicConfig
+  mailer?: Config['mailer']
+  signupEnabled?: boolean
   basePath?: string
   site?: string
   webPushEnabled?: boolean
@@ -56,11 +58,16 @@ export async function createTestHarness(options: {
     databaseUrl: testUrl.toString(),
     meilisearch: options.meilisearch ?? null,
     auth: null,
-    signupMailer: options.signupMailer,
+    ...(options.mailer && { mailer: options.mailer }),
+    signupEnabled: options.signupEnabled ?? false,
     site: options.site ?? 'http://127.0.0.1:3000',
+    allowedOrigins: [],
     attachmentsDir,
     ...(options.aiGateway && { aiGateway: options.aiGateway }),
-    ...(options.webPushEnabled !== undefined && { webPushEnabled: options.webPushEnabled }),
+    trustProxy: false,
+    webPushEnabled: options.webPushEnabled ?? true,
+    commit: 'local',
+    production: false,
   }
 
   const folio = await createApp({

@@ -1,22 +1,21 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { AUDIT_PATH, type AuditAction, type AuditTargetType, type AuditEntryView, type AuditLogResponse } from '#shared/audit.ts'
 import { isUuid } from '#shared/ids.ts'
-import type { Client, Database } from './db.ts'
+import { escapeLike, type Client, type Database } from './db.ts'
 import type { Access } from './access/access.ts'
 import { authorize } from './access/authorize.ts'
 import type { Authentication } from './auth/authentication.ts'
 import { routeAccess } from './auth/routeAuthz.ts'
 import { ApiProblem } from './errors.ts'
+import { limitQuery, parseLimit } from './schemas.ts'
 
 export interface AuditActor {
-  type: 'user' | 'system' | 'anonymous'
+  type: AuditEntryView['actorType']
   userId?: string | null
   impersonatorUserId?: string | null
   ip?: string | null
   userAgent?: string | null
 }
-
-export const SYSTEM_ACTOR: AuditActor = { type: 'system' }
 
 export function actorFromRequest(
   request: FastifyRequest,
@@ -33,7 +32,14 @@ export function actorFromRequest(
   }
 }
 
-export interface AuditWrite {
+/** The audit actor for the caller of `request`, with the administrator behind an impersonation session. */
+export async function auditActor(authn: Authentication, request: FastifyRequest): Promise<AuditActor> {
+  const caller = await authn.caller(request)
+  const impersonatorId = caller?.via === 'session' ? caller.impersonator?.id : undefined
+  return actorFromRequest(request, caller?.user.id ?? null, impersonatorId)
+}
+
+interface AuditWrite {
   action: AuditAction
   targetType: AuditTargetType
   targetId?: string | null
@@ -86,7 +92,7 @@ export function auditRoutes(
             action: { type: 'string', maxLength: 80 },
             targetType: { type: 'string', maxLength: 60 },
             targetId: { type: 'string', maxLength: 120 },
-            limit: { type: 'string', pattern: '^[0-9]{1,3}$' },
+            limit: limitQuery,
             cursor: { type: 'string', maxLength: 120 },
           },
         },
@@ -97,13 +103,12 @@ export function auditRoutes(
       const user = await authn.require(request, 'access:read')
       authorize(await access.reader(user.id), 'audit.read')
 
-      const limit = Math.min(100, Math.max(1, Number(request.query.limit ?? 50)))
+      const limit = parseLimit(request.query.limit, 50, 100)
       const where: string[] = []
       const params: unknown[] = []
 
       if (request.query.action?.trim()) {
-        const prefix = request.query.action.trim().replace(/[%_\\]/g, '\\$&')
-        params.push(`${prefix}%`)
+        params.push(`${escapeLike(request.query.action.trim())}%`)
         where.push(`a.action LIKE $${params.length} ESCAPE '\\'`)
       }
       if (request.query.targetType?.trim()) {
@@ -128,7 +133,7 @@ export function auditRoutes(
       const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''
       const { rows } = await db.query<{
         id: string
-        actorType: 'user' | 'system' | 'anonymous'
+        actorType: AuditEntryView['actorType']
         actorId: string | null
         actorName: string | null
         actorUsername: string | null

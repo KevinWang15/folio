@@ -7,10 +7,12 @@ import fastifyStatic from '@fastify/static'
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
 import type { ErrorAnswer } from '#shared/errors.ts'
 import { CROSS_ORIGIN_ISOLATION } from '#shared/isolation.ts'
+import { MCP_PATH } from '#shared/tokens.ts'
 import type { Config } from './config.ts'
 import type { Database } from './db.ts'
 import { auditRoutes } from './audit.ts'
 import { ApiProblem } from './errors.ts'
+import { isAllowedOrigin } from './origin.ts'
 import { createAccess } from './access/access.ts'
 import { accessRoutes } from './access/routes.ts'
 import { createAccessService } from './access/service.ts'
@@ -40,7 +42,7 @@ import { searchRoutes } from './search/routes.ts'
 import { createIndexSync, type IndexSync } from './search/sync.ts'
 import { settingsRoutes } from './settings/routes.ts'
 import { createShareRepository } from './shares/repository.ts'
-import { sharingRoutes } from './shares/invitations.ts'
+import { sharingRoutes } from './shares/routes.ts'
 import { createSpaceRepository } from './spaces/repository.ts'
 import { spaceRoutes } from './spaces/routes.ts'
 import { createTokenRepository, type TokenRepository } from './tokens/repository.ts'
@@ -56,9 +58,7 @@ export interface FolioApp {
   authn: Authentication
   accounts: Accounts
   tokens: TokenRepository
-  webPush?: WebPushService
   registeredRoutes: readonly RegisteredRouteRecord[]
-  reindexAll(): Promise<void>
 }
 
 const STATE_CHANGING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
@@ -98,34 +98,18 @@ function contentSecurityPolicy(html: string | undefined, gatewayUrl?: string): s
   ].join('; ')
 }
 
-function isOriginAllowed(request: FastifyRequest, siteOrigin: string, allowedOrigins: readonly string[]): boolean {
-  const origin = request.headers.origin
-  if (!origin) return false
-  if (origin === siteOrigin || allowedOrigins.includes(origin)) return true
-  try {
-    const parsed = new URL(origin)
-    return request.headers.host !== undefined && parsed.origin === `${request.protocol}://${request.headers.host}`
-  } catch {
-    return false
-  }
-}
-
 export async function createApp(options: {
   config: Config
   db: Database
   frontendRoot?: string
   logger?: boolean
   searchOverride?: FolioSearch
-  plainHttpOidc?: boolean
   webPushOverride?: WebPushService | null
-  /** Where the Help pages are; defaults to the bundled or repository docs/help/ folder. */
-  helpDir?: string
 }): Promise<FolioApp> {
-  const { config, db, frontendRoot, logger = false, searchOverride, plainHttpOidc = false, webPushOverride } = options
+  const { config, db, frontendRoot, logger = false, searchOverride, webPushOverride } = options
   const prefix = config.basePath
-  const siteOrigin = new URL(config.site).origin
-  const allowedOrigins = config.allowedOrigins ?? []
-  const commit = process.env.APP_COMMIT ?? 'local'
+  const origins = { siteOrigin: new URL(config.site).origin, allowedOrigins: config.allowedOrigins }
+  const { commit } = config
 
   const app = Fastify({
     logger: logger
@@ -147,7 +131,7 @@ export async function createApp(options: {
         }
       : false,
     bodyLimit: 64 * 1024,
-    trustProxy: config.trustProxy ?? false,
+    trustProxy: config.trustProxy,
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
   })
 
@@ -169,12 +153,7 @@ export async function createApp(options: {
     secure: secureCookies,
     mayImpersonate: userId => access.mayImpersonate(userId),
   })
-  const signIn = config.auth
-    ? createOidcSignIn(config.auth, {
-        plainHttp: plainHttpOidc
-          || (config.auth.issuer.protocol === 'http:' && (process.env.NODE_ENV !== 'production' || process.env.ALLOW_INSECURE_OIDC === 'true')),
-      })
-    : null
+  const signIn = config.auth ? createOidcSignIn(config.auth) : null
 
   const embedder = config.embeddings
     ? createEmbedder(config.embeddings, (err, msg) => app.log.warn(err, msg))
@@ -187,7 +166,8 @@ export async function createApp(options: {
   let syncRef: ReturnType<typeof createIndexSync> | null = null
   let collabRef: CollabHub | null = null
 
-  const shares = createShareRepository(db, secureCookies, {
+  const shares = createShareRepository(db, {
+    secure: secureCookies,
     onShareRevoked: shareId => {
       collabRef?.evictShare(shareId)
     },
@@ -196,7 +176,7 @@ export async function createApp(options: {
   let webPush: WebPushService | undefined
   if (webPushOverride !== undefined) {
     webPush = webPushOverride ?? undefined
-  } else if (config.webPushEnabled !== false) {
+  } else if (config.webPushEnabled) {
     const vapid = await ensureVapidKeypair(db)
     webPush = createWebPushService({
       db,
@@ -206,9 +186,6 @@ export async function createApp(options: {
       logger: app.log,
     })
   }
-  app.addHook('onClose', async () => {
-    webPush?.close()
-  })
 
   const notifications = createNotificationRepository(db, {
     ...(webPush && { onNotify: userIds => webPush.wakeUsers(userIds) }),
@@ -236,26 +213,20 @@ export async function createApp(options: {
     saveRoom: docs.saveRoom,
     authn,
     shares,
-    site: config.site,
-    basePath: prefix,
-    secure: secureCookies,
-    trustProxy: Boolean(config.trustProxy),
+    config,
     onError: (err, msg) => app.log.error(err, msg),
   })
   collabRef = collab
 
-  const spaces = createSpaceRepository(
-    db,
-    (spaceId, opts) => {
+  const spaces = createSpaceRepository(db, {
+    onChanged: (spaceId, opts) => {
       void syncRef?.syncSpace(spaceId, opts)
     },
-    {
-      deleteAttachmentObject: key => attachmentStorage.delete(key),
-      onDocsEvicted: (docIds, reason) => {
-        for (const id of docIds) collab.evictRoom(id, reason)
-      },
+    deleteAttachmentObject: key => attachmentStorage.delete(key),
+    onDocsEvicted: (docIds, reason) => {
+      for (const id of docIds) collab.evictRoom(id, reason)
     },
-  )
+  })
 
   const versions = createVersionRepository(db, {
     onRestored: docId => {
@@ -264,7 +235,8 @@ export async function createApp(options: {
     },
   })
 
-  const comments = createCommentRepository(db, notifications, {
+  const comments = createCommentRepository(db, {
+    notifications,
     onCommentsChanged: docId => {
       collab.commentsChanged(docId)
       void syncRef?.syncComments(docId)
@@ -291,8 +263,6 @@ export async function createApp(options: {
   const sync = createIndexSync({ db, docs, spaces, comments, search }, app.log)
   syncRef = sync
 
-  const reindexAll = () => sync.reindexAll()
-
   // Global security headers + request correlation + sliding session cookie renewal
   app.addHook('onSend', async (request, reply, payload) => {
     reply.header('X-Content-Type-Options', 'nosniff')
@@ -307,32 +277,27 @@ export async function createApp(options: {
 
   // Fail-fast Bearer token validation + Origin/Sec-Fetch-Site/Referer CSRF protection on all
   // non-Bearer state-changing `/api/*` and `/mcp` requests (including pre-session login CSRF).
-  const checkAllowedOrigin = (request: FastifyRequest) => isOriginAllowed(request, siteOrigin, allowedOrigins)
+  const requestOrigin = (request: FastifyRequest) =>
+    request.headers.host === undefined ? undefined : `${request.protocol}://${request.headers.host}`
+  const checkAllowedOrigin = (request: FastifyRequest) =>
+    request.headers.origin !== undefined && isAllowedOrigin(request.headers.origin, requestOrigin(request), origins)
   app.addHook('onRequest', async request => {
     if (request.headers.authorization !== undefined) {
       await authn.caller(request)
       return
     }
     const rawPath = (request.url.split('?', 1)[0] ?? '').slice(prefix.length)
-    const csrfProtected = rawPath.startsWith('/api/') || rawPath === '/mcp'
+    const csrfProtected = rawPath.startsWith('/api/') || rawPath === MCP_PATH
     if (!STATE_CHANGING.has(request.method) || !csrfProtected) return
-    if (request.headers.origin !== undefined && !checkAllowedOrigin(request)) {
+    const { origin, referer } = request.headers
+    if (origin !== undefined && !checkAllowedOrigin(request)) {
       throw new ApiProblem('badOrigin')
     }
     if (request.headers['sec-fetch-site'] === 'cross-site') {
       throw new ApiProblem('badOrigin')
     }
-    if (request.headers.origin === undefined && request.headers.referer !== undefined) {
-      let refOk: boolean
-      try {
-        const refUrl = new URL(request.headers.referer)
-        refOk = refUrl.origin === siteOrigin
-          || allowedOrigins.includes(refUrl.origin)
-          || (request.headers.host !== undefined && refUrl.origin === `${request.protocol}://${request.headers.host}`)
-      } catch {
-        refOk = false
-      }
-      if (!refOk) throw new ApiProblem('badOrigin')
+    if (origin === undefined && referer !== undefined && !isAllowedOrigin(referer, requestOrigin(request), origins)) {
+      throw new ApiProblem('badOrigin')
     }
   })
 
@@ -400,7 +365,7 @@ export async function createApp(options: {
     }))
 
     // Help as Markdown for scripts and LLMs: /llms.txt, /llms-full.txt, /help/<slug>.md and its images.
-    helpRoutes(scope, { dir: options.helpDir ?? defaultHelpDir(), site: config.site, live: process.env.NODE_ENV !== 'production' })
+    helpRoutes(scope, { dir: defaultHelpDir(), site: config.site, live: !config.production })
 
     // Readiness probe verifying live PostgreSQL connectivity (cached 5s + in-flight deduplicated)
     scope.get('/api/health/ready', { config: routeAccess.public() }, async (_request, reply) => {
@@ -443,28 +408,30 @@ export async function createApp(options: {
       db,
       accounts,
       signIn,
-      signupEnabled: Boolean(config.signupMailer),
+      signupEnabled: config.signupEnabled,
       secure: secureCookies,
       authn,
       access,
       prefix,
       onUserSessionsRevoked: userId => collab.evictUser(userId, 'Signed out'),
     })
-    if (config.signupMailer) {
-      signupRoutes(scope, { db, accounts, authn, secure: secureCookies, site: config.site, send: config.signupMailer })
+    if (config.signupEnabled && config.mailer) {
+      signupRoutes(scope, { db, accounts, authn, secure: secureCookies, site: config.site, send: config.mailer })
     }
     tokenRoutes(scope, { db, tokens, authn, access })
     accessRoutes(scope, { service: accessService, authn })
     auditRoutes(scope, { db, authn, access })
     spaceRoutes(scope, { spaces, authn })
-    sharingRoutes(scope, { db, service: accessService, authn, send: config.signupMailer, site: config.site })
-    documentRoutes(scope, { db, docs, shares, authn, site: config.site, secure: secureCookies })
+    sharingRoutes(scope, {
+      db, docs, shares, service: accessService, authn, mailer: config.mailer, site: config.site, secure: secureCookies,
+    })
+    documentRoutes(scope, { docs, shares, authn })
     versionRoutes(scope, { versions, shares, authn })
     commentRoutes(scope, { comments, shares, authn })
     attachmentRoutes(scope, { db, authn, shares, storage: attachmentStorage })
     notificationRoutes(scope, { notifications, authn })
     pushRoutes(scope, { ...(webPush && { webPush }), notifications, access, authn })
-    searchRoutes(scope, { db, search, authn, access, reindexAll, syncStatus: () => sync.status() })
+    searchRoutes(scope, { db, search, authn, access, sync })
     settingsRoutes(scope, { db, authn, access })
     aiRoutes(scope, { db, aiGateway: config.aiGateway, authn, access })
     mcpRoutes(scope, { site: config.site, prefix, version: commit, authn, isAllowedOrigin: checkAllowedOrigin })
@@ -500,7 +467,7 @@ export async function createApp(options: {
           || url.startsWith('/api/')
           || url === '/api'
           || url.startsWith('/oauth/')
-          || url.startsWith('/mcp')
+          || url.startsWith(MCP_PATH)
           || url.startsWith('/ws/')
           || url.startsWith('/assets/')
           || url.startsWith('/health')
@@ -522,5 +489,5 @@ export async function createApp(options: {
 
   await app.ready()
 
-  return { app, collab, search, sync, authn, accounts, tokens, ...(webPush && { webPush }), registeredRoutes, reindexAll }
+  return { app, collab, search, sync, authn, accounts, tokens, registeredRoutes }
 }

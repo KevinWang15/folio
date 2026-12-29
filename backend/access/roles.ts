@@ -4,7 +4,6 @@ import { transaction, type Client, type Database } from '../db.ts'
 
 export async function writeSystemRoles(db: Database): Promise<void> {
   await transaction(db, async client => {
-    await client.query('DELETE FROM roles WHERE system AND NOT (name = ANY($1::text[]))', [Object.keys(SYSTEM_ROLES)])
     for (const [name, role] of Object.entries(SYSTEM_ROLES)) {
       await client.query(
         `INSERT INTO roles (name, description, system, permissions)

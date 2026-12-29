@@ -1,4 +1,4 @@
-import { attachmentUrl } from '#shared/attachments.ts'
+import type { User } from '#shared/session.ts'
 import type {
   CreateTokenRequest,
   CreatedTokenResponse,
@@ -6,16 +6,16 @@ import type {
   TokenSummary,
   UpdateTokenRequest,
 } from '#shared/tokens.ts'
-import type { Client, Database } from '../db.ts'
+import { USER_COLUMNS, toUser, type UserRow } from '../auth/accounts.ts'
+import { isPgError, type Client, type Database } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
-import type { SignedInUser } from '../auth/authentication.ts'
-import { newSecret, secretHash } from './secret.ts'
+import { hashToken, newSecret } from './secret.ts'
 
 const MAX_TOKENS_PER_USER = 50
 
 interface TokenHolder {
   tokenId: string
-  user: SignedInUser
+  user: User
   permissions: TokenPermissions
   expiresAt: Date | null
   expired: boolean
@@ -28,11 +28,10 @@ export interface TokenRepository {
   update(userId: string, tokenId: string, req: UpdateTokenRequest, client?: Client): Promise<TokenSummary | undefined>
   regenerate(userId: string, tokenId: string, client?: Client): Promise<CreatedTokenResponse | undefined>
   revoke(userId: string, tokenId: string, client?: Client): Promise<boolean>
-  revokeUserTokens(userId: string, client?: Client): Promise<number>
   pruneExpired(): Promise<number>
 }
 
-function toSummary(row: {
+interface SummaryRow {
   id: string
   name: string
   description: string
@@ -41,11 +40,16 @@ function toSummary(row: {
   expiresAt: Date | null
   lastUsedAt: Date | null
   createdAt: Date
-}): TokenSummary {
+}
+
+const SUMMARY_COLUMNS = `id, name, description, prefix, permissions, expires_at AS "expiresAt",
+       last_used_at AS "lastUsedAt", created_at AS "createdAt"`
+
+function toSummary(row: SummaryRow): TokenSummary {
   return {
     id: row.id,
     name: row.name,
-    description: row.description ?? '',
+    description: row.description,
     prefix: row.prefix,
     permissions: row.permissions,
     expiresAt: row.expiresAt?.toISOString() ?? null,
@@ -57,18 +61,12 @@ function toSummary(row: {
 export function createTokenRepository(db: Database): TokenRepository {
   return {
     async find(secret) {
-      const digest = secretHash(secret)
+      const digest = hashToken(secret)
       // Single atomic CTE throttling last_used_at & users.last_active_at to once per minute.
-      const { rows: [row] } = await db.query<{
+      const { rows: [row] } = await db.query<UserRow & {
         tokenId: string
         permissions: TokenPermissions
         expiresAt: Date | null
-        userId: string
-        name: string
-        username: string
-        email: string | null
-        givenName: string | null
-        avatarId: string | null
       }>(
         `WITH matched AS (
            SELECT t.id AS token_id, t.user_id, t.permissions, t.expires_at, t.last_used_at
@@ -91,8 +89,7 @@ export function createTokenRepository(db: Database): TokenRepository {
               AND (m.expires_at IS NULL OR m.expires_at > now())
               AND (u.last_active_at IS NULL OR u.last_active_at < now() - interval '1 minute')
          )
-         SELECT m.token_id AS "tokenId", m.permissions, m.expires_at AS "expiresAt",
-                u.id AS "userId", u.name, u.username, u.email, u.given_name AS "givenName", u.avatar_id AS "avatarId"
+         SELECT m.token_id AS "tokenId", m.permissions, m.expires_at AS "expiresAt", ${USER_COLUMNS}
            FROM matched m
            JOIN users u ON u.id = m.user_id
           WHERE u.disabled_at IS NULL`,
@@ -101,34 +98,17 @@ export function createTokenRepository(db: Database): TokenRepository {
       if (!row) return undefined
       const expired = row.expiresAt !== null && row.expiresAt.getTime() <= Date.now()
       return {
-        user: {
-          id: row.userId,
-          name: row.name,
-          username: row.username,
-          email: row.email,
-          givenName: row.givenName,
-          ...(row.avatarId && { avatar: attachmentUrl(row.avatarId) }),
-        },
+        user: toUser(row),
         tokenId: row.tokenId,
-        permissions: row.permissions ?? {},
+        permissions: row.permissions,
         expiresAt: row.expiresAt,
         expired,
       }
     },
 
     async list(userId) {
-      const { rows } = await db.query<{
-        id: string
-        name: string
-        description: string
-        prefix: string
-        permissions: TokenPermissions
-        expiresAt: Date | null
-        lastUsedAt: Date | null
-        createdAt: Date
-      }>(
-        `SELECT id, name, description, prefix, permissions, expires_at AS "expiresAt",
-                last_used_at AS "lastUsedAt", created_at AS "createdAt"
+      const { rows } = await db.query<SummaryRow>(
+        `SELECT ${SUMMARY_COLUMNS}
            FROM personal_access_tokens
           WHERE user_id = $1
           ORDER BY created_at DESC`,
@@ -139,9 +119,6 @@ export function createTokenRepository(db: Database): TokenRepository {
 
     async create(userId, { name, description = '', permissions, expiresInDays }, existingClient) {
       const q = existingClient ?? db
-      if (Object.keys(permissions).length === 0) {
-        throw new ApiProblem('invalidInput', { detail: 'Select at least one permission scope.' })
-      }
       const { rows: [cnt] } = await q.query<{ count: string }>(
         'SELECT count(*)::text FROM personal_access_tokens WHERE user_id = $1',
         [userId],
@@ -159,7 +136,7 @@ export function createTokenRepository(db: Database): TokenRepository {
           `INSERT INTO personal_access_tokens (user_id, name, description, prefix, secret_hash, permissions, expires_at)
            VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
            RETURNING id, created_at AS "createdAt"`,
-          [userId, name.trim(), description.trim(), prefix, secretHash(secret), JSON.stringify(permissions), expiresAt],
+          [userId, name.trim(), description.trim(), prefix, hashToken(secret), JSON.stringify(permissions), expiresAt],
         )
         return {
           token: {
@@ -175,7 +152,7 @@ export function createTokenRepository(db: Database): TokenRepository {
           secret,
         }
       } catch (err: unknown) {
-        if ((err as { code?: string })?.code === '23505') {
+        if (isPgError(err, 'uniqueViolation')) {
           throw new ApiProblem('duplicateName', { detail: 'You already have an access token with this name.' })
         }
         throw err
@@ -184,27 +161,14 @@ export function createTokenRepository(db: Database): TokenRepository {
 
     async update(userId, tokenId, req, existingClient) {
       const q = existingClient ?? db
-      if (req.permissions !== undefined && Object.keys(req.permissions).length === 0) {
-        throw new ApiProblem('invalidInput', { detail: 'Select at least one permission scope.' })
-      }
       try {
-        const { rows: [row] } = await q.query<{
-          id: string
-          name: string
-          description: string
-          prefix: string
-          permissions: TokenPermissions
-          expiresAt: Date | null
-          lastUsedAt: Date | null
-          createdAt: Date
-        }>(
+        const { rows: [row] } = await q.query<SummaryRow>(
           `UPDATE personal_access_tokens
               SET name = COALESCE($3, name),
                   description = COALESCE($4, description),
                   permissions = COALESCE($5::jsonb, permissions)
             WHERE id = $1 AND user_id = $2
-            RETURNING id, name, description, prefix, permissions, expires_at AS "expiresAt",
-                      last_used_at AS "lastUsedAt", created_at AS "createdAt"`,
+            RETURNING ${SUMMARY_COLUMNS}`,
           [
             tokenId,
             userId,
@@ -215,7 +179,7 @@ export function createTokenRepository(db: Database): TokenRepository {
         )
         return row ? toSummary(row) : undefined
       } catch (err: unknown) {
-        if ((err as { code?: string })?.code === '23505') {
+        if (isPgError(err, 'uniqueViolation')) {
           throw new ApiProblem('duplicateName', { detail: 'You already have an access token with this name.' })
         }
         throw err
@@ -226,24 +190,14 @@ export function createTokenRepository(db: Database): TokenRepository {
       const q = existingClient ?? db
       const secret = newSecret()
       const prefix = secret.slice(0, 10)
-      const { rows: [row] } = await q.query<{
-        id: string
-        name: string
-        description: string
-        prefix: string
-        permissions: TokenPermissions
-        expiresAt: Date | null
-        lastUsedAt: Date | null
-        createdAt: Date
-      }>(
+      const { rows: [row] } = await q.query<SummaryRow>(
         `UPDATE personal_access_tokens
             SET prefix = $3,
                 secret_hash = $4,
                 last_used_at = NULL
           WHERE id = $1 AND user_id = $2
-          RETURNING id, name, description, prefix, permissions, expires_at AS "expiresAt",
-                    last_used_at AS "lastUsedAt", created_at AS "createdAt"`,
-        [tokenId, userId, prefix, secretHash(secret)],
+          RETURNING ${SUMMARY_COLUMNS}`,
+        [tokenId, userId, prefix, hashToken(secret)],
       )
       // Sessions made from the old secret end with it.
       if (row) await q.query('DELETE FROM sessions WHERE token_id = $1', [tokenId])
@@ -257,12 +211,6 @@ export function createTokenRepository(db: Database): TokenRepository {
         [tokenId, userId],
       )
       return (rowCount ?? 0) > 0
-    },
-
-    async revokeUserTokens(userId, existingClient) {
-      const q = existingClient ?? db
-      const { rowCount } = await q.query('DELETE FROM personal_access_tokens WHERE user_id = $1', [userId])
-      return rowCount ?? 0
     },
 
     async pruneExpired() {

@@ -1,14 +1,10 @@
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import type { User } from '#shared/session.ts'
-import { grants, type Permission, type TokenPermissions } from '#shared/tokens.ts'
+import { grants, type TokenPermissions, type TokenScope } from '#shared/tokens.ts'
 import { ApiProblem } from '../errors.ts'
 import type { TokenRepository } from '../tokens/repository.ts'
 import { isWellFormed } from '../tokens/secret.ts'
 import type { Accounts } from './accounts.ts'
-
-export interface SignedInUser extends User {
-  id: string
-}
 
 export function cookieNames(secure: boolean) {
   const prefix = secure ? '__Host-' : ''
@@ -31,16 +27,16 @@ function hasSetCookie(header: string | number | string[] | undefined, name: stri
 }
 
 type Caller =
-  | { via: 'session'; user: SignedInUser; impersonator?: SignedInUser }
+  | { via: 'session'; user: User; impersonator?: User }
   /** A personal access token, sent as a Bearer header or used through a session made from it. */
-  | { via: 'token'; user: SignedInUser; permissions: TokenPermissions; tokenId: string; tokenExpiresAt?: Date | null }
+  | { via: 'token'; user: User; permissions: TokenPermissions; tokenId: string; tokenExpiresAt?: Date | null }
 
 export interface Authentication {
   sessionToken(request: FastifyRequest): string | undefined
   caller(request: FastifyRequest): Promise<Caller | undefined>
   callerFromCookieHeader(cookieHeader: string | undefined): Promise<Caller | undefined>
-  require(request: FastifyRequest, permission: Permission): Promise<SignedInUser>
-  reader(request: FastifyRequest, permission?: Permission): Promise<SignedInUser | null>
+  require(request: FastifyRequest, permission: TokenScope): Promise<User>
+  reader(request: FastifyRequest, permission: TokenScope): Promise<User | null>
   requireSession(request: FastifyRequest): Promise<Extract<Caller, { via: 'session' }>>
   applyRenewedSessionCookie(request: FastifyRequest, reply: FastifyReply): void
 }
@@ -52,7 +48,8 @@ export function bearerChallenge(params: Record<string, string> = {}) {
 
 const BEARER = /^Bearer +(\S+)$/i
 
-function parseCookieHeader(header: string | undefined, name: string): string | undefined {
+/** Reads one cookie from a raw Cookie header (WebSocket upgrades don't pass through @fastify/cookie). */
+export function readCookie(header: string | undefined, name: string): string | undefined {
   if (!header) return undefined
   for (const part of header.split(';')) {
     const eq = part.indexOf('=')
@@ -131,8 +128,8 @@ export function createAuthentication({ accounts, tokens, secure, mayImpersonate 
     return found
   }
 
-  function permitted(found: Caller, permission: Permission | undefined): SignedInUser {
-    if (permission && found.via === 'token' && !grants(found.permissions, permission)) {
+  function permitted(found: Caller, permission: TokenScope): User {
+    if (found.via === 'token' && !grants(found.permissions, permission)) {
       throw new ApiProblem('missingPermission', {
         detail: permission,
         headers: bearerChallenge({ error: 'insufficient_scope', scope: permission }),
@@ -145,7 +142,7 @@ export function createAuthentication({ accounts, tokens, secure, mayImpersonate 
     sessionToken,
     caller,
     callerFromCookieHeader(cookieHeader) {
-      return resolveSessionToken(parseCookieHeader(cookieHeader, session))
+      return resolveSessionToken(readCookie(cookieHeader, session))
     },
     async require(request, permission) {
       return permitted(await signedIn(request), permission)

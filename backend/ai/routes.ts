@@ -12,6 +12,7 @@ import {
   ASK_CONVERSATION_MAX_BYTES,
   ASK_CONVERSATION_TITLE_MAX,
   type AiClientConfigResponse,
+  type AiGatewayPublicConfig,
   type AiKeyResponse,
   type AskConversationsResponse,
   type SaveAiKeyInput,
@@ -19,14 +20,12 @@ import {
   type StoredAiKey,
   type StoredAskConversation,
   type StoredAskMessage,
-  type UpdateAiKeyModelInput,
 } from '#shared/ai.ts'
 import type { Access } from '../access/access.ts'
 import { authorize } from '../access/authorize.ts'
 import { actorFromRequest, writeAudit } from '../audit.ts'
 import type { Authentication } from '../auth/authentication.ts'
 import { routeAccess } from '../auth/routeAuthz.ts'
-import type { AiGatewayConfig } from '../config.ts'
 import { transaction, type Database } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import { filled } from '../schemas.ts'
@@ -47,7 +46,6 @@ const saveConversationBody = {
   properties: {
     title: { type: 'string', maxLength: ASK_CONVERSATION_TITLE_MAX },
     draft: { type: 'string', maxLength: ASK_CONVERSATION_DRAFT_MAX },
-    // `null` MUST come before `string` so AJV never coerces `null` to `""`.
     headId: { anyOf: [{ type: 'null' }, { type: 'string', maxLength: 200 }] },
     updatedAt: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
     messages: {
@@ -78,14 +76,23 @@ const saveAiKeyBody = {
   },
 } as const
 
-const updateAiKeyModelBody = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['model'],
-  properties: {
-    model: filled(AI_KEY_MODEL_MAX),
-  },
-} as const
+const AI_KEY_COLUMNS = `provider_id AS "providerId", base_url AS "baseUrl", api_key AS "apiKey",
+  model, created_at AS "createdAt", updated_at AS "updatedAt"`
+
+interface AiKeyRow {
+  providerId: string
+  baseUrl: string
+  apiKey: string
+  model: string
+  createdAt: Date
+  updatedAt: Date
+}
+
+const toStoredAiKey = (row: AiKeyRow): StoredAiKey => ({
+  ...row,
+  createdAt: row.createdAt.toISOString(),
+  updatedAt: row.updatedAt.toISOString(),
+})
 
 function validateBrowserEndpointUrl(raw: string): string {
   let parsed: URL
@@ -125,7 +132,7 @@ export function aiRoutes(
     access,
   }: {
     db: Database
-    aiGateway?: AiGatewayConfig
+    aiGateway?: AiGatewayPublicConfig
     authn: Authentication
     access: Access
   },
@@ -133,52 +140,18 @@ export function aiRoutes(
   app.get(AI_CONFIG_PATH, { config: routeAccess.authenticated() }, async (request, reply): Promise<AiClientConfigResponse> => {
     reply.header('Cache-Control', 'no-store')
     await authn.require(request, 'ai:read')
-    return {
-      gateway: aiGateway
-        ? {
-            name: aiGateway.name,
-            url: aiGateway.url,
-            models: aiGateway.models,
-            ...(aiGateway.mcpUrl && { mcpUrl: aiGateway.mcpUrl }),
-          }
-        : null,
-    }
+    return { gateway: aiGateway ?? null }
   })
 
   app.get(AI_KEYS_PATH, { config: routeAccess.session({ allowImpersonation: false }) }, async (request, reply): Promise<AiKeyResponse> => {
     reply.header('Cache-Control', 'no-store')
-    const caller = await authn.requireSession(request)
-    if (caller.impersonator) {
-      throw new ApiProblem('forbidden', { detail: 'Cannot access AI keys while impersonating another user.' })
-    }
-    const user = caller.user
+    const { user } = await authn.requireSession(request)
     authorize(await access.reader(user.id), 'ai.use')
-    const { rows: [row] } = await db.query<{
-      providerId: string
-      baseUrl: string
-      apiKey: string
-      model: string
-      createdAt: Date
-      updatedAt: Date
-    }>(
-      `SELECT provider_id AS "providerId", base_url AS "baseUrl", api_key AS "apiKey",
-              model, created_at AS "createdAt", updated_at AS "updatedAt"
-         FROM user_ai_keys
-        WHERE user_id = $1`,
+    const { rows: [row] } = await db.query<AiKeyRow>(
+      `SELECT ${AI_KEY_COLUMNS} FROM user_ai_keys WHERE user_id = $1`,
       [user.id],
     )
-    return {
-      key: row
-        ? {
-            providerId: row.providerId,
-            baseUrl: row.baseUrl,
-            apiKey: row.apiKey,
-            model: row.model,
-            createdAt: row.createdAt.toISOString(),
-            updatedAt: row.updatedAt.toISOString(),
-          }
-        : null,
-    }
+    return { key: row ? toStoredAiKey(row) : null }
   })
 
   app.put<{ Body: SaveAiKeyInput }>(
@@ -186,18 +159,14 @@ export function aiRoutes(
     { config: routeAccess.session({ allowImpersonation: false }), schema: { body: saveAiKeyBody } },
     async (request, reply): Promise<StoredAiKey> => {
       reply.header('Cache-Control', 'no-store')
-      const caller = await authn.requireSession(request)
-      if (caller.impersonator) {
-        throw new ApiProblem('forbidden', { detail: 'Cannot modify AI keys while impersonating another user.' })
-      }
-      const user = caller.user
+      const { user } = await authn.requireSession(request)
       authorize(await access.reader(user.id), 'ai.use')
       const baseUrl = validateBrowserEndpointUrl(request.body.baseUrl)
       const providerId = request.body.providerId.trim()
       const apiKey = request.body.apiKey.trim()
       const model = request.body.model.trim()
       const saved = await transaction(db, async client => {
-        const { rows: [row] } = await client.query<{ createdAt: Date; updatedAt: Date }>(
+        const { rows: [row] } = await client.query<AiKeyRow>(
           `INSERT INTO user_ai_keys (user_id, provider_id, base_url, api_key, model, updated_at)
            VALUES ($1, $2, $3, $4, $5, now())
            ON CONFLICT (user_id) DO UPDATE
@@ -206,7 +175,7 @@ export function aiRoutes(
                  api_key = excluded.api_key,
                  model = excluded.model,
                  updated_at = now()
-           RETURNING created_at AS "createdAt", updated_at AS "updatedAt"`,
+           RETURNING ${AI_KEY_COLUMNS}`,
           [user.id, providerId, baseUrl, apiKey, model],
         )
         await writeAudit(client, actorFromRequest(request, user.id), {
@@ -218,72 +187,13 @@ export function aiRoutes(
         return row
       })
       request.log.info({ user: user.id, providerId, model }, 'Saved browser-direct AI key')
-      return {
-        providerId,
-        baseUrl,
-        apiKey,
-        model,
-        createdAt: saved.createdAt.toISOString(),
-        updatedAt: saved.updatedAt.toISOString(),
-      }
-    },
-  )
-
-  app.patch<{ Body: UpdateAiKeyModelInput }>(
-    AI_KEYS_PATH,
-    { config: routeAccess.session({ allowImpersonation: false }), schema: { body: updateAiKeyModelBody } },
-    async (request, reply): Promise<StoredAiKey> => {
-      reply.header('Cache-Control', 'no-store')
-      const caller = await authn.requireSession(request)
-      if (caller.impersonator) {
-        throw new ApiProblem('forbidden', { detail: 'Cannot modify AI keys while impersonating another user.' })
-      }
-      const user = caller.user
-      authorize(await access.reader(user.id), 'ai.use')
-      const nextModel = request.body.model.trim()
-      const row = await transaction(db, async client => {
-        const { rows: [updated] } = await client.query<{
-          providerId: string
-          baseUrl: string
-          apiKey: string
-          model: string
-          createdAt: Date
-          updatedAt: Date
-        }>(
-          `UPDATE user_ai_keys
-              SET model = $2, updated_at = now()
-            WHERE user_id = $1
-            RETURNING provider_id AS "providerId", base_url AS "baseUrl", api_key AS "apiKey",
-                      model, created_at AS "createdAt", updated_at AS "updatedAt"`,
-          [user.id, nextModel],
-        )
-        if (!updated) throw new ApiProblem('notFound', { detail: 'No stored AI key found.' })
-        await writeAudit(client, actorFromRequest(request, user.id), {
-          action: 'ai.key_save',
-          targetType: 'UserAiKey',
-          targetId: user.id,
-          after: { providerId: updated.providerId, model: updated.model },
-        })
-        return updated
-      })
-      return {
-        providerId: row.providerId,
-        baseUrl: row.baseUrl,
-        apiKey: row.apiKey,
-        model: row.model,
-        createdAt: row.createdAt.toISOString(),
-        updatedAt: row.updatedAt.toISOString(),
-      }
+      return toStoredAiKey(saved)
     },
   )
 
   app.delete(AI_KEYS_PATH, { config: routeAccess.session({ allowImpersonation: false }) }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store')
-    const caller = await authn.requireSession(request)
-    if (caller.impersonator) {
-      throw new ApiProblem('forbidden', { detail: 'Cannot modify AI keys while impersonating another user.' })
-    }
-    const user = caller.user
+    const { user } = await authn.requireSession(request)
     authorize(await access.reader(user.id), 'ai.use')
     await transaction(db, async client => {
       await client.query('DELETE FROM user_ai_keys WHERE user_id = $1', [user.id])
@@ -313,10 +223,10 @@ export function aiRoutes(
         headId: string | null
         updatedAt: string
       }>(
-        `SELECT id, title, draft, messages, head_id AS "headId", updated_at AS "updatedAt"
+        `SELECT id, title, draft, messages, head_id AS "headId", updated_at_ms AS "updatedAt"
            FROM ask_conversations
           WHERE user_id = $1
-          ORDER BY updated_at DESC, id DESC
+          ORDER BY updated_at_ms DESC, id DESC
           LIMIT $2`,
         [user.id, ASK_CONVERSATION_LIST_LIMIT],
       )
@@ -324,7 +234,7 @@ export function aiRoutes(
         id: r.id,
         title: r.title,
         draft: r.draft,
-        messages: Array.isArray(r.messages) ? r.messages : [],
+        messages: r.messages,
         headId: r.headId,
         updatedAt: Number(r.updatedAt),
       }))
@@ -344,15 +254,15 @@ export function aiRoutes(
       authorize(await access.reader(user.id), 'ai.use')
       const { title, draft, messages, headId, updatedAt } = request.body
       await db.query(
-        `INSERT INTO ask_conversations (user_id, id, title, draft, messages, head_id, updated_at)
+        `INSERT INTO ask_conversations (user_id, id, title, draft, messages, head_id, updated_at_ms)
          VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
          ON CONFLICT (user_id, id) DO UPDATE
            SET title = excluded.title,
                draft = excluded.draft,
                messages = excluded.messages,
                head_id = excluded.head_id,
-               updated_at = excluded.updated_at`,
-        [user.id, request.params.id, title, draft, JSON.stringify(messages), headId, Math.trunc(updatedAt)],
+               updated_at_ms = excluded.updated_at_ms`,
+        [user.id, request.params.id, title, draft, JSON.stringify(messages), headId, updatedAt],
       )
       return reply.status(204).send()
     },

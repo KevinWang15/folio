@@ -2,7 +2,7 @@ import type { ManagedDocument } from '#shared/drive.ts'
 import { bindingQuery, decodeBinding, loadReader, type RawBindingRow } from '../access/load.ts'
 import { can, onDocument } from '../access/policy.ts'
 import { docSeenParams, docSeenWhere, docVisibilityOf } from '../access/visibility.ts'
-import { transaction, type Database } from '../db.ts'
+import { readSnapshot, type Database } from '../db.ts'
 
 interface Page {
   id: string
@@ -19,8 +19,7 @@ interface Page {
 // One snapshot for the management boundary, audience and active links. Fetch
 // metadata only, in batches. Never enumerate all users or load document bodies.
 export async function managedDocuments(db: Database, userId: string) {
-  return transaction(db, async client => {
-    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+  return readSnapshot(db, async client => {
     const reader = await loadReader(client, userId)
     const { rows: pages } = await client.query<Page>(
       `SELECT d.id, d.title, d.space_id AS "spaceId", sp.name AS "spaceName",
@@ -31,7 +30,7 @@ export async function managedDocuments(db: Database, userId: string) {
          FROM documents d JOIN spaces sp ON sp.id = d.space_id JOIN users ou ON ou.id = d.owner_id
          LEFT JOIN documents parent ON parent.id = d.parent_id AND parent.space_id = d.space_id
               AND parent.trashed_at IS NULL AND ${docSeenWhere(1, 'parent')}
-        WHERE d.trashed_at IS NULL AND sp.archived_at IS NULL
+        WHERE d.trashed_at IS NULL
           AND ${docSeenWhere(1)} AND ${docSeenWhere(8)} AND ${docSeenWhere(15)}
         ORDER BY d.updated_at DESC, d.id`,
       [...docSeenParams(docVisibilityOf(reader)), ...docSeenParams(docVisibilityOf(reader, 'doc-binding.read')),

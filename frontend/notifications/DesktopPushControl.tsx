@@ -87,7 +87,7 @@ export function DesktopPushControl({ variant }: DesktopPushControlProps) {
               variant="ghost"
               disabled={push.testing || push.busy}
               busy={push.testing}
-              onClick={() => void push.sendTest(0)}
+              onClick={() => void push.sendTest()}
             >
               {msg('Send test')}</Button>
           )}

@@ -1,13 +1,12 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
-import { COMMENT_MAX_LENGTH, DOCS_PATH, type CommentAnchor, type CommentOverlap, type MentionResponse } from '#shared/documents.ts'
+import { COMMENT_MAX_LENGTH, DOCS_PATH, type CommentAnchor, type CommentOverlap, type CommentStatus, type MentionResponse } from '#shared/documents.ts'
 import type { Authentication } from '../auth/authentication.ts'
 import { routeAccess } from '../auth/routeAuthz.ts'
 import { ApiProblem } from '../errors.ts'
-import { filled, optionalText, uuid } from '../schemas.ts'
+import { filled, idParams, optionalText, shareQuery, uuid } from '../schemas.ts'
 import type { ShareRepository } from '../shares/repository.ts'
-import type { CommentMutation, CommentRepository } from './repository.ts'
+import { GUEST_NAME, type CommentMutation, type CommentRepository } from './repository.ts'
 
-const documentParams = { type: 'object', required: ['id'], properties: { id: uuid } }
 const threadParams = {
   type: 'object', required: ['id', 'threadId'], properties: { id: uuid, threadId: filled(120) },
 }
@@ -61,8 +60,8 @@ export function commentRoutes(
     {
       config: routeAccess.authenticated(),
       schema: {
-        params: documentParams,
-        querystring: { type: 'object', properties: { q: optionalText(64), shareRef: uuid } },
+        params: idParams,
+        querystring: { type: 'object', additionalProperties: false, properties: { q: optionalText(64), shareRef: uuid } },
       },
     },
     async (request, reply): Promise<MentionResponse> => {
@@ -75,7 +74,7 @@ export function commentRoutes(
 
   app.get<{ Params: { id: string }; Querystring: { shareRef?: string } }>(
     `${DOCS_PATH}/:id/comments`,
-    { config: routeAccess.reader(), schema: { params: documentParams } },
+    { config: routeAccess.reader(), schema: { params: idParams, querystring: shareQuery } },
     async (request, reply) => {
       reply.header('Cache-Control', 'private, no-store')
       const user = await authn.reader(request, 'comments:read')
@@ -88,7 +87,7 @@ export function commentRoutes(
     const user = await authn.reader(request, 'comments:write')
     const share = await shares.forRequest(request, user !== null)
     if (!user && !share) throw new ApiProblem('signInRequired')
-    const actor = { id: user?.id ?? null, name: user?.name ?? 'Guest' }
+    const actor = { id: user?.id ?? null, name: user?.name ?? GUEST_NAME }
     const result = await comments.mutate(actor, request.params.id, action, share)
     return result ? reply.status(201).send(result) : reply.status(204).send()
   }
@@ -98,20 +97,22 @@ export function commentRoutes(
   app.post<DocRequest & { Body: { quoteText?: string; anchor?: CommentAnchor; overlap?: CommentOverlap; color?: string; body: string } }>(
     path,
     { config, schema: {
-      params: documentParams,
+      params: idParams,
+      querystring: shareQuery,
       body: { ...messageBody, properties: { ...messageBody.properties, quoteText: optionalText(2000), anchor, overlap, color } },
     } },
     (req, reply) => mutate(req, reply, { ...req.body, type: 'create' }),
   )
   app.post<ThreadRequest & { Body: { body: string } }>(
     path + '/:threadId/replies',
-    { config, schema: { params: threadParams, body: messageBody } },
+    { config, schema: { params: threadParams, querystring: shareQuery, body: messageBody } },
     (req, reply) => mutate(req, reply, { type: 'reply', threadId: req.params.threadId, body: req.body.body }),
   )
-  app.patch<ThreadRequest & { Body: { status: 'open' | 'resolved' } | { color: string } }>(
+  app.patch<ThreadRequest & { Body: { status: CommentStatus } | { color: string } }>(
     path + '/:threadId',
     { config, schema: {
       params: threadParams,
+      querystring: shareQuery,
       body: {
         type: 'object', additionalProperties: false, minProperties: 1, maxProperties: 1,
         properties: { status: { type: 'string', enum: ['open', 'resolved'] }, color },
@@ -123,19 +124,19 @@ export function commentRoutes(
   )
   app.delete<ThreadRequest>(
     path + '/:threadId',
-    { config, schema: { params: threadParams } },
+    { config, schema: { params: threadParams, querystring: shareQuery } },
     (req, reply) => mutate(req, reply, { type: 'deleteThread', threadId: req.params.threadId }),
   )
   app.patch<MessageRequest & { Body: { body: string } }>(
     path + '/:threadId/messages/:messageId',
-    { config, schema: { params: messageParams, body: messageBody } },
+    { config, schema: { params: messageParams, querystring: shareQuery, body: messageBody } },
     (req, reply) => mutate(req, reply, {
       type: 'editMessage', threadId: req.params.threadId, messageId: req.params.messageId, body: req.body.body,
     }),
   )
   app.delete<MessageRequest>(
     path + '/:threadId/messages/:messageId',
-    { config, schema: { params: messageParams } },
+    { config, schema: { params: messageParams, querystring: shareQuery } },
     (req, reply) => mutate(req, reply, {
       type: 'deleteMessage', threadId: req.params.threadId, messageId: req.params.messageId,
     }),

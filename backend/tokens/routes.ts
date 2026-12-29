@@ -14,7 +14,7 @@ import { withAccessLock } from '../access/lock.ts'
 import type { Authentication } from '../auth/authentication.ts'
 import { routeAccess } from '../auth/routeAuthz.ts'
 import { ApiProblem } from '../errors.ts'
-import { filled, optionalText, uuid } from '../schemas.ts'
+import { filled, idParams, optionalText } from '../schemas.ts'
 import type { TokenRepository } from './repository.ts'
 
 const permissionSchema = {
@@ -33,9 +33,6 @@ export function tokenRoutes(
   app.get(TOKENS_PATH, { config: routeAccess.session({ allowImpersonation: false }) }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store')
     const caller = await authn.requireSession(request)
-    if (caller.impersonator) {
-      throw new ApiProblem('forbidden', { detail: 'Cannot inspect personal access tokens while impersonating another user.' })
-    }
     authorize(await access.reader(caller.user.id), 'token.read')
     return { tokens: await tokens.list(caller.user.id) }
   })
@@ -61,13 +58,11 @@ export function tokenRoutes(
     async (request, reply) => {
       reply.header('Cache-Control', 'no-store')
       const caller = await authn.requireSession(request)
-      if (caller.impersonator) {
-        throw new ApiProblem('forbidden', { detail: 'Cannot manage personal access tokens while impersonating another user.' })
-      }
-      const created = await withAccessLock(db, async client => {
+      const actor = actorFromRequest(request, caller.user.id)
+      const created = await withAccessLock(db, actor, async client => {
         authorize(await loadReader(client, caller.user.id), 'token.write')
         const res = await tokens.create(caller.user.id, request.body, client)
-        await writeAudit(client, actorFromRequest(request, caller.user.id), {
+        await writeAudit(client, actor, {
           action: 'token.create',
           targetType: 'PersonalAccessToken',
           targetId: res.token.id,
@@ -84,7 +79,7 @@ export function tokenRoutes(
     {
       config: routeAccess.session({ allowImpersonation: false }),
       schema: {
-        params: { type: 'object', required: ['id'], properties: { id: uuid } },
+        params: idParams,
         body: {
           type: 'object',
           minProperties: 1,
@@ -100,14 +95,12 @@ export function tokenRoutes(
     async (request, reply) => {
       reply.header('Cache-Control', 'no-store')
       const caller = await authn.requireSession(request)
-      if (caller.impersonator) {
-        throw new ApiProblem('forbidden', { detail: 'Cannot manage personal access tokens while impersonating another user.' })
-      }
-      return withAccessLock(db, async client => {
+      const actor = actorFromRequest(request, caller.user.id)
+      return withAccessLock(db, actor, async client => {
         authorize(await loadReader(client, caller.user.id), 'token.write')
         const updated = await tokens.update(caller.user.id, request.params.id, request.body, client)
         if (!updated) throw new ApiProblem('notFound', { detail: 'Token not found.' })
-        await writeAudit(client, actorFromRequest(request, caller.user.id), {
+        await writeAudit(client, actor, {
           action: 'token.update',
           targetType: 'PersonalAccessToken',
           targetId: updated.id,
@@ -122,19 +115,17 @@ export function tokenRoutes(
     `${TOKENS_PATH}/:id/regenerate`,
     {
       config: routeAccess.session({ allowImpersonation: false }),
-      schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } },
+      schema: { params: idParams },
     },
     async (request, reply) => {
       reply.header('Cache-Control', 'no-store')
       const caller = await authn.requireSession(request)
-      if (caller.impersonator) {
-        throw new ApiProblem('forbidden', { detail: 'Cannot manage personal access tokens while impersonating another user.' })
-      }
-      return withAccessLock(db, async client => {
+      const actor = actorFromRequest(request, caller.user.id)
+      return withAccessLock(db, actor, async client => {
         authorize(await loadReader(client, caller.user.id), 'token.write')
         const rotated = await tokens.regenerate(caller.user.id, request.params.id, client)
         if (!rotated) throw new ApiProblem('notFound', { detail: 'Token not found.' })
-        await writeAudit(client, actorFromRequest(request, caller.user.id), {
+        await writeAudit(client, actor, {
           action: 'token.regenerate',
           targetType: 'PersonalAccessToken',
           targetId: rotated.token.id,
@@ -148,18 +139,16 @@ export function tokenRoutes(
     `${TOKENS_PATH}/:id`,
     {
       config: routeAccess.session({ allowImpersonation: false }),
-      schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } },
+      schema: { params: idParams },
     },
     async (request, reply) => {
       const caller = await authn.requireSession(request)
-      if (caller.impersonator) {
-        throw new ApiProblem('forbidden', { detail: 'Cannot manage personal access tokens while impersonating another user.' })
-      }
-      await withAccessLock(db, async client => {
+      const actor = actorFromRequest(request, caller.user.id)
+      await withAccessLock(db, actor, async client => {
         authorize(await loadReader(client, caller.user.id), 'token.write')
         const deleted = await tokens.revoke(caller.user.id, request.params.id, client)
         if (!deleted) throw new ApiProblem('notFound', { detail: 'Token not found.' })
-        await writeAudit(client, actorFromRequest(request, caller.user.id), {
+        await writeAudit(client, actor, {
           action: 'token.revoke',
           targetType: 'PersonalAccessToken',
           targetId: request.params.id,

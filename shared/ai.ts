@@ -43,10 +43,6 @@ export interface SaveAiKeyInput {
   model: string
 }
 
-export interface UpdateAiKeyModelInput {
-  model: string
-}
-
 /** Branching conversation format persisted on the server for @kevinwang15/byok-ai ConversationStore. */
 export interface StoredAskMessage {
   message: Record<string, unknown>

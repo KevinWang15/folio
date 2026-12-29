@@ -7,7 +7,6 @@ export interface Embedder {
   /** Meaning-only hits more than this below the best one are dropped. */
   readonly semanticSpread: number
   readonly distribution: { mean: number; sigma: number }
-  readonly configuredDimensions: number | null
   dimensions(): Promise<number | null>
   /** Whether the embeddings endpoint answers right now (not cached). */
   available(): Promise<boolean>
@@ -111,7 +110,6 @@ export function createEmbedder(
     minSimilarity: config.minSimilarity,
     semanticSpread: config.semanticSpread,
     distribution: config.distribution,
-    configuredDimensions: config.dimensions ?? null,
 
     async dimensions() {
       if (detectedDimensions !== null) return detectedDimensions

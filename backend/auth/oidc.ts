@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import * as oidc from 'openid-client'
+import { isUuid } from '#shared/ids.ts'
 import type { AuthConfig } from '../config.ts'
 import type { Identity } from './accounts.ts'
 
@@ -61,12 +62,11 @@ function deriveNameFromUsername(username: string): { name: string; givenName: st
   return { name: trimmed, givenName: null }
 }
 
-export function createOidcSignIn(
-  config: AuthConfig,
-  { plainHttp = false }: { plainHttp?: boolean } = {},
-): OidcSignIn {
+export function createOidcSignIn(config: AuthConfig): OidcSignIn {
   const { issuer, clientId, clientSecret, redirectUri, provider } = config
   const adfs = provider === 'adfs'
+  // readAuthConfig accepts an http: issuer only outside production or with ALLOW_INSECURE_OIDC=true.
+  const plainHttp = issuer.protocol === 'http:'
   let discovered: Promise<oidc.Configuration> | undefined
 
   const configuration = () => {
@@ -123,9 +123,8 @@ export function createOidcSignIn(
       const tid = optionalClaim(claims, 'tid')
       const oid = optionalClaim(claims, 'oid')
       const sub = claim(claims, 'sub')
-      const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-      const tenantId = tid && UUID_RE.test(tid) ? tid : deterministicUuid('folio/oidc/issuer', issuer.href)
-      const objectId = oid && UUID_RE.test(oid) ? oid : deterministicUuid('folio/oidc/subject', issuer.href, sub)
+      const tenantId = tid && isUuid(tid) ? tid : deterministicUuid('folio/oidc/issuer', issuer.href)
+      const objectId = oid && isUuid(oid) ? oid : deterministicUuid('folio/oidc/subject', issuer.href, sub)
       const verifiedEmail = claims.email_verified === false ? null : optionalClaim(claims, 'email')
       const username =
         optionalClaim(claims, 'preferred_username')

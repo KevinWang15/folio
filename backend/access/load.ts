@@ -40,7 +40,11 @@ export interface RawBindingRow {
   docOwnerId: string | null
   documentReach: DocumentReach
   excludedIds: string[]
-  coveredIds: string[] | null
+  /**
+   * The pages a document binding covers, as `bindingQuery` selects them. Rows read without it
+   * decode to places that cover no pages: enough to check authority over the binding, never to evaluate it.
+   */
+  coveredIds?: string[] | null
   docOrgNodeId: string | null
 }
 
@@ -117,9 +121,7 @@ export async function loadPrincipal(client: Client, userId: string | null, scope
   return { userId, bindings }
 }
 
-/**
- * Batch-loads principals for many users in 2 constant queries (eliminating N+1 `loadPrincipal` loops).
- */
+/** Loads the principals of many users with two queries. */
 export async function loadPrincipalsBatch(
   client: Client,
   userIds: readonly string[],

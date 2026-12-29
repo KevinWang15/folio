@@ -9,6 +9,7 @@ import { finished } from 'node:stream/promises'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import sharp from 'sharp'
 import { GROUPS_PATH } from '#shared/access.ts'
+import type { Capability } from '#shared/capabilities.ts'
 import {
   ATTACHMENT_FILENAME_HEADER,
   ATTACHMENT_IMAGE_MAX_BYTES,
@@ -29,16 +30,20 @@ import {
 } from '#shared/attachments.ts'
 import { DOCS_PATH } from '#shared/documents.ts'
 import { isUuid } from '#shared/ids.ts'
+import type { User } from '#shared/session.ts'
+import type { TokenScope } from '#shared/tokens.ts'
+import { loadDocTarget } from '../access/documentScope.ts'
 import { withAccessLock } from '../access/lock.ts'
+import { auditActor } from '../audit.ts'
 import type { Client, Database } from '../db.ts'
 import { transaction } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import { authorize } from '../access/authorize.ts'
 import { loadReader, withShareGrant } from '../access/load.ts'
 import { can, GLOBAL, onDocument } from '../access/policy.ts'
-import { type Authentication, type SignedInUser } from '../auth/authentication.ts'
+import type { Authentication } from '../auth/authentication.ts'
 import { routeAccess } from '../auth/routeAuthz.ts'
-import { uuid } from '../schemas.ts'
+import { flagQuery, idParams, shareQuery, uuid } from '../schemas.ts'
 import type { ShareRepository } from '../shares/repository.ts'
 import {
   attachmentContentSecurityPolicy,
@@ -59,6 +64,14 @@ const FORMAT_TO_MIME: Record<string, { mime: AttachmentImageMimeType; ext: strin
   webp: { mime: 'image/webp', ext: '.webp' },
   gif: { mime: 'image/gif', ext: '.gif' },
   avif: { mime: 'image/avif', ext: '.avif' },
+}
+
+/** Reports a storage outage as an internal error; rethrows anything else. */
+function rethrowStorageError(err: unknown): never {
+  if (err instanceof AttachmentStorageError) {
+    throw new ApiProblem('internal', { message: 'Attachment storage is currently unavailable.' })
+  }
+  throw err
 }
 
 function parseContentLength(header: string | string[] | undefined): number | undefined {
@@ -190,22 +203,92 @@ interface AuthorizedUpload {
   documentId: string
 }
 
-interface AttachmentRowWithDoc {
+interface AttachmentRow {
   id: string
-  avatarUserId: string | null
-  avatarGroupId: string | null
-  managerIds: string[]
   documentId: string | null
   kind: AttachmentKind
   filename: string
   mimeType: string
   sizeBytes: number | string
+  createdAt: Date
+}
+
+interface AttachmentRowWithDoc extends AttachmentRow {
+  avatarUserId: string | null
+  avatarGroupId: string | null
+  managerIds: string[]
   storageKey: string
   sha256: string
-  createdAt: Date
   docSpaceId: string | null
   docOrgNodeId: string | null
   docOwnerId: string | null
+}
+
+function metadataOf(row: AttachmentRow): AttachmentMetadata {
+  return {
+    id: row.id,
+    kind: row.kind,
+    filename: row.filename,
+    mimeType: row.mimeType,
+    sizeBytes: Number(row.sizeBytes),
+    documentId: row.documentId,
+    createdAt: row.createdAt.toISOString(),
+    url: attachmentUrl(row.id),
+    downloadUrl: attachmentDownloadPath(row.id),
+  }
+}
+
+/** Whose avatar a route changes: the signed-in user's own, or a group's. */
+interface AvatarOwner {
+  kind: 'user' | 'group'
+  id: string
+}
+
+const AVATAR_OWNER_TABLES = { user: 'users', group: 'groups' } as const
+
+interface AvatarRoute {
+  url: string
+  params?: typeof idParams
+  tokenScope: TokenScope
+  capability: Capability
+  owner: (request: FastifyRequest, user: User) => AvatarOwner
+}
+
+/** The avatar routes, each uploading (POST) and removing (DELETE): who may change the avatar, and whose it is. */
+const AVATAR_ROUTES: readonly AvatarRoute[] = [
+  {
+    url: AVATAR_ATTACHMENT_PATH,
+    tokenScope: 'attachments:write',
+    capability: 'setting.write',
+    owner: (_request, user) => ({ kind: 'user', id: user.id }),
+  },
+  {
+    url: `${GROUPS_PATH}/:id/avatar`,
+    params: idParams,
+    tokenScope: 'access:write',
+    capability: 'group.write',
+    owner: request => ({ kind: 'group', id: (request.params as { id: string }).id }),
+  },
+]
+
+/**
+ * Points `owner`'s avatar at `avatarId` (null clears it) and deletes the attachment row it replaces.
+ * Returns the storage key of the replaced file, for the caller to delete after the transaction.
+ */
+async function replaceAvatar(client: Client, owner: AvatarOwner, avatarId: string | null): Promise<string | null> {
+  const table = AVATAR_OWNER_TABLES[owner.kind]
+  const { rows: [row] } = await client.query<{ previousId: string | null }>(
+    `SELECT avatar_id AS "previousId" FROM ${table} WHERE id = $1`,
+    [owner.id],
+  )
+  if (!row) throw new ApiProblem('notFound', { detail: owner.kind === 'group' ? 'Group not found.' : 'User not found.' })
+  await client.query(`UPDATE ${table} SET avatar_id = $2 WHERE id = $1`, [owner.id, avatarId])
+  if (!row.previousId) return null
+  const { rows: [previous] } = await client.query<{ storageKey: string }>(
+    'DELETE FROM attachments WHERE id = $1 RETURNING storage_key AS "storageKey"',
+    [row.previousId],
+  )
+  return previous?.storageKey ?? null
 }
 
 export function attachmentRoutes(
@@ -271,65 +354,29 @@ export function attachmentRoutes(
     return row
   }
 
+  /** Stores `body` as `owner`'s avatar, normalized to a square WebP, and deletes the avatar it replaces. */
   async function persistNormalizedAvatar(
-    rawBody: Buffer,
+    body: Buffer,
     rawFilename: string | string[] | undefined,
-    target: { kind: 'user'; userId: string } | { kind: 'group'; groupId: string },
-  ): Promise<{ id: string; filename: string; sizeBytes: number; url: string }> {
-    if (rawBody.byteLength === 0) {
-      throw new ApiProblem('invalidInput', { detail: 'Empty avatar body.' })
-    }
-    const webp = await normalizeAvatarImage(rawBody)
+    owner: AvatarOwner,
+  ): Promise<string> {
+    const webp = await normalizeAvatarImage(body)
     const filename = webpFilenameOf(rawFilename, 'avatar')
     const id = randomUUID()
     const sha256 = createHash('sha256').update(webp).digest('hex')
     const storageKey = storagePathFor(id, '.webp')
 
-    try {
-      await storage.put(storageKey, webp, { contentType: 'image/webp', sha256 })
-    } catch (err) {
-      if (err instanceof AttachmentStorageError) {
-        throw new ApiProblem('internal', { message: 'Attachment storage is currently unavailable.' })
-      }
-      throw err
-    }
+    await storage.put(storageKey, webp, { contentType: 'image/webp', sha256 }).catch(rethrowStorageError)
 
-    let supersededKey: string | null = null
+    let supersededKey: string | null
     try {
-      await transaction(db, async client => {
-        const prev = target.kind === 'user'
-          ? await client.query<{ id: string; storageKey: string }>(
-              `SELECT a.id, a.storage_key AS "storageKey"
-                 FROM users u
-                 JOIN attachments a ON a.id = u.avatar_id
-                WHERE u.id = $1`,
-              [target.userId],
-            )
-          : await client.query<{ id: string; storageKey: string }>(
-              `SELECT a.id, a.storage_key AS "storageKey"
-                 FROM groups g
-                 JOIN attachments a ON a.id = g.avatar_id
-                WHERE g.id = $1`,
-              [target.groupId],
-            )
-
+      supersededKey = await transaction(db, async client => {
         await client.query(
           `INSERT INTO attachments (id, document_id, kind, filename, mime_type, size_bytes, storage_key, sha256)
            VALUES ($1, NULL, 'avatar', $2, 'image/webp', $3, $4, $5)`,
           [id, filename, webp.byteLength, storageKey, sha256],
         )
-
-        if (target.kind === 'user') {
-          await client.query('UPDATE users SET avatar_id = $2 WHERE id = $1', [target.userId, id])
-        } else {
-          const updated = await client.query('UPDATE groups SET avatar_id = $2 WHERE id = $1 RETURNING id', [target.groupId, id])
-          if (updated.rows.length === 0) throw new ApiProblem('notFound', { detail: 'Group not found.' })
-        }
-
-        if (prev.rows[0]) {
-          await client.query('DELETE FROM attachments WHERE id = $1', [prev.rows[0].id])
-          supersededKey = prev.rows[0].storageKey
-        }
+        return replaceAvatar(client, owner, id)
       })
     } catch (err) {
       await storage.delete(storageKey).catch(() => undefined)
@@ -340,7 +387,7 @@ export function attachmentRoutes(
       await storage.delete(supersededKey).catch(() => undefined)
     }
 
-    return { id, filename, sizeBytes: webp.byteLength, url: attachmentUrl(id) }
+    return attachmentUrl(id)
   }
 
   async function authorizeDocumentFiles(request: FastifyRequest, documentId: string, write: boolean, client: Client = db) {
@@ -348,13 +395,7 @@ export function attachmentRoutes(
     const share = await shares.forRequest(request, user !== null)
     if (write && !user && !share) throw new ApiProblem('signInRequired')
     const reader = await loadReader(client, user?.id ?? null)
-    const { rows: [doc] } = await client.query<{ id: string; spaceId: string; orgNodeId: string | null; ownerId: string }>(
-      `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
-         FROM documents d
-         JOIN spaces sp ON sp.id = d.space_id
-        WHERE d.id = $1 AND d.trashed_at IS NULL`,
-      [documentId],
-    )
+    const doc = await loadDocTarget(client, documentId)
     if (!doc) throw new ApiProblem('documentNotFound')
     const effective = withShareGrant(reader, share, doc)
     if (!can(effective.tree, effective.principal, 'doc.read', onDocument(doc), { ownerId: doc.ownerId })) {
@@ -443,7 +484,7 @@ export function attachmentRoutes(
           let kind: AttachmentKind
           let mimeType: string
           let ext: string
-          let fallbackName: string
+          let filename: string
           let imageBuffer: Buffer | undefined
 
           if (treatAsImage) {
@@ -452,16 +493,14 @@ export function attachmentRoutes(
             kind = 'image'
             mimeType = verified.mime
             ext = verified.ext
-            fallbackName = `image${verified.ext}`
+            filename = sanitizeFilename(request.headers[ATTACHMENT_FILENAME_HEADER], `image${verified.ext}`)
           } else {
-            const rawName = sanitizeFilename(request.headers[ATTACHMENT_FILENAME_HEADER], 'attachment')
-            mimeType = resolveAttachmentMimeType(request.headers['content-type'], rawName)
-            kind = isPlayableVideoAttachment(mimeType, rawName) ? 'video' : 'file'
-            ext = safeExtensionOf(rawName)
-            fallbackName = 'attachment'
+            filename = sanitizeFilename(request.headers[ATTACHMENT_FILENAME_HEADER], 'attachment')
+            mimeType = resolveAttachmentMimeType(request.headers['content-type'], filename)
+            kind = isPlayableVideoAttachment(mimeType, filename) ? 'video' : 'file'
+            ext = safeExtensionOf(filename)
           }
 
-          const filename = sanitizeFilename(request.headers[ATTACHMENT_FILENAME_HEADER], fallbackName)
           const storageKey = storagePathFor(id, ext)
 
           const uploadAbort = new AbortController()
@@ -482,16 +521,13 @@ export function attachmentRoutes(
               })
             }
           } catch (err) {
-            if (err instanceof AttachmentStorageError) {
-              throw new ApiProblem('internal', { message: 'Attachment storage is currently unavailable.' })
-            }
-            throw err
+            rethrowStorageError(err)
           } finally {
             reply.raw.off('close', onReplyClose)
           }
 
           try {
-            await withAccessLock(db, async client => {
+            await withAccessLock(db, await auditActor(authn, request), async client => {
               await authorizeDocumentFiles(request, documentId, true, client)
               await client.query(
                 `INSERT INTO attachments (id, document_id, kind, filename, mime_type, size_bytes, storage_key, sha256)
@@ -520,157 +556,73 @@ export function attachmentRoutes(
     )
   })
 
+  async function authorizeAvatarChange(request: FastifyRequest, route: AvatarRoute): Promise<User> {
+    const user = await authn.require(request, route.tokenScope)
+    authorize(await loadReader(db, user.id), route.capability)
+    return user
+  }
+
   // Buffered avatar upload scope (<= 5 MB for sharp normalization to 512x512 WebP).
   app.register(async avatarScope => {
-    const authorizedAvatarUser = new WeakMap<FastifyRequest, SignedInUser>()
+    const authorizedAvatarUser = new WeakMap<FastifyRequest, User>()
     avatarScope.removeAllContentTypeParsers()
     avatarScope.addContentTypeParser('*', { parseAs: 'buffer', bodyLimit: AVATAR_UPLOAD_MAX_BYTES }, (_req, body, done) => {
       done(null, body)
     })
 
-    avatarScope.post<{ Body: Buffer }>(
-      AVATAR_ATTACHMENT_PATH,
-      {
-        config: routeAccess.authenticated(),
-        bodyLimit: AVATAR_UPLOAD_MAX_BYTES,
-        preParsing: async request => {
-          const user = await authn.require(request, 'attachments:write')
-          const reader = await loadReader(db, user.id)
-          authorize(reader, 'setting.write')
-          authorizedAvatarUser.set(request, user)
+    for (const route of AVATAR_ROUTES) {
+      avatarScope.post<{ Body: Buffer }>(
+        route.url,
+        {
+          config: routeAccess.authenticated(),
+          ...(route.params && { schema: { params: route.params } }),
+          bodyLimit: AVATAR_UPLOAD_MAX_BYTES,
+          preParsing: async request => {
+            authorizedAvatarUser.set(request, await authorizeAvatarChange(request, route))
+          },
         },
-      },
-      async (request, reply): Promise<UploadAvatarResponse> => {
-        const user = authorizedAvatarUser.get(request)
-        if (!user) throw new ApiProblem('signInRequired')
-        const body = request.body
-        if (!Buffer.isBuffer(body) || body.byteLength === 0) {
-          throw new ApiProblem('invalidInput', { detail: 'Empty avatar body.' })
-        }
-        const saved = await persistNormalizedAvatar(
-          body,
-          request.headers[ATTACHMENT_FILENAME_HEADER],
-          { kind: 'user', userId: user.id },
-        )
-        reply.header('Cache-Control', 'no-store')
-        return reply.status(201).send({ avatar: saved.url })
-      },
-    )
-
-    avatarScope.post<{ Params: { id: string }; Body: Buffer }>(
-      `${GROUPS_PATH}/:id/avatar`,
-      {
-        config: routeAccess.authenticated(),
-        schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } },
-        bodyLimit: AVATAR_UPLOAD_MAX_BYTES,
-        preParsing: async request => {
-          const user = await authn.require(request, 'access:write')
-          const reader = await loadReader(db, user.id)
-          authorize(reader, 'group.write')
-          authorizedAvatarUser.set(request, user)
+        async (request, reply): Promise<UploadAvatarResponse> => {
+          const user = authorizedAvatarUser.get(request)
+          if (!user) throw new ApiProblem('signInRequired')
+          const body = request.body
+          if (!Buffer.isBuffer(body) || body.byteLength === 0) {
+            throw new ApiProblem('invalidInput', { detail: 'Empty avatar body.' })
+          }
+          const avatar = await persistNormalizedAvatar(body, request.headers[ATTACHMENT_FILENAME_HEADER], route.owner(request, user))
+          reply.header('Cache-Control', 'no-store')
+          return reply.status(201).send({ avatar })
         },
-      },
-      async (request, reply): Promise<UploadAvatarResponse> => {
-        const user = authorizedAvatarUser.get(request)
-        if (!user) throw new ApiProblem('signInRequired')
-        const body = request.body
-        if (!Buffer.isBuffer(body) || body.byteLength === 0) {
-          throw new ApiProblem('invalidInput', { detail: 'Empty avatar body.' })
-        }
-        const saved = await persistNormalizedAvatar(
-          body,
-          request.headers[ATTACHMENT_FILENAME_HEADER],
-          { kind: 'group', groupId: request.params.id },
-        )
-        reply.header('Cache-Control', 'no-store')
-        return reply.status(201).send({ avatar: saved.url })
-      },
-    )
+      )
+    }
   })
 
-  // Remove user's own avatar
-  app.delete(
-    AVATAR_ATTACHMENT_PATH,
-    { config: routeAccess.authenticated() },
-    async (request, reply) => {
-      const user = await authn.require(request, 'attachments:write')
-      const reader = await loadReader(db, user.id)
-      authorize(reader, 'setting.write')
-      const removedKey = await transaction(db, async client => {
-        const prev = await client.query<{ id: string; storageKey: string }>(
-          `SELECT a.id, a.storage_key AS "storageKey"
-             FROM users u
-             JOIN attachments a ON a.id = u.avatar_id
-            WHERE u.id = $1`,
-          [user.id],
-        )
-        await client.query('UPDATE users SET avatar_id = NULL WHERE id = $1', [user.id])
-        if (prev.rows[0]) {
-          await client.query('DELETE FROM attachments WHERE id = $1', [prev.rows[0].id])
-          return prev.rows[0].storageKey
-        }
-        return null
-      })
-      if (removedKey) await storage.delete(removedKey).catch(() => undefined)
-      reply.header('Cache-Control', 'no-store')
-      return reply.status(204).send()
-    },
-  )
-
-  // Remove group avatar
-  app.delete<{ Params: { id: string } }>(
-    `${GROUPS_PATH}/:id/avatar`,
-    {
-      config: routeAccess.authenticated(),
-      schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } },
-    },
-    async (request, reply) => {
-      const user = await authn.require(request, 'access:write')
-      const reader = await loadReader(db, user.id)
-      authorize(reader, 'group.write')
-      const removedKey = await transaction(db, async client => {
-        const exists = await client.query<{ id: string; avatarId: string | null }>(
-          'SELECT id, avatar_id AS "avatarId" FROM groups WHERE id = $1',
-          [request.params.id],
-        )
-        if (!exists.rows[0]) throw new ApiProblem('notFound', { detail: 'Group not found.' })
-        const prev = exists.rows[0].avatarId
-          ? await client.query<{ id: string; storageKey: string }>(
-              'SELECT id, storage_key AS "storageKey" FROM attachments WHERE id = $1',
-              [exists.rows[0].avatarId],
-            )
-          : { rows: [] }
-        await client.query('UPDATE groups SET avatar_id = NULL WHERE id = $1', [request.params.id])
-        if (prev.rows[0]) {
-          await client.query('DELETE FROM attachments WHERE id = $1', [prev.rows[0].id])
-          return prev.rows[0].storageKey
-        }
-        return null
-      })
-      if (removedKey) await storage.delete(removedKey).catch(() => undefined)
-      reply.header('Cache-Control', 'no-store')
-      return reply.status(204).send()
-    },
-  )
+  for (const route of AVATAR_ROUTES) {
+    app.delete(
+      route.url,
+      {
+        config: routeAccess.authenticated(),
+        ...(route.params && { schema: { params: route.params } }),
+      },
+      async (request, reply) => {
+        const user = await authorizeAvatarChange(request, route)
+        const removedKey = await transaction(db, client => replaceAvatar(client, route.owner(request, user), null))
+        if (removedKey) await storage.delete(removedKey).catch(() => undefined)
+        reply.header('Cache-Control', 'no-store')
+        return reply.status(204).send()
+      },
+    )
+  }
 
   // List attachments belonging to a document
   app.get<{ Params: { id: string }; Querystring: { shareRef?: string } }>(
     `${DOCS_PATH}/:id/attachments`,
     {
       config: routeAccess.reader(),
-      schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } },
+      schema: { params: idParams, querystring: shareQuery },
     },
     async (request, reply): Promise<{ attachments: AttachmentMetadata[] }> => {
       await authorizeDocumentFiles(request, request.params.id, false)
-      const { rows } = await db.query<{
-        id: string
-        kind: AttachmentKind
-        filename: string
-        mimeType: string
-        sizeBytes: number | string
-        documentId: string | null
-        createdAt: Date
-      }>(
+      const { rows } = await db.query<AttachmentRow>(
         `SELECT id, kind, filename, mime_type AS "mimeType", size_bytes AS "sizeBytes",
                 document_id AS "documentId", created_at AS "createdAt"
            FROM attachments
@@ -679,19 +631,7 @@ export function attachmentRoutes(
         [request.params.id],
       )
       reply.header('Cache-Control', 'no-store')
-      return {
-        attachments: rows.map(r => ({
-          id: r.id,
-          kind: r.kind,
-          filename: r.filename,
-          mimeType: resolveAttachmentMimeType(r.mimeType, r.filename),
-          sizeBytes: Number(r.sizeBytes),
-          documentId: r.documentId,
-          createdAt: r.createdAt.toISOString(),
-          url: attachmentUrl(r.id),
-          downloadUrl: attachmentDownloadPath(r.id),
-        })),
-      }
+      return { attachments: rows.map(metadataOf) }
     },
   )
 
@@ -700,10 +640,10 @@ export function attachmentRoutes(
     `${ATTACHMENTS_PATH}/:id`,
     {
       config: routeAccess.reader(),
-      schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } },
+      schema: { params: idParams, querystring: shareQuery },
     },
     async (request, reply) => {
-      const key = await withAccessLock(db, async client => {
+      const key = await withAccessLock(db, await auditActor(authn, request), async client => {
         const row = await loadAttachment(request, request.params.id, true, client)
         await client.query(
           'UPDATE documents SET cover_url = NULL WHERE id = $1 AND cover_url = $2',
@@ -723,23 +663,13 @@ export function attachmentRoutes(
     `${ATTACHMENTS_PATH}/:id/meta`,
     {
       config: routeAccess.reader(),
-      schema: { params: { type: 'object', required: ['id'], properties: { id: uuid } } },
+      schema: { params: idParams, querystring: shareQuery },
     },
     async (request, reply): Promise<AttachmentMetadata> => {
       const row = await loadAttachment(request, request.params.id)
       const cacheControl = row.kind === 'avatar' ? 'private, max-age=86400, immutable' : 'private, no-cache'
       reply.header('Cache-Control', cacheControl)
-      return {
-        id: row.id,
-        kind: row.kind,
-        filename: row.filename,
-        mimeType: resolveAttachmentMimeType(row.mimeType, row.filename),
-        sizeBytes: Number(row.sizeBytes),
-        documentId: row.documentId,
-        createdAt: row.createdAt.toISOString(),
-        url: attachmentUrl(row.id),
-        downloadUrl: attachmentDownloadPath(row.id),
-      }
+      return metadataOf(row)
     },
   )
 
@@ -748,19 +678,19 @@ export function attachmentRoutes(
   // HTML documents served as attachments can keep state in their URL (e.g. `?tab=charts`).
   app.get<{
     Params: { id: string }
-    Querystring: { download?: string; shareRef?: string; [key: string]: unknown }
+    Querystring: { download?: '1'; shareRef?: string; [key: string]: unknown }
   }>(
     `${ATTACHMENTS_PATH}/:id`,
     {
       config: routeAccess.reader(),
       schema: {
-        params: { type: 'object', required: ['id'], properties: { id: uuid } },
+        params: idParams,
+        querystring: { type: 'object', properties: { download: flagQuery, shareRef: uuid } },
       },
     },
     async (request, reply) => {
       const row = await loadAttachment(request, request.params.id)
-      const resolvedMime = resolveAttachmentMimeType(row.mimeType, row.filename)
-      const csp = attachmentContentSecurityPolicy(resolvedMime)
+      const csp = attachmentContentSecurityPolicy(row.mimeType)
       const etag = `"${row.sha256}"`
       const totalSize = Number(row.sizeBytes)
       // Avatars are org-directory visible and get a fresh UUID on every upload; document attachments
@@ -802,10 +732,7 @@ export function attachmentRoutes(
         })
       } catch (err) {
         request.raw.off('close', onClientClose)
-        if (err instanceof AttachmentStorageError) {
-          throw new ApiProblem('internal', { message: 'Attachment storage is currently unavailable.' })
-        }
-        throw err
+        rethrowStorageError(err)
       }
       if (!obj) {
         request.raw.off('close', onClientClose)
@@ -814,13 +741,12 @@ export function attachmentRoutes(
 
       const disposition = request.query.download === '1' ? 'attachment' : 'inline'
       reply
-        .header('X-Content-Type-Options', 'nosniff')
         .header('Accept-Ranges', 'bytes')
         .header('Cache-Control', cacheControl)
         .header('Content-Disposition', contentDisposition(disposition, row.filename))
         .header('Content-Security-Policy', csp)
         .header('ETag', etag)
-        .type(attachmentContentTypeHeader(resolvedMime))
+        .type(attachmentContentTypeHeader(row.mimeType))
 
       if (obj.status === 206 && parsedRange) {
         reply

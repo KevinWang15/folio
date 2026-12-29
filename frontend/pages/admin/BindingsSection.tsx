@@ -81,7 +81,7 @@ export function BindingsSection() {
                           {b.inherited && <> <Badge>{msg('Inherited')}</Badge></>}
                         </div>
                         <div className="fl-bindings__action">
-                          {b.removable !== false && <IconButton size="sm" icon="trash" label={msg('Remove binding')} actionKey={'binding:' + b.id} onClick={() => remove(b)} />}
+                          {b.removable && <IconButton size="sm" icon="trash" label={msg('Remove binding')} actionKey={'binding:' + b.id} onClick={() => remove(b)} />}
                         </div>
                       </li>
                     ))}

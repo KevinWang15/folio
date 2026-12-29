@@ -34,7 +34,7 @@ export const PASSWORD_LOGIN_LIMITS = {
 } as const
 
 export interface User {
-  id?: string
+  id: string
   name: string
   username: string
   email?: string | null
@@ -48,7 +48,7 @@ export interface Abilities {
 }
 
 export interface Session {
-  user: (User & { id: string }) | null
+  user: User | null
   abilities: Abilities
   oidcEnabled: boolean
   signupEnabled: boolean

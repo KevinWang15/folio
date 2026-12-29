@@ -1,6 +1,6 @@
 import type { NotificationView } from '#shared/notifications.ts'
 
-export interface FormattedPushAlert {
+interface FormattedPushAlert {
   title: string
   body: string
   href: string
@@ -55,20 +55,12 @@ export function formatNotificationForPush(item: NotificationView): FormattedPush
       title = `${actor} shared "${doc}" with you`
       body = item.roleName ? `Granted ${item.roleName} access.` : preview
       break
-    case 'suggestion':
-      title = `${actor} suggested changes in "${doc}"`
-      body = preview
-      break
-    case 'version':
-      title = `${actor} saved a version of "${doc}"`
-      body = preview
-      break
   }
 
   return {
     title: truncate(title, 96),
     body,
-    href: item.href || '/notifications',
+    href: item.href,
     tag: `folio-notification-${item.id}`,
   }
 }

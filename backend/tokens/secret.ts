@@ -38,4 +38,5 @@ export function isWellFormed(secret: string): boolean {
   return secret.endsWith(checksum(random))
 }
 
-export const secretHash = (secret: string) => createHash('sha256').update(secret).digest()
+/** The SHA-256 digest Folio stores in place of a secret token: PATs, sessions, share links, invitations, sign-up links. */
+export const hashToken = (token: string) => createHash('sha256').update(token).digest()

@@ -1,8 +1,10 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
+import { HELP_PATH, LLMS_FULL_PATH, LLMS_PATH } from '#shared/help.ts'
+import { MCP_PATH } from '#shared/tokens.ts'
 import { ApiProblem } from '../errors.ts'
 import { bearerChallenge, type Authentication } from './authentication.ts'
 
-export type RouteAccessPolicy =
+type RouteAccessPolicy =
   | { kind: 'public' }
   | { kind: 'reader' }
   | { kind: 'authenticated'; allowImpersonation?: boolean }
@@ -35,20 +37,20 @@ function needsPolicy(path: string): boolean {
   return (
     path.startsWith('/api/')
     || path === '/api'
-    || path === '/mcp'
+    || path === MCP_PATH
     || path.startsWith('/oauth/')
     || path === '/health'
-    || path === '/llms.txt'
-    || path === '/llms-full.txt'
-    || path === '/help'
-    || path === '/help/*'
+    || path === LLMS_PATH
+    || path === LLMS_FULL_PATH
+    || path === HELP_PATH
+    || path === `${HELP_PATH}/*`
   )
 }
 
 /**
  * Registers fail-closed declarative route authorization:
- * - Throws at boot if any `/api/*`, `/mcp`, `/oauth/*`, `/health`, or `/llms.txt` route
- *   omits `config: routeAccess.*`.
+ * - Throws at boot if any `/api/*`, `/mcp`, `/oauth/*`, `/health`, `/llms.txt`, `/llms-full.txt`,
+ *   `/help` or `/help/*` route omits `config: routeAccess.*`.
  * - Enforces `authenticated` and `session` (plus `allowImpersonation: false`) centrally
  *   in a `preHandler` before route handlers run.
  */

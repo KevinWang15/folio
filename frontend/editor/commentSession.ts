@@ -56,7 +56,7 @@ export function createCommentSession(
             id: m.id,
             author: {
               id: m.authorId ?? undefined, name: m.authorName,
-              color: m.authorColor ?? pickCollabColor(m.authorId ?? m.authorName),
+              color: pickCollabColor(m.authorId ?? m.authorName),
             },
             body: m.body, createdAt: Date.parse(m.createdAt),
             ...(m.updatedAt !== m.createdAt && { updatedAt: Date.parse(m.updatedAt) }),

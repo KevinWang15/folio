@@ -1,12 +1,11 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { ErrorAnswer } from '#shared/errors.ts'
+import { MCP_PATH } from '#shared/tokens.ts'
 import { bearerChallenge, type Authentication } from '../auth/authentication.ts'
 import { routeAccess } from '../auth/routeAuthz.ts'
 import { ApiProblem } from '../errors.ts'
 import { ApiFailure, createMcpServer, type ApiCaller } from './server.ts'
-
-const MCP_PATH = '/mcp'
 
 function toWebRequest(request: FastifyRequest, origin: string): Request {
   const headers = new Headers()

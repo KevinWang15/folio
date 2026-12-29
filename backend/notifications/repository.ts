@@ -1,33 +1,25 @@
+import type { Capability } from '#shared/capabilities.ts'
 import {
-  NOTIFICATION_LIMIT_DEFAULT,
-  NOTIFICATION_LIMIT_MAX,
   NOTIFICATION_SNIPPET_MAX,
   type NotificationKind,
   type NotificationsResponse,
   type NotificationView,
 } from '#shared/notifications.ts'
+import { docPage } from '#shared/pages.ts'
 import type { Database } from '../db.ts'
 import { authorize } from '../access/authorize.ts'
+import { loadDocTarget, type DocTarget } from '../access/documentScope.ts'
 import { loadPrincipalsBatch, loadReader, loadTree } from '../access/load.ts'
 import { mentionRecipients } from '../access/mentions.ts'
 import { can, GLOBAL, onDocument } from '../access/policy.ts'
 import { docSeenParams, docSeenWhere, docVisibilityOf } from '../access/visibility.ts'
 
 interface NotificationListOptions {
-  unreadOnly?: boolean
-  limit?: number
+  unreadOnly: boolean
+  limit: number
 }
 
 export interface NotificationRepository {
-  notify(input: {
-    userId: string
-    kind: NotificationKind
-    actorId: string | null
-    actorName: string
-    documentId: string | null
-    message: string
-    payload?: Record<string, unknown>
-  }): Promise<boolean>
   notifyMentions(input: {
     handles: readonly string[]
     actorId: string | null
@@ -55,7 +47,7 @@ export interface NotificationRepository {
     subject: { type: 'user'; id: string } | { type: 'group'; id: string }
     roleName: string
   }): Promise<string[]>
-  list(userId: string, options?: NotificationListOptions): Promise<NotificationsResponse>
+  list(userId: string, options: NotificationListOptions): Promise<NotificationsResponse>
   setRead(userId: string, id: string, read: boolean): Promise<boolean>
   markAllRead(userId: string): Promise<void>
   remove(userId: string, id: string): Promise<boolean>
@@ -76,8 +68,7 @@ function cleanSnippet(raw: string): string {
 
 function hrefForNotification(documentId: string | null, threadId: string | null): string {
   if (!documentId) return '/notifications'
-  const base = `/docs/${encodeURIComponent(documentId)}`
-  return threadId ? `${base}?comment=${encodeURIComponent(threadId)}` : base
+  return docPage(documentId, threadId ? { comment: threadId } : {})
 }
 
 export function createNotificationRepository(
@@ -92,7 +83,7 @@ export function createNotificationRepository(
       actorName: string
       documentId: string | null
       message: string
-      payload?: Record<string, unknown>
+      payload: Record<string, unknown>
     }>,
   ): Promise<string[]> {
     const valid = rows.filter(row => !(row.actorId && row.actorId === row.userId))
@@ -103,7 +94,7 @@ export function createNotificationRepository(
       await db.query(
         `INSERT INTO notifications (user_id, kind, actor_id, actor_name, document_id, message, payload)
          VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
-        [row.userId, row.kind, row.actorId, row.actorName, row.documentId, row.message, JSON.stringify(row.payload ?? {})],
+        [row.userId, row.kind, row.actorId, row.actorName, row.documentId, row.message, JSON.stringify(row.payload)],
       )
       notified.push(row.userId)
     }
@@ -111,34 +102,26 @@ export function createNotificationRepository(
     return notified
   }
 
-  async function loadActiveDocument(documentId: string) {
-    const { rows: [doc] } = await db.query<{
-      id: string
-      title: string
-      spaceId: string
-      orgNodeId: string | null
-      ownerId: string
-    }>(
-      `SELECT d.id, d.title, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
-         FROM documents d
-         JOIN spaces sp ON sp.id = d.space_id
-        WHERE d.id = $1 AND d.trashed_at IS NULL AND sp.archived_at IS NULL`,
-      [documentId],
-    )
-    return doc ?? null
+  /** The users among `userIds` who may read notifications and may do each of `capabilities` on `doc`. */
+  async function permittedRecipients(doc: DocTarget, userIds: readonly string[], capabilities: readonly Capability[]) {
+    const tree = await loadTree(db)
+    const principals = await loadPrincipalsBatch(db, userIds, { includePublic: false })
+    const target = onDocument(doc)
+    const ctx = { ownerId: doc.ownerId }
+    return userIds.filter(userId => {
+      const principal = principals.get(userId)
+      return principal !== undefined
+        && can(tree, principal, 'notification.read', GLOBAL)
+        && capabilities.every(capability => can(tree, principal, capability, target, ctx))
+    })
   }
 
   return {
-    async notify(input) {
-      const inserted = await insertMany([input])
-      return inserted.length > 0
-    },
-
     async notifyMentions({ handles, actorId, actorName, documentId, documentTitle, threadId = null, snippet }) {
       const normalized = [...new Set(handles.map(h => h.trim().toLowerCase()).filter(Boolean))]
       if (normalized.length === 0) return []
 
-      const doc = await loadActiveDocument(documentId)
+      const doc = await loadDocTarget(db, documentId)
       if (!doc) return []
 
       const recipients = await mentionRecipients(db, await loadTree(db), doc, actorId, { handles: normalized })
@@ -171,7 +154,7 @@ export function createNotificationRepository(
       participantIds = [],
       excludeUserIds = [],
     }) {
-      const doc = await loadActiveDocument(documentId)
+      const doc = await loadDocTarget(db, documentId)
       if (!doc) return []
 
       const excluded = new Set(excludeUserIds)
@@ -186,19 +169,7 @@ export function createNotificationRepository(
       )
       if (activeUsers.length === 0) return []
 
-      const tree = await loadTree(db)
-      const principals = await loadPrincipalsBatch(db, activeUsers.map(u => u.id), { includePublic: false })
-      const target = onDocument(doc)
-      const ctx = { ownerId: doc.ownerId }
-
-      const allowedIds: string[] = []
-      for (const user of activeUsers) {
-        const principal = principals.get(user.id)
-        if (!principal) continue
-        if (!can(tree, principal, 'notification.read', GLOBAL)) continue
-        if (!can(tree, principal, 'doc.read', target, ctx) || !can(tree, principal, 'doc.review', target, ctx)) continue
-        allowedIds.push(user.id)
-      }
+      const allowedIds = await permittedRecipients(doc, activeUsers.map(u => u.id), ['doc.read', 'doc.review'])
       if (allowedIds.length === 0) return []
 
       const preview = cleanSnippet(snippet)
@@ -215,7 +186,12 @@ export function createNotificationRepository(
     },
 
     async notifyDocumentShared({ actorId, actorName, documentId, subject, roleName }) {
-      const doc = await loadActiveDocument(documentId)
+      const { rows: [doc] } = await db.query<DocTarget & { title: string }>(
+        `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId", d.title
+           FROM documents d JOIN spaces sp ON sp.id = d.space_id
+          WHERE d.id = $1 AND d.trashed_at IS NULL`,
+        [documentId],
+      )
       if (!doc) return []
 
       const { rows: activeUsers } = subject.type === 'user'
@@ -232,19 +208,7 @@ export function createNotificationRepository(
           )
       if (activeUsers.length === 0) return []
 
-      const tree = await loadTree(db)
-      const principals = await loadPrincipalsBatch(db, activeUsers.map(u => u.id), { includePublic: false })
-      const target = onDocument(doc)
-      const ctx = { ownerId: doc.ownerId }
-
-      const allowedIds: string[] = []
-      for (const user of activeUsers) {
-        const principal = principals.get(user.id)
-        if (!principal) continue
-        if (!can(tree, principal, 'notification.read', GLOBAL)) continue
-        if (!can(tree, principal, 'doc.read', target, ctx)) continue
-        allowedIds.push(user.id)
-      }
+      const allowedIds = await permittedRecipients(doc, activeUsers.map(u => u.id), ['doc.read'])
       if (allowedIds.length === 0) return []
 
       return insertMany(allowedIds.map(userId => ({
@@ -258,17 +222,15 @@ export function createNotificationRepository(
       })))
     },
 
-    async list(userId, options = {}) {
+    async list(userId, { unreadOnly, limit }) {
       const reader = await loadReader(db, userId)
       authorize(reader, 'notification.read')
-      const limit = Math.max(1, Math.min(NOTIFICATION_LIMIT_MAX, options.limit ?? NOTIFICATION_LIMIT_DEFAULT))
-      const unreadOnly = Boolean(options.unreadOnly)
 
       const baseParams = [userId, ...docSeenParams(docVisibilityOf(reader))]
-      // Discussion and history previews require the same permissions as their source.
+      // Comment and mention previews need the same permission as the discussion they come from.
       const review = docSeenWhere(baseParams.length + 1)
       baseParams.push(...docSeenParams(docVisibilityOf(reader, 'doc.review')))
-      const visibilityPredicate = `(n.document_id IS NULL OR (d.id IS NOT NULL AND sp.archived_at IS NULL
+      const visibilityPredicate = `(n.document_id IS NULL OR (d.id IS NOT NULL
         AND ${docSeenWhere(2)} AND (n.kind = 'share' OR ${review})))`
 
       const listParams = [...baseParams, limit]
@@ -283,7 +245,7 @@ export function createNotificationRepository(
           documentId: string | null
           documentTitle: string | null
           message: string
-          payload: StoredPayload | null
+          payload: StoredPayload
           readAt: Date | null
           createdAt: Date
         }>(
@@ -308,7 +270,7 @@ export function createNotificationRepository(
       ])
 
       const visible: NotificationView[] = rowsRes.rows.map(row => {
-        const p = row.payload ?? {}
+        const p = row.payload
         const threadId = typeof p.threadId === 'string' && p.threadId.length > 0 ? p.threadId : null
         const snippet = typeof p.snippet === 'string' && p.snippet.length > 0 ? p.snippet : null
         const roleName = typeof p.roleName === 'string' && p.roleName.length > 0 ? p.roleName : undefined

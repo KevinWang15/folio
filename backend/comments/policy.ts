@@ -1,4 +1,4 @@
-import type { CommentTarget } from '#shared/documents.ts'
+import type { CommentStatus, CommentTarget } from '#shared/documents.ts'
 import { authorizeReview } from '../access/authorize.ts'
 import type { Reader } from '../access/load.ts'
 import { can, onDocument } from '../access/policy.ts'
@@ -20,12 +20,12 @@ export function commentPolicy(reader: Reader, doc: Parameters<typeof onDocument>
   const canRemove = (id: string | null) => canComment && (owns(id) || canModerate)
   return {
     canComment,
-    thread: (creator: string | null, status: 'open' | 'resolved', target: CommentTarget) => ({
+    thread: (creator: string | null, status: CommentStatus, target: CommentTarget) => ({
       target,
       canDelete: canRemove(creator),
       canChangeColor: target === 'passage' && status === 'open' && canRemove(creator),
     }),
-    message: (author: string | null, status: 'open' | 'resolved') => ({
+    message: (author: string | null, status: CommentStatus) => ({
       canEdit: status === 'open' && canComment && owns(author),
       canDelete: status === 'open' && canRemove(author),
     }),

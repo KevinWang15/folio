@@ -9,8 +9,6 @@ const KIND_META: Record<NotificationKind, { icon: IconName; label: string }> = {
   comment: { icon: 'comment', get label() { return msg('Comment') } },
   reply: { icon: 'comment', get label() { return msg('Reply') } },
   share: { icon: 'share', get label() { return msg('Shared') } },
-  suggestion: { icon: 'suggest', get label() { return msg('Suggestion') } },
-  version: { icon: 'history', get label() { return msg('Version') } },
 }
 
 export function NotificationRow({

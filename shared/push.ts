@@ -4,7 +4,7 @@
  *   GET    /api/notifications/push/config         whether push is enabled and Folio's VAPID public key
  *   PUT    /api/notifications/push/subscription   registers or refreshes this browser's push endpoint
  *   DELETE /api/notifications/push/subscription   removes this browser's push endpoint (204)
- *   POST   /api/notifications/push/test           sends a real wake-up ping to this browser (now or delayed)
+ *   POST   /api/notifications/push/test           sends a real wake-up ping to this browser
  *   GET    /api/notifications/push/latest         called by `/sw.js` on wake-up to fetch the formatted alert
  *
  * Push relays (Chrome FCM, Edge WNS, Safari APNs, Firefox Autopush) only ever receive an empty
@@ -20,7 +20,6 @@ export const PUSH_LATEST_PATH = `${PUSH_BASE_PATH}/latest`
 export const PUSH_LIMITS = {
   endpoint: 2048,
   subscriptionsPerUser: 20,
-  testDelayMaxSeconds: 10,
 } as const
 
 export interface PushConfigResponse {
@@ -43,25 +42,16 @@ export interface DeletePushSubscriptionBody {
 
 export interface SendPushTestBody {
   endpoint: string
-  /** Optional delay before sending the wake-up ping (e.g. 5s so the user can close the tab first). */
-  delaySeconds?: number
 }
 
-export type SendPushTestResponse =
-  | {
-    scheduled: true
-    delaySeconds: number
-    pushService: string
-  }
-  | {
-    scheduled: false
-    ok: boolean
-    pushService: string
-    status: number | null
-    latencyMs: number
-    expired?: boolean
-    error?: string
-  }
+export interface SendPushTestResponse {
+  ok: boolean
+  pushService: string
+  status: number | null
+  latencyMs: number
+  expired?: boolean
+  error?: string
+}
 
 export interface PushLatestResponse {
   kind: 'test' | 'notification' | 'empty'

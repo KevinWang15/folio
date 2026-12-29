@@ -229,7 +229,7 @@ export function ShareModal({ onClose, documentId, documentTitle, canShare, canMa
               {grants.map(b => <div key={b.id} className="fl-share__grant">
                 <p><span>{roleLabel(b.role.name)}</span> · {b.inherited ? msg('Inherited from {source}', { source: b.scopeLabel }) : msg('Direct access')}
                   {b.scope.kind === 'document' && ' · ' + coverageLabel(b.scope)}</p>
-                {!b.inherited && b.removable !== false && <Button size="sm" onClick={() => removeGrant(b, msg('Remove access'))}>{msg('Remove')}</Button>}
+                {!b.inherited && b.removable && <Button size="sm" onClick={() => removeGrant(b, msg('Remove access'))}>{msg('Remove')}</Button>}
               </div>)}
             </div>
           </div>

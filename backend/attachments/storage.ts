@@ -10,6 +10,7 @@ export interface S3StorageConfig {
   endpoint: URL
   region: string
   bucket: string
+  /** The root directory for Folio's objects, normalized by `normalizeRootPrefix`. */
   rootPrefix: string
   accessKeyId: string
   secretAccessKey: string
@@ -38,11 +39,9 @@ export interface AttachmentStorage {
 }
 
 export class AttachmentStorageError extends Error {
-  readonly status?: number
-  constructor(message: string, options?: { cause?: unknown; status?: number }) {
+  constructor(message: string, options?: { cause?: unknown }) {
     super(message, options)
     this.name = 'AttachmentStorageError'
-    this.status = options?.status
   }
 }
 
@@ -226,7 +225,7 @@ function signS3Request(params: {
 }
 
 export function createS3AttachmentStorage(config: S3StorageConfig): AttachmentStorage {
-  const rootPrefix = normalizeRootPrefix(config.rootPrefix)
+  const { rootPrefix } = config
   const basePath = config.endpoint.pathname.replace(/\/+$/, '')
 
   const urlFor = (relativePath: string): URL => {
@@ -265,7 +264,7 @@ export function createS3AttachmentStorage(config: S3StorageConfig): AttachmentSt
       }
       if (!response.ok) {
         await response.body?.cancel().catch(() => undefined)
-        throw new AttachmentStorageError(`S3 PUT rejected with HTTP ${response.status}`, { status: response.status })
+        throw new AttachmentStorageError(`S3 PUT rejected with HTTP ${response.status}`)
       }
       await response.body?.cancel().catch(() => undefined)
     },
@@ -307,7 +306,7 @@ export function createS3AttachmentStorage(config: S3StorageConfig): AttachmentSt
       }
       if (!response.ok) {
         await response.body?.cancel().catch(() => undefined)
-        throw new AttachmentStorageError(`S3 PUT rejected with HTTP ${response.status}`, { status: response.status })
+        throw new AttachmentStorageError(`S3 PUT rejected with HTTP ${response.status}`)
       }
       await response.body?.cancel().catch(() => undefined)
     },
@@ -339,7 +338,7 @@ export function createS3AttachmentStorage(config: S3StorageConfig): AttachmentSt
       }
       if (!response.ok || !response.body) {
         await response.body?.cancel().catch(() => undefined)
-        throw new AttachmentStorageError(`S3 GET rejected with HTTP ${response.status}`, { status: response.status })
+        throw new AttachmentStorageError(`S3 GET rejected with HTTP ${response.status}`)
       }
       const len = Number(response.headers.get('content-length') ?? 0)
       return {
@@ -368,7 +367,7 @@ export function createS3AttachmentStorage(config: S3StorageConfig): AttachmentSt
       }
       await response.body?.cancel().catch(() => undefined)
       if (!response.ok && response.status !== 404) {
-        throw new AttachmentStorageError(`S3 DELETE rejected with HTTP ${response.status}`, { status: response.status })
+        throw new AttachmentStorageError(`S3 DELETE rejected with HTTP ${response.status}`)
       }
     },
   }

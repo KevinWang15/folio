@@ -11,13 +11,13 @@
  *   POST   /api/access/groups/:id/avatar uploads & normalizes a group's 512×512 WebP avatar → 201 UploadAvatarResponse
  *   DELETE /api/access/groups/:id/avatar removes a group's avatar → 204
  */
-import { UUID_RE } from './ids.ts'
+import { UUID_SOURCE } from './ids.ts'
 
 export const ATTACHMENTS_PATH = '/api/attachments'
 export const AVATAR_ATTACHMENT_PATH = `${ATTACHMENTS_PATH}/avatar`
 
 /** Canonical relative path of a Folio attachment (`/api/attachments/<uuid>`). */
-const ATTACHMENT_URL_PATH = new RegExp(`^/api/attachments/(${UUID_RE.source.slice(1, -1)})$`, 'i')
+const ATTACHMENT_URL_PATH = new RegExp(`^/api/attachments/(${UUID_SOURCE})$`, 'i')
 
 export const attachmentUrl = (id: string) => `${ATTACHMENTS_PATH}/${encodeURIComponent(id)}`
 export const attachmentMetaPath = (id: string) => `${ATTACHMENTS_PATH}/${encodeURIComponent(id)}/meta`

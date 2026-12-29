@@ -2,6 +2,7 @@ import { msg } from '../../i18n/messages.ts'
 import { Link } from 'react-router'
 import { useState } from 'react'
 import {
+  MCP_PATH,
   TOKEN_RESOURCES,
   TOKENS_PATH,
   tokenPath,
@@ -65,7 +66,7 @@ function expiryDays(choice: Expiration, day: string): number | null | undefined 
   return Math.min(MAX_DAYS, Math.max(1, Math.ceil((end - Date.now()) / DAY_MS)))
 }
 
-const mcpUrl = () => `${window.location.origin}${withBase('/mcp')}`
+const mcpUrl = () => `${window.location.origin}${withBase(MCP_PATH)}`
 
 export function TokensSection() {
   const { canGlobal } = useSession()

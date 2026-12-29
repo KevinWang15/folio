@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { commentMentionHandles } from '../markdown.ts'
-import type { CommentAnchor, CommentOverlap, CommentMessageView, CommentThreadView, MentionCandidate } from '#shared/documents.ts'
-import type { Client, Database } from '../db.ts'
-import { transaction } from '../db.ts'
+import type { CommentAnchor, CommentOverlap, CommentMessageView, CommentStatus, CommentThreadView, MentionCandidate } from '#shared/documents.ts'
+import { readSnapshot, transaction, type Client, type Database } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import { authorize, authorizeReview } from '../access/authorize.ts'
 import { loadReader, withShareGrant } from '../access/load.ts'
@@ -15,10 +14,13 @@ import { commentPolicy, commentTarget } from './policy.ts'
 type Actor = { id: string | null; name: string }
 type Policy = ReturnType<typeof commentPolicy>
 
+/** The name of an anonymous share-link visitor. Their threads and messages have no user id. */
+export const GUEST_NAME = 'Guest'
+
 export type CommentMutation =
   | { type: 'create'; quoteText?: string; anchor?: CommentAnchor; overlap?: CommentOverlap; color?: string; body: string }
   | { type: 'reply'; threadId: string; body: string }
-  | { type: 'status'; threadId: string; status: 'open' | 'resolved' }
+  | { type: 'status'; threadId: string; status: CommentStatus }
   | { type: 'color'; threadId: string; color: string }
   | { type: 'deleteThread'; threadId: string }
   | { type: 'editMessage'; threadId: string; messageId: string; body: string }
@@ -45,12 +47,13 @@ export interface CommentRepository {
   mutate(actor: Actor, documentId: string, action: CommentMutation, share: ResolvedShareGrant | null): Promise<CommentThreadView | CommentMessageView | void>
   listAllForIndex(): Promise<IndexedCommentRecord[]>
   listForDocumentIndex(documentId: string): Promise<IndexedCommentRecord[]>
+  listForSpaceIndex(spaceId: string): Promise<IndexedCommentRecord[]>
 }
 
 /** Replacing and merging highlights both remove threads. Check every source before changing any. */
 async function combineThreads(client: Client, documentId: string, target: string, overlap: CommentOverlap, policy: Policy) {
   const ids = overlap.threads.map(t => t.id)
-  const { rows } = await client.query<{ id: string; quoteText: string; createdBy: string | null; updatedAt: Date; status: 'open' | 'resolved' }>(
+  const { rows } = await client.query<{ id: string; quoteText: string; createdBy: string | null; updatedAt: Date; status: CommentStatus }>(
     `SELECT id, quote_text AS "quoteText", created_by AS "createdBy", updated_at AS "updatedAt", status FROM document_comments
       WHERE document_id = $1 AND id = ANY($2::text[]) ORDER BY id FOR UPDATE`,
     [documentId, ids],
@@ -71,8 +74,10 @@ async function combineThreads(client: Client, documentId: string, target: string
 
 export function createCommentRepository(
   db: Database,
-  notifications: NotificationRepository,
-  hooks: { onCommentsChanged?: (documentId: string) => void } = {},
+  { notifications, onCommentsChanged }: {
+    notifications: NotificationRepository
+    onCommentsChanged?: (documentId: string) => void
+  },
 ): CommentRepository {
   async function loadDoc(documentId: string, client: Client = db) {
     const { rows: [doc] } = await client.query<{
@@ -85,7 +90,7 @@ export function createCommentRepository(
       `SELECT d.id, d.title, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
          FROM documents d
          JOIN spaces sp ON sp.id = d.space_id
-        WHERE d.id = $1 AND d.trashed_at IS NULL AND sp.archived_at IS NULL`,
+        WHERE d.id = $1 AND d.trashed_at IS NULL`,
       [documentId],
     )
     if (!doc) throw new ApiProblem('documentNotFound')
@@ -99,7 +104,7 @@ export function createCommentRepository(
       quoteText: string
       anchor: CommentAnchor | null
       color: string
-      status: 'open' | 'resolved'
+      status: CommentStatus
       createdBy: string | null
       createdByName: string | null
       createdAt: Date
@@ -117,18 +122,16 @@ export function createCommentRepository(
     const msgsRes = await client.query<{
       id: string
       threadId: string
-      status: 'open' | 'resolved'
+      status: CommentStatus
       authorId: string | null
       authorName: string
-      authorColor: string | null
       body: string
       mentions: string[]
       createdAt: Date
       updatedAt: Date
     }>(
       `SELECT m.id, m.thread_id AS "threadId", c.status, m.author_id AS "authorId",
-              m.author_name AS "authorName", m.author_color AS "authorColor",
-              m.body, m.mentions, m.created_at AS "createdAt", m.updated_at AS "updatedAt"
+              m.author_name AS "authorName", m.body, m.mentions, m.created_at AS "createdAt", m.updated_at AS "updatedAt"
          FROM document_comment_messages m
          JOIN document_comments c ON c.id = m.thread_id
         WHERE c.document_id = $1 AND ($2::text IS NULL OR c.id = $2)
@@ -145,9 +148,8 @@ export function createCommentRepository(
         threadId: m.threadId,
         authorId: m.authorId,
         authorName: m.authorName,
-        ...(m.authorColor && { authorColor: m.authorColor }),
         body: m.body,
-        mentions: m.mentions ?? [],
+        mentions: m.mentions,
         createdAt: m.createdAt.toISOString(),
         updatedAt: m.updatedAt.toISOString(),
       })
@@ -163,14 +165,14 @@ export function createCommentRepository(
       color: t.color,
       status: t.status,
       createdBy: t.createdBy,
-      createdByName: t.createdByName ?? 'Guest',
+      createdByName: t.createdByName ?? GUEST_NAME,
       createdAt: t.createdAt.toISOString(),
       updatedAt: t.updatedAt.toISOString(),
       messages: byThread.get(t.id) ?? [],
     }))
   }
 
-  async function queryIndexed(documentId?: string): Promise<IndexedCommentRecord[]> {
+  async function queryIndexed(where: string, params: unknown[]): Promise<IndexedCommentRecord[]> {
     const { rows } = await db.query<{
       id: string
       documentId: string
@@ -194,11 +196,11 @@ export function createCommentRepository(
               c.updated_at AS "updatedAt"
          FROM document_comments c
          JOIN documents d ON d.id = c.document_id AND d.trashed_at IS NULL
-         JOIN spaces sp ON sp.id = d.space_id AND sp.archived_at IS NULL
+         JOIN spaces sp ON sp.id = d.space_id
          LEFT JOIN document_comment_messages m ON m.thread_id = c.id
-        ${documentId ? 'WHERE c.document_id = $1' : ''}
+        ${where && `WHERE ${where}`}
         GROUP BY c.id, d.id, sp.id`,
-      documentId ? [documentId] : [],
+      params,
     )
     return rows.map(r => ({
       id: r.id,
@@ -231,9 +233,8 @@ export function createCommentRepository(
     },
 
     async list(userId, documentId, share = null) {
-      return transaction(db, async client => {
-        // Read threads and their messages at the same committed revision.
-        await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+      // Read threads and their messages at the same committed revision.
+      return readSnapshot(db, async client => {
         const doc = await loadDoc(documentId, client)
         const reader = withShareGrant(await loadReader(client, userId), share, doc)
         return queryThreads(client, documentId, commentPolicy(reader, doc))
@@ -262,7 +263,7 @@ export function createCommentRepository(
           if (action.overlap) await combineThreads(client, documentId, threadId, action.overlap, policy)
         } else {
           // Serialize individual operations on this thread, including replies and moderation.
-          const { rows: [thread] } = await client.query<{ createdBy: string | null; status: 'open' | 'resolved'; quoteText: string }>(
+          const { rows: [thread] } = await client.query<{ createdBy: string | null; status: CommentStatus; quoteText: string }>(
             'SELECT status, quote_text AS "quoteText", created_by AS "createdBy" FROM document_comments WHERE id = $1 AND document_id = $2 FOR UPDATE',
             [threadId, documentId],
           )
@@ -348,7 +349,7 @@ export function createCommentRepository(
         return { result, added, participantIds, threadId, title: doc.title }
       })
 
-      hooks.onCommentsChanged?.(documentId)
+      onCommentsChanged?.(documentId)
       const mentionedIds = added.length && 'body' in action
         ? await notifications.notifyMentions({
             handles: added,
@@ -377,11 +378,15 @@ export function createCommentRepository(
     },
 
     listAllForIndex() {
-      return queryIndexed()
+      return queryIndexed('', [])
     },
 
     listForDocumentIndex(documentId) {
-      return queryIndexed(documentId)
+      return queryIndexed('c.document_id = $1', [documentId])
+    },
+
+    listForSpaceIndex(spaceId) {
+      return queryIndexed('d.space_id = $1', [spaceId])
     },
   }
 }

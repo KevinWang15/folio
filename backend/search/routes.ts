@@ -9,9 +9,9 @@ import type { Authentication } from '../auth/authentication.ts'
 import { routeAccess } from '../auth/routeAuthz.ts'
 import type { Database } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
-import { uuid } from '../schemas.ts'
+import { limitQuery, parseLimit, uuid } from '../schemas.ts'
 import { createFallbackSearch, type FolioSearch } from './index.ts'
-import type { IndexSyncStatus } from './sync.ts'
+import type { IndexSync } from './sync.ts'
 
 /**
  * Defense-in-depth PostgreSQL hydration of candidate search hits:
@@ -36,7 +36,7 @@ async function hydrateAndVerifyHits(
           `SELECT d.id, d.title, d.space_id AS "spaceId", sp.name AS "spaceName", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
              FROM documents d
              JOIN spaces sp ON sp.id = d.space_id
-            WHERE d.id = ANY($1::uuid[]) AND d.trashed_at IS NULL AND sp.archived_at IS NULL`,
+            WHERE d.id = ANY($1::uuid[]) AND d.trashed_at IS NULL`,
           [docIds],
         )
       : Promise.resolve({ rows: [] as Array<{ id: string; title: string; spaceId: string; spaceName: string; orgNodeId: string | null; ownerId: string }> }),
@@ -44,7 +44,7 @@ async function hydrateAndVerifyHits(
       ? db.query<{ id: string; name: string; orgNodeId: string | null; ownerId: string | null }>(
           `SELECT id, name, org_node_id AS "orgNodeId", owner_id AS "ownerId"
              FROM spaces
-            WHERE id = ANY($1::uuid[]) AND archived_at IS NULL`,
+            WHERE id = ANY($1::uuid[])`,
           [spaceIds],
         )
       : Promise.resolve({ rows: [] as Array<{ id: string; name: string; orgNodeId: string | null; ownerId: string | null }> }),
@@ -100,15 +100,13 @@ export function searchRoutes(
     search,
     authn,
     access,
-    reindexAll,
-    syncStatus,
+    sync,
   }: {
     db: Database
     search: FolioSearch
     authn: Authentication
     access: Access
-    reindexAll: () => Promise<void>
-    syncStatus?: () => IndexSyncStatus
+    sync: IndexSync
   },
 ) {
   const fallbackSearch = createFallbackSearch(db)
@@ -125,7 +123,7 @@ export function searchRoutes(
             q: { type: 'string', maxLength: SEARCH_QUERY_MAX },
             type: { type: 'string', enum: [...SEARCH_TYPES] },
             spaceId: uuid,
-            limit: { type: 'string', pattern: '^[0-9]{1,3}$' },
+            limit: limitQuery,
           },
         },
       },
@@ -136,7 +134,7 @@ export function searchRoutes(
       const reader = await access.reader(caller?.user.id ?? null)
       const tokenPerms = caller?.via === 'token' ? caller.permissions : undefined
       const searchAccess = searchAccessOf(reader, tokenPerms)
-      const parsedLimit = request.query.limit ? Math.min(SEARCH_LIMIT_MAX, Math.max(1, Number(request.query.limit))) : SEARCH_LIMIT_DEFAULT
+      const parsedLimit = parseLimit(request.query.limit, SEARCH_LIMIT_DEFAULT, SEARCH_LIMIT_MAX)
       try {
         const raw = await search.search(request.query.q ?? '', searchAccess, {
           type: request.query.type,
@@ -170,7 +168,7 @@ export function searchRoutes(
     return {
       configured: search.configured,
       semanticEnabled: search.semanticEnabled,
-      ...(syncStatus ? syncStatus() : {}),
+      ...sync.status(),
     }
   })
 
@@ -178,7 +176,7 @@ export function searchRoutes(
     reply.header('Cache-Control', 'no-store')
     const user = await authn.require(request, 'access:write')
     authorize(await access.reader(user.id), 'search.reindex')
-    await reindexAll()
-    return { ok: true, semanticEnabled: search.semanticEnabled, ...(syncStatus ? syncStatus() : {}) }
+    await sync.reindexAll()
+    return { ok: true, semanticEnabled: search.semanticEnabled, ...sync.status() }
   })
 }

@@ -6,23 +6,26 @@ import { WebSocket, WebSocketServer } from 'ws'
 import * as awarenessProtocol from 'y-protocols/awareness'
 import * as syncProtocol from 'y-protocols/sync'
 import * as Y from 'yjs'
-import { grants } from '#shared/tokens.ts'
-import { isUuid } from '#shared/ids.ts'
-import type { DocumentRepository } from '../documents/repository.ts'
-import { loadRoomDocument, roomMarkdown } from './markdown.ts'
 import type { RoomEvent } from '#shared/collab.ts'
-import type { Database } from '../db.ts'
+import { DOCUMENT_MAX_BYTES } from '#shared/documents.ts'
+import { isUuid } from '#shared/ids.ts'
+import { grants } from '#shared/tokens.ts'
+import { loadDocTarget } from '../access/documentScope.ts'
 import { loadReader, withShareGrant } from '../access/load.ts'
 import { grantingBindings, onDocument } from '../access/policy.ts'
-import { type Authentication } from '../auth/authentication.ts'
+import { readCookie, type Authentication } from '../auth/authentication.ts'
+import type { Config } from '../config.ts'
+import type { Database } from '../db.ts'
+import type { DocumentRepository } from '../documents/repository.ts'
+import { clientAddress, isAllowedOrigin, proxyTrust, rawRequestOrigin } from '../origin.ts'
 import type { ShareRepository } from '../shares/repository.ts'
+import { loadRoomDocument, roomMarkdown } from './markdown.ts'
 
 const MSG_SYNC = 0
 const MSG_AWARENESS = 1
 const MAX_AWARENESS_IDS_PER_CLIENT = 4
 const MAX_INVALID_FRAMES = 8
 const MAX_BUFFERED_BYTES = 2 * 1024 * 1024
-const MAX_DOC_BYTES = 4 * 1024 * 1024
 const MAX_AWARENESS_BYTES = 32 * 1024
 const MAX_ROOMS = 200
 const MAX_CLIENTS_PER_ROOM = 50
@@ -42,7 +45,6 @@ export interface CollabHub {
   evictUser(userId?: string, reason?: string): void
   evictBinding(bindingId: string): void
   evictShare(shareId: string, reason?: string): void
-  getStats(): { rooms: number; connections: number }
   close(): Promise<void>
 }
 
@@ -161,45 +163,6 @@ function abortUpgrade(socket: Duplex, statusCode: number, statusText: string): v
   )
 }
 
-function isOriginAllowed(req: IncomingMessage, siteOrigin: string | undefined, secure: boolean): boolean {
-  const origin = req.headers.origin
-  // Non-browser WS clients (e.g. integration tests / CLI) omit Origin; browsers always send Origin.
-  if (!origin) return true
-  if (siteOrigin && origin === siteOrigin) return true
-  try {
-    const parsed = new URL(origin)
-    const proto = secure ? 'https:' : 'http:'
-    return req.headers.host !== undefined && parsed.protocol === proto && parsed.host === req.headers.host
-  } catch {
-    return false
-  }
-}
-
-function clientIpOf(req: IncomingMessage, trustProxy: boolean): string {
-  if (trustProxy) {
-    const fwd = req.headers['x-forwarded-for']
-    const first = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(',')[0]?.trim()
-    if (first) return first
-  }
-  return req.socket.remoteAddress ?? 'unknown'
-}
-
-function readCookieValue(header: string | undefined, name: string): string | undefined {
-  if (!header) return undefined
-  for (const part of header.split(';')) {
-    const eq = part.indexOf('=')
-    if (eq < 0) continue
-    if (part.slice(0, eq).trim() === name) {
-      try {
-        return decodeURIComponent(part.slice(eq + 1).trim())
-      } catch {
-        return undefined
-      }
-    }
-  }
-  return undefined
-}
-
 function encodeSyncStep1(doc: Y.Doc): Uint8Array {
   const encoder = encoding.createEncoder()
   encoding.writeVarUint(encoder, MSG_SYNC)
@@ -268,23 +231,19 @@ export function createCollabHub({
   saveRoom,
   authn,
   shares,
-  site,
-  basePath = '',
-  secure = false,
-  trustProxy = false,
+  config,
   onError,
 }: {
   db: Database
   saveRoom: DocumentRepository['saveRoom']
   authn: Authentication
   shares: ShareRepository
-  site?: string
-  basePath?: string
-  secure?: boolean
-  trustProxy?: boolean
+  config: Pick<Config, 'site' | 'basePath' | 'allowedOrigins' | 'trustProxy'>
   onError?: (err: unknown, message: string) => void
 }): CollabHub {
-  const siteOrigin = site ? new URL(site).origin : undefined
+  const { basePath } = config
+  const origins = { siteOrigin: new URL(config.site).origin, allowedOrigins: config.allowedOrigins }
+  const trust = proxyTrust(config.trustProxy)
 
   interface Room {
     docId: string
@@ -319,7 +278,7 @@ export function createCollabHub({
 
   const wss = new WebSocketServer({
     noServer: true,
-    maxPayload: MAX_DOC_BYTES + 64 * 1024,
+    maxPayload: DOCUMENT_MAX_BYTES + 64 * 1024,
   })
   wss.on('error', () => undefined)
 
@@ -369,7 +328,7 @@ export function createCollabHub({
           room.saveTimer = null
           void room.persistNow()
         }, SAVE_RETRY_MS)
-        room.saveTimer.unref?.()
+        room.saveTimer.unref()
       }
 
       const room: Room = {
@@ -397,7 +356,7 @@ export function createCollabHub({
               else room.destroy()
             }
           }, IDLE_TTL_MS)
-          room.idleTimer.unref?.()
+          room.idleTimer.unref()
         },
         persistNow() {
           if (!room.dirty || room.destroyed) return Promise.resolve()
@@ -475,7 +434,7 @@ export function createCollabHub({
           room.saveTimer = null
           void room.persistNow()
         }, SAVE_DEBOUNCE_MS)
-        room.saveTimer.unref?.()
+        room.saveTimer.unref()
       }
 
       const onDocUpdate = (update: Uint8Array, origin: unknown, _doc: Y.Doc, tx: Y.Transaction) => {
@@ -549,15 +508,9 @@ export function createCollabHub({
   async function authorizeUpgrade(docId: string, req: IncomingMessage, query: URLSearchParams): Promise<ClientAuth | null> {
     const caller = await authn.callerFromCookieHeader(req.headers.cookie)
     const userId = caller?.user.id ?? null
-    const share = await shares.resume(query.get('shareRef'), name => readCookieValue(req.headers.cookie, name), userId !== null)
+    const share = await shares.resume(query.get('shareRef'), name => readCookie(req.headers.cookie, name), userId !== null)
 
-    const { rows: [doc] } = await db.query<{ id: string; spaceId: string; orgNodeId: string | null; ownerId: string }>(
-      `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
-         FROM documents d
-         JOIN spaces sp ON sp.id = d.space_id
-        WHERE d.id = $1 AND d.trashed_at IS NULL`,
-      [docId],
-    )
+    const doc = await loadDocTarget(db, docId)
     if (!doc) return null
 
     const reader = withShareGrant(await loadReader(db, userId), share, doc)
@@ -665,15 +618,15 @@ export function createCollabHub({
           } else if (syncType === syncProtocol.messageYjsSyncStep2 || syncType === syncProtocol.messageYjsUpdate) {
             const update = decoding.readVarUint8Array(decoder)
             if (!auth.canWrite && !auth.canSuggest) return
-            if (update.byteLength > MAX_DOC_BYTES) {
+            if (update.byteLength > DOCUMENT_MAX_BYTES) {
               ws.close(1009, 'Document update too large')
               return
             }
             // Cumulative doc size cap (re-measures exact compacted state if approx exceeds cap)
-            if (room.approxBytes + update.byteLength > MAX_DOC_BYTES) {
+            if (room.approxBytes + update.byteLength > DOCUMENT_MAX_BYTES) {
               const exact = Y.encodeStateAsUpdate(room.doc).byteLength
               room.approxBytes = exact
-              if (exact + update.byteLength > MAX_DOC_BYTES) {
+              if (exact + update.byteLength > DOCUMENT_MAX_BYTES) {
                 ws.close(1009, 'Document size limit exceeded')
                 return
               }
@@ -762,7 +715,7 @@ export function createCollabHub({
       try { ws.ping() } catch { ws.terminate() }
     }
   }, HEARTBEAT_MS)
-  heartbeat.unref?.()
+  heartbeat.unref()
 
   return {
     attach(server) {
@@ -774,11 +727,13 @@ export function createCollabHub({
           abortUpgrade(socket, 503, 'Service Unavailable')
           return
         }
-        if (!isOriginAllowed(req, siteOrigin, secure)) {
+        // Non-browser clients (scripts, tests) send no Origin; browsers always do.
+        const { origin } = req.headers
+        if (origin !== undefined && !isAllowedOrigin(origin, rawRequestOrigin(req, trust), origins)) {
           abortUpgrade(socket, 403, 'Forbidden Origin')
           return
         }
-        const ip = clientIpOf(req, trustProxy)
+        const ip = clientAddress(req, trust)
         if (totalConnections >= MAX_TOTAL_CONNECTIONS || (connectionsByIp.get(ip) ?? 0) >= MAX_CONNECTIONS_PER_IP) {
           abortUpgrade(socket, 503, 'Too Many Connections')
           return
@@ -894,10 +849,6 @@ export function createCollabHub({
           }
         }
       }
-    },
-
-    getStats() {
-      return { rooms: rooms.size, connections: totalConnections }
     },
 
     async close() {

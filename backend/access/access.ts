@@ -1,4 +1,4 @@
-import type { Database } from '../db.ts'
+import type { Client, Database } from '../db.ts'
 import { loadReader, type Reader } from './load.ts'
 import { can, GLOBAL } from './policy.ts'
 
@@ -8,15 +8,18 @@ export interface Access {
   canReadManagedGroups(reader: Reader): Promise<boolean>
 }
 
+/** Whether `userId` holds `user.impersonate` globally. */
+export async function mayImpersonate(client: Client, userId: string): Promise<boolean> {
+  const { tree, principal } = await loadReader(client, userId)
+  return can(tree, principal, 'user.impersonate', GLOBAL)
+}
+
 export function createAccess(db: Database): Access {
   return {
     reader(userId) {
       return loadReader(db, userId)
     },
-    async mayImpersonate(userId) {
-      const r = await loadReader(db, userId)
-      return can(r.tree, r.principal, 'user.impersonate', GLOBAL)
-    },
+    mayImpersonate: userId => mayImpersonate(db, userId),
     async canReadManagedGroups(reader) {
       const userId = reader.principal.userId
       if (!userId || !can(reader.tree, reader.principal, 'group.read', GLOBAL, { managerIds: [userId] })) return false

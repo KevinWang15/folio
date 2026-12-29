@@ -1,30 +1,42 @@
 import { randomBytes } from 'node:crypto'
 import { slugify } from '#shared/ids.ts'
-import type { CreateSpaceRequest, SpaceSummary, UpdateSpaceRequest } from '#shared/spaces.ts'
+import type { CreateSpaceRequest, SpaceKind, SpaceSummary, UpdateSpaceRequest } from '#shared/spaces.ts'
 import { writeAudit, type AuditActor } from '../audit.ts'
-import type { Database } from '../db.ts'
-import { transaction } from '../db.ts'
+import { isPgError, transaction, type Database } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import { authorize } from '../access/authorize.ts'
-import { loadReader } from '../access/load.ts'
+import { loadReader, loadTree } from '../access/load.ts'
+import { withAccessLock } from '../access/lock.ts'
 import { atOrg, can, canCreateDocument, onSpace } from '../access/policy.ts'
 import { bindSystemRole } from '../access/roles.ts'
 import { docSeenWhere, docSeenParams, docVisibilityOf, spaceSeenParams, spaceSeenWhere, spaceVisibilityOf } from '../access/visibility.ts'
+
+export interface IndexedSpaceRecord {
+  id: string
+  name: string
+  description: string
+  kind: SpaceKind
+  orgNodeId: string | null
+  ownerId: string | null
+  orgPath: string[]
+  updatedAt: string
+}
 
 export interface SpaceRepository {
   list(userId: string | null): Promise<SpaceSummary[]>
   get(userId: string | null, spaceId: string): Promise<SpaceSummary>
   getPersonal(userId: string): Promise<SpaceSummary>
-  create(userId: string, req: CreateSpaceRequest, auditActor?: AuditActor): Promise<SpaceSummary>
-  update(userId: string, spaceId: string, req: UpdateSpaceRequest, auditActor?: AuditActor): Promise<SpaceSummary>
-  remove(userId: string, spaceId: string, auditActor?: AuditActor): Promise<void>
-  listAllForIndex(): Promise<Array<{ id: string; name: string; description: string; kind: 'wiki' | 'personal'; orgNodeId: string | null; ownerId: string | null; orgPath: string[]; updatedAt: string }>>
+  create(userId: string, req: CreateSpaceRequest, auditActor: AuditActor): Promise<SpaceSummary>
+  update(userId: string, spaceId: string, req: UpdateSpaceRequest, auditActor: AuditActor): Promise<SpaceSummary>
+  remove(userId: string, spaceId: string, auditActor: AuditActor): Promise<void>
+  listAllForIndex(): Promise<IndexedSpaceRecord[]>
+  getIndexed(spaceId: string): Promise<IndexedSpaceRecord | null>
 }
 
 export function createSpaceRepository(
   db: Database,
-  onChanged?: (spaceId: string, options?: { deleted?: boolean; cascade?: boolean }) => void,
   hooks: {
+    onChanged?: (spaceId: string, options?: { deleted?: boolean; cascade?: boolean }) => void
     deleteAttachmentObject?: (storageKey: string) => Promise<void>
     onDocsEvicted?: (docIds: string[], reason: string) => void
   } = {},
@@ -38,7 +50,7 @@ export function createSpaceRepository(
       name: string
       description: string
       icon: string
-      kind: 'wiki' | 'personal'
+      kind: SpaceKind
       orgNodeId: string | null
       ownerId: string | null
       ownerName: string | null
@@ -59,9 +71,8 @@ export function createSpaceRepository(
               sp.created_at AS "createdAt", sp.updated_at AS "updatedAt"
          FROM spaces sp
          LEFT JOIN users u ON u.id = sp.owner_id
-        WHERE sp.archived_at IS NULL
+        WHERE ${spaceSeenWhere(2, 'sp')}
           ${singleId ? 'AND sp.id = $14' : ''}
-          AND ${spaceSeenWhere(2, 'sp')}
         ORDER BY (sp.kind = 'personal') DESC, sp.name ASC`,
       [userId, ...spaceSeenParams(vis), ...docSeenParams(docVisibilityOf(reader)), ...(singleId ? [singleId] : [])],
     )
@@ -92,6 +103,20 @@ export function createSpaceRepository(
     })
   }
 
+  async function readIndexed(where: string, params: unknown[]): Promise<IndexedSpaceRecord[]> {
+    const tree = await loadTree(db)
+    const { rows } = await db.query<Omit<IndexedSpaceRecord, 'orgPath' | 'updatedAt'> & { updatedAt: Date }>(
+      `SELECT id, name, description, kind, org_node_id AS "orgNodeId", owner_id AS "ownerId", updated_at AS "updatedAt"
+         FROM spaces${where && ` WHERE ${where}`}`,
+      params,
+    )
+    return rows.map(r => ({
+      ...r,
+      orgPath: r.orgNodeId ? tree.pathNames(r.orgNodeId) : ['Personal'],
+      updatedAt: r.updatedAt.toISOString(),
+    }))
+  }
+
   return {
     list(userId) {
       return loadSpaces(userId)
@@ -112,7 +137,7 @@ export function createSpaceRepository(
     },
 
     async create(userId, req, auditActor) {
-      const spaceId = await transaction(db, async client => {
+      const spaceId = await withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, userId)
         if (!reader.tree.has(req.orgNodeId)) throw new ApiProblem('notFound', { detail: 'Organization node not found.' })
         authorize(reader, 'space.create', atOrg(req.orgNodeId))
@@ -136,13 +161,13 @@ export function createSpaceRepository(
             break
           } catch (err: unknown) {
             await client.query('ROLLBACK TO SAVEPOINT space_slug')
-            if ((err as { code?: string })?.code !== '23505') throw err
+            if (!isPgError(err, 'uniqueViolation')) throw err
           }
         }
         if (!sp) throw new ApiProblem('conflict', { detail: 'Could not allocate a unique space slug.' })
         await bindSystemRole(client, { type: 'user', id: userId }, 'SpaceAdmin', { kind: 'space', spaceId: sp.id })
         await bindSystemRole(client, { type: 'user', id: userId }, 'DocManager', { kind: 'space', spaceId: sp.id })
-        await writeAudit(client, auditActor ?? { type: 'user', userId }, {
+        await writeAudit(client, auditActor, {
           action: 'space.create',
           targetType: 'Space',
           targetId: sp.id,
@@ -150,7 +175,7 @@ export function createSpaceRepository(
         })
         return sp.id
       })
-      onChanged?.(spaceId, { deleted: false, cascade: false })
+      hooks.onChanged?.(spaceId, { deleted: false, cascade: false })
       return this.get(userId, spaceId)
     },
 
@@ -159,7 +184,7 @@ export function createSpaceRepository(
       await transaction(db, async client => {
         const reader = await loadReader(client, userId)
         const { rows: [existing] } = await client.query<{ id: string; name: string; description: string; orgNodeId: string | null; ownerId: string | null }>(
-          'SELECT id, name, description, org_node_id AS "orgNodeId", owner_id AS "ownerId" FROM spaces WHERE id = $1 AND archived_at IS NULL',
+          'SELECT id, name, description, org_node_id AS "orgNodeId", owner_id AS "ownerId" FROM spaces WHERE id = $1',
           [spaceId],
         )
         if (!existing) throw new ApiProblem('spaceNotFound')
@@ -174,7 +199,7 @@ export function createSpaceRepository(
             WHERE id = $1`,
           [spaceId, req.name?.trim() ?? null, req.description?.trim() ?? null, req.icon?.trim() ?? null],
         )
-        await writeAudit(client, auditActor ?? { type: 'user', userId }, {
+        await writeAudit(client, auditActor, {
           action: 'space.update',
           targetType: 'Space',
           targetId: spaceId,
@@ -182,14 +207,14 @@ export function createSpaceRepository(
           after: { name: req.name?.trim() ?? existing.name, description: req.description?.trim() ?? existing.description },
         })
       })
-      onChanged?.(spaceId, { deleted: false, cascade: nameChanged })
+      hooks.onChanged?.(spaceId, { deleted: false, cascade: nameChanged })
       return this.get(userId, spaceId)
     },
 
     async remove(userId, spaceId, auditActor) {
-      const { docIds, storageKeys } = await transaction(db, async client => {
+      const { docIds, storageKeys } = await withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, userId)
-        const { rows: [existing] } = await client.query<{ id: string; name: string; kind: string; orgNodeId: string | null; ownerId: string | null }>(
+        const { rows: [existing] } = await client.query<{ id: string; name: string; kind: SpaceKind; orgNodeId: string | null; ownerId: string | null }>(
           'SELECT id, name, kind, org_node_id AS "orgNodeId", owner_id AS "ownerId" FROM spaces WHERE id = $1',
           [spaceId],
         )
@@ -209,7 +234,7 @@ export function createSpaceRepository(
           await client.query("DELETE FROM user_favorites WHERE target_kind = 'doc' AND target_id = ANY($1::uuid[])", [docIds])
         }
         await client.query('DELETE FROM spaces WHERE id = $1', [spaceId])
-        await writeAudit(client, auditActor ?? { type: 'user', userId }, {
+        await writeAudit(client, auditActor, {
           action: 'space.delete',
           targetType: 'Space',
           targetId: spaceId,
@@ -223,28 +248,16 @@ export function createSpaceRepository(
           await hooks.deleteAttachmentObject(key).catch(() => undefined)
         }
       }
-      onChanged?.(spaceId, { deleted: true })
+      hooks.onChanged?.(spaceId, { deleted: true })
     },
 
-    async listAllForIndex() {
-      const reader = await loadReader(db, null)
-      const { rows } = await db.query<{
-        id: string
-        name: string
-        description: string
-        kind: 'wiki' | 'personal'
-        orgNodeId: string | null
-        ownerId: string | null
-        updatedAt: Date
-      }>(
-        `SELECT id, name, description, kind, org_node_id AS "orgNodeId", owner_id AS "ownerId", updated_at AS "updatedAt"
-           FROM spaces WHERE archived_at IS NULL`,
-      )
-      return rows.map(r => ({
-        ...r,
-        orgPath: r.orgNodeId ? reader.tree.pathNames(r.orgNodeId) : ['Personal'],
-        updatedAt: r.updatedAt.toISOString(),
-      }))
+    listAllForIndex() {
+      return readIndexed('', [])
+    },
+
+    async getIndexed(spaceId) {
+      const [space] = await readIndexed('id = $1', [spaceId])
+      return space ?? null
     },
   }
 }

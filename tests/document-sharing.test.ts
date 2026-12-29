@@ -18,7 +18,7 @@ import { createTestHarness, extractSessionCookie, openShare } from './helpers.ts
 
 async function fixture(t: TestContext) {
   const inbox: string[] = []
-  const h = await createTestHarness({ signupMailer: async mail => { inbox.push(mail.text) } })
+  const h = await createTestHarness({ mailer: async mail => { inbox.push(mail.text) } })
   t.after(() => h.close())
   const { db, folio: { app, accounts } } = h
   const password = 'Document test only!'
@@ -483,7 +483,7 @@ test('link sessions isolate simultaneous roles, require proof and expire indepen
   const review = await make('reviewer', 'Read the history')
   const cookies = view.cookie + '; ' + review.cookie
   const history = path + '/versions'
-  assert.equal((await read(path + '?shareToken=' + review.token)).statusCode, 404)
+  assert.equal((await read(path + '?shareToken=' + review.token)).statusCode, 400)
   assert.equal((await app.inject({ url: path, headers: { 'x-share-token': review.token } })).statusCode, 404)
   assert.equal((await read(path + review.query, view.cookie)).statusCode, 404)
   assert.equal((await read(history + view.query, cookies)).statusCode, 403)
@@ -1013,7 +1013,6 @@ test('sidebar pins are personal, independent of favorites, and filtered after re
   assert.deepEqual(await pins(), [{ id: root, title: 'Fieldwork' }])
   assert.deepEqual(await pins(owner.cookie), [])
   assert.deepEqual(await home('favorites'), [])
-  assert.equal((await read(doc(root), owner.cookie)).json().isPinned, false)
   assert.equal((await remove(BINDINGS_PATH + '/' + grant)).statusCode, 204)
   assert.deepEqual(await pins(), [])
   await bind('self')

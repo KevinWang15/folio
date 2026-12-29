@@ -8,13 +8,13 @@
  *   DELETE /api/notifications/:id            deletes one notification belonging to the user (204)
  *   POST   /api/notifications/delete         deletes a batch of notifications belonging to the user (204)
  */
-export type NotificationKind = 'mention' | 'comment' | 'reply' | 'share' | 'suggestion' | 'version'
+export type NotificationKind = 'mention' | 'comment' | 'reply' | 'share'
 
 export type NotificationCategory = 'all' | 'mentions' | 'comments' | 'shares'
 
 export const MENTION_NOTIFICATION_KINDS: readonly NotificationKind[] = ['mention']
-export const COMMENT_NOTIFICATION_KINDS: readonly NotificationKind[] = ['comment', 'reply', 'suggestion']
-export const SHARE_NOTIFICATION_KINDS: readonly NotificationKind[] = ['share', 'version']
+export const COMMENT_NOTIFICATION_KINDS: readonly NotificationKind[] = ['comment', 'reply']
+export const SHARE_NOTIFICATION_KINDS: readonly NotificationKind[] = ['share']
 
 export const NOTIFICATION_LIMIT_DEFAULT = 50
 export const NOTIFICATION_LIMIT_MAX = 100

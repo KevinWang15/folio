@@ -17,18 +17,26 @@ import {
   type BindingScope,
   type Capability,
   type CapabilityScope,
-  type DocumentReach,
-  type OrgReach,
+  type Permission,
 } from '#shared/capabilities.ts'
 import { attachmentUrl } from '#shared/attachments.ts'
-import { SYSTEM_ACTOR, writeAudit, type AuditActor } from '../audit.ts'
-import type { Client, Database } from '../db.ts'
+import { writeAudit, type AuditActor } from '../audit.ts'
+import { escapeLike, isPgError, type Client, type Database } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import type { Accounts } from '../auth/accounts.ts'
-import { checkDocumentGrant } from './documentScope.ts'
+import { checkDocumentGrant, loadDocTarget } from './documentScope.ts'
 import { authorize } from './authorize.ts'
-import { loadPrincipal, loadPrincipalsBatch, loadReader, loadTree, storedPermissions, type Reader } from './load.ts'
-import { withAccessLock as runWithAccessLock } from './lock.ts'
+import {
+  decodeBinding,
+  loadPrincipal,
+  loadPrincipalsBatch,
+  loadReader,
+  loadTree,
+  storedPermissions,
+  type RawBindingRow,
+  type Reader,
+} from './load.ts'
+import { withAccessLock } from './lock.ts'
 import {
   atOrg,
   bindingAuthorityProblem,
@@ -43,13 +51,14 @@ import {
   isPrivilegedAccount,
   onDocument,
   onSpace,
+  targetOf,
   type Place,
   type ResourceContext,
   type Target,
 } from './policy.ts'
 import { ADMINISTRATOR, BINDING_COLUMNS, bindingValues, bindSystemRole } from './roles.ts'
 
-export interface AccessHooks {
+interface AccessHooks {
   onOrgChanged?: (event?: { deletedIds?: string[]; cascade?: boolean }) => void
   onBindingRemoved?: (bindingId: string) => void
   onAccessChanged?: (userId?: string) => void
@@ -64,7 +73,7 @@ export interface AccessHooks {
   deleteAttachmentObject?: (storageKey: string) => Promise<void>
 }
 
-function storedRoleScope(permissions: ReturnType<typeof storedPermissions>): CapabilityScope {
+function storedRoleScope(permissions: readonly Permission[]): CapabilityScope {
   const scope = roleScope(permissions)
   if (!scope) throw new ApiProblem('internal', { detail: 'Invalid stored role permissions.' })
   return scope
@@ -72,58 +81,41 @@ function storedRoleScope(permissions: ReturnType<typeof storedPermissions>): Cap
 
 export interface AccessService {
   getOrgTree(actorId: string | null): Promise<OrgTreeView>
-  createOrgNode(actorId: string, parentId: string, name: string, auditActor?: AuditActor): Promise<OrgTreeView>
-  updateOrgNode(actorId: string, id: string, patch: { name?: string; parentId?: string }, auditActor?: AuditActor): Promise<OrgTreeView>
-  deleteOrgNode(actorId: string, id: string, auditActor?: AuditActor): Promise<OrgTreeView>
+  createOrgNode(actorId: string, parentId: string, name: string, auditActor: AuditActor): Promise<OrgTreeView>
+  updateOrgNode(actorId: string, id: string, patch: { name?: string; parentId?: string }, auditActor: AuditActor): Promise<OrgTreeView>
+  deleteOrgNode(actorId: string, id: string, auditActor: AuditActor): Promise<OrgTreeView>
 
   listRoles(actorId: string): Promise<RoleView[]>
-  createRole(actorId: string, input: { name: string; description?: string; permissions: unknown[] }, auditActor?: AuditActor): Promise<RoleView>
-  updateRole(actorId: string, id: string, input: { name?: string; description?: string; permissions?: unknown[] }, auditActor?: AuditActor): Promise<RoleView>
-  deleteRole(actorId: string, id: string, auditActor?: AuditActor): Promise<void>
+  createRole(actorId: string, input: { name: string; description?: string; permissions: unknown[] }, auditActor: AuditActor): Promise<RoleView>
+  updateRole(actorId: string, id: string, input: { name?: string; description?: string; permissions?: unknown[] }, auditActor: AuditActor): Promise<RoleView>
+  deleteRole(actorId: string, id: string, auditActor: AuditActor): Promise<void>
 
   listGroups(actorId: string): Promise<GroupView[]>
-  createGroup(actorId: string, input: { name: string; description?: string }, auditActor?: AuditActor): Promise<GroupView>
-  updateGroup(actorId: string, id: string, input: { name?: string; description?: string }, auditActor?: AuditActor): Promise<GroupView>
-  deleteGroup(actorId: string, id: string, auditActor?: AuditActor): Promise<void>
-  setGroupMember(actorId: string, groupId: string, userId: string, present: boolean, auditActor?: AuditActor): Promise<GroupView>
-  setGroupManager(actorId: string, groupId: string, userId: string, present: boolean, auditActor?: AuditActor): Promise<GroupView>
+  createGroup(actorId: string, input: { name: string; description?: string }, auditActor: AuditActor): Promise<GroupView>
+  updateGroup(actorId: string, id: string, input: { name?: string; description?: string }, auditActor: AuditActor): Promise<GroupView>
+  deleteGroup(actorId: string, id: string, auditActor: AuditActor): Promise<void>
+  setGroupMember(actorId: string, groupId: string, userId: string, present: boolean, auditActor: AuditActor): Promise<GroupView>
+  setGroupManager(actorId: string, groupId: string, userId: string, present: boolean, auditActor: AuditActor): Promise<GroupView>
 
   listBindings(actorId: string, filter?: { kind?: BindingScope['kind']; targetId?: string; userId?: string; groupId?: string }): Promise<BindingView[]>
-  createBinding(actorId: string, input: NewBinding, auditActor?: AuditActor): Promise<BindingView>
-  deleteBinding(actorId: string, bindingId: string, auditActor?: AuditActor): Promise<void>
+  createBinding(actorId: string, input: NewBinding, auditActor: AuditActor): Promise<BindingView>
+  deleteBinding(actorId: string, bindingId: string, auditActor: AuditActor): Promise<void>
 
   listUsers(actorId: string): Promise<ManagedUserView[]>
-  createUser(actorId: string, input: { name: string; username: string; email?: string; password?: string; orgNodeId?: string }, auditActor?: AuditActor): Promise<ManagedUserView>
-  updateUser(actorId: string, userId: string, patch: { name?: string; email?: string | null; orgNodeId?: string; password?: string }, auditActor?: AuditActor): Promise<ManagedUserView>
-  setUserDisabled(actorId: string, userId: string, disabled: boolean, auditActor?: AuditActor): Promise<ManagedUserView>
-  transferUserOwnership(actorId: string, fromUserId: string, toUserId: string, auditActor?: AuditActor): Promise<{ transferredDocuments: number; transferredSpaces: number }>
-  removeUserPassword(actorId: string, userId: string, auditActor?: AuditActor): Promise<ManagedUserView>
-  revokeUserSessions(actorId: string, userId: string, auditActor?: AuditActor): Promise<{ revoked: number }>
-  deleteUser(actorId: string, userId: string, auditActor?: AuditActor): Promise<void>
-  setFullAdmin(actorId: string, userId: string, admin: boolean, auditActor?: AuditActor): Promise<ManagedUserView>
+  createUser(actorId: string, input: { name: string; username: string; email?: string; password?: string; orgNodeId?: string }, auditActor: AuditActor): Promise<ManagedUserView>
+  updateUser(actorId: string, userId: string, patch: { name?: string; email?: string | null; orgNodeId?: string; password?: string }, auditActor: AuditActor): Promise<ManagedUserView>
+  setUserDisabled(actorId: string, userId: string, disabled: boolean, auditActor: AuditActor): Promise<ManagedUserView>
+  transferUserOwnership(actorId: string, fromUserId: string, toUserId: string, auditActor: AuditActor): Promise<{ transferredDocuments: number; transferredSpaces: number }>
+  removeUserPassword(actorId: string, userId: string, auditActor: AuditActor): Promise<ManagedUserView>
+  revokeUserSessions(actorId: string, userId: string, auditActor: AuditActor): Promise<{ revoked: number }>
+  deleteUser(actorId: string, userId: string, auditActor: AuditActor): Promise<void>
+  setFullAdmin(actorId: string, userId: string, admin: boolean, auditActor: AuditActor): Promise<ManagedUserView>
 
   lookupPeople(actorId: string, query: string, options?: { excludeGroupId?: string }): Promise<PersonLookupItem[]>
   explainAccess(actorId: string, params: { userId: string | null; capability: Capability; kind: Target['kind']; targetId?: string }): Promise<ExplainResponse>
 }
 
-function escapeLike(raw: string): string {
-  return raw.replace(/[%_\\]/g, '\\$&')
-}
-
-function isFkOrRestrictViolation(err: unknown): boolean {
-  const code = (err as { code?: string })?.code
-  return code === '23503' || code === '23001'
-}
-
 export function createAccessService(db: Database, accounts: Accounts, hooks: AccessHooks = {}): AccessService {
-  const actorOf = (actorId: string, auditActor?: AuditActor): AuditActor =>
-    auditActor ?? { type: 'user', userId: actorId }
-  const withAccessLock = <T>(
-    _db: Database,
-    work: (client: Client) => Promise<T>,
-    auditActor?: AuditActor,
-  ): Promise<T> => runWithAccessLock(db, work, { impersonatorUserId: auditActor?.impersonatorUserId })
-
   function assertAdminAuthority(reader: Reader): void {
     authorize(reader, 'global-binding.write')
     const rootPlace: Place = { kind: 'organization', nodeId: reader.tree.root.id, reach: 'descendants' }
@@ -184,13 +176,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         return { place: { kind: 'space', spaceId: sp.id, orgNodeId: sp.orgNodeId }, resource: { ownerId: sp.ownerId } }
       }
       case 'document': {
-        const { rows: [doc] } = await client.query<{ id: string; spaceId: string; orgNodeId: string | null; ownerId: string }>(
-          `SELECT d.id, d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId", d.owner_id AS "ownerId"
-             FROM documents d
-             JOIN spaces sp ON sp.id = d.space_id
-            WHERE d.id = $1`,
-          [scope.documentId],
-        )
+        const doc = await loadDocTarget(client, scope.documentId)
         if (!doc) throw new ApiProblem('documentNotFound')
         return {
           place: { kind: 'document', documentId: doc.id, spaceId: doc.spaceId, orgNodeId: doc.orgNodeId },
@@ -200,45 +186,18 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     }
   }
 
-  interface BindingRow {
-    id: string
-    subject: 'user' | 'group' | 'anyone'
+  interface BindingRow extends RawBindingRow {
     userId: string | null
     userName: string | null
     userUsername: string | null
-    groupId: string | null
-    groupName: string | null
     roleId: string
-    roleName: string
-    permissions: unknown
-    nodeId: string | null
-    reach: OrgReach | null
-    spaceId: string | null
     spaceName: string | null
-    spaceOrgNodeId: string | null
     spaceOwnerId: string | null
-    documentId: string | null
-    documentReach: DocumentReach
-    excludedIds: string[]
     documentTitle: string | null
-    docSpaceId: string | null
-    docOrgNodeId: string | null
-    docOwnerId: string | null
     createdAt: Date
   }
 
-  async function fetchBindings(
-    client: Client,
-    reader: Reader,
-    whereSql: string,
-    params: unknown[],
-    options: {
-      isInherited?: (row: BindingRow) => boolean
-      forceNonRemovable?: (row: BindingRow) => boolean
-      skipReadFilter?: boolean
-      filterRoleScope?: CapabilityScope
-    } = {},
-  ): Promise<BindingView[]> {
+  async function selectBindings(client: Client, whereSql: string, params: unknown[]): Promise<BindingRow[]> {
     const { rows } = await client.query<BindingRow>(
       `SELECT b.id, b.subject,
               b.user_id AS "userId", u.name AS "userName", u.username AS "userUsername",
@@ -259,47 +218,52 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         ORDER BY b.created_at DESC`,
       params,
     )
+    return rows
+  }
 
+  /** The owner of the space or document a binding sits on, for owner-conditioned binding grants. */
+  function placeOwner(row: BindingRow, place: Place): ResourceContext | undefined {
+    if (place.kind === 'document') return { ownerId: row.docOwnerId }
+    if (place.kind === 'space') return { ownerId: row.spaceOwnerId }
+    return undefined
+  }
+
+  async function fetchBindings(
+    client: Client,
+    reader: Reader,
+    whereSql: string,
+    params: unknown[],
+    options: {
+      isInherited?: (row: BindingRow) => boolean
+      forceNonRemovable?: (row: BindingRow) => boolean
+      skipReadFilter?: boolean
+      filterRoleScope?: CapabilityScope
+    } = {},
+  ): Promise<BindingView[]> {
     const views: BindingView[] = []
-    for (const row of rows) {
-      const permissions = storedPermissions(row.permissions)
-      const scopeOfRole = roleScope(permissions)
-      if (!scopeOfRole) continue
+    for (const row of await selectBindings(client, whereSql, params)) {
+      const binding = decodeBinding(row)
+      if (!binding) continue
+      const { place, permissions } = binding
+      const scopeOfRole = storedRoleScope(permissions)
       if (options.filterRoleScope && scopeOfRole !== options.filterRoleScope) continue
 
-      let target: Target
-      let place: Place
-      let scope: BindingScope
-      let scopeLabel: string
-      let resource: ResourceContext | undefined
-      if (row.documentId !== null && row.docSpaceId) {
-        target = onDocument({ id: row.documentId, spaceId: row.docSpaceId, orgNodeId: row.docOrgNodeId })
-        place = { kind: 'document', documentId: row.documentId, spaceId: row.docSpaceId, orgNodeId: row.docOrgNodeId }
-        scope = { kind: 'document', documentId: row.documentId, reach: row.documentReach, excludedIds: row.excludedIds }
-        scopeLabel = row.documentTitle ?? row.documentId
-        resource = { ownerId: row.docOwnerId }
-      } else if (row.spaceId !== null) {
-        target = onSpace({ id: row.spaceId, orgNodeId: row.spaceOrgNodeId })
-        place = { kind: 'space', spaceId: row.spaceId, orgNodeId: row.spaceOrgNodeId }
-        scope = { kind: 'space', spaceId: row.spaceId }
-        scopeLabel = row.spaceName ?? row.spaceId
-        resource = { ownerId: row.spaceOwnerId }
-      } else if (row.nodeId !== null && row.reach !== null) {
-        target = atOrg(row.nodeId)
-        place = { kind: 'organization', nodeId: row.nodeId, reach: row.reach }
-        scope = { kind: 'organization', nodeId: row.nodeId, reach: row.reach }
-        scopeLabel = `${reader.tree.pathNames(row.nodeId).join(' / ')} (${row.reach})`
-      } else {
-        target = GLOBAL
-        place = { kind: 'global' }
-        scope = { kind: 'global' }
-        scopeLabel = 'Global'
-      }
-
+      const target = targetOf(place)
+      const resource = placeOwner(row, place)
       if (!options.skipReadFilter) {
         const [readCap] = bindingCapability(target, 'read')
         if (!can(reader.tree, reader.principal, readCap, target, resource)) continue
       }
+
+      const scope = bindingScope(place)
+      const scopeLabel =
+        place.kind === 'document'
+          ? row.documentTitle ?? place.documentId
+          : place.kind === 'space'
+            ? row.spaceName ?? place.spaceId
+            : place.kind === 'organization'
+              ? `${reader.tree.pathNames(place.nodeId).join(' / ')} (${place.reach})`
+              : 'Global'
 
       const subject: BindingView['subject'] =
         row.subject === 'anyone'
@@ -449,7 +413,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     },
 
     async createOrgNode(actorId, parentId, name, auditActor) {
-      const result = await withAccessLock(db, async client => {
+      const result = await withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
         if (!reader.tree.has(parentId)) throw new ApiProblem('notFound', { detail: 'Parent organization not found.' })
         authorize(reader, 'org.write', atOrg(parentId))
@@ -458,26 +422,26 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
             'INSERT INTO org_nodes (parent_id, name) VALUES ($1, $2) RETURNING id',
             [parentId, name.trim()],
           )
-          await writeAudit(client, actorOf(actorId, auditActor), {
+          await writeAudit(client, auditActor, {
             action: 'org.create',
             targetType: 'OrgNode',
             targetId: inserted.id,
             after: { parentId, name: name.trim() },
           })
         } catch (err: unknown) {
-          if ((err as { code?: string })?.code === '23505') {
+          if (isPgError(err, 'uniqueViolation')) {
             throw new ApiProblem('duplicateName', { detail: 'An organization with that name already exists under this parent.' })
           }
           throw err
         }
         return loadOrgView(client, await loadReader(client, actorId))
-      }, auditActor)
+      })
       hooks.onOrgChanged?.({ cascade: false })
       return result
     },
 
     async updateOrgNode(actorId, id, patch, auditActor) {
-      const result = await withAccessLock(db, async client => {
+      const result = await withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
         const node = reader.tree.get(id)
         if (!node) throw new ApiProblem('notFound', { detail: 'Organization not found.' })
@@ -516,11 +480,11 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
               [id, patch.parentId ?? null, patch.name !== undefined ? patch.name.trim() : null],
             )
           } catch (err: unknown) {
-            if ((err as { code?: string })?.code === '23505') throw new ApiProblem('duplicateName')
+            if (isPgError(err, 'uniqueViolation')) throw new ApiProblem('duplicateName')
             throw err
           }
         }
-        await writeAudit(client, actorOf(actorId, auditActor), {
+        await writeAudit(client, auditActor, {
           action: 'org.update',
           targetType: 'OrgNode',
           targetId: id,
@@ -528,13 +492,13 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           after: { name: patch.name?.trim() ?? node.name, parentId: patch.parentId ?? node.parentId },
         })
         return loadOrgView(client, await loadReader(client, actorId))
-      }, auditActor)
+      })
       hooks.onOrgChanged?.({ cascade: true })
       return result
     },
 
     async deleteOrgNode(actorId, id, auditActor) {
-      const result = await withAccessLock(db, async client => {
+      const result = await withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
         const node = reader.tree.get(id)
         if (!node) throw new ApiProblem('notFound', { detail: 'Organization not found.' })
@@ -546,19 +510,19 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         try {
           await client.query('DELETE FROM org_nodes WHERE id = $1', [id])
         } catch (err: unknown) {
-          if (isFkOrRestrictViolation(err)) {
+          if (isPgError(err, 'foreignKeyViolation') || isPgError(err, 'restrictViolation')) {
             throw new ApiProblem('conflict', { detail: 'Organization still has members, spaces, or role bindings.' })
           }
           throw err
         }
-        await writeAudit(client, actorOf(actorId, auditActor), {
+        await writeAudit(client, auditActor, {
           action: 'org.delete',
           targetType: 'OrgNode',
           targetId: id,
           before: { name: node.name, parentId: node.parentId },
         })
         return loadOrgView(client, await loadReader(client, actorId))
-      }, auditActor)
+      })
       hooks.onOrgChanged?.({ deletedIds: [id] })
       return result
     },
@@ -596,7 +560,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     async createRole(actorId, input, auditActor) {
       const parsed = parsePermissions(input.permissions)
       if (!parsed.ok) throw new ApiProblem('invalidInput', { detail: parsed.error })
-      return withAccessLock(db, async client => {
+      return withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
         authorize(reader, 'role.write')
         try {
@@ -606,7 +570,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
              RETURNING id`,
             [input.name.trim(), (input.description ?? '').trim(), JSON.stringify(parsed.permissions)],
           )
-          await writeAudit(client, actorOf(actorId, auditActor), {
+          await writeAudit(client, auditActor, {
             action: 'rbac.role_create',
             targetType: 'Role',
             targetId: row.id,
@@ -622,17 +586,17 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
             bindingCount: 0,
           }
         } catch (err: unknown) {
-          if ((err as { code?: string })?.code === '23505') {
+          if (isPgError(err, 'uniqueViolation')) {
             throw new ApiProblem('duplicateName', { detail: 'A role with this name already exists.' })
           }
           throw err
         }
-      }, auditActor)
+      })
     },
 
     async updateRole(actorId, id, input, auditActor) {
       let permissionsChanged = false
-      const updated = await withAccessLock(db, async client => {
+      const updated = await withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
         authorize(reader, 'role.write')
         const { rows: [existing] } = await client.query<{
@@ -672,12 +636,12 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
             [id, nextName, nextDesc, JSON.stringify(nextPermissions)],
           )
         } catch (err: unknown) {
-          if ((err as { code?: string })?.code === '23505') {
+          if (isPgError(err, 'uniqueViolation')) {
             throw new ApiProblem('duplicateName', { detail: 'A role with this name already exists.' })
           }
           throw err
         }
-        await writeAudit(client, actorOf(actorId, auditActor), {
+        await writeAudit(client, auditActor, {
           action: 'rbac.role_update',
           targetType: 'Role',
           targetId: id,
@@ -693,13 +657,13 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           permissions: nextPermissions,
           bindingCount: Number(existing.bindingCount),
         }
-      }, auditActor)
+      })
       if (permissionsChanged) hooks.onAccessChanged?.()
       return updated
     },
 
     async deleteRole(actorId, id, auditActor) {
-      await withAccessLock(db, async client => {
+      await withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
         authorize(reader, 'role.write')
         const { rows: [existing] } = await client.query<{ name: string; system: boolean }>(
@@ -711,18 +675,18 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         try {
           await client.query('DELETE FROM roles WHERE id = $1', [id])
         } catch (err: unknown) {
-          if (isFkOrRestrictViolation(err)) {
+          if (isPgError(err, 'foreignKeyViolation') || isPgError(err, 'restrictViolation')) {
             throw new ApiProblem('conflict', { detail: 'Remove existing bindings before deleting this role.' })
           }
           throw err
         }
-        await writeAudit(client, actorOf(actorId, auditActor), {
+        await writeAudit(client, auditActor, {
           action: 'rbac.role_delete',
           targetType: 'Role',
           targetId: id,
           before: { name: existing.name },
         })
-      }, auditActor)
+      })
     },
 
     async listGroups(actorId) {
@@ -739,7 +703,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     },
 
     async createGroup(actorId, input, auditActor) {
-      return withAccessLock(db, async client => {
+      return withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
         authorize(reader, 'group.write')
         try {
@@ -747,7 +711,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
             'INSERT INTO groups (name, description) VALUES ($1, $2) RETURNING id',
             [input.name.trim(), (input.description ?? '').trim()],
           )
-          await writeAudit(client, actorOf(actorId, auditActor), {
+          await writeAudit(client, auditActor, {
             action: 'rbac.group_create',
             targetType: 'Group',
             targetId: row.id,
@@ -755,16 +719,16 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           })
           return fetchGroup(client, reader, row.id)
         } catch (err: unknown) {
-          if ((err as { code?: string })?.code === '23505') {
+          if (isPgError(err, 'uniqueViolation')) {
             throw new ApiProblem('duplicateName', { detail: 'A group with this name already exists.' })
           }
           throw err
         }
-      }, auditActor)
+      })
     },
 
     async updateGroup(actorId, id, input, auditActor) {
-      return withAccessLock(db, async client => {
+      return withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
         const existing = await fetchGroup(client, reader, id)
         if (input.name !== undefined && input.name.trim() !== existing.name) {
@@ -778,12 +742,12 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
             [id, input.name?.trim() ?? null, input.description?.trim() ?? null],
           )
         } catch (err: unknown) {
-          if ((err as { code?: string })?.code === '23505') {
+          if (isPgError(err, 'uniqueViolation')) {
             throw new ApiProblem('duplicateName', { detail: 'A group with this name already exists.' })
           }
           throw err
         }
-        await writeAudit(client, actorOf(actorId, auditActor), {
+        await writeAudit(client, auditActor, {
           action: 'rbac.group_update',
           targetType: 'Group',
           targetId: id,
@@ -791,11 +755,11 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           after: { name: input.name?.trim() ?? existing.name, description: input.description?.trim() ?? existing.description },
         })
         return fetchGroup(client, reader, id)
-      }, auditActor)
+      })
     },
 
     async deleteGroup(actorId, id, auditActor) {
-      const removedAvatarKey = await withAccessLock(db, async client => {
+      const removedAvatarKey = await withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
         authorize(reader, 'group.write')
         const { rows: [existing] } = await client.query<{
@@ -820,27 +784,27 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         try {
           await client.query('DELETE FROM groups WHERE id = $1', [id])
         } catch (err: unknown) {
-          if (isFkOrRestrictViolation(err)) throw new ApiProblem('groupInUse')
+          if (isPgError(err, 'foreignKeyViolation') || isPgError(err, 'restrictViolation')) throw new ApiProblem('groupInUse')
           throw err
         }
         if (existing.avatarId) {
           await client.query('DELETE FROM attachments WHERE id = $1', [existing.avatarId])
         }
-        await writeAudit(client, actorOf(actorId, auditActor), {
+        await writeAudit(client, auditActor, {
           action: 'rbac.group_delete',
           targetType: 'Group',
           targetId: id,
           before: { name: existing.name },
         })
         return existing.avatarStorageKey
-      }, auditActor)
+      })
       if (removedAvatarKey) {
         await hooks.deleteAttachmentObject?.(removedAvatarKey).catch(() => undefined)
       }
     },
 
     async setGroupMember(actorId, groupId, userId, present, auditActor) {
-      const updated = await withAccessLock(db, async client => {
+      const updated = await withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
         const existing = await fetchGroup(client, reader, groupId)
         authorize(reader, 'group.write', GLOBAL, { managerIds: existing.managerIds })
@@ -851,20 +815,20 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         } else {
           await client.query('DELETE FROM group_memberships WHERE group_id = $1 AND user_id = $2', [groupId, userId])
         }
-        await writeAudit(client, actorOf(actorId, auditActor), {
+        await writeAudit(client, auditActor, {
           action: present ? 'rbac.member_add' : 'rbac.member_remove',
           targetType: 'Group',
           targetId: groupId,
           after: { userId },
         })
         return fetchGroup(client, reader, groupId)
-      }, auditActor)
+      })
       if (!present) hooks.onAccessChanged?.(userId)
       return updated
     },
 
     async setGroupManager(actorId, groupId, userId, present, auditActor) {
-      return withAccessLock(db, async client => {
+      return withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
         authorize(reader, 'group.write')
         await fetchGroup(client, reader, groupId)
@@ -875,14 +839,14 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         } else {
           await client.query('DELETE FROM group_managers WHERE group_id = $1 AND user_id = $2', [groupId, userId])
         }
-        await writeAudit(client, actorOf(actorId, auditActor), {
+        await writeAudit(client, auditActor, {
           action: present ? 'rbac.manager_add' : 'rbac.manager_remove',
           targetType: 'Group',
           targetId: groupId,
           after: { userId },
         })
         return fetchGroup(client, reader, groupId)
-      }, auditActor)
+      })
     },
 
     async listBindings(actorId, filter = {}) {
@@ -943,12 +907,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         }
       } else if (filter.kind === 'document') {
         if (filter.targetId) {
-          const { rows: [doc] } = await db.query<{ spaceId: string; orgNodeId: string | null }>(
-            `SELECT d.space_id AS "spaceId", sp.org_node_id AS "orgNodeId"
-               FROM documents d JOIN spaces sp ON sp.id = d.space_id
-              WHERE d.id = $1`,
-            [filter.targetId],
-          )
+          const doc = await loadDocTarget(db, filter.targetId, { includeTrash: true })
           if (!doc) return []
           params.push(filter.targetId, doc.spaceId)
           const pDoc = params.length - 1
@@ -1009,7 +968,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         subject: { type: 'user'; id: string } | { type: 'group'; id: string }
         roleName: string
       } | null = null
-      const view = await withAccessLock(db, async client => {
+      const view = await withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
         const { rows: [role] } = await client.query<{ id: string; name: string; permissions: unknown }>(
           'SELECT id, name, permissions FROM roles WHERE id = $1',
@@ -1042,7 +1001,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
              RETURNING id`,
             bindingValues(input.subject, role.id, input.scope),
           )
-          await writeAudit(client, actorOf(actorId, auditActor), {
+          await writeAudit(client, auditActor, {
             action: 'rbac.bind',
             targetType: 'Binding',
             targetId: inserted.id,
@@ -1061,67 +1020,33 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           const [createdView] = await fetchBindings(client, await loadReader(client, actorId), 'WHERE b.id = $1', [inserted.id], { skipReadFilter: true })
           return createdView
         } catch (err: unknown) {
-          if ((err as { code?: string })?.code === '23505') {
+          if (isPgError(err, 'uniqueViolation')) {
             throw new ApiProblem('conflict', { detail: 'This role binding already exists.' })
           }
           throw err
         }
-      }, auditActor)
+      })
       if (shareEvent) hooks.onDocumentShared?.(shareEvent)
       return view
     },
 
     async deleteBinding(actorId, bindingId, auditActor) {
-      await withAccessLock(db, async client => {
+      await withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
-        const { rows: [row] } = await client.query<{
-          subject: string
-          userId: string | null
-          groupId: string | null
-          roleName: string
-          nodeId: string | null
-          reach: OrgReach | null
-          spaceId: string | null
-          spaceOrgNodeId: string | null
-          spaceOwnerId: string | null
-          documentId: string | null
-          docSpaceId: string | null
-          docOrgNodeId: string | null
-          docOwnerId: string | null
-        }>(
-          `SELECT b.subject, b.user_id AS "userId", b.group_id AS "groupId", r.name AS "roleName",
-                  b.node_id AS "nodeId", b.reach,
-                  b.space_id AS "spaceId", sp.org_node_id AS "spaceOrgNodeId", sp.owner_id AS "spaceOwnerId",
-                  b.document_id AS "documentId", d.space_id AS "docSpaceId", dsp.org_node_id AS "docOrgNodeId", d.owner_id AS "docOwnerId"
-             FROM bindings b
-             JOIN roles r ON r.id = b.role_id
-             LEFT JOIN spaces sp ON sp.id = b.space_id
-             LEFT JOIN documents d ON d.id = b.document_id
-             LEFT JOIN spaces dsp ON dsp.id = d.space_id
-            WHERE b.id = $1`,
-          [bindingId],
-        )
-        if (!row) throw new ApiProblem('notFound', { detail: 'Binding not found.' })
-        const place: Place =
-          row.documentId && row.docSpaceId
-            ? { kind: 'document', documentId: row.documentId, spaceId: row.docSpaceId, orgNodeId: row.docOrgNodeId }
-            : row.spaceId
-              ? { kind: 'space', spaceId: row.spaceId, orgNodeId: row.spaceOrgNodeId }
-              : row.nodeId && row.reach
-                ? { kind: 'organization', nodeId: row.nodeId, reach: row.reach }
-                : { kind: 'global' }
-        const resource: ResourceContext | undefined =
-          row.documentId ? { ownerId: row.docOwnerId } : row.spaceId ? { ownerId: row.spaceOwnerId } : undefined
-        const authProblem = bindingAuthorityProblem(reader.tree, reader.principal, place, resource)
+        const [row] = await selectBindings(client, 'WHERE b.id = $1', [bindingId])
+        const binding = row && decodeBinding(row)
+        if (!binding) throw new ApiProblem('notFound', { detail: 'Binding not found.' })
+        const { place } = binding
+        const authProblem = bindingAuthorityProblem(reader.tree, reader.principal, place, placeOwner(row, place))
         if (authProblem) throw new ApiProblem('missingCapability', { detail: authProblem })
         await client.query('DELETE FROM bindings WHERE id = $1', [bindingId])
-        await writeAudit(client, actorOf(actorId, auditActor), {
+        await writeAudit(client, auditActor, {
           action: 'rbac.unbind',
           targetType: 'Binding',
           targetId: bindingId,
           before: { subject: row.subject, userId: row.userId, groupId: row.groupId, roleName: row.roleName, scope: bindingScope(place) },
         })
-      }, auditActor)
+      })
       hooks.onBindingRemoved?.(bindingId)
     },
 
@@ -1132,7 +1057,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     },
 
     async createUser(actorId, input, auditActor) {
-      return withAccessLock(db, async client => {
+      return withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
         authorize(reader, 'user.write')
         if (input.orgNodeId && !reader.tree.has(input.orgNodeId)) {
@@ -1141,11 +1066,11 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         const created = await accounts.createAccount(client, {
           username: input.username,
           name: input.name,
-          email: input.email ?? null,
+          email: input.email?.trim() || null,
           password: input.password,
           orgNodeId: input.orgNodeId,
         })
-        await writeAudit(client, actorOf(actorId, auditActor), {
+        await writeAudit(client, auditActor, {
           action: 'user.create',
           targetType: 'User',
           targetId: created.id,
@@ -1153,18 +1078,18 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         })
         const [user] = await fetchUsers(client, created.id)
         return user
-      }, auditActor)
+      })
     },
 
     async updateUser(actorId, userId, patch, auditActor) {
       let passwordChanged = false
-      const updated = await withAccessLock(db, async client => {
+      const updated = await withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
         authorize(reader, 'user.write')
         const [existing] = await fetchUsers(client, userId)
         if (!existing) throw new ApiProblem('personNotFound')
 
-        // Delegated `user.write` holders cannot reset passwords or modify privileged admin accounts.
+        // Changing another privileged account, or any privileged account's password, takes full administrator authority.
         const targetPrincipal = await loadPrincipal(client, userId)
         if (isPrivilegedAccount(reader.tree, targetPrincipal) && (patch.password !== undefined || actorId !== userId)) {
           assertAdminAuthority(reader)
@@ -1172,15 +1097,16 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         if (patch.orgNodeId !== undefined && !reader.tree.has(patch.orgNodeId)) {
           throw new ApiProblem('notFound', { detail: 'Organization node not found.' })
         }
-        if (patch.name !== undefined || patch.email !== undefined || patch.orgNodeId !== undefined) {
+        const email = patch.email === undefined ? undefined : patch.email?.trim() || null
+        if (patch.name !== undefined || email !== undefined || patch.orgNodeId !== undefined) {
           await client.query(
             `UPDATE users
                 SET name = COALESCE($2, name),
-                    email_verified_at = CASE WHEN $3::boolean AND email IS DISTINCT FROM $4 THEN NULL ELSE email_verified_at END,
+                    email_verified_at = CASE WHEN $3::boolean AND lower(email) IS DISTINCT FROM lower($4) THEN NULL ELSE email_verified_at END,
                     email = CASE WHEN $3::boolean THEN $4 ELSE email END,
                     org_node_id = COALESCE($5, org_node_id)
               WHERE id = $1`,
-            [userId, patch.name?.trim() ?? null, patch.email !== undefined, patch.email ?? null, patch.orgNodeId ?? null],
+            [userId, patch.name?.trim() ?? null, email !== undefined, email ?? null, patch.orgNodeId ?? null],
           )
         }
         if (patch.password) {
@@ -1188,34 +1114,34 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           // Revoke all existing sessions on admin password reset.
           await accounts.revokeUserSessions(userId, { client })
           passwordChanged = true
-          await writeAudit(client, actorOf(actorId, auditActor), {
+          await writeAudit(client, auditActor, {
             action: 'user.password_reset',
             targetType: 'User',
             targetId: userId,
           })
         }
-        if (patch.name !== undefined || patch.email !== undefined || patch.orgNodeId !== undefined) {
-          await writeAudit(client, actorOf(actorId, auditActor), {
+        if (patch.name !== undefined || email !== undefined || patch.orgNodeId !== undefined) {
+          await writeAudit(client, auditActor, {
             action: 'user.update',
             targetType: 'User',
             targetId: userId,
             before: { name: existing.name, email: existing.email, orgNodeId: existing.orgNodeId },
             after: {
               name: patch.name?.trim() ?? existing.name,
-              email: patch.email !== undefined ? patch.email : existing.email,
+              email: email !== undefined ? email : existing.email,
               orgNodeId: patch.orgNodeId ?? existing.orgNodeId,
             },
           })
         }
         const [next] = await fetchUsers(client, userId)
         return next
-      }, auditActor)
+      })
       if (passwordChanged) hooks.onAccessChanged?.(userId)
       return updated
     },
 
     async setUserDisabled(actorId, userId, disabled, auditActor) {
-      const updated = await withAccessLock(db, async client => {
+      const updated = await withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
         authorize(reader, 'user.write')
         if (disabled && actorId === userId) {
@@ -1236,7 +1162,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           const res = await client.query('DELETE FROM personal_access_tokens WHERE user_id = $1', [userId])
           revokedTokens = res.rowCount ?? 0
         }
-        await writeAudit(client, actorOf(actorId, auditActor), {
+        await writeAudit(client, auditActor, {
           action: disabled ? 'user.disable' : 'user.enable',
           targetType: 'User',
           targetId: userId,
@@ -1245,7 +1171,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         })
         const [next] = await fetchUsers(client, userId)
         return next
-      }, auditActor)
+      })
       if (disabled) hooks.onAccessChanged?.(userId)
       return updated
     },
@@ -1254,7 +1180,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
       if (fromUserId === toUserId) {
         throw new ApiProblem('invalidInput', { detail: 'Source and destination users must be different.' })
       }
-      const result = await withAccessLock(db, async client => {
+      const result = await withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
         authorize(reader, 'user.write')
         const [fromUser] = await fetchUsers(client, fromUserId)
@@ -1274,7 +1200,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           `UPDATE spaces SET owner_id = $2 WHERE owner_id = $1 AND kind = 'wiki'`,
           [fromUserId, toUserId],
         )
-        await writeAudit(client, actorOf(actorId, auditActor), {
+        await writeAudit(client, auditActor, {
           action: 'user.ownership_transfer',
           targetType: 'User',
           targetId: fromUserId,
@@ -1290,7 +1216,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
           transferredDocuments: docsRes.rows.length,
           transferredSpaces: spacesRes.rowCount ?? 0,
         }
-      }, auditActor)
+      })
       if (result.docIds.length > 0) hooks.onDocsChanged?.(result.docIds)
       hooks.onAccessChanged?.(fromUserId)
       return {
@@ -1300,7 +1226,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     },
 
     async removeUserPassword(actorId, userId, auditActor) {
-      const updated = await withAccessLock(db, async client => {
+      const updated = await withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
         authorize(reader, 'user.write')
         const [existing] = await fetchUsers(client, userId)
@@ -1312,20 +1238,20 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         }
         await accounts.removePassword(userId, client)
         await accounts.revokeUserSessions(userId, { client })
-        await writeAudit(client, actorOf(actorId, auditActor), {
+        await writeAudit(client, auditActor, {
           action: 'user.password_remove',
           targetType: 'User',
           targetId: userId,
         })
         const [next] = await fetchUsers(client, userId)
         return next
-      }, auditActor)
+      })
       hooks.onAccessChanged?.(userId)
       return updated
     },
 
     async revokeUserSessions(actorId, userId, auditActor) {
-      const revoked = await withAccessLock(db, async client => {
+      const revoked = await withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
         authorize(reader, 'user.write')
         const [existing] = await fetchUsers(client, userId)
@@ -1333,20 +1259,20 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         const targetPrincipal = await loadPrincipal(client, userId)
         if (isPrivilegedAccount(reader.tree, targetPrincipal) && actorId !== userId) assertAdminAuthority(reader)
         const count = await accounts.revokeUserSessions(userId, { client })
-        await writeAudit(client, actorOf(actorId, auditActor), {
+        await writeAudit(client, auditActor, {
           action: 'user.sessions_revoke',
           targetType: 'User',
           targetId: userId,
           after: { revoked: count },
         })
         return count
-      }, auditActor)
+      })
       hooks.onAccessChanged?.(userId)
       return { revoked }
     },
 
     async deleteUser(actorId, userId, auditActor) {
-      const cascadedStorageKeys = await withAccessLock(db, async client => {
+      const cascadedStorageKeys = await withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
         authorize(reader, 'user.write')
         if (actorId === userId) {
@@ -1370,19 +1296,19 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         try {
           await client.query('DELETE FROM users WHERE id = $1', [userId])
         } catch (err: unknown) {
-          if (isFkOrRestrictViolation(err)) {
+          if (isPgError(err, 'foreignKeyViolation') || isPgError(err, 'restrictViolation')) {
             throw new ApiProblem('conflict', { detail: 'Reassign or delete documents owned by this user before deleting the account.' })
           }
           throw err
         }
-        await writeAudit(client, actorOf(actorId, auditActor), {
+        await writeAudit(client, auditActor, {
           action: 'user.delete',
           targetType: 'User',
           targetId: userId,
           before: { username: existing.username, name: existing.name },
         })
         return filesRes.rows.map(r => r.storageKey)
-      }, auditActor)
+      })
       for (const key of cascadedStorageKeys) {
         await hooks.deleteAttachmentObject?.(key).catch(() => undefined)
       }
@@ -1390,7 +1316,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
     },
 
     async setFullAdmin(actorId, userId, admin, auditActor) {
-      const updated = await withAccessLock(db, async client => {
+      const updated = await withAccessLock(db, auditActor, async client => {
         const reader = await loadReader(client, actorId)
         authorize(reader, 'user.write')
         assertAdminAuthority(reader)
@@ -1426,7 +1352,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
             [userId, ['OrgAdmin', 'SpaceAdmin', 'DocManager']],
           )
         }
-        await writeAudit(client, actorOf(actorId, auditActor ?? SYSTEM_ACTOR), {
+        await writeAudit(client, auditActor, {
           action: admin ? 'user.admin_grant' : 'user.admin_revoke',
           targetType: 'User',
           targetId: userId,
@@ -1435,7 +1361,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
         })
         const [next] = await fetchUsers(client, userId)
         return next
-      }, auditActor)
+      })
       if (!admin) hooks.onAccessChanged?.(userId)
       return updated
     },
@@ -1568,14 +1494,7 @@ export function createAccessService(db: Database, accounts: Accounts, hooks: Acc
       const hasUnconditional = explained.some(item => item.conditions.length === 0)
       const allowed = can(actorReader.tree, subjectPrincipal, capability, target, resource)
       const visible = explained.filter(({ binding }) => {
-        const placeTarget: Target =
-          binding.place.kind === 'global'
-            ? GLOBAL
-            : binding.place.kind === 'organization'
-              ? atOrg(binding.place.nodeId)
-              : binding.place.kind === 'space'
-                ? { kind: 'space', spaceId: binding.place.spaceId, orgNodeId: binding.place.orgNodeId }
-                : { kind: 'document', documentId: binding.place.documentId, spaceId: binding.place.spaceId, orgNodeId: binding.place.orgNodeId }
+        const placeTarget = targetOf(binding.place)
         const placeResource: ResourceContext | undefined =
           binding.place.kind === 'document'
             ? { ownerId: binding.place.anchorOwnerId }
