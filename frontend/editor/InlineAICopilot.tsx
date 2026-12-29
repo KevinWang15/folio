@@ -160,7 +160,7 @@ function InlineAICopilotBody({
           >
             {msg('Connect model')}</Button>
         }>
-          {msg('Connect a model once in Folio AI Setup to power Ask AI, Inline Copilot, and plugins directly from your browser.')}
+          {msg('Connect a model once in Ask AI Setup to power Ask AI, Inline Copilot, and plugins directly from your browser.')}
         </Alert>
       )}
 

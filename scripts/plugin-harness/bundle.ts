@@ -1,5 +1,5 @@
 // Turns a plugin folder into the files of its package. Two layouts work:
-// - built: manifest.json, index.js, hooks/<domain>.js and assets/ as Folio loads them;
+// - built: manifest.json, index.js, hooks/<domain>.js, and lib/, vendor/ and assets/ as Folio loads them;
 // - source: manifest.json, src/hooks/<domain>.{js,jsx,ts,tsx}, optional src/index.*, and assets/.
 //   esbuild bundles the source with code splitting, leaving the modules Folio provides external.
 // Used by the example build and by folio-plugin.mjs, where esbuild comes from the plugin's own repository.

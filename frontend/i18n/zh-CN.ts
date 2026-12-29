@@ -170,7 +170,7 @@ export default {
   "Connect model": "连接模型",
   "Connect a model": "连接模型",
   "Connect a model in Ask AI Setup first to use Inline Copilot.": "请先在“问 AI”设置中连接模型，再使用内联助手。",
-  "Connect a model once in Folio AI Setup to power Ask AI, Inline Copilot, and plugins directly from your browser.": "在 Folio AI 设置中连接一次模型，即可在浏览器中使用问 AI、内联助手和插件。",
+  "Connect a model once in Ask AI Setup to power Ask AI, Inline Copilot, and plugins directly from your browser.": "在“问 AI”设置中连接一次模型，即可在浏览器中使用问 AI、内联助手和插件。",
   "Connect without testing": "跳过测试并连接",
   "Connect your own model to search your workspace, summarize documents, and draft new pages.": "连接自己的模型，搜索工作区、总结文档和起草新页面。",
   "Connected": "已连接",

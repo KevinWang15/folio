@@ -75,7 +75,7 @@ for await (const event of run.events) {
 const { status, text } = await run.result
 ```
 
-`status()` resolves to `ready`, `signedOut`, `notAllowed` (the user may not use AI) or `noKey` (Ask AI isn't connected). Use it to show or hide AI features.
+`status()` resolves to `ready`, `signedOut`, `notAllowed` (the user may not use AI) or `noKey` (Ask AI isn't connected). Use it to show or hide AI features. It rejects when Folio can't load the session or its AI settings, or when the saved connection uses a provider this Folio doesn't offer.
 
 `run(options)` returns `{ events, result, cancel }` at once:
 

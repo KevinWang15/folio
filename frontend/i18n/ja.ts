@@ -170,7 +170,7 @@ export default {
   "Connect model": "モデルに接続",
   "Connect a model": "モデルに接続",
   "Connect a model in Ask AI Setup first to use Inline Copilot.": "インライン支援を使うには「AI に質問」の設定でモデルに接続してください。",
-  "Connect a model once in Folio AI Setup to power Ask AI, Inline Copilot, and plugins directly from your browser.": "Folio AI の設定で一度モデルに接続すると、ブラウザーから質問、執筆支援、プラグインを利用できます。",
+  "Connect a model once in Ask AI Setup to power Ask AI, Inline Copilot, and plugins directly from your browser.": "「AI に質問」の設定で一度モデルに接続すると、ブラウザーから AI に質問、インライン支援、プラグインを利用できます。",
   "Connect without testing": "テストせずに接続",
   "Connect your own model to search your workspace, summarize documents, and draft new pages.": "お使いのモデルを接続して、ワークスペースの検索、要約、下書き作成ができます。",
   "Connected": "接続済み",
