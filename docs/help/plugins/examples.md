@@ -13,7 +13,7 @@ Download a ZIP, review its code (plugins run with your permissions), then open *
 | Example | Download | What it shows |
 | --- | --- | --- |
 | Windows 98 | [ZIP](/help/files/windows-98-v1.0.0.zip) | A `shell.layout` that replaces Folio's frame, pages in windows with `PageView`, Folio's notices as message boxes, and boot hooks for fonts and cursors. |
-| Linux Terminal | [ZIP](/help/files/linux-terminal-v1.0.0.zip) | A whole-window `shell.layout` with a Bash interpreter, Folio's data as files through `workspace`, the app's address following the shell, and `search.dialog` and `shell.overlays` turned off. |
+| Linux Terminal | [ZIP](/help/files/linux-terminal-v1.0.0.zip) | A whole-window `shell.layout` with a Bash interpreter and Vim in WebAssembly, Folio's data as files that save back through `workspace`, the app's address following the shell, and `search.dialog` and `shell.overlays` turned off. |
 
 Both replace `shell.layout`, so turn on one at a time: Folio puts the other on hold ([Plugin hooks](hooks.md) says why). To make your own version, copy one, give it a new `id` and `name` in `manifest.json`, and pack it with `folio-plugin.mjs` ([Developing plugins with AI agents](agents.md)).
 
@@ -27,8 +27,8 @@ Folio becomes a desktop. Double-click an icon to open it in a window, drag a tit
 
 ## Linux Terminal
 
-Folio becomes a Bash terminal. Your spaces are folders under `/spaces` and each page a Markdown file; a page with subpages also has a folder of the same name. Try `ls /spaces`, `cd` into a space, `less` a page, `grep -ril roadmap /spaces`, `search onboarding`, `browse` to pick a page with the keyboard, and `star` to add one to `~/favorites`. Files you create in `~` and `/tmp` last until you reload. To use Folio's own pages, open `/plugins?safeMode=1`.
+Folio becomes a Bash terminal. Your spaces are folders under `/spaces` and each page a Markdown file; a page with subpages also has a folder of the same name. Try `ls /spaces`, `cd` into a space, `less` a page, `grep -ril roadmap /spaces`, `search onboarding`, `browse` to pick a page with the keyboard, `vim` to edit a page (`:w` saves it to Folio; changing the first line renames it), and `star` to add one to `~/favorites`. Files you create in `~` and `/tmp` last until you reload. To use Folio's own pages, open `/plugins?safeMode=1`.
 
-`components/filesystem.js` presents Folio's data as read-only files that load as you read them, and `components/folio.js` reads them through `workspace` from `@folio/host`. `components/commands.js` adds Folio's commands to the just-bash interpreter; `star`, `login` and `logout` run only when typed at the prompt. The app's address follows the folder you are in, and opening an address shows its folder or page. `hooks/search.js` and `hooks/shell.js` turn off Folio's search dialog and other plugins' overlays, which would cover the terminal.
+`components/filesystem.js` presents Folio's data as read-only files that load as you read them, and `components/folio.js` reads them through `workspace` from `@folio/host`. `components/commands.js` adds Folio's commands to the just-bash interpreter; `star`, `login` and `logout` run only when typed at the prompt. `components/vim.js` runs vim.wasm in a worker started from the package's files, which needs the shared memory Folio's cross-origin isolation allows ([Workers and WebAssembly](api.md#workers-and-webassembly)), and saves each `:w` with `workspace.savePage`, refusing when the page changed meanwhile. The app's address follows the folder you are in, and opening an address shows its folder or page. `hooks/search.js` and `hooks/shell.js` turn off Folio's search dialog and other plugins' overlays, which would cover the terminal.
 
 ![Linux Terminal listing spaces and searching pages with grep](../images/example-linux-terminal.webp)

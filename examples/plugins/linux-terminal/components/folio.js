@@ -86,10 +86,39 @@ export async function pageAt(path, cache) {
   return page ? { space, page } : null
 }
 
-/** A page's file: its title as a heading, then its Markdown. */
+/** A page as a file: its title as a heading, a blank line, then its Markdown. */
+export const pageFileText = doc => `# ${doc.title}\n\n${doc.markdown}`
+
+/** A page's file, as lines. */
 export async function pageText(id) {
-  const doc = await workspace.document(id)
-  return [`# ${doc.title}`, '', ...split(doc.markdown)]
+  return split(pageFileText(await workspace.document(id))).filter((line, i, all) => i < all.length - 1 || line)
+}
+
+/**
+ * A page file back as the page: a first line "# Title" followed by a blank line sets the title; the rest is
+ * the Markdown. Without that heading, the whole text is the Markdown and the title stays.
+ */
+export function parsePageFile(text, doc) {
+  const match = /^# ([^\n]*)\n(?:\n|$)/.exec(text)
+  let markdown = match ? text.slice(match[0].length) : text
+  // Vim ends every file with a newline; keep the page's own ending.
+  if (!doc.markdown.endsWith('\n') && markdown.endsWith('\n')) markdown = markdown.slice(0, -1)
+  return { title: match ? match[1].trim() || doc.title : doc.title, markdown }
+}
+
+/**
+ * Saves an edited page file. `base` is the page as it was opened ({ title, markdown, yjsEpoch }); a page
+ * that changed since then is left alone and this throws. Returns the page as saved, the next base.
+ */
+export async function savePageFile(id, text, base) {
+  const now = await workspace.document(id)
+  if (now.yjsEpoch !== base.yjsEpoch || now.markdown !== base.markdown || now.title !== base.title) {
+    throw new ShellError('E: This page changed in Folio since you opened it. Quit with :q! and open it again.')
+  }
+  const next = parsePageFile(text, base)
+  if (next.markdown === base.markdown && next.title === base.title) return { ...base, unchanged: true }
+  const saved = await workspace.savePage(id, { ...next, yjsEpoch: base.yjsEpoch })
+  return { ...next, yjsEpoch: saved.yjsEpoch }
 }
 
 /** The overview printed when you open a page. */

@@ -72,6 +72,11 @@ export class ConsoleDriver {
       login: () => this.host.login(),
       logout: () => this.host.logout(),
       pick: (items, initial, scope) => this.wait(done => browser(this.term, items, initial, scope, done)),
+      // Vim takes the screen until it quits; keys meanwhile go to Vim, not the shell.
+      edit: target => this.wait(done => {
+        this.host.edit(target).then(() => done(), error => { this.notice(error.message); done() })
+        return { key() {}, close: () => this.term.focus() }
+      }),
     }
   }
 

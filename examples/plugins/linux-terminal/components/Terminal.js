@@ -7,6 +7,7 @@ import { ConsoleDriver } from './console.js'
 import { attachClipboard } from './clipboard.js'
 import { theme } from './ansi.js'
 import { NOTICE, useTerminalShowing } from './presence.js'
+import { editInVim } from './vim.js'
 
 const h = React.createElement
 const PALETTE_KEY = 'folio-linux:palette'
@@ -94,6 +95,7 @@ export function Terminal({ ctx }) {
           latest.current.navigate(paths.signIn(pathname + search))
         },
         logout: () => latest.current.signOut(),
+        edit: target => editInVim({ ...target, root: shell, assets: ctx.assets }),
         navigate(path) {
           if (path === url(latest.current.location) || ownRoute.current === path) return
           ownRoute.current = path

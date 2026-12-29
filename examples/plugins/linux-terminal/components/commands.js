@@ -2,15 +2,17 @@ import { workspace } from '@folio/host'
 import { Bash, defineCommand, getCommandNames } from '../vendor/just-bash.js'
 import { cells, ink, safe } from './ansi.js'
 import { createFilesystem } from './filesystem.js'
-import { ACCOUNT, HELP, KEYS } from './help.js'
-import { ShellError, pageAt, pages, search, spaces } from './folio.js'
+import { ACCOUNT, EDITOR, HELP, KEYS } from './help.js'
+import { ShellError, pageAt, pageFileText, pages, savePageFile, search, spaces } from './folio.js'
+import { vimUnavailable } from './vim.js'
 
 const palettes = ['default', 'green', 'amber', 'gray']
 const builtins = ['cd', 'export', 'source', 'unset', 'alias', 'exit', 'type', 'test', 'read', 'pushd', 'popd', 'll', 'la']
 // These change Folio or your session, so they run only when typed at the prompt, never from a script.
 const interactive = ['login', 'logout', 'star', 'unstar']
 const accountCommands = [...interactive, 'account']
-const folioCommands = [...accountCommands, 'open', 'browse', 'recent', 'search', 'refresh', 'less', 'more', 'keys', 'man',
+const editors = ['vim', 'vi', 'view']
+const folioCommands = [...accountCommands, ...editors, 'open', 'browse', 'recent', 'search', 'refresh', 'less', 'more', 'keys', 'man',
   'color', 'reboot', 'neofetch', 'uname', 'id', 'del']
 const commands = [...new Set([...getCommandNames(), ...builtins, ...folioCommands])].sort()
 const output = (stdout = '', stderr = '', exitCode = 0) => ({ stdout, stderr, exitCode, stdoutKind: 'text' })
@@ -76,6 +78,44 @@ async function pagesUnder(state, cwd) {
     }
   }
   return choices
+}
+
+// What vim edits: a page (saved back to Folio), a file in ~ or /tmp (saved to the RAM disk), or any other
+// file, read-only.
+async function editTarget(state, c, arg) {
+  const path = c.fs.resolvePath(c.cwd, arg)
+  const real = await c.fs.realpath(path).catch(() => path)
+  const page = await pageAt(real, state.disk.cache)
+  if (page && real.endsWith('.md')) {
+    let base = await workspace.document(page.page.id)
+    return {
+      name: real.split('/').at(-1), text: pageFileText(base), readonly: !base.capabilities.canWrite,
+      save: async text => {
+        if (!base.capabilities.canWrite) throw new ShellError(`E: You can read ${base.title} but not change it.`)
+        const saved = await savePageFile(base.id, text, base)
+        if (saved.unchanged) return 'No changes to save.'
+        base = { ...base, ...saved }
+        state.refresh = true
+        return `Saved ${base.title} to Folio.`
+      },
+    }
+  }
+  const stat = await c.fs.stat(path).catch(() => null)
+  if (stat?.isDirectory) throw new ShellError(`${arg}: is a directory`)
+  const text = stat ? await c.fs.readFile(path) : ''
+  const name = path.split('/').at(-1) || 'untitled'
+  // Writing checks the same rules as any other write: only ~ and /tmp take new text.
+  return {
+    name, text, readonly: false,
+    save: async next => {
+      try {
+        await c.fs.writeFile(path, next)
+      } catch (error) {
+        throw new ShellError(error.code === 'EROFS' ? `E: ${arg} is read-only. Write a copy, for example :w /tmp/${name}` : error.message)
+      }
+      return `Wrote ${arg}.`
+    },
+  }
 }
 
 async function account(state, name, args, c, ctx) {
@@ -196,6 +236,16 @@ function shellCommands(state) {
       }
       return output(await account(state, name, args, c, ctx) + '\n')
     })),
+    ...editors.map(name => cmd(name, async (args, c, ctx) => {
+      if (args[0] === '--help') return output(EDITOR)
+      if (state.tty !== name || c.substitutionDepth) return fail(`${name}: needs the terminal; run it on its own, not in a pipe or script.`, 2)
+      if (args.length !== 1) return fail(`usage: ${name} FILE`, 2)
+      const why = vimUnavailable()
+      if (why) return fail(`${name}: ${why}`)
+      const target = await editTarget(state, c, args[0])
+      await ctx.edit({ ...target, readonly: target.readonly || name === 'view' })
+      return output()
+    })),
     cmd('folio-help', () => output(HELP)),
     cmd('keys', () => output(KEYS)),
     cmd('folio-history', ([n]) => {
@@ -227,6 +277,7 @@ function shellCommands(state) {
     cmd('man', async ([name], c) => {
       if (!name) return fail('usage: man COMMAND')
       if (accountCommands.includes(name)) return output(ACCOUNT)
+      if (editors.includes(name)) return output(EDITOR)
       if (name === 'less' || name === 'more') return output(`${name} [FILE]    or    COMMAND | ${name}\n\n` + KEYS)
       if (folioCommands.includes(name) || name === 'help') return output(HELP)
       if (builtins.includes(name)) return c.exec('builtin help ' + quote(name), { cwd: c.cwd })
@@ -326,6 +377,7 @@ export async function executeCommand(source, state, ctx) {
     name: direct[1], target: (direct[3] ?? '').replace(/^~\//, state.home + '/'),
   } : null
   const tty = terminalCommand(state.shell, source)
+  state.tty = tty
   const prefix = functions + `folio-status() { return ${state.status}; }\nfolio-status\n`
   let result
   try {

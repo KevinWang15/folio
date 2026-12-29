@@ -37,3 +37,29 @@
            max(env(safe-area-inset-bottom), 8px) max(env(safe-area-inset-left), 10px);
   }
 }
+
+/* Vim, over the whole terminal while it runs (components/vim.js). */
+.lt-vim {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background: #282c34;
+}
+
+.lt-vim__screen {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Vim reads the keyboard from this field, kept out of sight. */
+.lt-vim__input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+}

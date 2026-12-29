@@ -8,6 +8,8 @@ export const HELP = `Folio Linux  ·  command reference
   browse [filter]        Pick a page with the keyboard, Enter to read it
   recent                 Pages you opened lately
   search <words>         Search your pages
+  vim <page>.md          Edit a page in Vim; :w saves it to Folio
+  vim /tmp/notes.txt     Edit a temporary file
   star / unstar [page]   Add a page to your favorites, or take it out
   ls ~/favorites         Your favorite pages
   login / logout         Sign in or out
@@ -42,6 +44,21 @@ export const ACCOUNT = `Folio  ·  account and favorites
 
 Type login, logout, star and unstar directly at the prompt; scripts cannot run them.
 Never type a password into this terminal. Folio's sign-in page asks for it.
+`
+
+export const EDITOR = `vim, vi, view  ·  edit files in Vim
+
+  vim welcome.md        Edit a page. :w saves it to Folio; :q quits
+  vim ~/notes.txt       Edit a temporary file in ~ or /tmp
+  view welcome.md       Read a file in Vim without changing it
+
+A page's file starts with its title as a heading: change that line to rename
+the page. If someone changes the page in Folio while you edit, :w refuses;
+quit with :q! and open it again.
+
+Other files are read-only; write a copy with :w /tmp/NAME.
+Vim is vim.wasm (Vim 8.2) and needs a browser with SharedArrayBuffer, such
+as Chrome, Edge or Firefox.
 `
 
 export const KEYS = `Line editing
@@ -97,6 +114,13 @@ memory. No host shell, SSH session or external network tools are connected.
 Each space is a folder and each page a Markdown file. A page with subpages
 also has a folder of the same name. "open" reads a page and "browse" finds
 one with the keyboard. "cd" returns home.
+
+## Edit a page
+
+  vim welcome-to-folio.md
+
+:w saves the page to Folio and :q goes back to the shell. The first line,
+the title, renames the page when you change it.
 
 ## Copy and paste
 
