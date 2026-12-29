@@ -33,7 +33,6 @@ export interface SearchResults {
   query: string
   semanticEnabled: boolean
   degraded?: boolean
-  availableTypes: SearchType[]
   hits: SearchHit[]
 }
 

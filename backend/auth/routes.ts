@@ -21,6 +21,7 @@ import { authorize } from '../access/authorize.ts'
 import { loadReader } from '../access/load.ts'
 import { withAccessLock } from '../access/lock.ts'
 import { abilitiesOf, isFullAdministrator, isPrivilegedAccount } from '../access/policy.ts'
+import { availableSearchTypes, searchAccessOf } from '../access/visibility.ts'
 import { ApiProblem } from '../errors.ts'
 import { filled, uuid } from '../schemas.ts'
 import type { Accounts } from './accounts.ts'
@@ -98,8 +99,9 @@ export function authRoutes(
   async function sessionOf(caller: Awaited<ReturnType<Authentication['caller']>>): Promise<Session> {
     const reader = await access.reader(caller?.user.id ?? null)
     const abilities = abilitiesOf(reader.principal)
+    const searchTypes = availableSearchTypes(searchAccessOf(reader, caller?.via === 'token' ? caller.permissions : undefined))
     if (!caller) {
-      return { user: null, abilities, oidcEnabled: signIn !== null, signupEnabled }
+      return { user: null, abilities, oidcEnabled: signIn !== null, signupEnabled, searchTypes }
     }
     const { id, name, username, email, givenName, avatar } = caller.user
     const base: Session = {
@@ -108,6 +110,7 @@ export function authRoutes(
       oidcEnabled: signIn !== null,
       signupEnabled,
       canReadManagedGroups: await access.canReadManagedGroups(reader),
+      searchTypes,
     }
     if (caller.via === 'token') return { ...base, permissions: caller.permissions }
     return caller.impersonator

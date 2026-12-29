@@ -1,4 +1,5 @@
 import type { GlobalCapability, OrganizationCapability } from './capabilities.ts'
+import type { SearchType } from './search.ts'
 import type { TokenPermissions } from './tokens.ts'
 
 export const SIGN_IN_PATH = '/oauth/login'
@@ -52,6 +53,8 @@ export interface Session {
   oidcEnabled: boolean
   signupEnabled: boolean
   canReadManagedGroups?: boolean
+  /** The result types this caller can search, so search shows only filters that can find something. */
+  searchTypes: SearchType[]
   permissions?: TokenPermissions
   impersonator?: { id: string; name: string; username: string }
 }

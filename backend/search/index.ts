@@ -9,7 +9,6 @@ import {
   type SearchType,
 } from '#shared/search.ts'
 import {
-  availableSearchTypes,
   docSeenParams,
   docSeenWhere,
   globalSearchMeiliFilter,
@@ -656,10 +655,9 @@ export function createFolioSearch(options: {
 
     async search(query, access, opts) {
       const text = query.trim()
-      const availableTypes = availableSearchTypes(access)
       const filter = globalSearchMeiliFilter(access, opts?.type, opts?.spaceId)
       if (!text || !filter) {
-        return { query: text, semanticEnabled: this.semanticEnabled, availableTypes, hits: [] }
+        return { query: text, semanticEnabled: this.semanticEnabled, hits: [] }
       }
       const limit = opts?.limit ?? SEARCH_LIMIT_DEFAULT
       const hybrid = await hybridParams(text)
@@ -686,7 +684,6 @@ export function createFolioSearch(options: {
       return {
         query: text,
         semanticEnabled: Boolean(hybrid),
-        availableTypes,
         hits: filtered.slice(0, fetchLimit).map(hitToSearchHit),
       }
     },
@@ -773,9 +770,8 @@ export function createFallbackSearch(db?: Database): FolioSearch {
     embeddingsAvailable: () => Promise.resolve(false),
     async search(query, access, opts) {
       const text = query.trim()
-      const availableTypes = availableSearchTypes(access)
       if (!text || !db) {
-        return { query: text, semanticEnabled: false, availableTypes, hits: [] }
+        return { query: text, semanticEnabled: false, hits: [] }
       }
       const limit = opts?.limit ?? SEARCH_LIMIT_DEFAULT
       const tokens = tokenizeFallbackQuery(text)
@@ -946,7 +942,7 @@ export function createFallbackSearch(db?: Database): FolioSearch {
         }
       }
 
-      return { query: text, semanticEnabled: false, availableTypes, hits: hits.slice(0, limit) }
+      return { query: text, semanticEnabled: false, hits: hits.slice(0, limit) }
     },
     async reindexAll() {},
     async putDocuments() {},

@@ -35,7 +35,10 @@ const KIND_LABEL: Record<SearchType | 'all', string> = {
   get org() { return msg('Orgs') },
 }
 
-function GlobalSearchBody({ onClose }: { onClose: () => void }) {
+/** Results belong to one query and filter; anything else on screen is from an earlier search. */
+const searchKey = (query: string, type: SearchType | 'all') => `${type}\u0000${query}`
+
+function GlobalSearchBody({ onClose, searchTypes }: { onClose: () => void; searchTypes: SearchType[] }) {
   const navigate = useNavigate()
   const pluginVersion = usePluginRegistryVersion()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -44,9 +47,8 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
 
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<SearchType | 'all'>('all')
-  const [results, setResults] = useState<SearchResults | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [found, setFound] = useState<{ key: string; results: SearchResults } | null>(null)
+  const [failed, setFailed] = useState<{ key: string; message: string } | null>(null)
   const [selectedIndex, setSelectedIndex] = useState(0)
 
   useEffect(() => {
@@ -58,9 +60,8 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
     const trimmed = query.trim()
     if (!trimmed) return
     const controller = new AbortController()
+    const key = searchKey(trimmed, typeFilter)
     const timer = setTimeout(async () => {
-      setLoading(true)
-      setError(null)
       try {
         const type = typeFilter === 'all' ? undefined : typeFilter
         let res = await api<SearchResults>(searchPath({ q: trimmed, type, limit: 24 }), { signal: controller.signal })
@@ -68,13 +69,11 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
           res = await runAsyncHook('search.results', { query: trimmed, type, results: res }, i => i.results)
         }
         if (controller.signal.aborted) return
-        setResults(res)
+        setFound({ key, results: res })
         setSelectedIndex(0)
       } catch (err) {
         if (controller.signal.aborted) return
-        setError(err instanceof ApiError ? err.message : msg('Search is temporarily unavailable.'))
-      } finally {
-        if (!controller.signal.aborted) setLoading(false)
+        setFailed({ key, message: err instanceof ApiError ? err.message : msg('Search is temporarily unavailable.') })
       }
     }, 160)
     return () => {
@@ -97,6 +96,12 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
     return () => controller.abort()
   }, [])
   const browsing = !query.trim()
+  // Until this query's answer arrives, keep showing the last results with a spinner instead of claiming
+  // there are none.
+  const key = searchKey(query.trim(), typeFilter)
+  const results = found?.results ?? null
+  const error = failed?.key === key ? failed.message : null
+  const pending = !browsing && found?.key !== key && !error
   const hits = browsing ? recent ?? [] : results?.hits ?? []
 
   useEffect(() => {
@@ -104,7 +109,8 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
     optionRefs.current[selectedIndex]?.scrollIntoView({ block: 'nearest' })
   }, [selectedIndex, hits.length])
 
-  const availableFilters: Array<SearchType | 'all'> = ['all', ...(results?.availableTypes ?? (['document', 'space', 'comment', 'org'] as const))]
+  // Filters come from the session: what a person can search doesn't depend on the query.
+  const filters: Array<SearchType | 'all'> = searchTypes.length > 1 ? ['all', ...searchTypes] : []
 
   const openHit = (url: string) => {
     onClose()
@@ -131,12 +137,8 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
           onChange={e => {
             const next = e.target.value
             setQuery(next)
-            setError(null)
             setSelectedIndex(0)
-            if (!next.trim()) {
-              setResults(null)
-              setLoading(false)
-            }
+            if (!next.trim()) setFound(null)
           }}
           onKeyDown={e => {
             if (e.key === 'ArrowDown') {
@@ -157,14 +159,14 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
             }
           }}
         />
-        {loading && <span className="fl-spinner" aria-hidden="true" />}
+        {pending && <span className="fl-spinner" aria-hidden="true" />}
         <span className="fl-kbd">Esc</span>
       </div>
 
       {browsing ? <div className="fl-search__label">{msg('Recently opened')}</div> : (
         <div className="fl-between">
           <div className="fl-row" role="group" aria-label={msg('Result type')}>
-            {availableFilters.map(kind => (
+            {filters.map(kind => (
               <button
                 key={kind}
                 type="button"
@@ -192,7 +194,7 @@ function GlobalSearchBody({ onClose }: { onClose: () => void }) {
       <div id={listboxId} role="listbox" aria-label={browsing ? msg('Recently opened') : msg('Search results')} className="fl-search__results">
         {browsing && recent && !recent.length ? (
           <div className="fl-search__empty">{msg('Type keywords or a question in any language to search documents, spaces and discussions.')}</div>
-        ) : !browsing && hits.length === 0 && !loading && !error ? (
+        ) : !browsing && hits.length === 0 && !pending && !error ? (
           <div className="fl-search__empty">{msg('No matching documents found for “{query}”.', { query })}</div>
         ) : (
           hits.map((hit, idx) => (
@@ -230,7 +232,7 @@ export function GlobalSearchDialog({ open, onClose }: { open: boolean; onClose: 
 
   return (
     <Modal open={open} onClose={onClose} variant="search" ariaLabel={msg('Global search')}>
-      {open && <GlobalSearchBody key={userId} onClose={onClose} />}
+      {open && <GlobalSearchBody key={userId} onClose={onClose} searchTypes={session?.searchTypes ?? []} />}
     </Modal>
   )
 }

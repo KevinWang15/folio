@@ -152,7 +152,6 @@ test('defense-in-depth search hydration drops stale, trashed, or unauthorized hi
       return {
         query,
         semanticEnabled: false,
-        availableTypes: ['document', 'space', 'comment', 'org'],
         hits: staleHits,
       }
     },

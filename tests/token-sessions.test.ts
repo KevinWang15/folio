@@ -78,6 +78,10 @@ test('a personal access token can sign a browser in, with the token\'s limits', 
   await t.test('the session reports and enforces the token\'s permissions', async () => {
     const session = (await app.inject({ method: 'GET', url: SESSION_PATH, headers: { cookie: tokenCookie } })).json<Session>()
     assert.deepEqual(session.permissions, { docs: 'read', spaces: 'read' })
+    // Search offers only what the token can read; the person, without the token, also finds comments.
+    assert.deepEqual(session.searchTypes, ['document', 'space'])
+    const person = (await app.inject({ method: 'GET', url: SESSION_PATH, headers: { cookie: personCookie } })).json<Session>()
+    assert.ok(person.searchTypes.includes('comment'))
     const read = await app.inject({ method: 'GET', url: `${DOCS_PATH}/${doc.id}`, headers: { cookie: tokenCookie } })
     assert.equal(read.statusCode, 200)
     const write = await app.inject({
