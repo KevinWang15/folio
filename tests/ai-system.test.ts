@@ -331,5 +331,9 @@ test('frontend/ai/run: gatewayTools come from the gateway, count toward the limi
   assert.match(missing.error!, /no tool "nope".*It has: web_search/)
   const noGateway = await startAiRun(conn, { prompt: 'x', gatewayTools: ['web_search'] }).result
   assert.equal(noGateway.status, 'failed')
-  assert.match(noGateway.error!, /workspace gateway/)
+  assert.match(noGateway.error!, /no workspace AI gateway/)
+  // When the gateway can't be used, the run fails with the reason Folio gives.
+  const otherProvider = await startAiRun(conn, { prompt: 'x', gatewayTools: ['web_search'] }, {}, { problem: 'Ask AI is connected to api.example.com.' }).result
+  assert.equal(otherProvider.status, 'failed')
+  assert.equal(otherProvider.error, 'Ask AI is connected to api.example.com.')
 })
