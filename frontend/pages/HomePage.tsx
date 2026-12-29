@@ -26,7 +26,8 @@ export function HomePage() {
       {importing.ui}
       <div className="fl-page fl-drive" {...importing.bind(defaultSpace)}>
         <div className="fl-page__inner">
-          {session?.user && <Invitations key={session.user.id} />}
+          {/* Accepting an invitation needs a person's own session, so a token session skips the check. */}
+          {session?.user && !session.permissions && <Invitations key={session.user.id} />}
           <DocumentList view="home" />
         </div>
       </div>

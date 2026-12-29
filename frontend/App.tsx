@@ -10,7 +10,7 @@ import { AskPage } from './pages/AskPage.tsx'
 import { DrivePage } from './pages/DrivePage.tsx'
 import { drivePaths } from './workspace/driveViews.ts'
 import { HomePage } from './pages/HomePage.tsx'
-import { AdminPage, DocumentPage, PluginGuidePage, PluginsPage, SettingsPage } from './pages/lazyPages.ts'
+import { AdminPage, DocsPage, DocumentPage, PluginsPage, SettingsPage } from './pages/lazyPages.ts'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { NotificationsPage } from './pages/NotificationsPage.tsx'
 import { SignupPage } from './pages/SignupPage.tsx'
@@ -52,7 +52,7 @@ function AppRoutes() {
     { path: '/invitations', element: <InvitationsPage /> },
     // Intentionally outside RequireAuth so a broken client plugin can always be rescued at /plugins
     { path: '/plugins', element: <PluginsPage /> },
-    { path: '/plugins/guide', element: <PluginGuidePage /> },
+    { path: '/help/:slug?', element: <DocsPage /> },
     { path: '/', element: <RequireAuth><HomePage /></RequireAuth> },
     ...drivePaths.map(view => ({
       path: '/' + view, element: <RequireAuth><DrivePage key={view} view={view} /></RequireAuth>,

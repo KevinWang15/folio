@@ -68,7 +68,8 @@ function PluginCard({ entry, index, count, onSettings }: {
     void reorderActivePlugins(ids)
   }
   return (
-    <li className="fl-card fl-plugin">
+    // The data attributes are read by folio-plugin.mjs (docs/plugin-agents.md, served at /help/plugin-agents); keep them stable.
+    <li className="fl-card fl-plugin" data-plugin-id={entry.id} data-plugin-status={entry.status}>
       <div className="fl-plugin__head">
         {entry.iconUrl
           ? <img className="fl-plugin__icon" src={entry.iconUrl} alt="" />
@@ -105,22 +106,24 @@ function PluginCard({ entry, index, count, onSettings }: {
 
       {entry.manifest.description && <p className="fl-muted fl-small">{entry.manifest.description}</p>}
 
-      {entry.error && <Alert tone="danger">{entry.error}</Alert>}
+      {entry.error && <div data-plugin-error><Alert tone="danger">{entry.error}</Alert></div>}
       {entry.conflicts?.map(conflict => (
-        <Alert key={conflict.hook} tone="danger">
-          {msg('On hold: {ownerName} already replaces {hook}. Turn one of them off.', { ownerName: conflict.ownerName, hook: conflict.hook })}
-        </Alert>
+        <div key={conflict.hook} data-plugin-warning>
+          <Alert tone="danger">
+            {msg('On hold: {ownerName} already replaces {hook}. Turn one of them off.', { ownerName: conflict.ownerName, hook: conflict.hook })}
+          </Alert>
+        </div>
       ))}
       {entry.warnings.length > 0 && (
         <Alert tone="warning">
-          <ul className="fl-plugin__warnings">{entry.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
+          <ul className="fl-plugin__warnings">{entry.warnings.map(warning => <li key={warning} data-plugin-warning>{warning}</li>)}</ul>
         </Alert>
       )}
 
       {entry.registeredHooks.length > 0 && (
         <details className="fl-plugin__hooks">
           <summary>{msg('{count, plural, one {Uses # hook} other {Uses # hooks}}', { count: entry.registeredHooks.length })}</summary>
-          <div className="fl-row fl-row--wrap">{entry.registeredHooks.map(hook => <code key={hook}>{hook}</code>)}</div>
+          <div className="fl-row fl-row--wrap">{entry.registeredHooks.map(hook => <code key={hook} data-plugin-hook>{hook}</code>)}</div>
         </details>
       )}
     </li>
@@ -184,7 +187,7 @@ export default function PluginsPage() {
         <div className="fl-page__inner fl-page__inner--narrow fl-plugins">
           <p className="fl-muted">
             {msg('Plugins change how Folio looks and works in this browser. They run with your permissions, so install only plugins you trust.')}{' '}
-            <Link to="/plugins/guide">{msg('Read the plugin guide')}</Link>
+            <Link to="/help/plugins">{msg('Read the plugin guide')}</Link>
           </p>
 
           {snapshot.safeMode && (

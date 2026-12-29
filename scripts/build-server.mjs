@@ -23,3 +23,6 @@ const migrationsSrc = fileURLToPath(new URL('../backend/migrations/', import.met
 const migrationsDst = fileURLToPath(new URL('../dist/server/migrations/', import.meta.url))
 await mkdir(migrationsDst, { recursive: true })
 await cp(migrationsSrc, migrationsDst, { recursive: true })
+
+// The docs pages are served as Markdown (/llms.txt, /help/<slug>.md) by the bundled server.
+await cp(fileURLToPath(new URL('../docs/', import.meta.url)), fileURLToPath(new URL('../dist/server/docs/', import.meta.url)), { recursive: true })

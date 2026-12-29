@@ -72,9 +72,12 @@ test('BASE_PATH index rewriting, /llms.txt, bare prefix redirect, and transparen
   const llms = await app.inject({ method: 'GET', url: '/folio/llms.txt' })
   assert.equal(llms.statusCode, 200)
   assert.ok(llms.body.includes('/folio/mcp'))
-  assert.ok(llms.body.includes('patch_document'))
-  assert.ok(llms.body.includes('GET /api/docs/:id'))
-  assert.ok(llms.body.includes('doc.review'))
+  assert.match(llms.body, /\]\(https?:\/\/[^)]*\/folio\/help\/api\.md\)/)
+  const apiDoc = await app.inject({ method: 'GET', url: '/folio/help/api.md' })
+  assert.equal(apiDoc.statusCode, 200)
+  assert.ok(apiDoc.body.includes('patch_document'))
+  assert.ok(apiDoc.body.includes('GET /api/docs/:id'))
+  assert.ok(apiDoc.body.includes('doc.review'))
 
   const loginRes = await app.inject({
     method: 'POST',

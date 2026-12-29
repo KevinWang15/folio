@@ -1,4 +1,5 @@
 import { msg } from '../../i18n/messages.ts'
+import { Link } from 'react-router'
 import { useState } from 'react'
 import {
   TOKEN_RESOURCES,
@@ -76,7 +77,11 @@ export function TokensSection() {
   return (
     <PageSection
       title={msg('Access tokens')}
-      description={<>{msg('A personal access token acts as you for REST automation and MCP clients. Folio’s MCP endpoint is')} <code>{mcpUrl()}</code></>}
+      description={<>
+        {msg('A personal access token acts as you, with only the permissions you give it, for scripts, MCP clients and coding agents.')}{' '}
+        <Link to="/help/api">{msg('API and MCP docs')}</Link> · <Link to="/help/plugin-agents">{msg('Building plugins with AI agents')}</Link>
+        <br />{msg('MCP endpoint:')} <code>{mcpUrl()}</code>
+      </>}
       actions={canWrite && <Button size="sm" variant="primary" icon="plus" onClick={() => setDialog('new')}>{msg('New token')}</Button>}
     >
       <Loaded error={tokens.error} loading={!tokens.data} retry={tokens.reload}>{() => !tokens.data!.tokens.length

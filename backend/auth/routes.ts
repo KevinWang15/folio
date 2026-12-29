@@ -6,6 +6,7 @@ import {
   PASSWORD_LOGIN_LIMITS,
   PASSWORD_SESSION_PATH,
   SESSION_PATH,
+  TOKEN_SESSION_PATH,
   SIGN_IN_PATH,
   SIGN_IN_PROBLEM_PARAM,
   type ImpersonationRequest,
@@ -242,6 +243,28 @@ export function authRoutes(
       return sessionOf({ via: 'session', user: verified.user })
     },
   )
+
+  // Signs a browser (usually a headless one run by a script) in with a personal access token, so pages,
+  // files and live collaboration work as for a person. The session has the token's permissions, can't
+  // manage tokens, ends no later than the token, and is deleted when the token is revoked or regenerated.
+  app.post(TOKEN_SESSION_PATH, { config: routeAccess.authenticated({ allowImpersonation: false }) }, async (request, reply): Promise<Session> => {
+    reply.header('Cache-Control', 'no-store')
+    const caller = await authn.caller(request)
+    if (caller?.via !== 'token' || request.headers.authorization === undefined) {
+      throw new ApiProblem('tokenRequired')
+    }
+    const previous = authn.sessionToken(request)
+    if (previous) await accounts.endSession(previous)
+    const started = await accounts.startSession(caller.user.id, undefined, { id: caller.tokenId, expiresAt: caller.tokenExpiresAt ?? null })
+    await writeAudit(db, actorFromRequest(request, caller.user.id), {
+      action: 'auth.login',
+      targetType: 'User',
+      targetId: caller.user.id,
+      after: { method: 'token' },
+    })
+    reply.setCookie(SESSION_COOKIE, started.token, { ...cookie, expires: started.expires })
+    return sessionOf(caller)
+  })
 
   app.post<{ Body: { currentPassword: string; newPassword: string } }>(
     CHANGE_PASSWORD_PATH,

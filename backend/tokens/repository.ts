@@ -14,8 +14,10 @@ import { newSecret, secretHash } from './secret.ts'
 const MAX_TOKENS_PER_USER = 50
 
 interface TokenHolder {
+  tokenId: string
   user: SignedInUser
   permissions: TokenPermissions
+  expiresAt: Date | null
   expired: boolean
 }
 
@@ -58,6 +60,7 @@ export function createTokenRepository(db: Database): TokenRepository {
       const digest = secretHash(secret)
       // Single atomic CTE throttling last_used_at & users.last_active_at to once per minute.
       const { rows: [row] } = await db.query<{
+        tokenId: string
         permissions: TokenPermissions
         expiresAt: Date | null
         userId: string
@@ -88,7 +91,7 @@ export function createTokenRepository(db: Database): TokenRepository {
               AND (m.expires_at IS NULL OR m.expires_at > now())
               AND (u.last_active_at IS NULL OR u.last_active_at < now() - interval '1 minute')
          )
-         SELECT m.permissions, m.expires_at AS "expiresAt",
+         SELECT m.token_id AS "tokenId", m.permissions, m.expires_at AS "expiresAt",
                 u.id AS "userId", u.name, u.username, u.email, u.given_name AS "givenName", u.avatar_id AS "avatarId"
            FROM matched m
            JOIN users u ON u.id = m.user_id
@@ -106,7 +109,9 @@ export function createTokenRepository(db: Database): TokenRepository {
           givenName: row.givenName,
           ...(row.avatarId && { avatar: attachmentUrl(row.avatarId) }),
         },
+        tokenId: row.tokenId,
         permissions: row.permissions ?? {},
+        expiresAt: row.expiresAt,
         expired,
       }
     },
@@ -240,6 +245,8 @@ export function createTokenRepository(db: Database): TokenRepository {
                     last_used_at AS "lastUsedAt", created_at AS "createdAt"`,
         [tokenId, userId, prefix, secretHash(secret)],
       )
+      // Sessions made from the old secret end with it.
+      if (row) await q.query('DELETE FROM sessions WHERE token_id = $1', [tokenId])
       return row ? { token: toSummary(row), secret } : undefined
     },
 

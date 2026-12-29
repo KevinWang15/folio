@@ -10,6 +10,7 @@ export const ERROR_CODES = {
   missingCapability: 403,
   missingPermission: 403,
   sessionRequired: 403,
+  tokenRequired: 403,
   notFound: 404,
   personNotFound: 404,
   spaceNotFound: 404,
@@ -59,6 +60,7 @@ export function defaultMessageFor(code: ErrorCode, detail?: string): string {
     case 'missingCapability': return detail ?? 'You lack the required capability for this action.'
     case 'missingPermission': return detail ? `Access token is missing the ${detail} scope.` : 'Access token lacks permission.'
     case 'sessionRequired': return 'This action requires an interactive browser session.'
+    case 'tokenRequired': return 'Send a personal access token in the Authorization header to sign in with it.'
     case 'notFound': return detail ?? 'Resource not found.'
     case 'personNotFound': return 'User account not found.'
     case 'spaceNotFound': return 'Space not found.'

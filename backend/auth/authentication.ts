@@ -32,7 +32,8 @@ function hasSetCookie(header: string | number | string[] | undefined, name: stri
 
 type Caller =
   | { via: 'session'; user: SignedInUser; impersonator?: SignedInUser }
-  | { via: 'token'; user: SignedInUser; permissions: TokenPermissions }
+  /** A personal access token, sent as a Bearer header or used through a session made from it. */
+  | { via: 'token'; user: SignedInUser; permissions: TokenPermissions; tokenId: string; tokenExpiresAt?: Date | null }
 
 export interface Authentication {
   sessionToken(request: FastifyRequest): string | undefined
@@ -83,6 +84,7 @@ export function createAuthentication({ accounts, tokens, secure, mayImpersonate 
     const found = await accounts.findSession(token)
     if (!found) return undefined
     if (request && found.renewed) renewals.set(request, { token, expires: found.expires })
+    if (found.token) return { via: 'token', user: found.user, permissions: found.token.permissions, tokenId: found.token.id }
     if (found.actingAs) {
       if (await mayImpersonate(found.user.id)) {
         return { via: 'session', user: found.actingAs, impersonator: found.user }
@@ -110,7 +112,7 @@ export function createAuthentication({ accounts, tokens, secure, mayImpersonate 
         headers: bearerChallenge({ error: 'invalid_token', error_description: 'The access token has expired' }),
       })
     }
-    return { via: 'token', user: holder.user, permissions: holder.permissions }
+    return { via: 'token', user: holder.user, permissions: holder.permissions, tokenId: holder.tokenId, tokenExpiresAt: holder.expiresAt }
   }
 
   const callers = new WeakMap<FastifyRequest, Promise<Caller | undefined>>()

@@ -5,6 +5,8 @@ export const SIGN_IN_PATH = '/oauth/login'
 export const CALLBACK_PATH = '/oauth/callback'
 export const SESSION_PATH = '/api/session'
 export const PASSWORD_SESSION_PATH = '/api/session/password'
+/** POST with `Authorization: Bearer flpat_…`: signs this browser in with the token's permissions. */
+export const TOKEN_SESSION_PATH = '/api/session/token'
 export const SIGNUP_REQUEST_PATH = '/api/signup/request'
 export const SIGNUP_VERIFY_PATH = '/api/signup/verify'
 export const SIGNUP_COMPLETE_PATH = '/api/signup/complete'

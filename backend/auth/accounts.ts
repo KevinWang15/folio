@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { attachmentUrl } from '#shared/attachments.ts'
+import type { TokenPermissions } from '#shared/tokens.ts'
 import { transaction, type Client, type Database } from '../db.ts'
 import { ApiProblem } from '../errors.ts'
 import type { SignedInUser } from './authentication.ts'
@@ -45,6 +46,8 @@ const SESSION_RENEW_WITHIN_DAYS = 5
 interface FoundSession {
   user: SignedInUser
   actingAs?: SignedInUser
+  /** Set for a session made from a personal access token: the token's current permissions. */
+  token?: { id: string; permissions: TokenPermissions }
   expires: Date
   renewed: boolean
 }
@@ -58,7 +61,8 @@ export interface Accounts {
   verifyUserPasswordWithHash(userId: string, password: string): Promise<{ passwordHash: string } | null>
   authenticatePassword(username: string, password: string): Promise<SignedInUser | undefined>
   authenticatePasswordWithHash(username: string, password: string): Promise<{ user: SignedInUser; passwordHash: string } | undefined>
-  startSession(userId: string, client?: Client): Promise<{ token: string; expires: Date }>
+  /** With `fromToken`, the session keeps that token's permissions and ends no later than the token. */
+  startSession(userId: string, client?: Client, fromToken?: { id: string; expiresAt: Date | null }): Promise<{ token: string; expires: Date }>
   findSession(token: string, client?: Client): Promise<FoundSession | undefined>
   actAs(token: string, userId: string, client?: Client): Promise<SignedInUser | undefined>
   stopActing(token: string, client?: Client): Promise<void>
@@ -361,14 +365,15 @@ export function createAccounts(db: Database): Accounts {
       return { user: signedInUser(row), passwordHash: row.passwordHash }
     },
 
-    async startSession(userId, existingClient) {
+    async startSession(userId, existingClient, fromToken) {
       const q = existingClient ?? db
       const token = randomBytes(32).toString('base64url')
       const { rows: [session] } = await q.query<{ expires: Date }>(
-        `INSERT INTO sessions (token_hash, user_id, expires_at, absolute_expires_at)
-         VALUES ($1, $2, now() + make_interval(days => $3), now() + make_interval(days => $4))
+        `INSERT INTO sessions (token_hash, user_id, token_id, expires_at, absolute_expires_at)
+         SELECT $1, $2, $5::uuid, LEAST(now() + make_interval(days => $3), absolute), absolute
+           FROM (SELECT LEAST(now() + make_interval(days => $4), COALESCE($6::timestamptz, 'infinity')) AS absolute) limits
          RETURNING expires_at AS expires`,
-        [hashToken(token), userId, SESSION_IDLE_DAYS, SESSION_DAYS],
+        [hashToken(token), userId, SESSION_IDLE_DAYS, SESSION_DAYS, fromToken?.id ?? null, fromToken?.expiresAt ?? null],
       )
       return { token, expires: session.expires }
     },
@@ -379,6 +384,8 @@ export function createAccounts(db: Database): Accounts {
         expires: Date
         renewedExpires: Date | null
         acting: AccountRow | null
+        tokenId: string | null
+        tokenPermissions: TokenPermissions | null
       }>(
         `WITH renewed AS (
            UPDATE sessions s
@@ -413,11 +420,14 @@ export function createAccounts(db: Database): Accounts {
                   'email', acting.email,
                   'givenName', acting.given_name,
                   'avatarId', acting.avatar_id
-                ) END AS acting
+                ) END AS acting,
+                s.token_id AS "tokenId", t.permissions AS "tokenPermissions"
            FROM sessions s
            JOIN users u ON u.id = s.user_id
            LEFT JOIN users acting ON acting.id = s.acting_as
+           LEFT JOIN personal_access_tokens t ON t.id = s.token_id
           WHERE s.token_hash = $1
+            AND (s.token_id IS NULL OR t.expires_at IS NULL OR t.expires_at > now())
             AND u.disabled_at IS NULL
             AND s.expires_at > now()
             AND s.absolute_expires_at > now()`,
@@ -426,7 +436,8 @@ export function createAccounts(db: Database): Accounts {
       if (!row) return undefined
       return {
         user: signedInUser(row),
-        ...(row.acting && { actingAs: signedInUser(row.acting) }),
+        ...(row.acting && !row.tokenId && { actingAs: signedInUser(row.acting) }),
+        ...(row.tokenId && { token: { id: row.tokenId, permissions: row.tokenPermissions ?? {} } }),
         expires: row.expires,
         renewed: row.renewedExpires !== null,
       }

@@ -5,7 +5,6 @@ import { join, relative, sep } from 'node:path'
 import fastifyCookie from '@fastify/cookie'
 import fastifyStatic from '@fastify/static'
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
-import { DOCS_PATH, SHARES_RESOLVE_PATH } from '#shared/documents.ts'
 import type { ErrorAnswer } from '#shared/errors.ts'
 import type { Config } from './config.ts'
 import type { Database } from './db.ts'
@@ -21,6 +20,7 @@ import { createAccounts, type Accounts } from './auth/accounts.ts'
 import { createAuthentication, type Authentication } from './auth/authentication.ts'
 import { createOidcSignIn } from './auth/oidc.ts'
 import { registerRouteAuthz, routeAccess, type RegisteredRouteRecord } from './auth/routeAuthz.ts'
+import { defaultDocsDir, docsRoutes } from './docs/routes.ts'
 import { authRoutes } from './auth/routes.ts'
 import { signupRoutes } from './auth/signup.ts'
 import { createCollabHub, type CollabHub } from './collab/server.ts'
@@ -76,37 +76,6 @@ export function renderIndexHtml(html: string, prefix: string): string {
     .replace(/<meta name="base-path" content="[^"]*"\s*\/?>/, `<meta name="base-path" content="${escaped}" />`)
 }
 
-function llmsTxt(site: string): string {
-  return `# Folio — Collaborative Docs & Knowledge Base
-
-Folio is a private collaborative Markdown workspace with RBAC, real-time editing, version history, hybrid lexical + semantic search, MCP tools, and client-side plugins.
-
-## Authentication
-- Browser sessions use HttpOnly SameSite=Lax cookies (OIDC SSO or local password at \`POST /api/session/password\`).
-- API & MCP clients use Personal Access Tokens (\`Authorization: Bearer flpat_...\`) created in \`${site}/settings/tokens\`.
-- Effective permissions are the intersection of the user's live RBAC grants and the PAT's resource scopes (\`docs\`, \`spaces\`, \`versions\`, \`comments\`, \`shares\`, \`attachments\`, \`favorites\`, \`notifications\`, \`access\`, \`settings\`, \`ai\`).
-
-## MCP Endpoint (Streamable HTTP)
-- Endpoint: \`POST ${site}/mcp\`
-- Tools: \`whoami\`, \`search_documents\`, \`list_documents\`, \`list_spaces\`, \`get_space_tree\`, \`create_space\`, \`read_document\`, \`create_document\`, \`update_document\`, \`patch_document\`, \`move_document\`, \`trash_document\`, \`list_document_versions\`, \`get_document_version\`, \`diff_document_versions\`, \`list_document_comments\`, \`add_document_comment\`, \`reply_to_comment\`, \`resolve_comment\`.
-
-## Core REST Endpoints
-- Session: \`GET /api/session\`, \`POST /api/session/password\`, \`DELETE /api/session\`
-- Spaces: \`GET /api/spaces\`, \`GET /api/spaces/:id/tree\`, \`POST /api/spaces\`
-- Documents: \`GET ${DOCS_PATH}\`, \`GET ${DOCS_PATH}/:id\`, \`POST ${DOCS_PATH}\`, \`PUT ${DOCS_PATH}/:id/content\`, \`PATCH ${DOCS_PATH}/:id\`, \`POST ${DOCS_PATH}/:id/move\`, \`DELETE ${DOCS_PATH}/:id\`
-- Versions: \`GET ${DOCS_PATH}/:id/versions\`, \`GET ${DOCS_PATH}/:id/versions/:versionId\`, \`GET ${DOCS_PATH}/:id/versions/diff\`, \`POST ${DOCS_PATH}/:id/versions/:versionId/restore\`
-- Comments: \`GET ${DOCS_PATH}/:id/comments\`, \`POST ${DOCS_PATH}/:id/comments\`, \`POST ${DOCS_PATH}/:id/comments/:threadId/replies\`, \`PATCH or DELETE ${DOCS_PATH}/:id/comments/:threadId\`, \`PATCH or DELETE ${DOCS_PATH}/:id/comments/:threadId/messages/:messageId\`
-- Sharing uses \`POST ${DOCS_PATH}/:id/shares\` for links and \`POST ${SHARES_RESOLVE_PATH}\` for a link session. Only open trusted links. Never echo link credentials.
-- Current pages and files require \`doc.read\`. History, comments and live collaboration also require \`doc.review\`. Files always use their owning document for authorization.
-- Search: \`GET /api/search?q=...&type=document|space|comment|org&limit=24\`
-- Access & Audit: \`GET /api/org\`, \`GET /api/access/users\`, \`GET /api/access/roles\`, \`GET /api/access/groups\`, \`GET /api/access/bindings\`, \`GET /api/access/explain\`, \`GET /api/audit\`
-
-## Browser Plugins (\`apiVersion: 1\`)
-- Manage ZIP plugins locally in \`${site}/plugins\` (safe mode always available even if a plugin fails).
-- Host imports available from \`@folio/host\`: \`api\`, \`notify\`, \`navigate\`, \`getLocation\`, \`docPath\`, \`spacePath\`, \`useSession\`, \`useWorkspace\`, \`Icons\`.
-- Supported hooks: \`boot.stockCss\`, \`app.routes\`, \`shell.topbarActions\`, \`shell.overlays\`, \`editor.toolbarActions\`, \`doc.sidebarPanels\`, \`notices.toast\`.
-`
-}
 
 function contentSecurityPolicy(html: string | undefined, gatewayUrl?: string): string {
   const inlineScripts = [...(html ?? '').matchAll(/<script>([\s\S]*?)<\/script>/g)]
@@ -148,6 +117,8 @@ export async function createApp(options: {
   searchOverride?: FolioSearch
   plainHttpOidc?: boolean
   webPushOverride?: WebPushService | null
+  /** Where the docs pages are; defaults to the bundled or repository docs/ folder. */
+  docsDir?: string
 }): Promise<FolioApp> {
   const { config, db, frontendRoot, logger = false, searchOverride, plainHttpOidc = false, webPushOverride } = options
   const prefix = config.basePath
@@ -426,11 +397,8 @@ export async function createApp(options: {
       semanticSearch: search.semanticEnabled,
     }))
 
-    // Agent-readable API & MCP documentation (public, contains zero private workspace data)
-    scope.get('/llms.txt', { config: routeAccess.public() }, async (_request, reply) => {
-      reply.header('Cache-Control', 'public, max-age=300')
-      return reply.type('text/plain; charset=utf-8').send(llmsTxt(config.site))
-    })
+    // The public docs as Markdown for scripts and LLMs: /llms.txt, /llms-full.txt and /help/<slug>.md.
+    docsRoutes(scope, { dir: options.docsDir ?? defaultDocsDir(), site: config.site, live: process.env.NODE_ENV !== 'production' })
 
     // Readiness probe verifying live PostgreSQL connectivity (cached 5s + in-flight deduplicated)
     scope.get('/api/health/ready', { config: routeAccess.public() }, async (_request, reply) => {

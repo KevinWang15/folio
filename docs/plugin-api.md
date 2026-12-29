@@ -1,0 +1,58 @@
+---
+title: Plugin API
+summary: The modules Folio provides to plugins, every @folio/host export, the plugin context (storage, events, AI, assets, logs) and styling with design tokens.
+section: Plugins
+order: 22
+---
+
+# Plugin API
+
+## Modules Folio provides
+
+Import these by name; Folio supplies them at run time, so don't bundle them.
+
+- `react`, `react-dom`, `react/jsx-runtime`, `react-router`: the copies Folio uses. Use react-router's `Link`, `useLocation` and `useParams` as usual.
+- `@folio/ui`: Folio's components, such as `Button`, `IconButton`, `Icon`, `Field`, `Switch`, `Segmented`, `Badge`, `Alert`, `Modal`, `FloatingMenu` and `EmptyState`.
+- `@folio/api`: `api(path, options)` for authenticated requests to Folio's API, `ApiError` and `isAbortError`.
+- `@folio/host`: the rest, listed below.
+
+### `@folio/host`
+
+- `navigate(path)`: opens an app path without reloading.
+- `paths`: `home`, `plugins`, `doc(id)` and `space(id)` for links.
+- `workspace`: data as the signed-in user. `spaces()`, `tree(spaceId)`, `document(id)`, `recent(limit)`, `search(query, { type, spaceId, limit })` and `createPage({ spaceId, parentId, title, markdown })`, which also refreshes the sidebar.
+- `notify`: `notify.success(message)`, and likewise `info`, `warning` and `error`. Goes through `notices.toast`.
+- `confirm({ title, message, confirmLabel, tone })`: Folio's confirmation dialog; resolves to `true` or `false`.
+- `useSession()`: the signed-in user, their settings and permissions.
+- `useAskHost()`: opens and closes the Ask AI panel, for example `openFloating({ page: 'settings' })`.
+- `useTheme()`: `system`, `light` or `dark`.
+- `useLocale()`, `getLocale()`: the interface language, such as `en-US`.
+- `formatRelativeTime(isoDate)`: "5 min. ago" in the interface language.
+- `useActiveDocument()`: the open page, or `null`. It has `documentId`, `title`, `spaceId`, `spaceName`, `canWrite`, `canSuggest`, `getMarkdown()`, `insertMarkdown(markdown)` (at the cursor, as a suggestion while suggesting; returns `false` when the page can't be edited), `selectedText()`, `applyPatch(patch, asSuggestion)`, `setMarkdown(markdown)` and `setTitle(title)`.
+- `useActiveMarkdown()`: the open page's Markdown, re-rendering as it is edited.
+- `getActiveDocument()`: the open page, for code outside components.
+- `usePluginStorage(ctx, key, fallback)`: a stored value as React state. Returns `[value, setValue, loaded]`; every component using the key updates together.
+- `useListHook(name, input)`: runs a list hook, for a replacement layout that shows other plugins' entries.
+- `usePageTitle(title)`: sets the browser tab title.
+- `AppFrame`: Folio's frame for a plugin page. Props `topbarLeft`, `topbarRight` and `children`.
+- `RequireAuth`: renders its children for signed-in users and sends everyone else to sign in.
+- `MarkdownText`: renders Markdown the way Folio's comments and shared pages do. Prop `content`.
+
+## The plugin context
+
+Every hook and `activate` receive the same `ctx`:
+
+- `ctx.plugin`: `{ id, version }`.
+- `ctx.assets`: `has(path)`, `url(path)` for a URL to a package file, and `json(path)`.
+- `ctx.storage`: values kept in this browser for this plugin. `get(key)`, `set(key, value)`, `delete(key)`, `clear()`, and `watch(key, listener)`, which calls `listener` with each new value and returns a function that stops it. Values must be structured-cloneable. Uninstalling deletes them.
+- `ctx.events`: `on(event, listener)` and `emit(event, payload)`, shared by all plugins.
+- `ctx.ai`: the user's own AI model, as in Ask AI. `status()` resolves to `ready`, `signedOut`, `noKey` or `notAllowed`. `run({ prompt, instructions, context, tools, folioTools, output, maxOutputTokens, signal })` resolves to `{ events, result, cancel }`: iterate `events` for `text-delta` events and await `result` for the final text.
+- `ctx.log`: `debug`, `info`, `warn` and `error`, prefixed with the plugin's id.
+
+Most hooks run while Folio renders and must return at once; only `boot.*`, `request.intercept` and `search.results` may return a promise. Keep values a hook needs in a variable, load them in `activate` and update them with `ctx.storage.watch`; Writer's Toolkit does this with its settings.
+
+## Styling
+
+Folio's colours, radii, shadows and fonts are CSS variables such as `--fl-bg`, `--fl-bg-elevated`, `--fl-text`, `--fl-text-muted`, `--fl-border`, `--fl-accent`, `--fl-radius`, `--fl-shadow`, `--fl-font` and `--fl-mono`. They use `light-dark()`, so styles built on them follow the light and dark themes. A theme plugin overrides them on `:root`.
+
+Give your own markup your own class names. Folio's class names (`fl-…`) change without notice; style through tokens and `@folio/ui` components instead.

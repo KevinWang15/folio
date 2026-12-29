@@ -6,6 +6,7 @@ import { WebSocket, WebSocketServer } from 'ws'
 import * as awarenessProtocol from 'y-protocols/awareness'
 import * as syncProtocol from 'y-protocols/sync'
 import * as Y from 'yjs'
+import { grants } from '#shared/tokens.ts'
 import { isUuid } from '#shared/ids.ts'
 import type { DocumentRepository } from '../documents/repository.ts'
 import { loadRoomDocument, roomMarkdown } from './markdown.ts'
@@ -574,8 +575,11 @@ export function createCollabHub({
       return true
     }
     if (!has('doc.read') || !has('doc.review')) return null
-    const canSuggest = has('doc.suggest')
-    const canWrite = has('doc.write')
+    // A session made from a personal access token gets no more than the token allows.
+    if (caller?.via === 'token' && !grants(caller.permissions, 'docs:read')) return null
+    const tokenMayEdit = caller?.via !== 'token' || grants(caller.permissions, 'docs:write')
+    const canSuggest = has('doc.suggest') && tokenMayEdit
+    const canWrite = has('doc.write') && tokenMayEdit
     // Revoke the mounted panel's cached controls along with the grants they depend on.
     if (has('doc.comment') && !canWrite) has('doc.delete')
 

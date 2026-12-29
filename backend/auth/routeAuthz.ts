@@ -39,6 +39,8 @@ function needsPolicy(path: string): boolean {
     || path.startsWith('/oauth/')
     || path === '/health'
     || path === '/llms.txt'
+    || path === '/llms-full.txt'
+    || (path.startsWith('/help/') && path.endsWith('.md'))
   )
 }
 

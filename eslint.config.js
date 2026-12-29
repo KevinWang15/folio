@@ -6,7 +6,7 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 
 export default defineConfig([
-  globalIgnores(['dist', '.data', '.models']),
+  globalIgnores(['dist', '.data', '.models', 'public/examples', 'public/help']),
   js.configs.recommended,
   tseslint.configs.recommended,
   {

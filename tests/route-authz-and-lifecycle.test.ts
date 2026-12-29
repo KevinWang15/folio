@@ -33,6 +33,8 @@ test('declarative route authz registry is fail-closed and pins public/reader bou
     'GET /api/health/ready',
     'GET /api/session',
     'GET /health',
+    'GET /help/:slug(^[a-z0-9][a-z0-9-]*).md',
+    'GET /llms-full.txt',
     'GET /llms.txt',
     'GET /mcp',
     'GET /oauth/callback',
