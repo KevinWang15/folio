@@ -10,8 +10,6 @@ drag the bottom-right corner to resize it, and use
 the taskbar to switch between them.
 
 Pages you pin in Folio show up here as shortcuts.
-Right-click the desktop and choose Refresh after
-pinning or unpinning one.
 
 Start > Run opens programs by name:
   notepad    this note

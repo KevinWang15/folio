@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useLocation } from 'react-router'
-import { openSearch, useLocale, useSession, workspace } from '@folio/host'
+import { navigate, openSearch, useLocale, usePinnedPages, useSession } from '@folio/host'
 import { APP_ITEMS, MenuIcon, STRINGS, Taskbar, languageOf } from './Taskbar.js'
 import { ErrorDialog, PowerOff, RunDialog, ShutdownDialog, Winver } from './Accessories.js'
 import { DateTimeProperties, DisplayProperties } from './Properties.js'
@@ -31,18 +31,16 @@ const h = React.createElement
 const COMMANDS = ['winver', 'notepad', 'mspaint', 'control', 'explorer']
 
 /**
- * The desktop, in place of Folio's frame (`shell`). Every window shows its own page through PageView, and
- * the desktop shows the frame's dialogs, such as search, once.
+ * The desktop, in place of Folio's frame. Every window shows its own page through PageView and goes where
+ * its links go; the window in front keeps the app's address in step with it.
  */
-export function Desktop({ shell }) {
+export function Desktop() {
   useDesktopShowing()
   const location = useLocation()
   const locale = useLocale()
   const { session, signOut } = useSession()
-  const userId = session?.user?.id ?? null
   const strings = STRINGS[languageOf(locale)]
-  const [pins, setPins] = useState([])
-  const quickItems = shortcutsFor(pins)
+  const quickItems = shortcutsFor(usePinnedPages() ?? [])
   const desktopRef = useRef(null)
   const activeRef = useRef('win-1')
   const nextId = useRef(2)
@@ -59,7 +57,6 @@ export function Desktop({ shell }) {
   const [selectedIcons, setSelectedIcons] = useState([])
   // How the icons are arranged, as their ids, or null for the standard order. Shortcuts added later go last.
   const [arrangement, setArrangement] = useState(null)
-  const [pinsVersion, setPinsVersion] = useState(0)
   const [contextMenu, setContextMenu] = useState(null)
   const [marquee, setMarquee] = useState(null)
   const marqueeRef = useRef(null)
@@ -72,13 +69,6 @@ export function Desktop({ shell }) {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)) } catch { /* storage may be off */ }
   }, [settings])
 
-  // Pages pinned to Folio's sidebar are desktop shortcuts. Refresh from the desktop menu reads them again.
-  useEffect(() => {
-    let cancelled = false
-    workspace.pins().then(list => { if (!cancelled) setPins(list) }, () => undefined)
-    return () => { cancelled = true }
-  }, [userId, pinsVersion])
-
   const desktopItems = [...APP_ITEMS, ...quickItems]
   const rank = item => {
     const index = arrangement?.indexOf(item.id ?? item.to) ?? -1
@@ -87,13 +77,20 @@ export function Desktop({ shell }) {
   const iconOrder = arrangement ? [...desktopItems].sort((a, b) => rank(a) - rank(b)) : desktopItems
 
 
-  // A stable callback per window, for the page inside to report its title.
-  const titleSinks = useRef(new Map())
-  const titleSink = id => {
-    if (!titleSinks.current.has(id)) {
-      titleSinks.current.set(id, title => setTitles(current => current[id] === title ? current : { ...current, [id]: title }))
+  // Stable callbacks per window for its page: the page's title, and where its links and redirects go. A
+  // window goes there; if it is in front, the app's address goes too, so the address shows the front page.
+  const windowCallbacks = useRef(new Map())
+  const callbacksFor = id => {
+    if (!windowCallbacks.current.has(id)) {
+      windowCallbacks.current.set(id, {
+        onTitle: title => setTitles(current => current[id] === title ? current : { ...current, [id]: title }),
+        onNavigate: (to, { replace }) => {
+          setWindows(current => current.map(item => item.id === id ? { ...item, ...to } : item))
+          if (activeRef.current === id) navigate(`${to.pathname}${to.search}${to.hash}`, { replace })
+        },
+      })
     }
-    return titleSinks.current.get(id)
+    return windowCallbacks.current.get(id)
   }
 
   useEffect(() => {
@@ -116,6 +113,13 @@ export function Desktop({ shell }) {
     }
   }, [settings.screensaver, settings.idleMinutes, saverActive, powerOff])
 
+  // The app's address shows the page in the front window, so reloading, or copying the address, gets it.
+  const showAddressOf = item => {
+    if (!item || item.app) return
+    const path = `${item.pathname}${item.search}${item.hash}`
+    if (path !== `${location.pathname}${location.search}${location.hash}`) navigate(path, { replace: true })
+  }
+
   const openWindow = target => {
     const targetLocation = locationFor(target)
     const id = `win-${nextId.current++}`
@@ -130,6 +134,7 @@ export function Desktop({ shell }) {
       minimized: false,
     }])
     setOrder(current => [...current, id])
+    showAddressOf(targetLocation)
   }
 
   const openDesktopItem = item => {
@@ -137,7 +142,9 @@ export function Desktop({ shell }) {
     else openWindow(item.to)
   }
 
-  useEffect(() => {
+  // When the app's address changes (back, forward, or a typed address), the front window goes there; with no
+  // window in front, a new one opens.
+  const followAddress = useEffectEvent(() => {
     if (!activeRef.current) {
       openWindow(location)
       return
@@ -148,9 +155,11 @@ export function Desktop({ shell }) {
       if (item.pathname === location.pathname && item.search === location.search && item.hash === location.hash) return item
       return { ...item, ...locationFor(location) }
     }))
-  }, [location])
+  })
+  useEffect(() => followAddress(), [location])
 
   const focusWindow = id => {
+    if (activeRef.current !== id) showAddressOf(windows.find(item => item.id === id))
     activeRef.current = id
     setActiveId(id)
     setWindows(current => current.map(item => item.id === id ? { ...item, minimized: false } : item))
@@ -169,11 +178,12 @@ export function Desktop({ shell }) {
     if (activeRef.current === id) {
       activeRef.current = next
       setActiveId(next)
+      showAddressOf(windows.find(item => item.id === next))
     }
   }
 
   const closeWindow = id => {
-    titleSinks.current.delete(id)
+    windowCallbacks.current.delete(id)
     const remaining = windows.filter(item => item.id !== id)
     const next = nextVisible(id, remaining)
     setWindows(remaining)
@@ -181,6 +191,7 @@ export function Desktop({ shell }) {
     if (activeRef.current === id) {
       activeRef.current = next
       setActiveId(next)
+      showAddressOf(windows.find(item => item.id === next))
     }
   }
 
@@ -343,7 +354,6 @@ export function Desktop({ shell }) {
     style: { '--w98-user-desktop': settings.desktopColor, '--w98-user-navy': settings.accentColor },
   },
     h('div', { className: 'w98-desktop', 'aria-hidden': true }),
-    shell.banner,
     h('main', {
       className: `w98-workspace${marquee ? ' w98-marquee-active' : ''}`,
       ref: desktopRef,
@@ -389,7 +399,7 @@ export function Desktop({ shell }) {
         key: item.id,
         item,
         page: item.app ? accessoryPage(item) : null,
-        onTitle: titleSink(item.id),
+        ...callbacksFor(item.id),
         active: item.id === activeId && !item.minimized,
         zIndex: order.indexOf(item.id),
         desktopRef,
@@ -412,7 +422,6 @@ export function Desktop({ shell }) {
         onRefresh: () => {
           setArrangement(null)
           setSelectedIcons([])
-          setPinsVersion(version => version + 1)
         },
         onProperties: () => openAccessory('control'),
         onClose: closeContextMenu,
@@ -430,7 +439,6 @@ export function Desktop({ shell }) {
       onShutDown: () => setShutdownOpen(true),
       onDateTime: () => openAccessory('datetime'),
     }),
-    shell.dialogs,
     !saverActive && !powerOff && h(ToastStack),
     shutdownOpen && h(ShutdownDialog, {
       onClose: () => setShutdownOpen(false),

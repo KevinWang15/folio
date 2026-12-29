@@ -25,7 +25,7 @@ class WindowErrorBoundary extends React.Component {
   }
 }
 
-export function WindowFrame({ item, page, onTitle, active, zIndex, desktopRef, strings, onFocus, onMinimize, onMaximize, onClose, onRect }) {
+export function WindowFrame({ item, page, onTitle, onNavigate, active, zIndex, desktopRef, strings, onFocus, onMinimize, onMaximize, onClose, onRect }) {
   const dragRef = useRef(null)
   const resizeRef = useRef(null)
   const contentRef = useRef(null)
@@ -137,7 +137,7 @@ export function WindowFrame({ item, page, onTitle, active, zIndex, desktopRef, s
     },
       h(WindowErrorBoundary, { resetKey: `${item.pathname}${item.search}`, fallback: h('p', { className: 'w98-page-error' }, strings.pageError) },
         h(Suspense, { fallback: h('p', { className: 'w98-page-loading', role: 'status' }, strings.loading) },
-          page ?? h('div', { className: 'w98-page', 'data-w98-main': '' }, h(PageView, { location: item, onTitle }))))),
+          page ?? h('div', { className: 'w98-page', 'data-w98-main': '' }, h(PageView, { location: item, onNavigate, onTitle }))))),
     !item.fixed && h('footer', { className: 'w98-window-status' },
       h('span', null, strings.ready),
       h('span', { title: `${item.pathname}${item.search}${item.hash}` }, `${item.pathname}${item.search}`)),

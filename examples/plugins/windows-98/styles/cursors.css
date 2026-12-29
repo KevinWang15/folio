@@ -52,9 +52,7 @@ html[data-win98='on'] .w98-workspace.w98-marquee-active {
   cursor: var(--w98-cursor-crosshair);
 }
 
-html[data-win98='on'] .w98-window-content:has(.fl-spinner, .w98-page-loading) {
-  cursor: var(--w98-cursor-wait);
-}
+
 
 html[data-win98='on'] button:disabled,
 html[data-win98='on'] [aria-disabled='true'] {
@@ -63,4 +61,10 @@ html[data-win98='on'] [aria-disabled='true'] {
 
 html[data-win98='on'] .w98-screensaver {
   cursor: none;
+}
+
+/* A window that is busy shows the hourglass over all of it. */
+html[data-win98='on'] .w98-window:has(.fl-spinner, .w98-page-loading, [aria-busy='true']),
+html[data-win98='on'] .w98-window:has(.fl-spinner, .w98-page-loading, [aria-busy='true']) * {
+  cursor: var(--w98-cursor-wait) !important; /* busy wins over every other cursor */
 }

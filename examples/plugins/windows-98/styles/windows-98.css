@@ -695,11 +695,14 @@ dialog::backdrop {
 }
 
 .w98-menu-icon {
+  /* Icons are drawn on a 29 px grid. To change an icon's size, set --w98-icon-zoom, which scales the box and
+     the drawing together; never change the box itself. */
   position: relative;
   display: inline-block;
   flex: 0 0 auto;
   width: 29px;
   height: 29px;
+  zoom: var(--w98-icon-zoom, 1);
   border: 1px solid #000;
   background-color: #fff;
   box-shadow: inset 1px 1px #fff, inset -1px -1px var(--w98-shadow);
@@ -730,12 +733,7 @@ dialog::backdrop {
 }
 
 .w98-quick-launch .w98-menu-icon {
-  width: 22px;
-  height: 22px;
-}
-
-.w98-quick-launch .w98-menu-icon::before {
-  inset: 3px;
+  --w98-icon-zoom: 0.76;
 }
 
 @media (max-width: 700px) {
@@ -893,7 +891,7 @@ dialog::backdrop {
 }
 
 .w98-desktop-icon-art .w98-menu-icon {
-  transform: scale(1.45);
+  --w98-icon-zoom: 1.45;
 }
 
 .w98-desktop-icon-art .w98-windows-mark {
@@ -973,12 +971,10 @@ dialog::backdrop {
 }
 
 .w98-window-title .w98-menu-icon {
-  width: 20px;
-  height: 20px;
+  --w98-icon-zoom: 0.62;
   border: 0;
   background-color: transparent;
   box-shadow: none;
-  transform: scale(0.66);
 }
 
 .w98-window-buttons {
@@ -1092,13 +1088,10 @@ dialog::backdrop {
 }
 
 .w98-task-button .w98-menu-icon {
-  flex: 0 0 22px;
-  width: 22px;
-  height: 22px;
+  --w98-icon-zoom: 0.68;
   border: 0;
   background-color: transparent;
   box-shadow: none;
-  transform: scale(0.72);
 }
 
 .w98-task-button.w98-active,
