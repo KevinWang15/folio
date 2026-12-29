@@ -266,6 +266,17 @@ export const docMentionsPath = (id: string) => `${docPath(id)}/mentions`
 export const docCommentsPath = (id: string) => `${docPath(id)}/comments`
 export const docSharesPath = (id: string) => `${docPath(id)}/shares`
 export const docAttachmentsPath = (id: string) => `${docPath(id)}/attachments`
+export const docSharingPath = (id: string) => `${docPath(id)}/sharing`
+export const docPublishPath = (id: string) => `${docPath(id)}/publish`
+export const docInvitationsPath = (id: string) => `${docPath(id)}/invitations`
+export const INVITATIONS_PATH = '/api/invitations'
+export const PENDING_INVITATIONS_PATH = `${INVITATIONS_PATH}/pending`
+export const invitationPath = (id: string) => `${INVITATIONS_PATH}/${encodeURIComponent(id)}`
+export const invitationAcceptPath = (id: string) => `${invitationPath(id)}/accept`
+export const PUBLICATIONS_PATH = '/api/publications'
+export const publicationPath = (id: string) => `${PUBLICATIONS_PATH}/${encodeURIComponent(id)}`
+/** The largest Markdown body a page can hold, in bytes, however it is saved or imported. */
+export const DOCUMENT_MAX_BYTES = 4 * 1024 * 1024
 export const TEMPLATES_PATH = '/api/templates'
 export type SidebarPin = Pick<DocumentSummary, 'id' | 'title'>
 export const SIDEBAR_PINS_PATH = '/api/sidebar-pins'

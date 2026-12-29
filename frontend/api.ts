@@ -21,6 +21,15 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * What to tell people when a request or action fails: the error's own message (Folio's API errors are
+ * already translated), or `fallback` when there is none. A network failure's message ("Failed to fetch")
+ * says nothing useful, so it gets `fallback` too.
+ */
+export function errorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error && !(err instanceof TypeError) && err.message ? err.message : fallback
+}
+
 let sessionGeneration = 0
 let seenCommit: string | null = null
 const unauthorizedListeners = new Set<() => void>()

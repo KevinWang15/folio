@@ -12,6 +12,8 @@ export const PLUGIN_SAFE_MODE_PARAM = 'safeMode'
 export const PLUGIN_MAX_UNCOMPRESSED_BYTES = 25 * 1024 * 1024
 export const PLUGIN_MAX_FILES = 500
 export const PLUGIN_ENTRY_PATH = 'index.js'
+/** The modules Folio provides to plugins; plugin code imports them by these names and never bundles them. */
+export const PLUGIN_HOST_MODULES = ['react', 'react-dom', 'react/jsx-runtime', 'react-router', '@folio/api', '@folio/ui', '@folio/host'] as const
 
 const PLUGIN_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/
 
