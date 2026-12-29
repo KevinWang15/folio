@@ -6,6 +6,8 @@
 !index.html
 !backend/
 !dev/
+!docs/plugins.md
+!examples/plugins/
 !frontend/
 !public/
 !scripts/
