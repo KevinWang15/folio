@@ -1,4 +1,5 @@
-import { startLanguage } from './i18n/language.ts'
+import { applyLanguage, startLanguage } from './i18n/language.ts'
+import { prefetchSession } from './session/bootSession.ts'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App.tsx'
@@ -40,6 +41,8 @@ async function loadStockCss(decision: StockCssDecision): Promise<void> {
 
 async function start() {
   const language = startLanguage()
+  // Ask who is signed in while the code and styles load, so the first render already knows.
+  const bootSession = prefetchSession()
   // Zero-plugin fast path: skip IndexedDB entirely when no active plugins exist and not in safe mode.
   // Keep account verification links and new credentials outside plugin hooks.
   if (location.pathname === withBase('/signup') || (!isSafeModeUrl() && !hasActivePluginsFlag())) {
@@ -57,6 +60,8 @@ async function start() {
   }
 
   await language
+  const boot = await bootSession
+  if (boot?.settings) await applyLanguage(boot.settings.language)
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />

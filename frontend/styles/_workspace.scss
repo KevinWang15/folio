@@ -160,6 +160,15 @@
     cursor: pointer;
     > svg { color: var(--fl-text-faint); flex: none; }
     &:hover, &[aria-expanded='true'] { background: var(--fl-bg-hover); }
+    // The same footprint as the account button, without saying who is signed in.
+    &--pending { cursor: default; &:hover { background: transparent; } }
+  }
+  &__account-avatar { width: 28px; height: 28px; flex: none; border-radius: 50%; background: var(--fl-bg-hover); }
+  &__account-lines {
+    display: grid;
+    gap: 6px;
+    > span { display: block; width: 96px; height: 9px; border-radius: var(--fl-radius-pill); background: var(--fl-bg-hover); }
+    > span + span { width: 56px; }
   }
   &__account-name {
     display: flex;

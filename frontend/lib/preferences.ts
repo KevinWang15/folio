@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Session } from '#shared/session.ts'
 import { DEFAULT_SETTINGS, SETTINGS_PATH, type SettingsPatch, type UserSettings } from '#shared/settings.ts'
+import type { BootSession } from '../session/bootSession.ts'
 import { api, isAbortError } from '../api.ts'
 import { applyLanguage } from '../i18n/language.ts'
 import { msg } from '../i18n/messages.ts'
@@ -23,13 +24,16 @@ function guestSettings(): UserSettings {
 
 // The sign-in screen remembers browser choices. Account settings are never
 // copied to browser storage, including when impersonating another user.
-export function useSessionPreferences(session: Session | null) {
+export function useSessionPreferences(session: Session | null, boot: BootSession | null = null) {
   const userId = session?.user?.id ?? null
   const canRead = !!userId && session?.abilities.global.includes('setting.read')
   const canWrite = session?.abilities.global.includes('setting.write')
-  const [current, setCurrent] = useState<{ userId: string | null; settings: UserSettings }>(
-    () => ({ userId: null, settings: guestSettings() }),
-  )
+  // Settings fetched with the session before the first render (session/bootSession.ts) apply at once.
+  const [current, setCurrent] = useState<{ userId: string | null; settings: UserSettings }>(() => {
+    const bootUser = boot?.session.user?.id
+    return bootUser ? { userId: bootUser, settings: boot.settings ?? DEFAULT_SETTINGS } : { userId: null, settings: guestSettings() }
+  })
+  const loadedFor = useRef<string | null>(boot?.session.user?.id ?? null)
   const waiting = current.userId !== userId
   const settings = waiting ? DEFAULT_SETTINGS : current.settings
   const originRef = useRef<ThemeOrigin>(undefined)
@@ -37,6 +41,7 @@ export function useSessionPreferences(session: Session | null) {
 
   useEffect(() => {
     if (!userId) {
+      loadedFor.current = null
       const restore = () => setCurrent({ userId: null, settings: guestSettings() })
       let active = true
       void applyLanguage(null).then(() => { if (active) restore() })
@@ -49,10 +54,14 @@ export function useSessionPreferences(session: Session | null) {
         window.removeEventListener('storage', onStorage)
       }
     }
+    // Already loaded with the session at boot; a later change of account loads again.
+    if (loadedFor.current === userId) return
+    loadedFor.current = null
     const controller = new AbortController()
+    const prefetched = boot?.session.user?.id === userId ? boot : null
     async function load() {
-      let settings = DEFAULT_SETTINGS
-      if (canRead) {
+      let settings = prefetched?.settings ?? DEFAULT_SETTINGS
+      if (canRead && !prefetched) {
         try {
           const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)])
           settings = await api<UserSettings>(SETTINGS_PATH, { signal })
@@ -63,11 +72,14 @@ export function useSessionPreferences(session: Session | null) {
       }
       if (controller.signal.aborted) return
       await applyLanguage(settings.language)
-      if (!controller.signal.aborted) setCurrent({ userId, settings })
+      if (!controller.signal.aborted) {
+        loadedFor.current = userId
+        setCurrent({ userId, settings })
+      }
     }
     void load()
     return () => controller.abort()
-  }, [userId, canRead])
+  }, [userId, canRead, boot])
 
   const updateSettings = useCallback(async (patch: SettingsPatch, point?: ThemeOrigin) => {
     // An account language switch confirms a saved choice. An immediate reload

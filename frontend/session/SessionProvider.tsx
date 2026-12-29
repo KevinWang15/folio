@@ -1,5 +1,6 @@
 import { msg } from '../i18n/messages.ts'
 import { useSessionPreferences } from '../lib/preferences.ts'
+import { clearBootSession, peekBootSession, pendingBootSession, type BootSession } from './bootSession.ts'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   IMPERSONATION_PATH,
@@ -29,12 +30,17 @@ interface SessionContextValue extends Omit<ReturnType<typeof useSessionPreferenc
 const SessionContext = createContext<SessionContextValue | null>(null)
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [loading, setLoading] = useState(true)
+  // The session main.tsx fetched before the first render, if it arrived in time.
+  const [boot] = useState(peekBootSession)
+  // Settings that came with a late boot lookup; the preferences hook uses them instead of asking again.
+  const [prefetchedSettings, setPrefetchedSettings] = useState<BootSession | null>(boot)
+  useEffect(() => () => clearBootSession(), [])
+  const [loading, setLoading] = useState(!boot)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [session, setSession] = useState<Session | null>(null)
-  const { waiting, settings, updateSettings, resolvedTheme } = useSessionPreferences(session)
+  const [session, setSession] = useState<Session | null>(boot?.session ?? null)
+  const { waiting, settings, updateSettings, resolvedTheme } = useSessionPreferences(session, prefetchedSettings)
   const refreshSeqRef = useRef(0)
-  const previousUser = useRef<Session['user'] | undefined>(undefined)
+  const previousUser = useRef<Session['user'] | undefined>(boot ? boot.session.user ?? null : undefined)
 
   const acceptSession = useCallback((next: Session | null) => {
     const prev = previousUser.current
@@ -65,10 +71,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [acceptSession])
 
   useEffect(() => {
+    if (boot) return
     let active = true
-    void Promise.resolve().then(() => { if (active) void refresh() })
+    // A lookup main.tsx started may still be on its way; use it rather than asking again.
+    const inFlight = pendingBootSession()
+    void (inFlight ?? Promise.resolve(null)).then(arrived => {
+      if (!active) return
+      if (arrived) {
+        setPrefetchedSettings(arrived)
+        acceptSession(arrived.session)
+      } else void refresh()
+    })
     return () => { active = false }
-  }, [refresh])
+  }, [refresh, boot, acceptSession])
 
   useEffect(() => {
     return onUnauthorized(() => {

@@ -176,7 +176,7 @@ export function AppFrame({
   activeDocId?: string
   children: ReactNode
 }) {
-  const { session, signOut, canGlobal, canAnyOrg, settings, updateSettings } = useSession()
+  const { session, loading: sessionLoading, signOut, canGlobal, canAnyOrg, settings, updateSettings } = useSession()
   const {
     pins, setPinned,
     spaces,
@@ -624,6 +624,12 @@ export function AppFrame({
               { kind: 'item', id: 'sign-out', icon: 'logout', label: msg('Sign out'), actionKey: 'sign-out', onSelect: signOut },
             ]} />
           </>
+        ) : sessionLoading ? (
+          // Until Folio knows who is signed in, show neither an account nor a Sign in button.
+          <div className="fl-sidebar__account fl-sidebar__account--pending" role="status" aria-label={msg('Loading account…')}>
+            <span className="fl-sidebar__account-avatar" />
+            {!collapsed && <span className="fl-sidebar__account-lines"><span /><span /></span>}
+          </div>
         ) : (
           <Link to="/login" className="fl-btn fl-btn--primary fl-btn--sm fl-btn--block">
             {msg('Sign in')}
