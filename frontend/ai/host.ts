@@ -82,7 +82,7 @@ export async function runAi(options: AiRunOptions, stop: AbortSignal): Promise<A
     }
     return endedRun({ status: 'unavailable', reason: 'noKey' })
   }
-  let gateway: GatewayTools | undefined
+  let gateway: ReturnType<typeof gatewayTools>
   try {
     gateway = gatewayTools(conn, options.mcpPath)
   } catch (error) {
@@ -93,25 +93,48 @@ export async function runAi(options: AiRunOptions, stop: AbortSignal): Promise<A
 
 const MCP_PATH = /^\/mcp(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)?$/
 
+const sameEndpoint = (a: string | undefined, b: string) => {
+  try {
+    const [x, y] = [new URL(a ?? ''), new URL(b)]
+    return x.origin === y.origin && x.pathname.replace(/\/+$/, '') === y.pathname.replace(/\/+$/, '')
+  } catch {
+    return false
+  }
+}
+
+type GatewayAccess = { servers: ReturnType<typeof createGatewayMcpServers> } | { reason: 'noGateway' | 'otherProvider'; message: string }
+
 /**
- * The workspace gateway's MCP endpoint at `path`, reached with the user's gateway key: `/mcp` is the
- * configured endpoint, `/mcp/<slug>` one of the gateway's Virtual MCPs beside it. Only when Ask AI is
- * connected to the gateway itself, since a key for another provider means nothing there.
+ * The workspace gateway's MCP endpoint at `path`, reached with the user's key: `/mcp` is the configured
+ * endpoint, `/mcp/<slug>` one of the gateway's Virtual MCPs beside it. The key must be the gateway's: Ask AI
+ * connected to the gateway, or to the gateway's own address as an OpenAI-compatible endpoint. Otherwise, why not.
  */
-function gatewayServers(conn: Resolved, path = '/mcp') {
+function gatewayAccess(conn: Resolved, path = '/mcp'): GatewayAccess {
   if (typeof path !== 'string' || !MCP_PATH.test(path)) {
     throw new Error(`"${String(path)}" isn't one of the gateway's MCP endpoints: use "/mcp" or "/mcp/<slug>".`)
   }
-  if (conn.provider.id !== GATEWAY_PROVIDER_ID || !conn.gateway?.mcpUrl) return null
-  const url = conn.gateway.mcpUrl + path.slice('/mcp'.length)
-  return createGatewayMcpServers(conn.gateway).map(server => ({ ...server, url, optional: false }))
+  const { gateway } = conn
+  if (!gateway) {
+    return { reason: 'noGateway', message: 'This Folio has no workspace AI gateway, so there are no gateway tools. An administrator sets one up with AI_GATEWAY_URL and AI_GATEWAY_MCP_URL.' }
+  }
+  if (!gateway.mcpUrl) {
+    return { reason: 'noGateway', message: `${gateway.name} has no MCP endpoint in this Folio, so there are no gateway tools. An administrator adds it with AI_GATEWAY_MCP_URL.` }
+  }
+  const viaGateway = conn.provider.id === GATEWAY_PROVIDER_ID || sameEndpoint(String(conn.values.baseURL ?? ''), gateway.url)
+  if (!viaGateway) {
+    let where = String(conn.provider.name ?? conn.provider.id)
+    try { where = new URL(String(conn.values.baseURL)).host } catch { /* a provider without an address */ }
+    return { reason: 'otherProvider', message: `Ask AI is connected to ${where}, not to ${gateway.name}, so its key can't reach the gateway's tools. Connect Ask AI to ${gateway.name} in Settings.` }
+  }
+  const url = gateway.mcpUrl + path.slice('/mcp'.length)
+  return { servers: createGatewayMcpServers(gateway).map(server => ({ ...server, url, optional: false })) }
 }
 
-function gatewayTools(conn: Resolved, path?: string): GatewayTools | undefined {
-  const servers = gatewayServers(conn, path)
-  if (!servers) return undefined
+function gatewayTools(conn: Resolved, path?: string): GatewayTools | { problem: string } {
+  const access = gatewayAccess(conn, path)
+  if ('reason' in access) return { problem: access.message }
   return async signal => {
-    const connection = await connectMcpServers(servers, { values: conn.values, abortSignal: signal })
+    const connection = await connectMcpServers(access.servers, { values: conn.values, abortSignal: signal })
     return { tools: connection.tools, close: connection.close }
   }
 }
@@ -125,7 +148,7 @@ export interface AiMcp {
   close: () => Promise<void>
 }
 
-export type AiMcpProblem = 'signedOut' | 'notAllowed' | 'noKey' | 'noGateway' | 'unreachable'
+export type AiMcpProblem = 'signedOut' | 'notAllowed' | 'noKey' | 'noGateway' | 'otherProvider' | 'unreachable'
 
 /** Why `ctx.ai.mcp()` couldn't connect: `reason` says which, `message` what to do. */
 export class AiMcpError extends Error {
@@ -144,11 +167,11 @@ export async function openMcp(options: { path?: string; signal?: AbortSignal }, 
   if (!session.abilities.global.includes('ai.use')) throw new AiMcpError('notAllowed', 'You are not allowed to use AI here.')
   const conn = await resolveConnection(session, signal)
   if (!conn) throw new AiMcpError('noKey', 'Connect Ask AI in Settings first.')
-  const servers = gatewayServers(conn, options.path)
-  if (!servers) throw new AiMcpError('noGateway', 'Gateway tools need Ask AI connected to the workspace gateway.')
+  const access = gatewayAccess(conn, options.path)
+  if ('reason' in access) throw new AiMcpError(access.reason, access.message)
   let connection: Awaited<ReturnType<typeof connectMcpServers>>
   try {
-    connection = await connectMcpServers(servers, { values: conn.values, abortSignal: signal })
+    connection = await connectMcpServers(access.servers, { values: conn.values, abortSignal: signal })
   } catch (error) {
     if (signal.aborted) throw error
     throw new AiMcpError('unreachable', `Could not reach the gateway's MCP tools: ${error instanceof Error ? error.message : String(error)}`)

@@ -193,13 +193,24 @@ function Links({ links }) {
   )
 }
 
+// Why there are no gateway tools, and the way to Ask AI's settings when reconnecting would help.
+function GatewayProblem({ gateway, t }) {
+  const askHost = useAskHost()
+  return (
+    <div className="quill-tab">
+      <p className="quill-hint">{gateway.problem}</p>
+      {gateway.fixable && <Button size="sm" onClick={() => askHost.openFloating({ page: 'settings' })}>{t.connect}</Button>}
+    </div>
+  )
+}
+
 function WebTab({ ctx, prefs, gateway, mood }) {
   const { t, language } = useStrings()
   const run = useRun()
   const [query, setQuery] = useState('')
   const [links, setLinks] = useState([])
   if (!prefs.web) return <p className="quill-hint">{t.webOff}</p>
-  if (gateway.problem) return <p className="quill-hint">{gateway.problem}</p>
+  if (gateway.problem) return <GatewayProblem gateway={gateway} t={t} />
   const tool = gateway.tools && findWebSearch(gateway.tools)
   if (gateway.tools && !tool) return <p className="quill-hint">{t.noWeb}</p>
   const search = async event => {
@@ -273,7 +284,7 @@ function ToolRow({ tool, connection, t }) {
 
 function ToolsTab({ gateway }) {
   const { t } = useStrings()
-  if (gateway.problem) return <p className="quill-hint">{gateway.problem}</p>
+  if (gateway.problem) return <GatewayProblem gateway={gateway} t={t} />
   if (!gateway.tools) return <p className="quill-phase">{t.thinking}</p>
   if (!gateway.tools.length) return <p className="quill-hint">{t.noTools}</p>
   return (
@@ -294,7 +305,11 @@ function useGateway(ctx, wanted) {
     let connection = null
     ctx.ai.mcp({ signal: controller.signal }).then(
       open => { connection = open; setGateway({ connection: open, tools: open.tools }) },
-      error => { if (!controller.signal.aborted) setGateway({ problem: error.reason === 'noGateway' || error.reason === 'noKey' ? t.noGateway : t.failed + error.message }) },
+      error => {
+        if (controller.signal.aborted) return
+        const problem = { noGateway: t.noGateway, otherProvider: t.otherProvider, noKey: t.notReady }[error.reason] ?? t.failed + error.message
+        setGateway({ problem, fixable: error.reason === 'otherProvider' || error.reason === 'noKey' })
+      },
     )
     return () => { controller.abort(); connection?.close().catch(() => undefined) }
   }, [ctx, wanted, t])

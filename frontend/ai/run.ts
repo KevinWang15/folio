@@ -183,7 +183,11 @@ export function endedRun(outcome: Omit<AiResult, 'text' | 'toolCalls'> & { text?
 /** Opens the workspace gateway's MCP tools for one run; Folio passes it when the gateway has an endpoint. */
 export type GatewayTools = (signal: AbortSignal) => Promise<{ tools: ToolSet; close: () => Promise<void> }>
 
-export function startAiRun(connection: AiConnection, options: AiRunOptions, folioReadTools: ToolSet = {}, gateway?: GatewayTools): AiRun {
+/**
+ * `gateway` opens the workspace gateway's tools, or says why there are none; a run that names gateway
+ * tools then fails with that reason.
+ */
+export function startAiRun(connection: AiConnection, options: AiRunOptions, folioReadTools: ToolSet = {}, gateway?: GatewayTools | { problem: string }): AiRun {
   const queue = eventQueue()
   const controller = new AbortController()
   const outer = options.signal
@@ -274,7 +278,8 @@ export function startAiRun(connection: AiConnection, options: AiRunOptions, foli
     }
 
     if (namedGateway.length) {
-      if (!gateway) return finish({ status: 'failed', error: 'Gateway tools need the workspace gateway: connect Ask AI to it in Settings.' })
+      if (!gateway) return finish({ status: 'failed', error: 'This Folio has no workspace AI gateway, so there are no gateway tools.' })
+      if ('problem' in gateway) return finish({ status: 'failed', error: gateway.problem })
       let listed: Awaited<ReturnType<GatewayTools>>
       try {
         listed = await gateway(signal)
