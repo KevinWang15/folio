@@ -19,10 +19,10 @@ interface DemoIdentity {
 
 const TENANT_ID = '4f011000-0000-4000-8000-000000000001'
 
-export const DEMO_OIDC_USERS: readonly DemoIdentity[] = [
+const DEMO_OIDC_USERS: readonly DemoIdentity[] = [
   { oid: '4f011000-0000-4000-8000-000000000101', username: 'ada', name: 'Ada Lovelace', givenName: 'Ada', email: 'ada@folio.local', roleLabel: 'Full Admin' },
   { oid: '4f011000-0000-4000-8000-000000000102', username: 'linus', name: 'Linus Chen', givenName: 'Linus', email: 'linus@folio.local', roleLabel: 'Engineering Editor' },
-  { oid: '4f011000-0000-4000-8000-000000000103', username: 'mei', name: 'Mei Zhang', givenName: 'Mei', email: 'mei@folio.local', roleLabel: 'Product Reviewer' },
+  { oid: '4f011000-0000-4000-8000-000000000103', username: 'mei', name: 'Mei Zhang', givenName: 'Mei', email: 'mei@folio.local', roleLabel: 'Product Editor' },
   { oid: '4f011000-0000-4000-8000-000000000104', username: 'sam', name: 'Sam Rivera', givenName: 'Sam', email: 'sam@folio.local', roleLabel: 'Member' },
 ]
 

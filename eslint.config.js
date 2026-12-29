@@ -19,24 +19,19 @@ export default defineConfig([
     },
   },
   {
-    files: ['*.{js,ts}', 'backend/**/*.ts', 'dev/**/*.ts', 'tests/**/*.{js,ts}', '**/*.{mjs,cjs}'],
-    languageOptions: { globals: globals.node },
-  },
-  {
-    files: ['**/*.cjs'],
-    rules: { '@typescript-eslint/no-require-imports': 'off' },
-  },
-  {
     files: ['public/sw.js'],
     languageOptions: { globals: globals.serviceworker },
   },
   {
-    // Example plugins: browser modules packed by scripts/build-example-plugins.ts. Windows 98 builds its
-    // elements with React.createElement, where the refs rule takes every `ref` prop for a ref read during
-    // render, so that rule is left to JSX code.
+    // Example plugins: browser modules packed by scripts/build-example-plugins.ts.
     files: ['examples/plugins/**/*.{js,jsx}'],
     extends: [reactHooks.configs.flat.recommended],
     languageOptions: { globals: globals.browser, parserOptions: { ecmaFeatures: { jsx: true } } },
+  },
+  {
+    // These two build elements with React.createElement, where the refs rule takes every `ref` prop for
+    // a ref read during render.
+    files: ['examples/plugins/windows-98/**/*.js', 'examples/plugins/linux-terminal/**/*.js'],
     rules: { 'react-hooks/refs': 'off' },
   },
   {
@@ -47,7 +42,6 @@ export default defineConfig([
   {
     files: ['frontend/**/*.{ts,tsx}'],
     extends: [reactHooks.configs.flat.recommended, reactRefresh.configs.vite],
-    languageOptions: { globals: globals.browser },
     rules: {
       'react-refresh/only-export-components': ['error', { allowConstantExport: true, allowExportNames: ['useSession', 'useWorkspace'] }],
     },
