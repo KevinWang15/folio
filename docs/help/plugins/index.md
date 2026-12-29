@@ -19,7 +19,7 @@ If a plugin breaks Folio, open `/plugins?safeMode=1`. Safe mode starts Folio wit
 ## Start here
 
 - [Quick start](quick-start.md): write a small plugin, package it and install it, in a few minutes.
-- [Example plugin](examples.md): Windows 98, a complete plugin that turns Folio into a desktop, to download, install and read.
+- [Example plugins](examples.md): Windows 98 and Linux Terminal, two complete plugins that replace Folio's frame, to download, install and read.
 - [Plugin hooks](hooks.md) and [Plugin API](api.md): the reference.
 - [Developing plugins with AI agents](agents.md): let a coding agent build and test a plugin for you.
 

@@ -6,7 +6,8 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 
 export default defineConfig([
-  globalIgnores(['dist', '.data', '.models', 'public/help']),
+  // Third-party libraries that example plugins ship as built files.
+  globalIgnores(['dist', '.data', '.models', 'public/help', 'examples/plugins/*/vendor']),
   js.configs.recommended,
   tseslint.configs.recommended,
   {
@@ -37,6 +38,11 @@ export default defineConfig([
     extends: [reactHooks.configs.flat.recommended],
     languageOptions: { globals: globals.browser, parserOptions: { ecmaFeatures: { jsx: true } } },
     rules: { 'react-hooks/refs': 'off' },
+  },
+  {
+    // A terminal reads and filters control characters on purpose.
+    files: ['examples/plugins/linux-terminal/**/*.js'],
+    rules: { 'no-control-regex': 'off' },
   },
   {
     files: ['frontend/**/*.{ts,tsx}'],

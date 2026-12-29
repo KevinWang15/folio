@@ -1,0 +1,39 @@
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('../assets/fonts/JetBrainsMono.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+.lt-console {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #0c1019;
+  color-scheme: dark;
+  cursor: text;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+
+.lt-terminal {
+  position: absolute;
+  inset: max(env(safe-area-inset-top), 2.6vh) max(env(safe-area-inset-right), 2.6vw)
+         max(env(safe-area-inset-bottom), 1.6vh) max(env(safe-area-inset-left), 2.6vw);
+  font: 16px/1 'JetBrains Mono', monospace;
+  letter-spacing: 0;
+}
+
+.lt-terminal .xterm .xterm-viewport { cursor: text; }
+.lt-terminal .xterm .scrollbar { display: none; }
+.lt-terminal .xterm-helper-textarea:focus { outline: none; }
+
+@media (max-width: 640px) {
+  .lt-terminal {
+    inset: max(env(safe-area-inset-top), 12px) max(env(safe-area-inset-right), 4px)
+           max(env(safe-area-inset-bottom), 8px) max(env(safe-area-inset-left), 10px);
+  }
+}

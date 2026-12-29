@@ -1,0 +1,19 @@
+{
+  "pluginApiVersion": 1,
+  "id": "folio.linux-terminal",
+  "name": "Linux Terminal",
+  "version": "1.0.0",
+  "description": "Folio as a Bash terminal: your spaces are folders and your pages Markdown files. Pipe ls, grep, less and the rest together, search and star pages, with copy on select, an editable paste and a temporary filesystem.",
+  "author": "Folio examples",
+  "icon": "assets/icon.svg",
+  "styles": [
+    "vendor/xterm.css",
+    "styles/terminal.css"
+  ],
+  "replaces": [
+    "shell.layout",
+    "search.dialog",
+    "notices.toast",
+    "shell.overlays"
+  ]
+}
