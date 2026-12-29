@@ -21,14 +21,14 @@ Import these by name; Folio supplies them at run time, so don't bundle them.
 
 - `navigate(path, { replace })`: opens an app path without reloading; `replace` takes the current history entry's place.
 - `paths`: `home`, `plugins`, `doc(id)`, `space(id)` and `signIn(returnTo)` for links.
-- `workspace`: data as the signed-in user. `spaces()`, `tree(spaceId)`, `document(id)`, `documents(view, limit)` for `recent`, `favorites`, `shared` or `trash` pages, `search(query, { type, spaceId, limit })`, `setFavorite({ id, spaceId }, favorite)`, `createPage({ spaceId, parentId, title, markdown })`, which both refresh Folio's lists, and `savePage(id, { markdown, title, yjsEpoch })`, which replaces a page's Markdown, and its title if given, as a whole. Pass the `yjsEpoch` of the page you read (`document(id)` has it): if the page was replaced since, `savePage` fails with a `conflict` ApiError and changes nothing; people editing the page live reload into the new text.
+- `workspace`: data as the signed-in user. `spaces()`, `tree(spaceId)`, `document(id)`, `documents(view, limit)` for `recent`, `favorites`, `shared` or `trash` pages, `search(query, { type, spaceId, limit })`, `setFavorite({ id, spaceId }, favorite)`, `createPage({ spaceId, parentId, title, markdown })`, which both refresh Folio's lists, and `savePage(id, { markdown, title, yjsEpoch })`, which replaces a page's Markdown, and its title if given, as a whole. Pass the `yjsEpoch` of the page you read (`document(id)` has it): if the page was replaced since, `savePage` fails with a `conflict` ApiError and changes nothing; people editing the page live reload into the new text. It resolves to `{ yjsEpoch, updatedAt }`; pass that new `yjsEpoch` to the next save.
 - `openSearch()`: opens global search, as Ctrl K does.
 - `notify`: `notify.success(message)`, and likewise `info`, `warning` and `error`. Goes through `notices.toast`.
-- `confirm({ title, message, confirmLabel, tone })`: Folio's confirmation dialog; resolves to `true` or `false`.
-- `useSession()`: the signed-in user, their settings and permissions.
-- `useAskHost()`: opens and closes the Ask AI panel, for example `openFloating({ page: 'settings' })`.
+- `confirm({ title, message, confirmLabel, cancelLabel, tone })`: Folio's confirmation dialog; `tone` is `default` or `danger`. Resolves to `true` or `false`.
+- `useSession()`: `{ session, settings, canGlobal, … }`. The signed-in user is `session.user`, `null` when nobody is signed in; `settings` holds their preferences and `canGlobal(capability)` checks a permission.
+- `useAskHost()`: opens and closes the Ask AI panel: `openFloating({ page })`, where `page` is `chat`, `settings` or `history`, `closeFloating()`, `toggleFloating()`, and `floatingOpen`.
 - `useTheme()`: `system`, `light` or `dark`.
-- `useLocale()`, `getLocale()`: the interface language, such as `en-US`.
+- `useLocale()`, `getLocale()`: the interface language, `en`, `zh-CN` or `ja`. `useLocale()` re-renders when it changes.
 - `formatRelativeTime(isoDate)`: "5 min. ago" in the interface language.
 - `useActiveDocument()`: the open page, or `null`. It has `documentId`, `title`, `spaceId`, `spaceName`, `canWrite`, `canSuggest`, `getMarkdown()`, `insertMarkdown(markdown)` (at the cursor, as a suggestion while suggesting; returns `false` when the page can't be edited), `selectedText()`, `applyPatch(patch, asSuggestion)`, `setMarkdown(markdown)` and `setTitle(title)`.
 - `useActiveMarkdown()`: the open page's Markdown, re-rendering as it is edited.
@@ -48,16 +48,18 @@ Every hook and `activate` receive the same `ctx`:
 
 - `ctx.plugin`: `{ id, version }`.
 - `ctx.assets`: `has(path)`, `url(path)` for a URL to a package file, and `json(path)`.
-- `ctx.storage`: values kept in this browser for this plugin. `get(key)`, `set(key, value)`, `delete(key)`, `clear()`, and `watch(key, listener)`, which calls `listener` with each new value and returns a function that stops it. Values must be structured-cloneable. Uninstalling deletes them.
+- `ctx.storage`: values kept in this browser for this plugin. `get(key)`, `set(key, value)`, `delete(key)`, `clear()`, and `watch(key, listener)`, which calls `listener` with each value this tab stores and returns a function that stops it; changes made in other tabs don't reach it. Values must be structured-cloneable. Uninstalling deletes them.
 - `ctx.events`: `on(event, listener)` and `emit(event, payload)`, shared by all plugins.
 - `ctx.ai`: the user's own AI model, as in Ask AI. [AI in plugins](#ai-in-plugins) has the details.
-- `ctx.log`: `debug`, `info`, `warn` and `error`, prefixed with the plugin's id.
+- `ctx.log`: `debug`, `info`, `warn` and `error`, which write to the console after `[Folio plugin <id>]`.
 
 Most hooks run while Folio renders and must return at once; only `boot.*`, `request.intercept` and `search.results` may return a promise. Keep values a hook needs in a variable, load them in `activate` and update them with `ctx.storage.watch`. Components can use `usePluginStorage` instead.
 
 ## AI in plugins
 
 `ctx.ai` runs the model the user connected in Ask AI, for your plugin: your instructions, your functions as tools, Folio's read tools and the workspace gateway's MCP tools, under limits you set. The browser talks to the model directly; your plugin never sees the key. A run is your plugin's alone: it isn't in the user's Ask AI conversations.
+
+Saved AI keys are only available to a person's own sign-in, so `ctx.ai` can't run in a browser signed in with a personal access token ([What a token can't do](../api/index.md#what-a-token-cant-do)).
 
 ```js
 const run = ctx.ai.run({
@@ -83,7 +85,7 @@ const { status, text } = await run.result
 | `instructions` | The model's instructions for this run. Ask AI's own aren't included. |
 | `context` | Any JSON value the model may use, sent after the prompt. Send only what it needs. |
 | `tools` | Your functions: `{ name: { description, inputSchema, execute(input, { signal }) } }`. Input is checked against the schema before `execute` runs. |
-| `folioTools` | Folio's read tools, by name: `search_documents`, `list_documents`, `read_document`, `list_document_comments`, `list_spaces`, `get_space_tree`, `get_document_versions`, `get_document_version`, `diff_document_versions`. They read what the user can read. |
+| `folioTools` | Folio's read tools, by name: `search_documents`, `list_documents`, `read_document`, `list_document_comments`, `list_spaces`, `get_space_tree`, `list_document_versions`, `get_document_version`, `diff_document_versions`. They read what the user can read. |
 | `gatewayTools` | The workspace gateway's MCP tools, by name, such as a web search. They need Ask AI connected to the workspace gateway, whose key they use; otherwise the run fails and `error` says why. |
 | `mcpPath` | Where `gatewayTools` are: `/mcp`, the gateway's endpoint (the default), or a Virtual MCP's `/mcp/<slug>`. |
 | `output` | `{ schema }`: answer with JSON matching the schema instead of text, in `result.output`. Not with tools. |
@@ -94,15 +96,15 @@ const { status, text } = await run.result
 
 `events` yields `{ type: 'text-delta', text }`, `{ type: 'tool-start', id, name, input }` and `{ type: 'tool-end', id, name, output }` or `{ …, error }`. `result` never rejects: its `status` is `done`, `limit` (it stopped at a limit; `text` is what it had), `cancelled`, `unavailable` (`reason` says why) or `failed` (`error` says why, never with the key), with `text`, `toolCalls` and `usage`.
 
-`ctx.ai.mcp({ path, signal })` connects to the workspace gateway's MCP endpoint (`path` as for `mcpPath`) with the user's key, without a model: it resolves to `{ tools, call(name, input, { signal }), close() }`, where `tools` lists `{ name, description, inputSchema }` and `call` resolves to MCP's result (`content`, and `isError` when the tool failed). It rejects with an error whose `reason` is `signedOut`, `notAllowed`, `noKey`, `noGateway` (this Folio has no workspace gateway with an MCP endpoint), `otherProvider` (Ask AI is connected to another provider, whose key the gateway doesn't know) or `unreachable`, and whose `message` says what to do. Ask AI connected to the gateway's own address as an OpenAI-compatible endpoint counts as connected to the gateway. Close it when you're done; it closes when your plugin stops. Calls through it aren't counted against any run.
+`ctx.ai.mcp({ path, signal })` connects to the workspace gateway's MCP endpoint (`path` as for `mcpPath`) with the user's key, without a model: it resolves to `{ tools, call(name, input, { signal }), close() }`, where `tools` lists `{ name, description, inputSchema }` and `call` resolves to MCP's result (`content`, and `isError` when the tool failed). When it can't connect, it rejects with an error whose `reason` is `signedOut`, `notAllowed`, `noKey`, `noGateway` (this Folio has no workspace gateway with an MCP endpoint), `otherProvider` (Ask AI is connected to another provider, whose key the gateway doesn't know) or `unreachable`, and whose `message` says what to do. A `path` that isn't an MCP endpoint, and a failed request to Folio, reject with an error without a `reason`. Ask AI connected to the gateway's own address as an OpenAI-compatible endpoint counts as connected to the gateway. Close it when you're done; it closes when your plugin stops. Calls through it aren't counted against any run.
 
 Run on the user's action rather than on every page load, keep the limits small, let people stop a run, and treat what tools and pages return as untrusted text: say so in your instructions. Tools that change things deserve the user's own click to confirm.
 
 ## Styling
 
-Folio's colours, radii, shadows and fonts are CSS variables such as `--fl-bg`, `--fl-bg-elevated`, `--fl-text`, `--fl-text-muted`, `--fl-border`, `--fl-accent`, `--fl-radius`, `--fl-shadow`, `--fl-font` and `--fl-mono`. They use `light-dark()`, so styles built on them follow the light and dark themes. A theme plugin overrides them on `:root`.
+Folio's colors, radii, shadows and fonts are CSS variables such as `--fl-bg`, `--fl-bg-elevated`, `--fl-text`, `--fl-text-muted`, `--fl-border`, `--fl-accent`, `--fl-radius`, `--fl-shadow`, `--fl-font` and `--fl-mono`. They use `light-dark()`, so styles built on them follow the light and dark themes. A theme plugin overrides them on `:root`.
 
-Give your own markup your own class names. Folio's class names (`fl-…`) change without notice; style through tokens and `@folio/ui` components instead.
+Give your own markup your own class names. Folio's class names (`fl-…`) change without notice; style through tokens and `@folio/ui` components instead. A theme that restyles Folio's own markup, as Windows 98 does, has to follow those changes.
 
 ## Workers and WebAssembly
 

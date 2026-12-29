@@ -124,9 +124,9 @@ acceptance. Personal accounts can invite by address without searching users.
   parent is already published, change that grant at the parent.
 - Each option starts with **This page only**. To share a tree, choose
   **This page and its subpages** and uncheck any branches to omit. For
-  `children` or `descendants` without the root, use the Access screen.
+  `children` or `descendants` without the root, use Admin → Role bindings.
   The shared reader navigates only the pages under the chosen grant.
-  Direct recipients can find covered pages in **Shared with Me**.
+  Direct recipients can find covered pages in **Shared with me**.
 
 ### Read and review
 

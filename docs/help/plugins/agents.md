@@ -42,13 +42,15 @@ A token's permissions decide what the test browser can do; a missing permission 
 
 | To test | Give the token |
 | --- | --- |
-| Pages and the sidebar | *Pages* read and *Spaces* read |
-| Editing pages, live collaboration, editor actions | *Pages* read and write |
-| Comments, version history | *Comments*, *Versions* read |
-| Home, recent pages, favorites | add *Favorites* read |
-| The notification bell | *Notifications* read |
-| Ask AI and `ctx.ai` | *AI* read; read and write to run it |
-| Settings pages | *Settings* read |
+| Pages and the sidebar | *Pages* and *Spaces*: Read |
+| Editing pages, live collaboration, editor actions | *Pages*: Write |
+| Comments, version history | *Comments* and *Versions*: Read |
+| Home, recent pages, favorites | add *Favorites*: Read |
+| The notification bell | *Notifications*: Read |
+| Ask AI's saved conversations | *AI*: Read |
+| Settings pages | *Settings*: Read |
+
+Ask AI and `ctx.ai` can't run in the test browser, whatever the token's permissions: a token can't read your saved AI keys. Try a plugin's AI features in your own browser.
 
 Give the agent the secret in an environment variable, never in a file it might commit:
 
@@ -60,7 +62,7 @@ export FOLIO_SITE=https://folio.example.com
 > [!WARNING]
 > The token acts as you. Anyone who has it can do what its permissions and your access allow until it expires or you revoke it. Keep it out of the repository, chat logs and screenshots, give it as little as works, and revoke it when you're done.
 
-A token can never list, create, change or revoke tokens, change your password or impersonate anyone, so it can't make itself or another token more powerful. Details are in [API, MCP and access tokens](../api/index.md).
+Some things only you, signed in, can do: [What a token can't do](../api/index.md#what-a-token-cant-do) lists them.
 
 ## 3. Run the plugin script
 
@@ -74,7 +76,7 @@ npx playwright install chromium    # or set CHROME_PATH to a Chrome you have
 
 It needs Node.js 20 or later.
 
-A plugin folder can hold the files as Folio loads them (`manifest.json`, `hooks/*.js`, `index.js`, `assets/`), or source in `src/` (`src/hooks/<domain>.jsx`, `src/index.jsx`) that the script bundles with esbuild.
+The script takes a plugin folder in either [package layout](index.md#package-layout): the files as Folio loads them, or source in `src/` that it bundles with esbuild.
 
 ### pack
 
@@ -148,7 +150,7 @@ The script prints the report, saves it as `report.json`, and exits with **0** wh
       ]
     }
   ],
-  "logs": [{ "page": "install", "type": "info", "text": "[Plugin:acme.word-goal] ready" }],
+  "logs": [{ "page": "install", "type": "info", "text": "[Folio plugin acme.word-goal] ready" }],
   "problems": [],
   "ok": true
 }

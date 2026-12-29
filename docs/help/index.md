@@ -17,7 +17,7 @@ Folio keeps your team's documents as Markdown pages, organized into spaces. Seve
 - **Sidebar:** Home, Permissions and Trash at the top, then your spaces with their pages. The **+** beside Spaces creates a space. Your name at the bottom opens Settings, Plugins, Keyboard shortcuts and Help.
 - **Home:** the pages you opened recently, the ones you own, the ones shared with you and your favorites.
 - **Search:** press **Ctrl K** (**⌘K** on a Mac) anywhere, or select the search box in the sidebar.
-- **Ask AI:** a chat that can read and edit your pages, once you connect a model in Settings → AI.
+- **Ask AI:** a chat that can read and edit your pages, once you connect a model in Settings → AI assistant.
 
 ## Where to go next
 
@@ -28,4 +28,4 @@ Folio keeps your team's documents as Markdown pages, organized into spaces. Seve
 | Change how Folio looks and works in your browser | [Plugins](plugins/index.md) |
 | Connect scripts and AI tools | [API, MCP and access tokens](api/index.md) |
 
-Every Help page is also plain Markdown for AI tools: add `.md` to its address, or start from [`/llms.txt`](/llms.txt).
+Every Help page is also plain Markdown for AI tools: add `.md` to its address (this page's is `/help/index.md`), or start from [`/llms.txt`](/llms.txt).

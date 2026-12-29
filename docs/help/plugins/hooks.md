@@ -21,7 +21,7 @@ export function systemPrompt(prompt, next, ctx) {
 
 **Order.** Plugins run in their order on the Plugins page; the one at the top runs first, so it sees the final result last. Plugins that list the hook in `replaces` run after the others, next to Folio's own value.
 
-**Replacing.** A handler that returns without calling `next()` replaces Folio's value and every plugin below it. Only do that for hooks listed in `replaces`; otherwise the Plugins page shows a warning. Two running plugins can't both replace the same hook: the lower one is put on hold until one is turned off. A handler that skips `next()` only some of the time, such as a toast hook that shows some notices itself, lists the hook in `replaces` too.
+**Replacing.** A handler that returns without calling `next()` replaces Folio's value and every plugin below it. List such a hook in `replaces`. For value and list hooks, the Plugins page warns about a plugin that skips `next()` for a hook it doesn't list; for render and boot hooks, `replaces` only moves the plugin next to Folio's own value. Two running plugins can't both replace the same hook: the lower one is put on hold until one is turned off. A handler that skips `next()` only some of the time, such as a toast hook that shows some notices itself, lists the hook in `replaces` too.
 
 **Failures.** If a handler throws, or something it renders throws, Folio marks the plugin Failed, shows the error on its card and skips all its hooks until it is turned off and on again or updated. The rest of the chain carries on as if the plugin weren't there. An error that comes back from `next()` and that you re-throw, such as a failed request, isn't counted against the plugin.
 
@@ -38,7 +38,7 @@ export function sidebarItems(input, next) {
 - Folio's own entries are in `items`. Change one by mapping over the list and returning a changed copy, for example a route with another `element`.
 - Every entry needs its key (`id`, or `path` for routes). When two entries share a key, Folio's own entry wins, then the entry from the plugin highest on the Plugins page. The dropped entry's plugin gets a warning.
 - Entries a plugin adds render inside that plugin's error boundary.
-- The `/plugins` and `/help/*` routes can't be changed, so plugins can always be managed and read about.
+- The `/plugins` and `/help/*` routes can't be changed. A `shell.layout` that doesn't show `page` still hides them; [safe mode](index.md) brings them back.
 
 ## Render hooks
 
@@ -94,7 +94,7 @@ The Ctrl+K search dialog. Props: `{ open, onClose }`.
 
 ### `search.results`
 
-Input `{ query, type, results }` after a search returns. Return a promise of the results, for example with hits reordered.
+Input `{ query, type, results }` after a search in the search dialog returns. Return a promise of the results, for example with hits reordered. Other searches, such as `workspace.search`, Ask AI's and MCP's, don't run it.
 
 ### `editor.configure`
 

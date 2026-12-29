@@ -14,7 +14,7 @@ Plugins run in the page with your session. They can read and change anything you
 
 ![The Plugins page with an installed plugin](../images/plugins-page.webp)
 
-If a plugin breaks Folio, open `/plugins?safeMode=1`. Safe mode starts Folio without plugins, so you can turn the broken one off or uninstall it. No plugin can replace the Plugins page itself.
+If a plugin breaks Folio, open `/plugins?safeMode=1`. Safe mode starts Folio without plugins, so you can turn the broken one off or uninstall it. Plugins can't change the Plugins page, but a plugin that replaces Folio's frame can hide it, as Linux Terminal does; safe mode is then the way back to it.
 
 ## Start here
 
@@ -29,12 +29,14 @@ If a plugin breaks Folio, open `/plugins?safeMode=1`. Safe mode starts Folio wit
 manifest.json          required
 index.js               optional: activate(ctx), runs when the plugin starts
 hooks/<domain>.js      hook handlers, one file per hook domain
-assets/…               anything else: CSS, images, fonts, JSON
+lib/…                  modules the hooks and index.js import
+vendor/…               third-party libraries, each with its <name>-LICENSE.txt
+assets/…               everything else: CSS, images, fonts, JSON
 ```
 
 A hook file is named after the first part of the hook names it exports: `hooks/shell.js` may export `layout`, `sidebar`, `sidebarItems`, `topbar`, `topbarActions` and `overlays`. A hook file may export only hook functions. Folio refuses a package that exports anything else from a hook file.
 
-Modules import each other with relative paths (`./lib/stats.js`), so the output of a bundler with code splitting works as is. Instead of `hooks/` and `index.js`, a plugin folder can hold source in `src/` (`src/hooks/<domain>.jsx`, `src/index.jsx`): `folio-plugin.mjs` bundles it with esbuild, with `react`, `react-dom`, `react/jsx-runtime`, `react-router` and `@folio/*` marked external, and packs `assets/` beside it, so put stylesheets there. The ZIP may store files as they are or compressed; a package may hold at most 500 files and 25 MB uncompressed.
+Modules import each other with relative paths (`../lib/stats.js`), so the output of a bundler with code splitting works as is. Instead of `hooks/`, `lib/` and `index.js`, a plugin folder can hold source in `src/` (`src/hooks/<domain>.jsx`, `src/index.jsx`): `folio-plugin.mjs` bundles it with esbuild, with `react`, `react-dom`, `react/jsx-runtime`, `react-router` and `@folio/*` marked external, and packs `assets/` beside it, so put stylesheets there. The ZIP may store files as they are or compressed; a package may hold at most 500 files and 25 MB uncompressed.
 
 ### manifest.json
 
@@ -73,6 +75,7 @@ export async function activate(ctx) {
 
 `activate` runs after the hook files are loaded. Return a function to undo what it did; Folio calls it when the plugin stops. Hooks, `ctx.events` listeners and `ctx.storage.watch` listeners are removed for you.
 
+`index.js` may export only `activate`. If it exports anything else, `default` included, the plugin fails to start.
 
 ## Lifecycle
 
@@ -90,4 +93,4 @@ export async function activate(ctx) {
 - *Something the plugin adds doesn't appear.* Check the card for warnings: a missing key or a duplicate key drops the entry.
 - *A plugin's styles lose to another plugin's.* Stylesheets follow the order on the Plugins page; move the plugin down to apply its styles later.
 - *Changes to `boot.stockCss` don't show.* Reload the page.
-- *Errors appear in the console.* Each plugin's messages start with `[Folio plugin <id>]`.
+- *Errors appear in the console.* Each plugin's messages, and what it logs with `ctx.log`, start with `[Folio plugin <id>]`.

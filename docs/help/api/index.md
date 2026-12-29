@@ -18,25 +18,34 @@ Create a token in Settings → Access tokens (`/settings/tokens`). The secret st
 curl -H "Authorization: Bearer $FOLIO_TOKEN" "$FOLIO_SITE/api/session"
 ```
 
-A token has a name, an optional description, an expiry (or none) and a permission per resource:
+A token has a name, an optional description, an expiry (or none) and a permission per resource. Settings shows each resource by the name in the second column:
 
-| Resource | Covers |
-| --- | --- |
-| `docs` | Pages: reading, creating, editing, moving, trash, templates, live collaboration. |
-| `spaces` | Spaces and their page trees. |
-| `comments` | Comment threads and replies. |
-| `versions` | Version history, diffs and restoring versions. |
-| `shares` | Share links and publishing. |
-| `attachments` | Uploading files and images. |
-| `ai` | Ask AI configuration and runs. |
-| `notifications` | The notification list and its settings. |
-| `favorites` | Favorites and sidebar pins. |
-| `settings` | Your preferences. |
-| `access` | Users, groups, roles, organizations, bindings and the audit log. |
+| Resource | In Settings | Covers |
+| --- | --- | --- |
+| `docs` | Pages | Pages: reading, creating, editing, moving, trash, templates, live collaboration. |
+| `spaces` | Spaces | Spaces and their page trees. |
+| `comments` | Comments | Comment threads and replies. |
+| `versions` | Versions | Version history, diffs and restoring versions. |
+| `shares` | Sharing | Who a page is shared with, and share links. |
+| `attachments` | Files | Downloading, uploading and removing files and images on pages. |
+| `ai` | AI | Ask AI settings and conversations. |
+| `notifications` | Notifications | The notification list and its settings. |
+| `favorites` | Favorites | Favorites and sidebar pins. |
+| `settings` | Settings | Your preferences. |
+| `access` | Access control | Users, groups, roles, organizations, bindings and the audit log. |
 
-Each permission is *No access*, *Read* or *Read and write*. A request is allowed when the token has the permission for what it touches **and** the token's owner may do it under Folio's access control ([Sharing and access](../sharing.md)). A token never grants more than its owner has.
+Each permission is *None*, *Read* or *Write*, and *Write* includes *Read*. A request is allowed when the token has the permission for what it touches **and** the token's owner may do it under Folio's access control ([Sharing and access](../sharing.md)). A token never grants more than its owner has.
 
-What a token can't do, whatever its permissions: list, create, change, regenerate or revoke tokens, change the password, or impersonate someone. Those answer **403 `sessionRequired`**. Do them in Settings yourself.
+### What a token can't do
+
+Whatever its permissions, a token can't:
+
+- list, create, change, regenerate or revoke tokens, so it can't make itself or another token more powerful;
+- change the password or impersonate someone;
+- read or change saved AI keys, so Ask AI and plugins' `ctx.ai` can't run with a token;
+- list the pages you manage on the Permissions page, publish pages, or send, cancel or accept invitations.
+
+Those answer **403 `sessionRequired`**. Do them in Folio yourself, signed in.
 
 Regenerating a token replaces its secret; revoking it deletes it. Either way, programs using it stop at once.
 
@@ -53,7 +62,7 @@ const response = await context.request.post(`${site}/api/session/token`, {
 Folio answers with the session (who you are, and the token's permissions) and sets the browser's session cookie. From then on the browser is Folio as you see it, including live collaboration on pages, with these limits:
 
 - It has only the token's permissions. Folio's pages still load; parts that need a missing permission fail with **403 `missingPermission`**.
-- It can't manage tokens, like the token itself.
+- It can't do [what a token can't do](#what-a-token-cant-do).
 - It ends when the token expires, is regenerated or is revoked, or after 30 days.
 
 The token itself stays with the script: the page's JavaScript never sees it, and it is never sent anywhere but Folio. [Developing plugins with AI agents](../plugins/agents.md) uses this to test plugins.
