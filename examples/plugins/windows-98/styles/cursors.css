@@ -52,7 +52,7 @@ html[data-win98='on'] .w98-workspace.w98-marquee-active {
   cursor: var(--w98-cursor-crosshair);
 }
 
-html[data-win98='on'] .w98-window-content:has(.animate-spinner-in) {
+html[data-win98='on'] .w98-window-content:has(.fl-spinner, .w98-page-loading) {
   cursor: var(--w98-cursor-wait);
 }
 

@@ -75,18 +75,17 @@
     linear-gradient(135deg, #000 0 50%, transparent 50%) 2px 12px / 5px 5px no-repeat;
 }
 
-.w98-menu-icon-announcements::before {
-  /* Folio's inbox: a tray with a letter. */
+.w98-menu-icon-inbox::before {
+  /* A tray with a letter in it. */
   top: 6px;
   left: 4px;
   width: 21px;
   height: 12px;
   background: #fff;
   border: 1px solid #000;
-  clip-path: none;
 }
 
-.w98-menu-icon-announcements::after {
+.w98-menu-icon-inbox::after {
   top: 17px;
   left: 3px;
   width: 23px;

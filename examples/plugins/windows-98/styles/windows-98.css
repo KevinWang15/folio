@@ -711,72 +711,6 @@ dialog::backdrop {
   content: '';
 }
 
-.w98-menu-icon-discover::before {
-  inset: 4px;
-  border: 3px solid #000080;
-  border-radius: 50% !important;
-}
-
-.w98-menu-icon-discover::after {
-  top: 6px;
-  left: 12px;
-  width: 5px;
-  height: 15px;
-  background: #d52b1e;
-  transform: rotate(35deg);
-  clip-path: polygon(50% 0, 100% 100%, 50% 70%, 0 100%);
-}
-
-.w98-menu-icon-resources::before {
-  inset: 5px;
-  border: 2px solid #000080;
-  background: repeating-linear-gradient(0deg, #2d62bd 0 3px, #fff 3px 5px);
-}
-
-.w98-menu-icon-announcements::before {
-  top: 6px;
-  left: 5px;
-  width: 18px;
-  height: 15px;
-  background: #e3c51c;
-  clip-path: polygon(0 35%, 55% 35%, 100% 0, 100% 100%, 55% 65%, 0 65%);
-}
-
-.w98-menu-icon-announcements::after {
-  top: 18px;
-  left: 8px;
-  width: 5px;
-  height: 6px;
-  background: #000;
-}
-
-.w98-menu-icon-wishes::before {
-  top: 4px;
-  left: 5px;
-  width: 18px;
-  height: 20px;
-  background: #e3c51c;
-  clip-path: polygon(50% 0, 62% 34%, 100% 36%, 70% 57%, 80% 100%, 50% 75%, 20% 100%, 30% 57%, 0 36%, 38% 34%);
-}
-
-.w98-menu-icon-workspace::before {
-  top: 6px;
-  left: 4px;
-  width: 20px;
-  height: 17px;
-  border: 2px solid #000;
-  background: #2d62bd;
-}
-
-.w98-menu-icon-workspace::after {
-  top: 3px;
-  left: 9px;
-  width: 10px;
-  height: 5px;
-  border: 2px solid #000;
-  background: #c0c0c0;
-}
-
 .w98-menu-icon-plugins::before {
   top: 4px;
   left: 9px;
@@ -1078,20 +1012,6 @@ dialog::backdrop {
   background: var(--w98-gray);
   overflow: auto;
   overscroll-behavior: contain;
-}
-
-@media (min-width: 1024px) {
-  .w98-window-content[data-split-scroll='true'] {
-    display: flex;
-    flex-direction: column;
-    container-type: inline-size;
-    overflow: hidden;
-  }
-
-  .w98-window-content[data-split-scroll='true'] > * {
-    height: 100%;
-    min-height: 0;
-  }
 }
 
 .w98-window-status {

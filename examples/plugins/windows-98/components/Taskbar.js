@@ -104,7 +104,7 @@ export const APP_ITEMS = [
   { to: '/', key: 'home', icon: 'home' },
   { to: '/__w98/explorer', accessory: 'explorer', key: 'spaces', icon: 'folder' },
   { to: '/ask', key: 'ask', icon: 'ask' },
-  { to: '/notifications', key: 'notifications', icon: 'announcements' },
+  { to: '/notifications', key: 'notifications', icon: 'inbox' },
   { to: '/trash', key: 'trash', icon: 'trash' },
   { to: '/settings', key: 'settings', icon: 'settings' },
   { to: '/help', key: 'help', icon: 'help' },
