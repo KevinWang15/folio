@@ -14,6 +14,11 @@
     "*.ts",
     "backend",
     "dev",
-    "shared"
+    "scripts",
+    "shared",
+    "tests"
+  ],
+  "exclude": [
+    "scripts/plugin-harness/folio-plugin.ts"
   ]
 }
