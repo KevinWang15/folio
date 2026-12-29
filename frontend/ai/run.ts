@@ -39,6 +39,10 @@ export interface AiRunOptions {
   context?: unknown
   tools?: Record<string, AiTool>
   folioTools?: readonly string[]
+  /** Tools of the workspace gateway's MCP endpoint, by name. */
+  gatewayTools?: readonly string[]
+  /** Where `gatewayTools` are: `/mcp` (the gateway's endpoint, the default) or a Virtual MCP's `/mcp/<slug>`. */
+  mcpPath?: string
   output?: { schema: JsonSchema }
   maxSteps?: number
   maxToolCalls?: number
@@ -176,7 +180,10 @@ export function endedRun(outcome: Omit<AiResult, 'text' | 'toolCalls'> & { text?
   }
 }
 
-export function startAiRun(connection: AiConnection, options: AiRunOptions, folioReadTools: ToolSet = {}): AiRun {
+/** Opens the workspace gateway's MCP tools for one run; Folio passes it when the gateway has an endpoint. */
+export type GatewayTools = (signal: AbortSignal) => Promise<{ tools: ToolSet; close: () => Promise<void> }>
+
+export function startAiRun(connection: AiConnection, options: AiRunOptions, folioReadTools: ToolSet = {}, gateway?: GatewayTools): AiRun {
   const queue = eventQueue()
   const controller = new AbortController()
   const outer = options.signal
@@ -195,13 +202,15 @@ export function startAiRun(connection: AiConnection, options: AiRunOptions, foli
     return { text: '', toolCalls, ...result }
   }
 
+  let closeGateway: (() => Promise<void>) | undefined
   const result = (async (): Promise<AiResult> => {
     const own = options.tools ?? {}
     const namedFolio = options.folioTools ?? []
+    const namedGateway = options.gatewayTools ?? []
     if (typeof options.prompt !== 'string' || !options.prompt.trim()) {
       return finish({ status: 'failed', error: 'AI run requires a non-empty prompt.' })
     }
-    const names = [...Object.keys(own), ...namedFolio]
+    const names = [...Object.keys(own), ...namedFolio, ...namedGateway]
     for (const name of names) {
       if (!TOOL_NAME.test(name)) {
         return finish({ status: 'failed', error: `"${name}" is not a valid tool name (letters, digits, _ and -, up to 64).` })
@@ -261,6 +270,28 @@ export function startAiRun(connection: AiConnection, options: AiRunOptions, foli
           spend()
           return execute(input, callOptions)
         },
+      }
+    }
+
+    if (namedGateway.length) {
+      if (!gateway) return finish({ status: 'failed', error: 'Gateway tools need the workspace gateway: connect Ask AI to it in Settings.' })
+      let listed: Awaited<ReturnType<GatewayTools>>
+      try {
+        listed = await gateway(signal)
+      } catch (error) {
+        if (signal.aborted) return finish({ status: 'cancelled' })
+        return finish({ status: 'failed', error: `Could not reach the gateway's MCP tools: ${errorMessage(error)}` })
+      }
+      closeGateway = listed.close
+      const missing = namedGateway.filter(name => !listed.tools[name]?.execute)
+      if (missing.length) {
+        const have = Object.keys(listed.tools).join(', ') || 'none'
+        return finish({ status: 'failed', error: `The gateway has no tool ${missing.map(n => `"${n}"`).join(', ')} for your key. It has: ${have}.` })
+      }
+      for (const name of namedGateway) {
+        const found = listed.tools[name]!
+        const execute = found.execute!
+        tools[name] = { ...found, execute: (input: unknown, callOptions: ToolExecutionOptions<unknown>): unknown => { spend(); return execute(input, callOptions) } }
       }
     }
 
@@ -332,5 +363,7 @@ export function startAiRun(connection: AiConnection, options: AiRunOptions, foli
     }
   })()
 
-  return { events: queue.iterable, result, cancel }
+  // The gateway's connection lives as long as the run.
+  const settled = result.finally(() => closeGateway?.().catch(() => undefined))
+  return { events: queue.iterable, result: settled, cancel }
 }

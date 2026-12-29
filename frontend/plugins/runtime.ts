@@ -12,6 +12,7 @@ import {
   type PluginHookName,
   type ReplacementConflict,
 } from '#shared/plugins.ts'
+import { deferredRun } from '../ai/deferred.ts'
 import { ensurePluginBridge } from './bridge.ts'
 import {
   clearAllPluginProblems,
@@ -214,9 +215,14 @@ function createInstance(record: StoredPluginRecord, files: Map<string, Extracted
         const mod = await import('../ai/host.ts')
         return mod.aiStatus()
       },
-      async run(options) {
+      // Returns the run at once; it starts when the AI module has loaded.
+      run(options) {
+        return deferredRun(import('../ai/host.ts').then(mod => mod.runAi(options, abortController.signal)))
+      },
+      // Connections close by themselves when the plugin stops (abortController aborts).
+      async mcp(options = {}) {
         const mod = await import('../ai/host.ts')
-        return mod.runAi(options, abortController.signal)
+        return mod.openMcp(options, abortController.signal)
       },
     },
     log: {

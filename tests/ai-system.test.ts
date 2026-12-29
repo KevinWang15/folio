@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import type { LanguageModelV3StreamPart } from '@ai-sdk/provider'
+import { jsonSchema } from 'ai'
 import { MockLanguageModelV3, simulateReadableStream } from 'ai/test'
 import {
   AI_CONFIG_PATH,
@@ -282,4 +284,52 @@ test('frontend/ai/run: startAiRun streams via byok-ai runAgentLoop, executes too
   const failed = await startAiRun(failingConn, { prompt: 'Hello' }).result
   assert.equal(failed.status, 'failed')
   assert.ok(failed.error && !failed.error.includes('sk-super-secret-token-999'), 'API key must be redacted from error message')
+})
+
+test('frontend/ai/run: gatewayTools come from the gateway, count toward the limit, and close with the run', async () => {
+  let step = 0
+  const model = new MockLanguageModelV3({
+    doStream: async () => {
+      step += 1
+      const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } }
+      return {
+        stream: simulateReadableStream<LanguageModelV3StreamPart>({
+          chunks: step === 1
+            ? [
+                { type: 'tool-call', toolCallId: 'c1', toolName: 'web_search', input: JSON.stringify({ query: 'folio' }) },
+                { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage },
+              ]
+            : [
+                { type: 'text-start', id: 't' }, { type: 'text-delta', id: 't', delta: 'Found it.' }, { type: 'text-end', id: 't' },
+                { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage },
+              ],
+        }),
+      }
+    },
+  })
+  const conn = { provider: { id: 'mock', createModel: () => model }, values: {} } as unknown as AiConnection
+  const calls: unknown[] = []
+  let closed = 0
+  const gateway = async () => ({
+    tools: {
+      web_search: { description: 'Search', inputSchema: jsonSchema({ type: 'object' }), execute: async (input: unknown) => { calls.push(input); return { content: [{ type: 'text', text: 'one result' }] } } },
+    },
+    close: async () => { closed += 1 },
+  })
+
+  const run = startAiRun(conn, { prompt: 'Look up folio', gatewayTools: ['web_search'] }, {}, gateway as never)
+  for await (const _event of run.events) { /* drain */ }
+  const result = await run.result
+  assert.equal(result.status, 'done')
+  assert.equal(result.text, 'Found it.')
+  assert.equal(result.toolCalls, 1)
+  assert.deepEqual(calls, [{ query: 'folio' }])
+  assert.equal(closed, 1, 'the gateway connection closes when the run ends')
+
+  const missing = await startAiRun(conn, { prompt: 'x', gatewayTools: ['nope'] }, {}, gateway as never).result
+  assert.equal(missing.status, 'failed')
+  assert.match(missing.error!, /no tool "nope".*It has: web_search/)
+  const noGateway = await startAiRun(conn, { prompt: 'x', gatewayTools: ['web_search'] }).result
+  assert.equal(noGateway.status, 'failed')
+  assert.match(noGateway.error!, /workspace gateway/)
 })

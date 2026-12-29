@@ -50,10 +50,53 @@ Every hook and `activate` receive the same `ctx`:
 - `ctx.assets`: `has(path)`, `url(path)` for a URL to a package file, and `json(path)`.
 - `ctx.storage`: values kept in this browser for this plugin. `get(key)`, `set(key, value)`, `delete(key)`, `clear()`, and `watch(key, listener)`, which calls `listener` with each new value and returns a function that stops it. Values must be structured-cloneable. Uninstalling deletes them.
 - `ctx.events`: `on(event, listener)` and `emit(event, payload)`, shared by all plugins.
-- `ctx.ai`: the user's own AI model, as in Ask AI. `status()` resolves to `ready`, `signedOut`, `noKey` or `notAllowed`. `run({ prompt, instructions, context, tools, folioTools, output, maxOutputTokens, signal })` resolves to `{ events, result, cancel }`: iterate `events` for `text-delta` events and await `result` for the final text.
+- `ctx.ai`: the user's own AI model, as in Ask AI. [AI in plugins](#ai-in-plugins) has the details.
 - `ctx.log`: `debug`, `info`, `warn` and `error`, prefixed with the plugin's id.
 
 Most hooks run while Folio renders and must return at once; only `boot.*`, `request.intercept` and `search.results` may return a promise. Keep values a hook needs in a variable, load them in `activate` and update them with `ctx.storage.watch`; Writer's Toolkit does this with its settings.
+
+## AI in plugins
+
+`ctx.ai` runs the model the user connected in Ask AI, for your plugin: your instructions, your functions as tools, Folio's read tools and the workspace gateway's MCP tools, under limits you set. The browser talks to the model directly; your plugin never sees the key. A run is your plugin's alone: it isn't in the user's Ask AI conversations.
+
+```js
+const run = ctx.ai.run({
+  instructions: 'Answer in two sentences.',
+  prompt: question,
+  folioTools: ['search_documents', 'read_document'],
+  maxSteps: 3,
+  signal,
+})
+for await (const event of run.events) {
+  if (event.type === 'text-delta') show(event.text)
+}
+const { status, text } = await run.result
+```
+
+`status()` resolves to `ready`, `signedOut`, `notAllowed` (the user may not use AI) or `noKey` (Ask AI isn't connected). Use it to show or hide AI features.
+
+`run(options)` returns `{ events, result, cancel }` at once:
+
+| Option | |
+| --- | --- |
+| `prompt` | Required. What to do, or what the user asked. |
+| `instructions` | The model's instructions for this run. Ask AI's own aren't included. |
+| `context` | Any JSON value the model may use, sent after the prompt. Send only what it needs. |
+| `tools` | Your functions: `{ name: { description, inputSchema, execute(input, { signal }) } }`. Input is checked against the schema before `execute` runs. |
+| `folioTools` | Folio's read tools, by name: `search_documents`, `list_documents`, `read_document`, `list_document_comments`, `list_spaces`, `get_space_tree`, `get_document_versions`, `get_document_version`, `diff_document_versions`. They read what the user can read. |
+| `gatewayTools` | The workspace gateway's MCP tools, by name, such as a web search. They need Ask AI connected to the workspace gateway, whose key they use. |
+| `mcpPath` | Where `gatewayTools` are: `/mcp`, the gateway's endpoint (the default), or a Virtual MCP's `/mcp/<slug>`. |
+| `output` | `{ schema }`: answer with JSON matching the schema instead of text, in `result.output`. Not with tools. |
+| `maxSteps` | Model turns, 1 by default or 4 with tools; at most 8. |
+| `maxToolCalls` | 4 by default; at most 10. |
+| `maxOutputTokens` | 1200 by default; at most 4000. |
+| `signal` | Cancels the run when it aborts. |
+
+`events` yields `{ type: 'text-delta', text }`, `{ type: 'tool-start', id, name, input }` and `{ type: 'tool-end', id, name, output }` or `{ …, error }`. `result` never rejects: its `status` is `done`, `limit` (it stopped at a limit; `text` is what it had), `cancelled`, `unavailable` (`reason` says why) or `failed` (`error` says why, never with the key), with `text`, `toolCalls` and `usage`.
+
+`ctx.ai.mcp({ path, signal })` connects to the workspace gateway's MCP endpoint (`path` as for `mcpPath`) with the user's key, without a model: it resolves to `{ tools, call(name, input, { signal }), close() }`, where `tools` lists `{ name, description, inputSchema }` and `call` resolves to MCP's result (`content`, and `isError` when the tool failed). It rejects with an error whose `reason` is `signedOut`, `notAllowed`, `noKey`, `noGateway` (Ask AI isn't connected to the workspace gateway) or `unreachable`. Close it when you're done; it closes when your plugin stops. Calls through it aren't counted against any run.
+
+Run on the user's action rather than on every page load, keep the limits small, let people stop a run, and treat what tools and pages return as untrusted text: say so in your instructions. Tools that change things deserve the user's own click to confirm.
 
 ## Styling
 

@@ -45,10 +45,13 @@ const nativePresets: AssistantProvider[] = defaultProviders
   }))
 
 /** Optional workspace LLM gateway preset (configured via public `AI_GATEWAY_URL`, zero server proxy). */
+/** The provider id of the workspace gateway, whose keys also reach its MCP endpoint. */
+export const GATEWAY_PROVIDER_ID = 'workspace-gateway'
+
 function createGatewayProvider(gateway: AiGatewayPublicConfig): AssistantProvider {
   const host = endpointOf(gateway.url)?.host ?? gateway.url
   return {
-    id: 'workspace-gateway',
+    id: GATEWAY_PROVIDER_ID,
     name: gateway.name,
     description: msg('Workspace gateway at {host}', { host }),
     defaultValues: { baseURL: gateway.url, apiKey: '', model: gateway.models[0] ?? '' },

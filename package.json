@@ -7,10 +7,11 @@
     "#shared/*": "./shared/*"
   },
   "scripts": {
-    "dev": "concurrently --kill-others --names api,web,oidc \"npm:dev:server\" \"npm:dev:client\" \"npm:dev:oidc\"",
+    "dev": "concurrently --kill-others --names api,web,oidc,ai \"npm:dev:server\" \"npm:dev:client\" \"npm:dev:oidc\" \"npm:dev:gateway\"",
     "dev:client": "npm run plugins:build && vite",
     "dev:server": "node --watch backend/server.ts",
     "dev:oidc": "node --watch dev/mock-oidc/server.ts",
+    "dev:gateway": "node --watch dev/mock-gateway/server.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.test.json",
     "build": "npm run typecheck && npm run build:client && npm run build:server",
     "build:client": "npm run plugins:build && vite build",

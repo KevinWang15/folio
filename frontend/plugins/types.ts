@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import type { CreateEditorOptions } from 'markora'
 import type { DiscoveredHookFile, PluginHookName, PluginManifest } from '#shared/plugins.ts'
 import type { SearchResults, SearchType } from '#shared/search.ts'
-import type { AiStatus } from '../ai/host.ts'
+import type { AiMcp, AiStatus } from '../ai/host.ts'
 import type { AiRun, AiRunOptions } from '../ai/run.ts'
 import type { IconName } from '../ui/Icon.tsx'
 import type { ActiveDocument } from '../workspace/activeDocument.ts'
@@ -164,7 +164,8 @@ export interface PluginContext {
   }
   readonly ai: {
     status(): Promise<AiStatus>
-    run(options: AiRunOptions): Promise<AiRun>
+    run(options: AiRunOptions): AiRun
+    mcp(options?: { path?: string; signal?: AbortSignal }): Promise<AiMcp>
   }
   readonly log: {
     debug(...args: unknown[]): void
