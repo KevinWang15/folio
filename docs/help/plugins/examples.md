@@ -8,15 +8,17 @@ summary: Five complete plugins to install from the Plugins page and to read, eac
 
 # Example plugins
 
-Each example installs from **Examples** on the Plugins page. Their source is in Folio's repository under `examples/plugins/`, written in JSX and built by `npm run plugins:build`. To make your own version, copy one, give it a new `id` and `name` in `manifest.json`, and pack it with `folio-plugin.mjs` ([Developing plugins with AI agents](agents.md)).
+Download a ZIP, review its code (plugins run with your permissions), then open **Plugins** from the account menu and choose **Install from file**. Each ZIP has the built code; the source, in JSX, is in Folio's repository under `examples/plugins/`, built by `npm run plugins:build`.
 
-| Example | What it shows |
-| --- | --- |
-| Writer's Toolkit | A document side panel with live stats, editor actions, a setting that changes Ask AI's prompt, `plugin.settings` and `usePluginStorage`. |
-| Folio Shell | A new route and sidebar item, the `workspace` data client, a keyboard shortcut in `activate`, and `request.intercept`. |
-| Reading Room | Changing Folio's own `/` route while keeping the original, and reordering search results. |
-| Typewriter | Turning Folio's fonts off at start-up, re-theming with design tokens, `editor.configure`, and a `shell.layout` that only sometimes replaces the layout. |
-| Inkling | An overlay, `ctx.ai`, reading the open page, and a `notices.toast` hook declared in `replaces`. |
+| Example | Download | What it shows |
+| --- | --- | --- |
+| Writer's Toolkit | [ZIP](/help/files/writers-toolkit-v1.0.0.zip) | A document side panel with live stats, editor actions, a setting that changes Ask AI's prompt, `plugin.settings` and `usePluginStorage`. |
+| Folio Shell | [ZIP](/help/files/folio-shell-v1.0.0.zip) | A new route and sidebar item, the `workspace` data client, a keyboard shortcut in `activate`, and `request.intercept`. |
+| Reading Room | [ZIP](/help/files/reading-room-v1.0.0.zip) | Changing Folio's own `/` route while keeping the original, and reordering search results. |
+| Typewriter | [ZIP](/help/files/typewriter-v1.0.0.zip) | Turning Folio's fonts off at start-up, re-theming with design tokens, `editor.configure`, and a `shell.layout` that only sometimes replaces the layout. |
+| Inkling | [ZIP](/help/files/inkling-v1.0.0.zip) | An overlay, `ctx.ai`, reading the open page, and a `notices.toast` hook declared in `replaces`. |
+
+To make your own version, copy one, give it a new `id` and `name` in `manifest.json`, and pack it with `folio-plugin.mjs` ([Developing plugins with AI agents](agents.md)). Typewriter and the other plugins that change how Folio starts ask for a reload after installing.
 
 ## Writer's Toolkit
 

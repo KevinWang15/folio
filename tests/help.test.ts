@@ -14,6 +14,7 @@ import {
   type HelpCatalog,
 } from '../shared/help.ts'
 import { hookLocation, PLUGIN_HOOK_NAMES, validatePluginManifest } from '../shared/plugins.ts'
+import { exampleZipName } from '../scripts/build-example-plugins.ts'
 
 const root = new URL('../docs/help/', import.meta.url).pathname
 
@@ -128,8 +129,9 @@ test('the @folio/host list matches what the module exports', () => {
 test('the examples page covers every example plugin', () => {
   const examples = page('plugins/examples').body
   for (const dir of readdirSync(new URL('../examples/plugins/', import.meta.url))) {
-    const { name } = JSON.parse(readFileSync(new URL(`../examples/plugins/${dir}/manifest.json`, import.meta.url), 'utf8'))
+    const { name, version } = JSON.parse(readFileSync(new URL(`../examples/plugins/${dir}/manifest.json`, import.meta.url), 'utf8'))
     assert.match(examples, new RegExp(`^\\| ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\|`, 'm'), `${name} is in the table`)
+    assert.ok(examples.includes(`(/help/files/${exampleZipName(dir, version)})`), `${name}'s download link matches what npm run plugins:build makes`)
     assert.ok(examples.includes(`\n## ${name}\n`), `${name} has its own section`)
   }
 })

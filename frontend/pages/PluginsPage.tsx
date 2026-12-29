@@ -20,17 +20,6 @@ import { Alert, Badge, Button, confirm, Icon, IconButton, Modal } from '../ui/in
 import { usePendingAction } from '../ui/usePendingAction.ts'
 import { AppFrame } from '../workspace/AppFrame.tsx'
 
-const EXAMPLES_INDEX = '/examples/plugins/index.json'
-
-interface ExamplePlugin {
-  id: string
-  name: string
-  version: string
-  description: string
-  file: string
-  sizeBytes: number
-}
-
 const STATUS: Record<PluginStatus, { tone: 'neutral' | 'success' | 'warning' | 'danger'; label: () => string }> = {
   active: { tone: 'success', label: () => msg('Running') },
   disabled: { tone: 'neutral', label: () => msg('Off') },
@@ -38,19 +27,6 @@ const STATUS: Record<PluginStatus, { tone: 'neutral' | 'success' | 'warning' | '
   incompatible: { tone: 'warning', label: () => msg('Incompatible') },
   conflict: { tone: 'danger', label: () => msg('On hold') },
   error: { tone: 'danger', label: () => msg('Failed') },
-}
-
-function useExamples(): ExamplePlugin[] {
-  const [examples, setExamples] = useState<ExamplePlugin[]>([])
-  useEffect(() => {
-    const abort = new AbortController()
-    fetch(withBase(EXAMPLES_INDEX), { signal: abort.signal })
-      .then(res => (res.ok ? res.json() as Promise<{ plugins: ExamplePlugin[] }> : { plugins: [] }))
-      .then(index => setExamples(index.plugins))
-      .catch(() => undefined)
-    return () => abort.abort()
-  }, [])
-  return examples
 }
 
 function PluginCard({ entry, index, count, onSettings }: {
@@ -132,7 +108,6 @@ function PluginCard({ entry, index, count, onSettings }: {
 
 export default function PluginsPage() {
   const snapshot = usePluginHostSnapshot()
-  const examples = useExamples()
   const fileRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
   const { busy: installing, run } = usePendingAction('install-plugin')
@@ -141,10 +116,9 @@ export default function PluginsPage() {
   usePageTitle(msg('Plugins'))
   useEffect(() => { void syncPluginList() }, [])
 
-  const install = (load: () => Promise<File | ArrayBuffer | undefined>) => run(async () => {
+  const install = (file: File | undefined) => run(async () => {
+    if (!file) return
     try {
-      const file = await load()
-      if (!file) return
       const result = await installAndActivatePluginZip(file)
       notify.success(result.upgraded
         ? msg('Updated {name}', { name: result.record.manifest.name })
@@ -155,14 +129,6 @@ export default function PluginsPage() {
       if (fileRef.current) fileRef.current.value = ''
     }
   })
-
-  const installExample = (example: ExamplePlugin) => install(async () => {
-    const res = await fetch(withBase(`/examples/plugins/${example.file}`))
-    if (!res.ok) throw new Error(msg('Could not download {name}.', { name: example.name }))
-    return res.arrayBuffer()
-  })
-
-  const installed = new Map(snapshot.entries.map(entry => [entry.id, entry]))
 
   return (
     <AppFrame
@@ -214,7 +180,7 @@ export default function PluginsPage() {
               <Button size="sm" icon="upload" busy={installing} onClick={() => fileRef.current?.click()}>{msg('Install from file')}</Button>
             </div>
             <input ref={fileRef} type="file" accept=".zip,application/zip" hidden
-              onChange={e => install(async () => e.target.files?.[0])} />
+              onChange={e => install(e.target.files?.[0])} />
             {snapshot.entries.length > 0 ? (
               <ul className="fl-plugins__list">
                 {snapshot.entries.map((entry, idx) => (
@@ -231,40 +197,16 @@ export default function PluginsPage() {
                 onDrop={e => {
                   e.preventDefault()
                   setDragging(false)
-                  install(async () => e.dataTransfer.files?.[0])
+                  install(e.dataTransfer.files?.[0])
                 }}
                 onClick={() => fileRef.current?.click()}
               >
                 <Icon name="upload" size={22} />
                 <strong>{installing ? msg('Installing plugin…') : msg('Drop a plugin ZIP here, or choose a file')}</strong>
-                <span className="fl-muted fl-small">{msg('Or try one of the examples below.')}</span>
+                <span className="fl-muted fl-small">{msg('Installing a plugin whose ID is already installed updates it and keeps what it stored.')}</span>
               </button>
             )}
           </section>
-
-          {examples.length > 0 && (
-            <section className="fl-plugins__section">
-              <h2>{msg('Examples')}</h2>
-              <p className="fl-muted fl-small">{msg('Small plugins that show what each part of the plugin system can do. Their source is in examples/plugins.')}</p>
-              <ul className="fl-plugins__examples">
-                {examples.map(example => {
-                  const current = installed.get(example.id)
-                  return (
-                    <li key={example.id} className="fl-card fl-plugin-example">
-                      <strong>{example.name}</strong>
-                      <p className="fl-muted fl-small">{example.description}</p>
-                      <div className="fl-between">
-                        <span className="fl-faint fl-small">{formatBytes(example.sizeBytes)}</span>
-                        {current?.manifest.version === example.version
-                          ? <Badge tone="success">{msg('Installed')}</Badge>
-                          : <Button size="sm" busy={installing} onClick={() => installExample(example)}>{current ? msg('Update') : msg('Install')}</Button>}
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
-            </section>
-          )}
 
           {!snapshot.safeMode && snapshot.entries.length > 0 && (
             <p className="fl-faint fl-small">

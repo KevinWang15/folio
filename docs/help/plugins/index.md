@@ -12,14 +12,14 @@ Plugins change how Folio looks and works in one browser. A plugin is a ZIP of ES
 
 Plugins run in the page with your session. They can read and change anything you can, so install only plugins you trust. They are not sandboxed.
 
-![The Plugins page with an installed plugin above the examples](../images/plugins-page.webp)
+![The Plugins page with an installed plugin](../images/plugins-page.webp)
 
 If a plugin breaks Folio, open `/plugins?safeMode=1`. Safe mode starts Folio without plugins, so you can turn the broken one off or uninstall it. No plugin can replace the Plugins page itself.
 
 ## Start here
 
 - [Quick start](quick-start.md): write a small plugin, package it and install it, in a few minutes.
-- [Example plugins](examples.md): five complete plugins to install and read, one for each part of the plugin system.
+- [Example plugins](examples.md): five complete plugins to download, install and read, one for each part of the plugin system.
 - [Plugin hooks](hooks.md) and [Plugin API](api.md): the reference.
 - [Developing plugins with AI agents](agents.md): let a coding agent build and test a plugin for you.
 
@@ -76,7 +76,7 @@ export async function activate(ctx) {
 
 ## Lifecycle
 
-- **Install** a ZIP from a file or an example. It starts at once, at the bottom of the list.
+- **Install** a ZIP with **Install from file**, or drop it on the page. It starts at once, at the bottom of the list. Installing a plugin whose ID is already installed updates it and keeps what it stored.
 - **Turn off** stops it and removes its hooks, styles and listeners. **Uninstall** also deletes its stored values.
 - **Order** with the arrows on each card; it decides which plugin runs first.
 - **Boot hooks** (`boot.*`) only run when the page loads, so adding, changing or turning off such a plugin asks for a reload. So does doing it in another tab.

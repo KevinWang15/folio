@@ -27,5 +27,4 @@ dist-ssr
 !.env.example
 
 # Built by npm run plugins:build
-public/examples/
 public/help/
