@@ -21,7 +21,7 @@ export function systemPrompt(prompt, next, ctx) {
 
 **Order.** Plugins run in their order on the Plugins page; the one at the top runs first, so it sees the final result last. Plugins that list the hook in `replaces` run after the others, next to Folio's own value.
 
-**Replacing.** A handler that returns without calling `next()` replaces Folio's value and every plugin below it. Only do that for hooks listed in `replaces`; otherwise the Plugins page shows a warning. Two running plugins can't both replace the same hook: the lower one is put on hold until one is turned off. A handler that calls `next()` only some of the time, like Typewriter's focus mode, doesn't need `replaces`.
+**Replacing.** A handler that returns without calling `next()` replaces Folio's value and every plugin below it. Only do that for hooks listed in `replaces`; otherwise the Plugins page shows a warning. Two running plugins can't both replace the same hook: the lower one is put on hold until one is turned off. A handler that skips `next()` only some of the time, such as a toast hook that shows some notices itself, lists the hook in `replaces` too.
 
 **Failures.** If a handler throws, or something it renders throws, Folio marks the plugin Failed, shows the error on its card and skips all its hooks until it is turned off and on again or updated. The rest of the chain carries on as if the plugin weren't there. An error that comes back from `next()` and that you re-throw, such as a failed request, isn't counted against the plugin.
 

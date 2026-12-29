@@ -20,8 +20,8 @@ Import these by name; Folio supplies them at run time, so don't bundle them.
 ### `@folio/host`
 
 - `navigate(path, { replace })`: opens an app path without reloading; `replace` takes the current history entry's place.
-- `paths`: `home`, `plugins`, `doc(id)` and `space(id)` for links.
-- `workspace`: data as the signed-in user. `spaces()`, `tree(spaceId)`, `document(id)`, `recent(limit)`, `search(query, { type, spaceId, limit })` and `createPage({ spaceId, parentId, title, markdown })`, which also refreshes the sidebar.
+- `paths`: `home`, `plugins`, `doc(id)`, `space(id)` and `signIn(returnTo)` for links.
+- `workspace`: data as the signed-in user. `spaces()`, `tree(spaceId)`, `document(id)`, `documents(view, limit)` for `recent`, `favorites`, `shared` or `trash` pages, `search(query, { type, spaceId, limit })`, `setFavorite({ id, spaceId }, favorite)`, and `createPage({ spaceId, parentId, title, markdown })`. The last two also refresh Folio's lists.
 - `openSearch()`: opens global search, as Ctrl K does.
 - `notify`: `notify.success(message)`, and likewise `info`, `warning` and `error`. Goes through `notices.toast`.
 - `confirm({ title, message, confirmLabel, tone })`: Folio's confirmation dialog; resolves to `true` or `false`.

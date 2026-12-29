@@ -3,8 +3,8 @@
  * a test keeps the two in step.
  */
 import { useEffect, useRef, useState } from 'react'
-import { DOCS_PATH, docPath, type CreateDocumentRequest, type DocumentDetail, type DocumentTreeNode, type SidebarPin } from '#shared/documents.ts'
-import type { DriveDocument, DriveResult } from '#shared/drive.ts'
+import { DOCS_PATH, docPath, FAVORITES_PATH, type CreateDocumentRequest, type DocumentDetail, type DocumentTreeNode, type SidebarPin } from '#shared/documents.ts'
+import type { DriveDocument, DriveResult, DriveView } from '#shared/drive.ts'
 import { searchPath, type SearchResults, type SearchType } from '#shared/search.ts'
 import { SPACES_PATH, spaceTreePath, type SpaceSummary } from '#shared/spaces.ts'
 import { api } from '../api.ts'
@@ -47,6 +47,8 @@ export const paths = {
   doc: (id: string) => `/docs/${id}`,
   space: (id: string) => `/spaces/${id}`,
   plugins: '/plugins',
+  /** Sign-in, coming back to `returnTo` afterwards. */
+  signIn: (returnTo = '/') => `/login?${new URLSearchParams({ returnTo })}`,
 }
 
 /** Read and write workspace data as the signed-in user. Calls fail with ApiError like Folio's own. */
@@ -54,10 +56,16 @@ export const workspace = {
   spaces: async (): Promise<SpaceSummary[]> => (await api<{ spaces: SpaceSummary[] }>(SPACES_PATH)).spaces,
   tree: async (spaceId: string): Promise<DocumentTreeNode[]> => (await api<{ tree: DocumentTreeNode[] }>(spaceTreePath(spaceId))).tree,
   document: (id: string): Promise<DocumentDetail> => api<DocumentDetail>(docPath(id)),
-  recent: async (limit = 10): Promise<DriveDocument[]> =>
-    (await api<DriveResult>(`${DOCS_PATH}?${new URLSearchParams({ view: 'recent', sort: 'activity', limit: String(limit) })}`)).documents,
+  /** Pages you opened recently, your favorites, pages shared with you, or your trash, latest first. */
+  documents: async (view: DriveView = 'recent', limit = 10): Promise<DriveDocument[]> =>
+    (await api<DriveResult>(`${DOCS_PATH}?${new URLSearchParams({ view, sort: 'activity', limit: String(limit) })}`)).documents,
   search: (q: string, options: { type?: SearchType; spaceId?: string; limit?: number } = {}): Promise<SearchResults> =>
     api<SearchResults>(searchPath({ q, ...options })),
+  /** Adds a page to your favorites or takes it out, as its star does, and refreshes Folio's lists. */
+  setFavorite: async (page: { id: string; spaceId: string }, favorite: boolean): Promise<void> => {
+    await api(`${FAVORITES_PATH}/doc/${page.id}`, { method: favorite ? 'PUT' : 'DELETE' })
+    await documentChanged({ type: 'favorite', id: page.id, spaceId: page.spaceId, isFavorite: favorite })
+  },
   /** Creates a page and refreshes the sidebar. Returns the new page. */
   createPage: async (request: CreateDocumentRequest): Promise<DocumentDetail> => {
     const created = await api<DocumentDetail>(DOCS_PATH, { method: 'POST', body: request })
