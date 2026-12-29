@@ -2,24 +2,27 @@
 // on Help's Example plugins page. Run with `npm run plugins:build`; dev and build run it too.
 //
 // Each example uses one of the layouts scripts/plugin-harness/bundle.ts describes.
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { packageFiles } from './plugin-harness/bundle.ts'
-import { validatePluginManifest, type PluginManifest } from '../shared/plugins.ts'
+import { checkPluginPackage } from './plugin-harness/check.ts'
+import type { PluginManifest } from '../shared/plugins.ts'
 import { createZip } from '../frontend/plugins/zip.ts'
 
 const root = new URL('..', import.meta.url).pathname
 const examplesDir = join(root, 'examples/plugins')
 const outDir = join(root, 'public/help/files')
 
-/** The download name of an example: `writers-toolkit-v1.0.0.zip`. */
+/** The download name of an example: `quill-v1.0.0.zip`. */
 export const exampleZipName = (dir: string, version: string) => `${dir}-v${version}.zip`
 
 export async function buildExamplePlugin(dir: string): Promise<{ manifest: PluginManifest; files: Record<string, Uint8Array> }> {
   const files = await packageFiles(dir)
-  const validation = validatePluginManifest(JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')), new Set(Object.keys(files)))
-  if (!validation.ok) throw new Error(`${relative(root, dir)}: ${validation.message}`)
-  return { manifest: validation.manifest, files }
+  try {
+    return { manifest: checkPluginPackage(files).manifest, files }
+  } catch (error) {
+    throw new Error(`${relative(root, dir)}: ${(error as Error).message}`, { cause: error })
+  }
 }
 
 export async function buildExamplePlugins(): Promise<string[]> {

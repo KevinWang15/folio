@@ -1,19 +1,15 @@
 // folio-plugin.mjs: pack a Folio plugin and test it in a headless browser signed in with a personal access
-// token. Built into public/help/files/folio-plugin.mjs by scripts/build-plugin-harness.ts, so the manifest
+// token. Built into public/help/files/folio-plugin.mjs by scripts/build-plugin-harness.ts, so the package
 // checks are Folio's own. Usage and the report format: docs/help/plugins/agents.md.
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import {
-  hookLocation,
-  PLUGIN_MAX_FILES,
-  PLUGIN_MAX_UNCOMPRESSED_BYTES,
-  validatePluginManifest,
-  type DiscoveredHookFile,
-} from '../../shared/plugins.ts'
+import type { DiscoveredHookFile } from '../../shared/plugins.ts'
+import { TOKEN_SESSION_PATH } from '../../shared/session.ts'
 import { createZip, extractPluginZip } from '../../frontend/plugins/zip.ts'
-import { HOST_MODULES as HOST_MODULE_LIST, packageFiles } from './bundle.ts'
+import { packageFiles } from './bundle.ts'
+import { checkPluginPackage } from './check.ts'
 
 const HELP = `folio-plugin: pack a Folio plugin and test it in a headless browser.
 
@@ -26,8 +22,6 @@ test signs in with the personal access token in FOLIO_TOKEN (without one it runs
 --site or FOLIO_SITE. It needs Playwright: npm i -D playwright && npx playwright install chromium, or set
 CHROME_PATH to a Chrome or Chromium to use with playwright-core.
 Help: <site>/help/plugins/agents`
-
-const HOST_MODULES = new Set(HOST_MODULE_LIST)
 
 function fail(message: string, code = 2): never {
   process.stderr.write(`folio-plugin: ${message}\n`)
@@ -53,50 +47,12 @@ function parseArgs(argv: string[]): { command: string; target: string; options: 
   return { command, target, options }
 }
 
-// Names an ES module exports: `export function x`, `export const x`, and `export { a as b }`.
-function exportedNames(source: string): string[] {
-  const listed = [...source.matchAll(/export\s*\{([^}]*)\}/g)]
-    .flatMap(m => m[1]!.split(',').map(part => part.trim().split(/\s+as\s+/).at(-1)!).filter(Boolean))
-  const declared = [...source.matchAll(/export\s+(?:async\s+)?(?:function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)/g)].map(m => m[1]!)
-  return [...listed, ...declared]
-}
-
-function importedSpecifiers(source: string): string[] {
-  return [...source.matchAll(/(?:\bimport\s*(?:[\w*{}\s,$]+\s*from\s*)?|\bexport\s*[\w*{}\s,$]*\s*from\s*|\bimport\s*\(\s*)(['"])([^'"]+)\1/g)].map(m => m[2]!)
-}
-
-/** Folio's checks on a package, plus two Folio only finds at run time: hook file exports and imports. */
 function check(files: Record<string, Uint8Array>) {
-  const manifestBytes = files['manifest.json']
-  if (!manifestBytes) fail('manifest.json is missing')
-  let raw: unknown
-  try { raw = JSON.parse(new TextDecoder().decode(manifestBytes)) } catch { fail('manifest.json is not valid JSON') }
-  const result = validatePluginManifest(raw, new Set(Object.keys(files)))
-  if (!result.ok) fail(result.message)
-  const count = Object.keys(files).length
-  const bytes = Object.values(files).reduce((sum, file) => sum + file.byteLength, 0)
-  if (count > PLUGIN_MAX_FILES) fail(`the package has ${count} files; the limit is ${PLUGIN_MAX_FILES}`)
-  if (bytes > PLUGIN_MAX_UNCOMPRESSED_BYTES) fail(`the package is ${bytes} bytes; the limit is ${PLUGIN_MAX_UNCOMPRESSED_BYTES}`)
-  for (const hookFile of result.hookFiles) {
-    const allowed = new Set(hookFile.targets.map(target => hookLocation(target).exportName))
-    for (const name of exportedNames(new TextDecoder().decode(files[hookFile.path]))) {
-      if (!allowed.has(name)) {
-        fail(`${hookFile.path} exports "${name}". A hook file may export only these hooks: ${[...allowed].join(', ')}. Move other exports to another module.`)
-      }
-    }
+  try {
+    return checkPluginPackage(files)
+  } catch (error) {
+    fail((error as Error).message)
   }
-  for (const [path, file] of Object.entries(files)) {
-    if (!/\.m?js$/.test(path)) continue
-    for (const spec of importedSpecifiers(new TextDecoder().decode(file))) {
-      if (spec.startsWith('./') || spec.startsWith('../')) {
-        const target = new URL(spec, `file:///${path}`).pathname.slice(1)
-        if (!files[target]) fail(`${path} imports ${spec}, which is not in the package`)
-      } else if (!HOST_MODULES.has(spec) && !/^(https?:|data:|blob:)/.test(spec)) {
-        fail(`${path} imports "${spec}". Bundle it, or import only what Folio provides: ${[...HOST_MODULES].join(', ')}`)
-      }
-    }
-  }
-  return { manifest: result.manifest, hookFiles: result.hookFiles, count, bytes }
 }
 
 async function pack(target: string, out?: string) {
@@ -171,7 +127,7 @@ async function test(target: string, options: Options) {
   let signedInAs: string | null = null
 
   if (token) {
-    const res = await context.request.post(`${site}/api/session/token`, { headers: { authorization: `Bearer ${token}` } })
+    const res = await context.request.post(`${site}${TOKEN_SESSION_PATH}`, { headers: { authorization: `Bearer ${token}` } })
     if (!res.ok()) fail(`signing in with FOLIO_TOKEN failed: ${res.status()} ${await res.text()}`, 1)
     signedInAs = (await res.json()).user?.username ?? null
   }
@@ -181,7 +137,7 @@ async function test(target: string, options: Options) {
   let stage = 'install'
   page.on('console', (message: { type(): string; text(): string }) => {
     const text = message.text()
-    if (text.includes(`[Plugin:${manifest.id}]`) || text.includes(`[Folio plugin ${manifest.id}]`)) logs.push({ page: stage, type: message.type(), text })
+    if (text.includes(`[Folio plugin ${manifest.id}]`)) logs.push({ page: stage, type: message.type(), text })
     if (message.type() === 'error') current?.consoleErrors.push(text)
   })
   page.on('pageerror', (error: Error) => current?.pageErrors.push(String(error?.stack ?? error)))

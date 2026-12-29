@@ -5,8 +5,8 @@
 // Used by the example build and by folio-plugin.mjs, where esbuild comes from the plugin's own repository.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
+import { PLUGIN_HOST_MODULES } from '../../shared/plugins.ts'
 
-export const HOST_MODULES = ['react', 'react-dom', 'react/jsx-runtime', 'react-router', '@folio/api', '@folio/ui', '@folio/host']
 const SKIPPED = new Set(['node_modules', '.git', '__MACOSX', 'src'])
 
 function filesUnder(dir: string, skip = new Set<string>()): string[] {
@@ -43,7 +43,7 @@ export async function packageFiles(dir: string): Promise<Record<string, Uint8Arr
     format: 'esm',
     target: 'es2022',
     jsx: 'automatic',
-    external: HOST_MODULES,
+    external: [...PLUGIN_HOST_MODULES],
     chunkNames: 'chunks/[name]-[hash]',
     write: false,
     logLevel: 'silent',
