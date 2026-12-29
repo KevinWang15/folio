@@ -2,7 +2,7 @@ import { notify } from '@folio/host'
 import { contentsList } from '../stats.js'
 
 function insert(document, markdown) {
-  if (!document.insertMarkdown(markdown)) notify('Switch to editing or suggesting to insert text.', 'warning')
+  if (!document.insertMarkdown(markdown)) notify.warning('Switch to editing or suggesting to insert text.')
 }
 
 export function toolbarActions(input, next) {
@@ -16,7 +16,7 @@ export function toolbarActions(input, next) {
       run: document => {
         const list = contentsList(document.getMarkdown())
         if (list) insert(document, `**Contents**\n\n${list}\n`)
-        else notify('Add headings first; the contents list is built from them.', 'info')
+        else notify.info('Add headings first; the contents list is built from them.')
       },
     },
     {

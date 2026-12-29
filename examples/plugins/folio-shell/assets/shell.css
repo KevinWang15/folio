@@ -1,0 +1,35 @@
+/* The console follows Folio's theme through its tokens; only the prompt colour is the plugin's own. */
+.fsh {
+  --fsh-prompt: light-dark(#047857, #34d399);
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 16px;
+  background: var(--fl-bg);
+}
+.fsh__screen {
+  flex: 1;
+  overflow: auto;
+  padding: 14px 16px;
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-lg);
+  background: var(--fl-bg-elevated);
+  font: 0.86rem/1.55 var(--fl-mono);
+  color: var(--fl-text);
+  cursor: text;
+}
+.fsh__line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.fsh__line--in { color: var(--fl-text-muted); }
+.fsh__line--err { color: var(--fl-danger); }
+.fsh__input { display: flex; gap: 8px; align-items: baseline; }
+.fsh__prompt { color: var(--fsh-prompt); white-space: nowrap; }
+.fsh__input input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}

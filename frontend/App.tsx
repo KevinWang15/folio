@@ -1,7 +1,7 @@
 import { msg, useLanguage } from './i18n/messages.ts'
-import { Suspense, useEffect, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
+import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router'
 import { Toaster } from 'sonner'
 import { onAppUpdate } from './api.ts'
 import { AskHostProvider } from './assistant/AskHost.tsx'
@@ -21,46 +21,12 @@ import { setPluginNavigate } from './plugins/host.ts'
 import { useListHook } from './plugins/registry.ts'
 import type { RouteDefinition } from './plugins/types.ts'
 import { NotificationsProvider } from './notifications/NotificationsProvider.tsx'
-import { SessionProvider, useSession } from './session/SessionProvider.tsx'
-import { Alert, Button, ConfirmHost, LoadingStatus } from './ui/index.ts'
+import { SessionProvider } from './session/SessionProvider.tsx'
+import { Button, ConfirmHost } from './ui/index.ts'
 import { ErrorBoundary } from './ui/ErrorBoundary.tsx'
 import { WorkspaceProvider } from './workspace/WorkspaceProvider.tsx'
+import { RequireAuth, RouteFallback } from './session/RequireAuth.tsx'
 
-function RouteFallback({ children }: { children: ReactNode }) {
-  return (
-    <div className="fl-route-loading">
-      <LoadingStatus>{children}</LoadingStatus>
-    </div>
-  )
-}
-
-function RequireAuth({ children }: { children: ReactNode }) {
-  const { loading, loadError, session, refresh } = useSession()
-  const location = useLocation()
-
-  if (loading) return <RouteFallback>{msg('Loading session…')}</RouteFallback>
-
-  if (loadError) {
-    return (
-      <main className="fl-auth-page">
-        <div className="fl-auth-page__card">
-          <h1 className="fl-auth-page__title">{msg('Could not reach Folio')}</h1>
-          <Alert tone="danger">{loadError}</Alert>
-          <Button variant="primary" icon="refresh" onClick={() => refresh()}>
-            {msg('Retry connection')}</Button>
-        </div>
-      </main>
-    )
-  }
-
-  if (!session?.user) {
-    const dest = `${location.pathname}${location.search}`
-    const loginUrl = dest && dest !== '/' ? `/login?returnTo=${encodeURIComponent(dest)}` : '/login'
-    return <Navigate to={loginUrl} replace />
-  }
-
-  return <>{children}</>
-}
 
 function UpdateBanner() {
   const [updateAvailable, setUpdateAvailable] = useState(false)

@@ -131,5 +131,16 @@ test('plugin hooks: order, replacement, ownership and failures', async t => {
     assert.equal(registry.getPluginError('two'), 'two failed')
   })
 
+  await t.test('errors from further down the chain pass through without blaming the plugin', async () => {
+    reset('logger')
+    register('logger', 0, 'request.intercept', async (request: unknown, next: (r: unknown) => Promise<unknown>) => await next(request))
+    const aborted = new Error('aborted')
+    await assert.rejects(registry.runAsyncHook('request.intercept', { path: '/x', init: {} }, async () => { throw aborted }), aborted)
+    assert.equal(registry.getPluginError('logger'), undefined)
+    register('logger', 0, 'ask.systemPrompt', (s: string, next: (s: string) => string) => next(s))
+    assert.throws(() => registry.runHook('ask.systemPrompt', 'x', () => { throw aborted }), aborted)
+    assert.equal(registry.getPluginError('logger'), undefined)
+  })
+
   registry.resetPluginRegistryForTest()
 })

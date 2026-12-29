@@ -673,10 +673,47 @@ export function AppFrame({
     <header className="fl-topbar">{props.children}</header>
   ))
 
-  const frame = (
-    <div className="fl-shell" onDragOver={preventFileNavigation} onDrop={preventFileNavigation}>
+  // Dialogs, overlays and import progress: everything a replacement layout must still render.
+  const dialogs = (
+    <>
       {importing.ui}
       {importing.busy && <div className="fl-file-hint" role="status"><span className="fl-spinner" /> {msg('Importing pages…')}</div>}
+      {renderHook('search.dialog', { open: searchOpen, onClose: () => setSearchOpen(false) }, props => (
+        <GlobalSearchDialog {...props} />
+      ))}
+
+      {newSpaceOpen && <NewSpaceDialog onClose={() => setNewSpaceOpen(false)} />}
+      <Modal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} title={msg('Keyboard shortcuts')}>
+        <div className="fl-shortcuts">
+          {[
+            [SEARCH_KBD, msg('Open global hybrid & semantic search')],
+            [ASK_KBD, msg('Toggle floating Ask AI assistant')],
+            [FIND_KBD, msg('Find & replace in active document')],
+            ['/', msg('Open Markdown slash command menu')],
+            ['/ai', msg('Open inline AI writing copilot')],
+            ['?', msg('Toggle this shortcuts reference')],
+          ].map(([keys, desc]) => (
+            <div key={keys} className="fl-between">
+              <span className="fl-small">{desc}</span>
+              <kbd className="fl-kbd">{keys}</kbd>
+            </div>
+          ))}
+        </div>
+      </Modal>
+
+      {pluginOverlays.map(item => <Fragment key={item.id}>{item.render()}</Fragment>)}
+    </>
+  )
+
+  const main = (
+    <main id="main" tabIndex={-1} className="fl-main">
+      {topbar}
+      {children}
+    </main>
+  )
+
+  const frame = (
+    <div className="fl-shell" onDragOver={preventFileNavigation} onDrop={preventFileNavigation}>
       <a href="#main" className="fl-skip-link">{msg('Skip to content')}</a>
       <ImpersonationBanner />
       <div className="fl-shell__body">
@@ -709,42 +746,16 @@ export function AppFrame({
           />
         )}
 
-        <main id="main" tabIndex={-1} className="fl-main">
-          {topbar}
-          {children}
-        </main>
+        {main}
       </div>
 
-      {renderHook('search.dialog', { open: searchOpen, onClose: () => setSearchOpen(false) }, props => (
-        <GlobalSearchDialog {...props} />
-      ))}
-
-      {newSpaceOpen && <NewSpaceDialog onClose={() => setNewSpaceOpen(false)} />}
-      <Modal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} title={msg('Keyboard shortcuts')}>
-        <div className="fl-shortcuts">
-          {[
-            [SEARCH_KBD, msg('Open global hybrid & semantic search')],
-            [ASK_KBD, msg('Toggle floating Ask AI assistant')],
-            [FIND_KBD, msg('Find & replace in active document')],
-            ['/', msg('Open Markdown slash command menu')],
-            ['/ai', msg('Open inline AI writing copilot')],
-            ['?', msg('Toggle this shortcuts reference')],
-          ].map(([keys, desc]) => (
-            <div key={keys} className="fl-between">
-              <span className="fl-small">{desc}</span>
-              <kbd className="fl-kbd">{keys}</kbd>
-            </div>
-          ))}
-        </div>
-      </Modal>
-
-      {pluginOverlays.map(item => <Fragment key={item.id}>{item.render()}</Fragment>)}
+      {dialogs}
     </div>
   )
 
   return (
     <DocumentMenuProvider>
-      {renderHook('shell.layout', { children: frame, page: children, sidebar, topbar, pathname: location.pathname }, props => props.children)}
+      {renderHook('shell.layout', { children: frame, main, page: children, sidebar, topbar, dialogs, pathname: location.pathname }, props => props.children)}
     </DocumentMenuProvider>
   )
 }

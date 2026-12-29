@@ -1,0 +1,10 @@
+{
+  "pluginApiVersion": 1,
+  "id": "folio.typewriter",
+  "name": "Typewriter",
+  "version": "1.0.0",
+  "description": "Paper and ink colours with book type instead of Folio's fonts, a focus mode that hides everything but the page, and optional key sounds.",
+  "author": "Folio examples",
+  "icon": "assets/icon.svg",
+  "styles": ["assets/typewriter.css"]
+}

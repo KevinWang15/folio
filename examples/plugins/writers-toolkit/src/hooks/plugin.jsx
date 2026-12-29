@@ -1,19 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { notify, usePluginStorage } from '@folio/host'
 import { Button, Field, Switch } from '@folio/ui'
 import { DEFAULT_SETTINGS, SETTINGS_KEY } from '../settings.js'
 
-function SettingsForm({ ctx, onClose }) {
-  const [saved, save, loaded] = usePluginStorage(ctx, SETTINGS_KEY, DEFAULT_SETTINGS)
-  const [draft, setDraft] = useState(null)
-  useEffect(() => { if (loaded && !draft) setDraft({ ...DEFAULT_SETTINGS, ...saved }) }, [loaded, saved, draft])
-  if (!draft) return null
+// The form edits a draft and saves it on submit; it mounts once the stored settings have loaded.
+function SettingsForm({ initial, save, onClose }) {
+  const [draft, setDraft] = useState(initial)
   const change = patch => setDraft({ ...draft, ...patch })
   return (
     <form className="wt-settings" onSubmit={async event => {
       event.preventDefault()
       await save({ ...draft, dailyGoal: Math.max(0, Math.round(Number(draft.dailyGoal) || 0)) })
-      notify('Writer’s Toolkit settings saved', 'success')
+      notify.success('Writer’s Toolkit settings saved')
       onClose()
     }}>
       <Field label="Daily goal (words added to a page)">
@@ -31,6 +29,11 @@ function SettingsForm({ ctx, onClose }) {
   )
 }
 
+function Settings({ ctx, onClose }) {
+  const [saved, save, loaded] = usePluginStorage(ctx, SETTINGS_KEY, DEFAULT_SETTINGS)
+  return loaded ? <SettingsForm initial={{ ...DEFAULT_SETTINGS, ...saved }} save={save} onClose={onClose} /> : null
+}
+
 export function settings(props, _next, ctx) {
-  return <SettingsForm ctx={ctx} onClose={props.onClose} />
+  return <Settings ctx={ctx} onClose={props.onClose} />
 }

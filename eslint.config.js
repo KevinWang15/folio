@@ -10,7 +10,7 @@ export default defineConfig([
   js.configs.recommended,
   tseslint.configs.recommended,
   {
-    files: ['**/*.{js,ts,tsx}'],
+    files: ['**/*.{js,jsx,ts,tsx}'],
     languageOptions: { ecmaVersion: 'latest', sourceType: 'module' },
     linterOptions: { reportUnusedDisableDirectives: 'error' },
     rules: {
@@ -28,6 +28,12 @@ export default defineConfig([
   {
     files: ['public/sw.js'],
     languageOptions: { globals: globals.serviceworker },
+  },
+  {
+    // Example plugins: browser modules written in JSX, bundled by scripts/build-example-plugins.ts.
+    files: ['examples/plugins/**/*.{js,jsx}'],
+    extends: [reactHooks.configs.flat.recommended],
+    languageOptions: { globals: globals.browser, parserOptions: { ecmaFeatures: { jsx: true } } },
   },
   {
     files: ['frontend/**/*.{ts,tsx}'],

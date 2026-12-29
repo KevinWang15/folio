@@ -73,7 +73,7 @@ export async function buildExamplePlugin(dir: string): Promise<{ manifest: Examp
 }
 
 export async function buildExamplePlugins(): Promise<ExamplePlugin[]> {
-  rmSync(outDir, { recursive: true, force: true })
+  // Keep the folder itself: Vite's dev server stops serving public/ files from a folder that was removed.
   mkdirSync(outDir, { recursive: true })
   const dirs = readdirSync(examplesDir).map(name => join(examplesDir, name)).filter(path => existsSync(join(path, 'manifest.json'))).sort()
   const index: ExamplePlugin[] = []
@@ -83,6 +83,8 @@ export async function buildExamplePlugins(): Promise<ExamplePlugin[]> {
     index.push(manifest)
   }
   writeFileSync(join(outDir, 'index.json'), JSON.stringify({ plugins: index }, null, 2) + '\n')
+  const current = new Set([...index.map(p => p.file), 'index.json'])
+  for (const name of readdirSync(outDir)) if (!current.has(name)) rmSync(join(outDir, name))
   return index
 }
 

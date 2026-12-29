@@ -211,6 +211,8 @@ function activeChain(name: PluginHookName): RegisteredHook[] {
   return (hooksByName.get(name) ?? []).filter(entry => !pluginErrors.has(entry.pluginId))
 }
 
+const NO_ERROR = Symbol('no error')
+
 const SKIPPED_NEXT = (name: PluginHookName) =>
   `${name} returned without calling next(). Add "${name}" to "replaces" in manifest.json if replacing Folio's value is intended.`
 
@@ -230,16 +232,24 @@ export function runHook<K extends Exclude<PluginHookName, ListHookName>>(
     const entry = chain[index]!
     let called = false
     let downstream: unknown
+    let downstreamError: unknown = NO_ERROR
     const next = (nextInput: unknown) => {
       called = true
-      downstream = dispatch(index + 1, nextInput)
+      try {
+        downstream = dispatch(index + 1, nextInput)
+      } catch (error) {
+        downstreamError = error
+        throw error
+      }
       return downstream
     }
     try {
       const result = entry.handler(current, next, entry.ctx)
-      if (!called && !entry.replaces && hookKind(name) === 'value') warn(entry.pluginId, SKIPPED_NEXT(name))
+      if (!called && !entry.replaces) warn(entry.pluginId, SKIPPED_NEXT(name))
       return result
     } catch (error) {
+      // An error from further down the chain, passed on: not this plugin's fault.
+      if (error === downstreamError) throw error
       recordPluginError(entry.pluginId, error, { deferNotify: true })
       return called ? downstream : dispatch(index + 1, current)
     }
@@ -269,6 +279,8 @@ export async function runAsyncHook<K extends PluginHookName>(
       if (!called && !entry.replaces && hookKind(name) === 'value') warn(entry.pluginId, SKIPPED_NEXT(name))
       return result
     } catch (error) {
+      // A failed request or a later plugin's error, passed on: not this plugin's fault.
+      if (downstream && error === await downstream.then(() => NO_ERROR, failure => failure)) throw error
       recordPluginError(entry.pluginId, error, { deferNotify: true })
       return called && downstream ? downstream : dispatch(index + 1, current)
     }

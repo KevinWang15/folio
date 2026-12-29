@@ -11,8 +11,10 @@ import { api } from '../api.ts'
 import { useAskHost } from '../assistant/askHost.ts'
 import { getLocale, useLanguage } from '../i18n/messages.ts'
 import { withBase } from '../lib/base.ts'
+import { formatRelativeTime } from '../lib/utils.ts'
 import { notify } from '../lib/notify.ts'
 import { usePageTitle } from '../lib/usePageTitle.ts'
+import { RequireAuth } from '../session/RequireAuth.tsx'
 import { useSession } from '../session/SessionProvider.tsx'
 import { confirm } from '../ui/index.ts'
 import { MarkdownText } from '../ui/MarkdownText.tsx'
@@ -94,6 +96,7 @@ export const hostModule = {
   useTheme: () => useSession().settings.theme,
   useLocale,
   getLocale,
+  formatRelativeTime,
   useActiveDocument,
   useActiveMarkdown,
   getActiveDocument,
@@ -101,5 +104,6 @@ export const hostModule = {
   useListHook,
   usePageTitle,
   AppFrame,
+  RequireAuth,
   MarkdownText,
 } as const

@@ -75,10 +75,14 @@ export interface PluginSettingsProps {
 export interface ShellLayoutProps {
   /** The stock frame: sidebar, topbar, page and dialogs. Render it to keep Folio's layout. */
   children: ReactNode
-  /** The current page without Folio's frame. */
+  /** Folio's main area: the topbar above the current page. */
+  main: ReactNode
+  /** The current page alone. */
   page: ReactNode
   sidebar: ReactNode
   topbar: ReactNode
+  /** Search, dialogs, plugin overlays and import progress. A replacement layout must render these too. */
+  dialogs: ReactNode
   pathname: string
 }
 
