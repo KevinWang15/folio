@@ -35,10 +35,10 @@ export function sidebarItems(input, next) {
 }
 ```
 
-- Folio's own entries are in `items`. Change one by mapping over the list and returning a changed copy; Reading Room swaps the element of the `/` route this way.
+- Folio's own entries are in `items`. Change one by mapping over the list and returning a changed copy, for example a route with another `element`.
 - Every entry needs its key (`id`, or `path` for routes). When two entries share a key, Folio's own entry wins, then the entry from the plugin highest on the Plugins page. The dropped entry's plugin gets a warning.
 - Entries a plugin adds render inside that plugin's error boundary.
-- The `/plugins` route can't be changed.
+- The `/plugins` and `/help/*` routes can't be changed, so plugins can always be managed and read about.
 
 ## Render hooks
 
@@ -78,7 +78,7 @@ Each page's top bar. Props: `children` (the stock contents), `title` and `action
 
 ### `shell.topbarActions`
 
-List hook of `{ id, render }`, shown on the right of the topbar. Context: `pathname`.
+List hook of `{ id, render }`, shown on the right of each page's top bar in Folio's frame (not in a `PageView`). Context: `pathname`.
 
 ### `shell.overlays`
 

@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync } from 'node:fs'
-import { copyFile, cp, mkdir, mkdtemp, readdir, rm, symlink } from 'node:fs/promises'
+import { copyFile, cp, mkdir, mkdtemp, readdir, readFile, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -119,6 +119,20 @@ test('relocated production dist/ bundle runs without source files, serves static
     if (asset.endsWith('.css')) assert.match(res.headers.get('content-type') ?? '', /^text\/css/)
     if (asset.endsWith('.js')) assert.match(res.headers.get('content-type') ?? '', /javascript/)
     assert.ok((await res.arrayBuffer()).byteLength > 0, `Empty asset ${asset}`)
+  }
+
+  // Every file Help offers for download is served as is, among them each example plugin's ZIP.
+  const helpPages = await readdir(join(projectRoot, 'docs/help/plugins'))
+  const offered = new Set<string>()
+  for (const page of helpPages.filter(name => name.endsWith('.md'))) {
+    const text = await readFile(join(projectRoot, 'docs/help/plugins', page), 'utf8')
+    for (const [, href] of text.matchAll(/\]\((\/help\/files\/[^)\s]+)\)/g)) offered.add(href!)
+  }
+  assert.ok([...offered].filter(href => href.endsWith('.zip')).length >= 3, 'the examples page links every example ZIP')
+  for (const href of offered) {
+    const res = await req(href)
+    assert.equal(res.status, 200, `Help download ${href} should be served`)
+    assert.ok((await res.arrayBuffer()).byteLength > 0, `Empty download ${href}`)
   }
 
   const loginPage = await req('/login')

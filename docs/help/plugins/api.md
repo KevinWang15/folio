@@ -13,7 +13,7 @@ summary: The modules Folio provides to plugins, every @folio/host export, the pl
 Import these by name; Folio supplies them at run time, so don't bundle them.
 
 - `react`, `react-dom`, `react/jsx-runtime`, `react-router`: the copies Folio uses. Use react-router's `Link`, `useLocation` and `useParams` as usual.
-- `@folio/ui`: Folio's components, such as `Button`, `IconButton`, `Icon`, `Field`, `Switch`, `Segmented`, `Badge`, `Alert`, `Modal`, `FloatingMenu` and `EmptyState`.
+- `@folio/ui`: Folio's components, such as `Button`, `IconButton`, `Icon`, `Field`, `Switch`, `Segmented`, `Badge`, `Alert` (with an optional `action`, such as a Retry button), `Modal`, `FloatingMenu` and `EmptyState`. `Switch`'s `label` is its name for screen readers; put the visible text beside it.
 - `@folio/api`: `api(path, options)` for authenticated requests to Folio's API, `ApiError` and `isAbortError`.
 - `@folio/host`: the rest, listed below.
 
@@ -53,7 +53,7 @@ Every hook and `activate` receive the same `ctx`:
 - `ctx.ai`: the user's own AI model, as in Ask AI. [AI in plugins](#ai-in-plugins) has the details.
 - `ctx.log`: `debug`, `info`, `warn` and `error`, prefixed with the plugin's id.
 
-Most hooks run while Folio renders and must return at once; only `boot.*`, `request.intercept` and `search.results` may return a promise. Keep values a hook needs in a variable, load them in `activate` and update them with `ctx.storage.watch`; Writer's Toolkit does this with its settings.
+Most hooks run while Folio renders and must return at once; only `boot.*`, `request.intercept` and `search.results` may return a promise. Keep values a hook needs in a variable, load them in `activate` and update them with `ctx.storage.watch`. Components can use `usePluginStorage` instead.
 
 ## AI in plugins
 
