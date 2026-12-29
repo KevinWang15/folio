@@ -33,7 +33,7 @@ const WorkspaceContext = createContext<WorkspaceContextValue | null>(null)
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const { session, canGlobal } = useSession()
   const userId = session?.user?.id ?? null
-  const { pins, setPinned } = useSidebarPins(canGlobal('favorite.read') ? userId : null)
+  const { pins, pinsSettled, setPinned } = useSidebarPins(canGlobal('favorite.read') ? userId : null)
   const [spaces, setSpaces] = useState<SpaceSummary[] | null>(null)
   const [treesBySpace, setTreesBySpace] = useState<Record<string, DocumentTreeNode[]>>({})
   const [treeErrors, setTreeErrors] = useState<Record<string, boolean>>({})
@@ -172,7 +172,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
-      pins, setPinned,
+      pins, pinsSettled, setPinned,
       spaces: visibleSpaces,
       treesBySpace: visibleTrees,
       treeErrors,
@@ -189,7 +189,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       refreshSpaces,
       loadTree,
     }),
-    [pins, setPinned, visibleSpaces, visibleTrees, treeErrors, spaces, workspaceError, searchOpen, sidebarWidth, setSidebarWidth, spaceOpenOverrides, expandedDocs, refreshSpaces, loadTree],
+    [pins, pinsSettled, setPinned, visibleSpaces, visibleTrees, treeErrors, spaces, workspaceError, searchOpen, sidebarWidth, setSidebarWidth, spaceOpenOverrides, expandedDocs, refreshSpaces, loadTree],
   )
 
   return <WorkspaceContext value={value}>{children}</WorkspaceContext>

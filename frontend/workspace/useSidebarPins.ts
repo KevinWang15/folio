@@ -9,7 +9,8 @@ export const sidebarPinKey = (id: string) => 'sidebar-pin:' + id
 
 // Titles are always supplied by the caller's current authorized view.
 export function useSidebarPins(userId: string | null) {
-  const [list, setList] = useState<{ userId: string; pins: SidebarPin[] }>()
+  // `pins: null` means the first load failed; a failed refresh keeps the pins already shown.
+  const [list, setList] = useState<{ userId: string; pins: SidebarPin[] | null }>()
   const request = useRef<AbortController | null>(null)
   const refresh = useCallback(async () => {
     if (!userId) return
@@ -23,7 +24,7 @@ export function useSidebarPins(userId: string | null) {
       if (!controller.signal.aborted) setList({ userId, pins })
     } catch {
       if (controller.signal.aborted) return
-      setList(undefined)
+      setList(prev => prev?.userId === userId ? prev : { userId, pins: null })
       notify.error(msg('Could not refresh sidebar pins.'))
     }
   }, [userId])
@@ -50,5 +51,11 @@ export function useSidebarPins(userId: string | null) {
     notify.success(pinned ? msg('Pinned to your sidebar') : msg('Removed from your sidebar'))
   }, [refresh])
 
-  return { pins: list?.userId === userId ? list.pins : undefined, setPinned }
+  const current = list?.userId === userId ? list : undefined
+  return {
+    pins: current?.pins ?? undefined,
+    /** Whether the sidebar knows its pinned section, so what's below it doesn't jump when it appears. */
+    pinsSettled: userId === null || current !== undefined,
+    setPinned,
+  }
 }

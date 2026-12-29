@@ -183,6 +183,7 @@ export function AppFrame({
     pins, setPinned,
     spaces,
     loadingSpaces,
+    pinsSettled,
     workspaceError,
     refreshSpaces,
     treesBySpace,
@@ -200,6 +201,8 @@ export function AppFrame({
   const askHost = useAskHost()
   const importing = usePageImport()
   const location = useLocation()
+  // Pinned pages sit above the spaces, so both sections show once both have loaded: nothing jumps.
+  const sidebarSettled = !loadingSpaces && pinsSettled
 
   const desktopCollapsed = settings.sidebarCollapsed
   const [mobileNavOpenPath, setMobileNavOpenPath] = useState<string | null>(null)
@@ -465,7 +468,7 @@ export function AppFrame({
 
         {!collapsed && session?.user && (
           <div>
-            {!!pins?.length && <nav aria-label={msg('Pinned documents')}>
+            {sidebarSettled && !!pins?.length && <nav aria-label={msg('Pinned documents')}>
               <div className="fl-sidebar__group-title"><span>{msg('Pinned')}</span></div>
               {pins.map(pin => (
                 <div key={pin.id} className={cx('fl-tree__row', activeDocId === pin.id && 'is-active')}>
@@ -487,7 +490,7 @@ export function AppFrame({
                 <IconButton size="sm" variant="ghost" icon="plus" label={msg('New space')} onClick={() => setNewSpaceOpen(true)} />
               )}
             </div>
-            {loadingSpaces && (
+            {!sidebarSettled && !workspaceError && (
               <div className="fl-tree__empty" role="status">
                 <span className="fl-spinner" aria-hidden="true" /> {msg('Loading spaces…')}</div>
             )}
@@ -503,7 +506,7 @@ export function AppFrame({
               onKeyDown={onTreeKeyDown}
               className="fl-space-tree"
             >
-              {spaces.map((sp, index) => {
+              {sidebarSettled && spaces.map((sp, index) => {
                 const open = isSpaceOpen(sp, index)
                 const nodes = treesBySpace[sp.id] ?? []
                 const active = location.pathname === `/spaces/${sp.id}`

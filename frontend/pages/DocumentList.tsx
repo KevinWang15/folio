@@ -117,7 +117,7 @@ export function DocumentList({ view: route }: { view: 'home' | 'trash' }) {
     q: search.trim(), limit: String(limit), offset: String(page * limit),
   })
   if (route === 'home') query.set('counts', 'home')
-  const { data, error, retry } = useDriveData<DriveResult>(DOCS_PATH + '?' + query, !!search.trim())
+  const { data, settled, error, retry } = useDriveData<DriveResult>(DOCS_PATH + '?' + query, !!search.trim())
   const docsKey = pageKey('home-docs', selected)
   usePageData(docsKey, () => ({
     view: selected, documents: data?.documents.map(({ id, title, spaceName, ownerName, wordCount, updatedAt }) =>
@@ -125,8 +125,10 @@ export function DocumentList({ view: route }: { view: 'home' | 'trash' }) {
   }))
   const filtered = !!search.trim() || owner !== 'all' || page > 0
   const trash = view === 'trash'
-  // An empty Trash needs no tools or warning, only the empty state.
-  const emptyTrash = trash && !filtered && data?.documents.length === 0
+  // An empty Trash needs no tools or warning, only the empty state. Until the first answer says whether
+  // Trash is empty, show neither; a refresh keeps what the last answer said.
+  const known = data ?? settled
+  const hideTrashTools = trash && !filtered && (known === undefined || known.documents.length === 0)
   return (
     <section className="fl-drive-list" ref={top} {...pageDataContext(labelFor(selected), docsKey)}>
       {route === 'home' && (
@@ -145,7 +147,7 @@ export function DocumentList({ view: route }: { view: 'home' | 'trash' }) {
         <Alert tone="warning">
           {msg('Restore a parent page before its subpages. Permanently deleting a page also deletes its files and can’t be undone.')}</Alert>
       )}
-      {!emptyTrash && <div className="fl-drive-tools">
+      {!hideTrashTools && <div className="fl-drive-tools">
         <SearchField value={search} onChange={next => { setPage(0); setSearch(next) }} placeholder={msg('Search by title, owner or location')} />
         <div className="fl-drive-filters">
           {route === 'trash' && <select className="fl-select" aria-label={msg('Filter by owner')} value={owner}

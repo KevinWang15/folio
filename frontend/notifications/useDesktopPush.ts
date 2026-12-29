@@ -79,18 +79,23 @@ export function useDesktopPush(options: { toastErrors?: boolean } = {}): Desktop
       try {
         const config = await api<PushConfigResponse>(PUSH_CONFIG_PATH, { signal: controller.signal })
         if (cancelled) return
-        setServerEnabled(config.enabled)
-        setVapidPublicKey(config.vapidPublicKey)
-        setPermission(Notification.permission)
-        if (!config.enabled || !config.vapidPublicKey) return
+        // Publish availability and this browser's subscription together, so the switch never shows "off"
+        // for a browser that turns out to be subscribed.
+        const publish = (subscription: string | null) => {
+          setServerEnabled(config.enabled)
+          setVapidPublicKey(config.vapidPublicKey)
+          setPermission(Notification.permission)
+          setEndpoint(subscription)
+          setPushService(subscription ? detectPushService(subscription) : null)
+        }
+        if (!config.enabled || !config.vapidPublicKey) return publish(null)
 
         const existing = await getExistingPushSubscription()
         if (cancelled) return
         if (existing && Notification.permission === 'granted') {
           const expectedKey = urlBase64ToUint8Array(config.vapidPublicKey)
           if (sameKeyBytes(existing.options.applicationServerKey, expectedKey)) {
-            setEndpoint(existing.endpoint)
-            setPushService(detectPushService(existing.endpoint))
+            publish(existing.endpoint)
             // Keep server registration fresh silently (also transfers endpoint on account switch).
             void api<UpsertPushSubscriptionResponse>(PUSH_SUBSCRIPTION_PATH, {
               method: 'PUT',
@@ -100,14 +105,10 @@ export function useDesktopPush(options: { toastErrors?: boolean } = {}): Desktop
               .catch(() => undefined)
           } else {
             await existing.unsubscribe().catch(() => undefined)
-            if (!cancelled) {
-              setEndpoint(null)
-              setPushService(null)
-            }
+            if (!cancelled) publish(null)
           }
         } else {
-          setEndpoint(null)
-          setPushService(null)
+          publish(null)
         }
       } catch {
         if (!cancelled) setServerEnabled(false)
