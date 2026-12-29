@@ -70,4 +70,4 @@ Change the code, pack it again and install the new ZIP: a package with the same 
 
 - Style it: add `"styles": ["assets/style.css"]` to the manifest and use Folio's tokens, such as `color: var(--fl-text-muted)`.
 - Write JSX: put the source in `src/hooks/shell.jsx`; `folio-plugin.mjs pack` bundles a `src/` folder with esbuild.
-- Read the [example plugins](examples.md): one turns Folio into a desktop with pages in windows, the other into a Bash terminal.
+- Read the [example plugins](examples.md): a desktop with pages in windows, a Bash terminal, and an owl that uses AI and the gateway's MCP tools.
