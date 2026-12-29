@@ -234,6 +234,14 @@
     &__actions { width: 100%; justify-content: flex-start; }
   }
 }
+.fl-plugin-guide {
+  padding-bottom: 48px;
+  .fl-md { gap: 12px; font-size: 0.92rem; }
+  .fl-md__h1 { font-size: 1.6rem; }
+  .fl-md__h2 { margin-top: 18px; font-size: 1.2rem; }
+  .fl-md__h3 { margin-top: 8px; font-size: 1rem; }
+  .fl-md__pre { overflow-x: auto; }
+}
 .fl-plugin-example { display: flex; flex-direction: column; gap: 8px; padding: 16px; > p { flex: 1; } }
 
 // Audit log

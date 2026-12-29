@@ -31,7 +31,7 @@ interface RegisteredHook {
 }
 
 /** Routes plugins can never change, so a broken plugin can always be removed. */
-const PROTECTED_ROUTES = new Set(['/plugins'])
+const PROTECTED_ROUTES = new Set(['/plugins', '/plugins/guide'])
 
 const hooksByName = new Map<PluginHookName, RegisteredHook[]>()
 const pluginErrors = new Map<string, string>()

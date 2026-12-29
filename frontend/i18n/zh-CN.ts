@@ -1582,4 +1582,6 @@ export default {
   "Install": "安装",
   "If a plugin breaks Folio, open this page in safe mode to turn it off:": "如果某个插件导致 Folio 出错，请以安全模式打开此页面将其关闭：",
   "Open plugins in safe mode": "以安全模式打开插件页",
+  "Plugin guide": "插件指南",
+  "Read the plugin guide": "阅读插件指南",
 } as const

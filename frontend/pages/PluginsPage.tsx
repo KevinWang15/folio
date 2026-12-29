@@ -1,6 +1,7 @@
 import { usePageTitle } from '../lib/usePageTitle.ts'
 import { msg } from '../i18n/messages.ts'
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { PLUGIN_SAFE_MODE_PARAM } from '#shared/plugins.ts'
 import { withBase } from '../lib/base.ts'
 import { formatBytes } from '../lib/utils.ts'
@@ -182,7 +183,8 @@ export default function PluginsPage() {
       <div className="fl-page" data-plugins-page="true">
         <div className="fl-page__inner fl-page__inner--narrow fl-plugins">
           <p className="fl-muted">
-            {msg('Plugins change how Folio looks and works in this browser. They run with your permissions, so install only plugins you trust.')}
+            {msg('Plugins change how Folio looks and works in this browser. They run with your permissions, so install only plugins you trust.')}{' '}
+            <Link to="/plugins/guide">{msg('Read the plugin guide')}</Link>
           </p>
 
           {snapshot.safeMode && (

@@ -1582,4 +1582,6 @@ export default {
   "Install": "インストール",
   "If a plugin breaks Folio, open this page in safe mode to turn it off:": "プラグインで Folio が壊れたら、このページをセーフモードで開いてオフにしてください：",
   "Open plugins in safe mode": "セーフモードでプラグインを開く",
+  "Plugin guide": "プラグインガイド",
+  "Read the plugin guide": "プラグインガイドを読む",
 } as const
