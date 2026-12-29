@@ -1,4 +1,4 @@
-html[data-win98='on'] {
+html:root {
   --w98-cursor-arrow: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAjUlEQVR42u2WwQrAIAxDTdj//3J3mIexeZhtqjAaEDyZZ22KrZVKpVLpuyzjUO6GmAIwMzkEp99BDEFXMwgh6O5IEQRDsRBAMJzNIAQlAyIAQVU3eyGozLQH4lAYAxhNTKRWYGCKx8p7goH5uhh2c1xbrE3BzXxbBfBmwrIYSm+unAOhKrD9SJb1b0zVCT9qNRjhTrpyAAAAAElFTkSuQmCC") 10 10, auto;
   --w98-cursor-hand: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAiUlEQVR42u2VQQrAMAgEXen/v7w9NIeSUmqCxgZcCORUh1EbkUqlUtkobMc1ai1OUkiKN4Rmay0AzR7IY6r6NYwC4A6BlBZ028HUGZhZU/3oMaMh1Kj20f/+HrYF1iKzMG8AAJD+H1gCoZF6PQDCLbi/BQ0YngChFrZ5DU0WRvX/wsAILQO+mZ8TUsg6E0jyvdEAAAAASUVORK5CYII=") 10 10, pointer;
   --w98-cursor-ibeam: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAW0lEQVR42u2VQQrAIAwE3eL/v7y99BAorUgjKThzU5EdSGBbK0ZPD7Y9/Czpq0AfBESh2zmDV4EYIiktdJprHPYCg6N6CRFAAAEEEOizdRzv96rjzFAAAIBfcQLa7y0Wvvz9KQAAAABJRU5ErkJggg==") 8 9, text;
@@ -9,62 +9,62 @@ html[data-win98='on'] {
   --w98-cursor-wait: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAoElEQVR42u1Wyw6AIAxbif//y/UiCUyRh3Nc1gsmHtp07QByB2UekEUcrR9kXwewzPuq3NUBtA0YduCTDUk2I43OWZ9uAkgKgOq0RDMDugmavHACfwh4FGFN3hsBOhmAV1B51ZL52zWEu2tY5aDIAz0EVOR59tYiMNsA6yak0dtQb0CrhTQUwnITbrkL9Dp2E/BEbi1i+4MknmSBQCAQOAEtllYpoCEQegAAAABJRU5ErkJggg==") 10 10, wait;
 }
 
-html[data-win98='on'] body,
-html[data-win98='on'] body * {
+html:root body,
+html:root body * {
   cursor: var(--w98-cursor-arrow);
 }
 
-html[data-win98='on'] input,
-html[data-win98='on'] textarea,
-html[data-win98='on'] [contenteditable='true'],
-html[data-win98='on'] .w98-window[data-app='route'] .w98-window-content :is(p, p *, h1, h2, h3, h4, li, td, th, blockquote, code, pre) {
+html:root input,
+html:root textarea,
+html:root [contenteditable='true'],
+html:root .w98-window[data-app='route'] .w98-window-content :is(p, p *, h1, h2, h3, h4, li, td, th, blockquote, code, pre) {
   cursor: var(--w98-cursor-ibeam);
 }
 
-html[data-win98='on'] a,
-html[data-win98='on'] a *,
-html[data-win98='on'] [role='link'],
-html[data-win98='on'] [role='link'] * {
+html:root a,
+html:root a *,
+html:root [role='link'],
+html:root [role='link'] * {
   cursor: var(--w98-cursor-hand);
 }
 
-html[data-win98='on'] select,
-html[data-win98='on'] select *,
-html[data-win98='on'] input[type='checkbox'],
-html[data-win98='on'] input[type='radio'],
-html[data-win98='on'] input[type='color'],
-html[data-win98='on'] button,
-html[data-win98='on'] button * {
+html:root select,
+html:root select *,
+html:root input[type='checkbox'],
+html:root input[type='radio'],
+html:root input[type='color'],
+html:root button,
+html:root button * {
   cursor: var(--w98-cursor-arrow);
 }
 
-html[data-win98='on'] .w98-window-titlebar,
-html[data-win98='on'] .w98-window-titlebar * {
+html:root .w98-window-titlebar,
+html:root .w98-window-titlebar * {
   cursor: var(--w98-cursor-move);
 }
 
-html[data-win98='on'] .w98-resize-handle {
+html:root .w98-resize-handle {
   cursor: var(--w98-cursor-resize);
 }
 
-html[data-win98='on'] .w98-paint-canvas,
-html[data-win98='on'] .w98-workspace.w98-marquee-active {
+html:root .w98-paint-canvas,
+html:root .w98-workspace.w98-marquee-active {
   cursor: var(--w98-cursor-crosshair);
 }
 
 
 
-html[data-win98='on'] button:disabled,
-html[data-win98='on'] [aria-disabled='true'] {
+html:root button:disabled,
+html:root [aria-disabled='true'] {
   cursor: var(--w98-cursor-disabled);
 }
 
-html[data-win98='on'] .w98-screensaver {
+html:root .w98-screensaver {
   cursor: none;
 }
 
 /* A window that is busy shows the hourglass over all of it. */
-html[data-win98='on'] .w98-window:has(.fl-spinner, .w98-page-loading, [aria-busy='true']),
-html[data-win98='on'] .w98-window:has(.fl-spinner, .w98-page-loading, [aria-busy='true']) * {
+html:root .w98-window:has(.fl-spinner, .w98-page-loading, [aria-busy='true']),
+html:root .w98-window:has(.fl-spinner, .w98-page-loading, [aria-busy='true']) * {
   cursor: var(--w98-cursor-wait) !important; /* busy wins over every other cursor */
 }

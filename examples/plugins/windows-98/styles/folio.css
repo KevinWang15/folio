@@ -415,13 +415,13 @@
 
 /* 1998 had no motion: Folio's spinners, transitions and animations stop. Being busy shows the way it did then,
    with the hourglass (styles/cursors.css). The screen saver draws on a canvas, so it still flies. */
-html[data-win98='on'] *,
-html[data-win98='on'] *::before,
-html[data-win98='on'] *::after {
+html:root *,
+html:root *::before,
+html:root *::after {
   animation: none !important;
   transition: none !important;
 }
 
-html[data-win98='on'] .fl-spinner {
+html:root .fl-spinner {
   display: none !important;
 }
