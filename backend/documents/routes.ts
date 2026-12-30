@@ -52,7 +52,9 @@ export function documentRoutes(
     const { view = 'recent', limit: rawLimit, offset = '0', ...filters } = request.query
     const limit = parseLimit(rawLimit, 80, 80)
     const user = await authn.require(request, 'docs:read')
-    if (filters.counts && (view === 'trash' || view === 'all')) throw new ApiProblem('invalidInput')
+    if (filters.counts && (view === 'trash' || view === 'all')) {
+      throw new ApiProblem('invalidInput', { detail: 'counts=home works only with the recent, favorites and shared views.' })
+    }
     if (view === 'favorites' || filters.counts === 'home') await authn.require(request, 'favorites:read')
     return docs.listHome(user.id, view, { ...filters, limit, offset: Number(offset) })
   })

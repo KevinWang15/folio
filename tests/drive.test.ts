@@ -75,7 +75,11 @@ test('Drive filters before pagination, orders favorites, and leaves trashed page
   assert.equal((await list('q=OLIVE&owner=mine')).documents.length, 4)
   assert.equal((await list('owner=others')).documents.length, 0)
   assert.equal((await list('q=%25')).documents.length, 0)
-  assert.equal((await read(DOCS_PATH + '?limit=10000', owner.cookie)).statusCode, 400)
+  for (const limit of ['0', '81', '10000', '2.5', 'ten']) {
+    const refused = await read(DOCS_PATH + '?limit=' + limit, owner.cookie)
+    assert.equal(refused.statusCode, 400)
+    assert.equal(refused.json().error, 'limit must be a whole number from 1 to 80.')
+  }
   await bind('children', [], 'DocViewer')
   assert.equal((await list('q=Fieldwork', reader.cookie)).documents.length, 0)
   const shared = (await list('view=shared', reader.cookie)).documents[0]!

@@ -80,8 +80,8 @@ export const AI_LIMITS = { maxSteps: 8, maxToolCalls: 10, maxOutputTokens: 4000 
 const DEFAULTS = { maxToolCalls: 4, maxOutputTokens: 1200 } as const
 const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/
 
-const clamp = (value: number | undefined, fallback: number, max: number, min = 1) =>
-  Math.min(max, Math.max(min, Math.floor(Number.isFinite(value) ? value! : fallback)))
+/** The smallest value each limit takes; the largest is in `AI_LIMITS`. */
+const LIMIT_MINIMUMS = { maxSteps: 1, maxToolCalls: 0, maxOutputTokens: 1 } as const
 
 export function checkJson(value: unknown, schema: JsonSchema, path = 'input'): string | null {
   const type = schema.type
@@ -239,9 +239,16 @@ export function startAiRun(connection: AiConnection, options: AiRunOptions, foli
       return finish({ status: 'failed', error: msg('Structured output can’t be combined with tools.') })
     }
 
-    const maxSteps = clamp(options.maxSteps, hasTools ? 4 : 1, AI_LIMITS.maxSteps)
-    const maxToolCalls = clamp(options.maxToolCalls, DEFAULTS.maxToolCalls, AI_LIMITS.maxToolCalls, 0)
-    const maxOutputTokens = clamp(options.maxOutputTokens, DEFAULTS.maxOutputTokens, AI_LIMITS.maxOutputTokens)
+    for (const name of ['maxSteps', 'maxToolCalls', 'maxOutputTokens'] as const) {
+      const value = options[name]
+      const min = LIMIT_MINIMUMS[name], max = AI_LIMITS[name]
+      if (value !== undefined && !(Number.isInteger(value) && value >= min && value <= max)) {
+        return finish({ status: 'failed', error: msg('{name} must be a whole number from {min} to {max}.', { name, min, max }) })
+      }
+    }
+    const maxSteps = options.maxSteps ?? (hasTools ? 4 : 1)
+    const maxToolCalls = options.maxToolCalls ?? DEFAULTS.maxToolCalls
+    const maxOutputTokens = options.maxOutputTokens ?? DEFAULTS.maxOutputTokens
 
     const spend = () => {
       if (toolCalls >= maxToolCalls) throw new Error('No more tool calls are allowed in this run.')

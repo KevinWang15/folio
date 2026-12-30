@@ -15,14 +15,19 @@ export const idParams = { type: 'object', required: ['id'], properties: { id: uu
  */
 export const shareQuery = { type: 'object', additionalProperties: false, properties: { shareRef: uuid } } as const
 
-/** A `limit` query parameter: a positive integer of up to three digits. Read it with `parseLimit`. */
-export const limitQuery = { type: 'string', pattern: '^[1-9][0-9]{0,2}$' } as const
+/** A `limit` query parameter. Read it with `parseLimit`, which checks its range. */
+export const limitQuery = { type: 'string', maxLength: 10 } as const
 
-/** Reads a `limit` query parameter declared with `limitQuery`. Values above `max` are invalid. */
+/**
+ * Reads a `limit` query parameter declared with `limitQuery`: a whole number from 1 to `max`, or `fallback`
+ * when there is none. Any other value is refused with an error that gives the range, never clamped.
+ */
 export function parseLimit(raw: string | undefined, fallback: number, max: number): number {
   if (raw === undefined) return fallback
   const limit = Number(raw)
-  if (limit > max) throw new ApiProblem('invalidInput', { detail: `limit must be at most ${max}.` })
+  if (!/^[0-9]+$/.test(raw) || limit < 1 || limit > max) {
+    throw new ApiProblem('invalidInput', { detail: `limit must be a whole number from 1 to ${max}.` })
+  }
   return limit
 }
 

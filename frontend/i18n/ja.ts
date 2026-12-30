@@ -1641,4 +1641,5 @@ export default {
   "At least {passwordMin} characters. Leave empty for single sign-on only.": "{passwordMin} 文字以上。シングルサインオンのみの場合は空欄にします。",
   "Replacement password must be at least {passwordMin} characters.": "新しいパスワードは {passwordMin} 文字以上必要です。",
   "Leave empty to keep current password. Minimum {passwordMin} characters.": "空欄で変更なし。{passwordMin} 文字以上必要です。",
+  "{name} must be a whole number from {min} to {max}.": "{name} は {min} から {max} までの整数にしてください。",
 } as const

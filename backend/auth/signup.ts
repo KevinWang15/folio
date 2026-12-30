@@ -214,7 +214,7 @@ export function signupRoutes(app: FastifyInstance, options: {
     },
   }, async (request, reply) => {
     const { token, username, name, password } = request.body
-    if (!name.trim()) throw new ApiProblem('invalidInput')
+    if (!name.trim()) throw new ApiProblem('invalidInput', { detail: 'name must not be blank.' })
     // Check the link before spending CPU on scrypt, then consume it exactly once
     // in the transaction that creates the private workspace and session.
     const email = await verify(db, token)

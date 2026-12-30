@@ -21,7 +21,7 @@ Import these by name; Folio supplies them at run time, so don't bundle them.
 
 - `navigate(path, { replace })`: opens an app path without reloading; `replace` takes the current history entry's place.
 - `paths`: `home`, `plugins`, `doc(id)`, `space(id)` and `signIn(returnTo)` for links.
-- `workspace`: data as the signed-in user. `spaces()`, `tree(spaceId)`, `document(id)`, `documents(view, limit)` for `recent`, `favorites`, `shared` or `trash` pages, `search(query, { type, spaceId, limit })`, `setFavorite({ id, spaceId }, favorite)`, `createPage({ spaceId, parentId, title, markdown })`, which both refresh Folio's lists, and `savePage(id, { markdown, title, yjsEpoch })`, which replaces a page's Markdown, and its title if given, as a whole. Pass the `yjsEpoch` of the page you read (`document(id)` has it): if the page was replaced since, `savePage` fails with a `conflict` ApiError and changes nothing; people editing the page live reload into the new text. It resolves to `{ yjsEpoch, updatedAt }`; pass that new `yjsEpoch` to the next save.
+- `workspace`: data as the signed-in user. `spaces()`, `tree(spaceId)`, `document(id)`, `documents(view, limit)` for `recent`, `favorites`, `shared` or `trash` pages (`limit` from 1 to 80, 10 by default), `search(query, { type, spaceId, limit })` (`limit` from 1 to 50, 24 by default), `setFavorite({ id, spaceId }, favorite)`, `createPage({ spaceId, parentId, title, markdown })`, which both refresh Folio's lists, and `savePage(id, { markdown, title, yjsEpoch })`, which replaces a page's Markdown, and its title if given, as a whole. Pass the `yjsEpoch` of the page you read (`document(id)` has it): if the page was replaced since, `savePage` fails with a `conflict` ApiError and changes nothing; people editing the page live reload into the new text. It resolves to `{ yjsEpoch, updatedAt }`; pass that new `yjsEpoch` to the next save.
 - `openSearch()`: opens global search, as Ctrl K does.
 - `notify`: `notify.success(message)`, and likewise `info`, `warning` and `error`. Goes through `notices.toast`.
 - `confirm({ title, message, confirmLabel, cancelLabel, tone })`: Folio's confirmation dialog; `tone` is `default` or `danger`. Resolves to `true` or `false`.
@@ -93,6 +93,8 @@ const { status, text } = await run.result
 | `maxToolCalls` | 4 by default; at most 10. |
 | `maxOutputTokens` | 1200 by default; at most 4000. |
 | `signal` | Cancels the run when it aborts. |
+
+A limit that isn't a whole number in its range fails the run, and `error` gives the range; Folio never quietly lowers it.
 
 `events` yields `{ type: 'text-delta', text }`, `{ type: 'tool-start', id, name, input }` and `{ type: 'tool-end', id, name, output }` or `{ …, error }`. `result` never rejects: its `status` is `done`, `limit` (it stopped at a limit; `text` is what it had), `cancelled`, `unavailable` (`reason` says why) or `failed` (`error` says why, never with the key), with `text`, `toolCalls` and `usage`.
 

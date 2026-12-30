@@ -97,6 +97,8 @@ Requests and responses are JSON. A request that changes something and carries a 
 - Notifications: `GET /api/notifications`
 - Access and audit: `GET /api/org`, `GET /api/access/users`, `GET /api/access/roles`, `GET /api/access/groups`, `GET /api/access/bindings`, `GET /api/access/explain`, `GET /api/audit`
 
+Lists take `limit` as a whole number: pages up to 80 (80 by default), search up to 50 (24), notifications up to 100 (50) and the audit log up to 100 (50). A `limit` outside its range, or any parameter an endpoint doesn't take, is refused with `invalidInput` and an `error` that says what's wrong; Folio never quietly changes a value you sent.
+
 Reading a page needs `doc.read` on it. Its history, comments and live collaboration also need `doc.review`. [Sharing and access](../sharing.md) explains where those come from.
 
 ## Errors
@@ -118,5 +120,5 @@ An error has a status code and a JSON body:
 | 403 | `sessionRequired` | Only a person's own session can do this, such as managing tokens. |
 | 404 | `documentNotFound`, `spaceNotFound`, `notFound` | It doesn't exist, or you can't see it. |
 | 409 | `conflict`, `duplicateName` | It clashes with something that exists. |
-| 400 | `invalidInput` | The request doesn't match what the endpoint accepts; `detail` says what. |
+| 400 | `invalidInput` | The request doesn't match what the endpoint accepts; `error` says what. |
 | 429 | `tooManySignInAttempts` | Too many failed sign-ins; wait and retry. |

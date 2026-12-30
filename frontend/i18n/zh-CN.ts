@@ -1641,4 +1641,5 @@ export default {
   "At least {passwordMin} characters. Leave empty for single sign-on only.": "至少 {passwordMin} 个字符。留空则仅通过单点登录。",
   "Replacement password must be at least {passwordMin} characters.": "新密码至少需要 {passwordMin} 个字符。",
   "Leave empty to keep current password. Minimum {passwordMin} characters.": "留空以保留当前密码。至少 {passwordMin} 个字符。",
+  "{name} must be a whole number from {min} to {max}.": "{name} 必须是 {min} 到 {max} 之间的整数。",
 } as const

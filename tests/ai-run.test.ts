@@ -48,6 +48,12 @@ test('checkJson validates against the schema and a run with invalid options fail
     output: { schema: { type: 'object' } },
   }, {}, NO_GATEWAY).result
   assert.equal(outputWithTools.status, 'failed')
+
+  for (const [option, value, range] of [['maxSteps', 9, '1 to 8'], ['maxToolCalls', -1, '0 to 10'], ['maxOutputTokens', 1.5, '1 to 4000']] as const) {
+    const outOfRange = await startAiRun(dummyConn, { prompt: 'hi', [option]: value }, {}, NO_GATEWAY).result
+    assert.equal(outOfRange.status, 'failed')
+    assert.equal(outOfRange.error, `${option} must be a whole number from ${range}.`)
+  }
 })
 
 test('a run streams text, executes tools, and redacts the API key from provider errors', async () => {
