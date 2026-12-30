@@ -45,6 +45,6 @@ A small owl perches at the bottom of the window. Drag it along the edge, and cli
 
 Now and then, while you read, Quill makes a short remark about the page, and it falls asleep when you're away. Its settings (**Settings** on its card on the Plugins page) change its name and plumage, and turn the remarks, page reading and web search off.
 
-`src/ai.js` has every run: `folioTools` with a tool of the plugin's own (`show_pages`, which turns document ids into links the reader can open), structured `output` for remarks and quizzes, and `gatewayTools` for web search. `src/Panel.jsx` lists and calls the gateway's tools with `ctx.ai.mcp()`, and `src/mcp.js` builds forms from their schemas and reads links out of their results. `src/hooks/shell.jsx` adds Quill with [`shell.overlays`](hooks.md#shelloverlays).
+`src/ai.js` has every run: `folioTools` with a tool of the plugin's own (`show_pages`, which turns document ids into links the reader can open), structured `output` for remarks and quizzes, and `gatewayTools` for web search. `src/Panel.jsx` lists and calls the gateway's tools with `ctx.ai.mcp()`, and `src/mcp.js` builds forms from their schemas and reads links out of their results. `src/hooks/shell.jsx` adds Quill with [`shell.overlays`](hooks.md#shelloverlays). Its controls are `@folio/ui` components, such as `TextInput`, `Select` and `Segmented`, and `assets/quill.css` styles only Quill's own `quill-` classes, with Folio's tokens.
 
 ![Quill answering a question about the workspace, with the pages it used](../images/example-quill.webp)

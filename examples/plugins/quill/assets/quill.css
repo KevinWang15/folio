@@ -115,13 +115,13 @@
 .quill[data-side='left'] .quill-panel { right: 0; }
 .quill[data-side='right'] .quill-panel { left: 0; }
 .quill-panel__head { display: flex; align-items: center; justify-content: space-between; }
-.quill-panel .fl-segmented { align-self: flex-start; }
+.quill-tabs { display: flex; align-self: flex-start; }
 .quill-tab { display: flex; flex-direction: column; gap: 10px; }
 .quill-hint { margin: 0; color: var(--fl-text-muted); font-size: 0.8rem; }
 .quill-phase { margin: 0; color: var(--fl-text-faint); font-size: 0.82rem; font-style: italic; }
 .quill-error { margin: 0; color: var(--fl-danger); font-size: 0.82rem; }
 .quill-ask { display: flex; gap: 6px; }
-.quill-ask .fl-input { flex: 1; min-width: 0; }
+.quill-ask__input { flex: 1; min-width: 0; }
 .quill-answer :where(p, ul, ol) { margin: 0 0 6px; }
 .quill-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .quill-link { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--fl-accent-text); font: inherit; font-size: 0.8rem; cursor: pointer; }
@@ -176,7 +176,7 @@
 .quill-tool__head span { color: var(--fl-text-muted); font-size: 0.78rem; }
 .quill-tool__form { display: grid; gap: 8px; padding: 0 9px 9px; }
 .quill-tool__form label { display: grid; gap: 3px; font-size: 0.78rem; }
-.quill-tool__form .fl-btn { justify-self: start; }
+.quill-tool__run { justify-self: start; }
 .quill-tool__result { max-height: 180px; margin: 0; padding: 8px; overflow: auto; border-radius: var(--fl-radius-sm); background: var(--fl-bg-subtle); font: 0.74rem/1.4 var(--fl-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .quill-tool__result[data-error] { color: var(--fl-danger); }
 
@@ -185,9 +185,12 @@
 .quill-setting { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .quill-setting > div { display: grid; gap: 2px; }
 .quill-setting span { color: var(--fl-text-muted); font-size: 0.82rem; }
+.quill-settings__group { display: flex; flex-direction: column; gap: 7px; }
+.quill-settings__label { font-size: 0.84rem; font-weight: 540; }
 .quill-settings__plumage { display: flex; gap: 8px; }
 .quill-settings__plumage button { width: 30px; height: 30px; padding: 0; border: 2px solid var(--fl-border); border-radius: 50%; background: linear-gradient(135deg, var(--swatch) 55%, var(--swatch-2) 55%); cursor: pointer; }
 .quill-settings__plumage button[aria-checked='true'] { border-color: var(--fl-accent); box-shadow: 0 0 0 2px var(--fl-accent-soft); }
+.quill-settings__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
 
 @media (max-width: 560px) {
   .quill-panel { position: fixed; right: 12px !important; left: 12px !important; bottom: 92px; width: auto; }

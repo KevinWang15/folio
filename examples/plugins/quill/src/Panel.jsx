@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { MarkdownText, navigate, paths, useActiveDocument, useAskHost } from '@folio/host'
-import { Button, Icon, IconButton, Segmented, Switch } from '@folio/ui'
+import { Button, Icon, IconButton, Segmented, Select, Switch, TextInput } from '@folio/ui'
 import { askWorkspace, quiz, related, summarize, webSearch } from './ai.js'
 import { findWebSearch, inputFrom, linksFrom, resultText, simpleFields } from './mcp.js'
 import { useStrings } from './strings.js'
@@ -96,7 +96,7 @@ function AskTab({ ctx, prefs, mood }) {
     <div className="quill-tab">
       <p className="quill-hint">{t.askHint}</p>
       <form className="quill-ask" onSubmit={send}>
-        <input className="fl-input" value={question} maxLength={500} placeholder={t.askPlaceholder} onChange={e => setQuestion(e.target.value)} autoFocus />
+        <TextInput className="quill-ask__input" value={question} maxLength={500} placeholder={t.askPlaceholder} onChange={e => setQuestion(e.target.value)} autoFocus />
         {run.busy ? <Button size="sm" onClick={run.stop}>{t.stop}</Button> : <Button size="sm" variant="primary" type="submit" disabled={!question.trim()}>{t.send}</Button>}
       </form>
       <Answer run={run} t={t} />
@@ -231,7 +231,7 @@ function WebTab({ ctx, prefs, gateway, mood }) {
     <div className="quill-tab">
       <p className="quill-hint">{t.webHint}</p>
       <form className="quill-ask" onSubmit={search}>
-        <input className="fl-input" value={query} maxLength={200} placeholder={t.webPlaceholder} onChange={e => setQuery(e.target.value)} autoFocus />
+        <TextInput className="quill-ask__input" value={query} maxLength={200} placeholder={t.webPlaceholder} onChange={e => setQuery(e.target.value)} autoFocus />
         {run.busy ? <Button size="sm" onClick={run.stop}>{t.stop}</Button> : <Button size="sm" variant="primary" type="submit" disabled={!query.trim() || !tool}>{t.search}</Button>}
       </form>
       <Answer run={run} t={t} />
@@ -268,14 +268,14 @@ function ToolRow({ tool, connection, t }) {
               <span>{field.name}{field.required && ' *'}</span>
               {field.kind === 'boolean' ? <Switch checked={Boolean(values[field.name])} onChange={on => setValues({ ...values, [field.name]: on })} label={field.name} />
                 : field.kind === 'choice' ? (
-                  <select className="fl-select" value={values[field.name] ?? ''} onChange={e => setValues({ ...values, [field.name]: e.target.value })}>
+                  <Select value={values[field.name] ?? ''} onChange={e => setValues({ ...values, [field.name]: e.target.value })}>
                     <option value="" />{field.options.map(option => <option key={option}>{option}</option>)}
-                  </select>
-                ) : <input className="fl-input" type={field.kind === 'string' ? 'text' : 'number'} required={field.required}
+                  </Select>
+                ) : <TextInput type={field.kind === 'string' ? 'text' : 'number'} required={field.required}
                     value={values[field.name] ?? ''} onChange={e => setValues({ ...values, [field.name]: e.target.value })} />}
             </label>
           ))}
-          <Button size="sm" type="submit" busy={state?.busy}>{state?.busy ? t.running : t.run}</Button>
+          <Button size="sm" type="submit" className="quill-tool__run" busy={state?.busy}>{state?.busy ? t.running : t.run}</Button>
           {state && !state.busy && <>
             <pre className="quill-tool__result" data-error={state.error || undefined}>{state.text.slice(0, 2000)}</pre>
             <Links links={state.links ?? []} />
@@ -338,8 +338,10 @@ export function Panel({ ctx, prefs, status, onClose, mood }) {
           {status === 'noKey' && <Button size="sm" variant="primary" onClick={() => askHost.openFloating({ page: 'settings' })}>{t.connect}</Button>}
         </div>
       ) : status !== 'ready' ? <p className="quill-phase">{t.thinking}</p> : <>
-        <Segmented ariaLabel={prefs.name} value={tab} onChange={setTab}
-          options={[{ value: 'ask', label: t.ask }, { value: 'page', label: t.page }, { value: 'web', label: t.web }, { value: 'tools', label: t.tools }]} />
+        <div className="quill-tabs">
+          <Segmented ariaLabel={prefs.name} value={tab} onChange={setTab}
+            options={[{ value: 'ask', label: t.ask }, { value: 'page', label: t.page }, { value: 'web', label: t.web }, { value: 'tools', label: t.tools }]} />
+        </div>
         {tab === 'ask' && <AskTab ctx={ctx} prefs={prefs} mood={mood} />}
         {tab === 'page' && <PageTab ctx={ctx} prefs={prefs} mood={mood} />}
         {tab === 'web' && <WebTab ctx={ctx} prefs={prefs} gateway={gateway} mood={mood} />}
