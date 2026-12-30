@@ -15,7 +15,7 @@ import { api } from '../api.ts'
 import { diffHunks } from './versionDiff.ts'
 import { cx, formatDateTime } from '../lib/utils.ts'
 import { usePendingForm } from '../ui/usePendingAction.ts'
-import { Alert, Badge, Button, DiffLine, Field, LoadingStatus, MarkdownText, Modal, Segmented } from '../ui/index.ts'
+import { Alert, Badge, Button, DiffLine, Field, LoadingStatus, MarkdownText, Modal, Segmented, Select, TextInput } from '../ui/index.ts'
 import { Loaded } from '../workspace/Sections.tsx'
 
 export function VersionPreview({ markdown, shareRef }: { markdown: string; shareRef?: string }) {
@@ -138,13 +138,13 @@ export function VersionHistoryDrawer({
             <div className="fl-row fl-row--wrap fl-small">
               <span>{msg('From v{versionNumber} to', { versionNumber: selected.versionNumber })}</span>
               {versions!.length > 1 ? (
-                <select aria-label={msg('Compare against version')} className="fl-select fl-select--sm fl-version-detail__to"
+                <Select aria-label={msg('Compare against version')} size="sm" className="fl-version-detail__to"
                   value={compareToId} onChange={e => setCompareToId(e.target.value)}>
                   <option value="">{msg('Current document')}</option>
                   {versions!.filter(v => v.id !== selected.id).map(v => (
                     <option key={v.id} value={v.id}>v{v.versionNumber} · {versionName(v)}</option>
                   ))}
-                </select>
+                </Select>
               ) : <strong>{msg('Current document')}</strong>}
               {currentDiff && !unchanged && <>
                 <Badge tone="success">+{currentDiff.additions}</Badge>
@@ -196,11 +196,11 @@ export function SaveVersionForm({ documentId, shareRef, canSave, onSaved, onCanc
   return (
     <form className="fl-stack" onSubmit={onSubmit}>
       <Field label={msg('Version name')}>
-        <input className="fl-input" placeholder={msg('Design review')} maxLength={120} required autoFocus
+        <TextInput placeholder={msg('Design review')} maxLength={120} required autoFocus
           value={label} disabled={busy} onChange={e => setLabel(e.target.value)} />
       </Field>
       <Field label={msg('Notes (optional)')}>
-        <input className="fl-input" placeholder={msg('What changed?')} maxLength={500}
+        <TextInput placeholder={msg('What changed?')} maxLength={500}
           value={description} disabled={busy} onChange={e => setDescription(e.target.value)} />
       </Field>
       {!canSave && <p className="fl-small fl-muted" role="status">{msg('Wait for the document to finish syncing before saving a version.')}</p>}

@@ -4,7 +4,7 @@ import { AUDIT_PATH, type AuditCategory, type AuditLogResponse, type AuditTarget
 import { api } from '../../api.ts'
 import { useResource } from '../../lib/useResource.ts'
 import { formatDateTime, formatRelativeTime } from '../../lib/utils.ts'
-import { Badge, Button, EmptyState } from '../../ui/index.ts'
+import { Badge, Button, EmptyState, Select, TextInput } from '../../ui/index.ts'
 import { Loaded, PageSection } from '../../workspace/Sections.tsx'
 import { AUDIT_ACTION_LABELS } from './auditLabels.ts'
 
@@ -79,9 +79,9 @@ export function AuditSection() {
     >
       <div className="fl-sections__toolbar">
         <div className="fl-row fl-audit-filters">
-          <select
+          <Select
             aria-label={msg('Filter by event category')}
-            className="fl-select fl-audit-filters__category"
+            className="fl-audit-filters__category"
             value={actionFilter}
             onChange={e => setActionFilter(e.target.value)}
           >
@@ -89,19 +89,19 @@ export function AuditSection() {
             {Object.entries(categoryLabels()).map(([key, label]) => (
               <option key={key} value={key + '.'}>{label}</option>
             ))}
-          </select>
-          <select
+          </Select>
+          <Select
             aria-label={msg('Filter by target type')}
-            className="fl-select fl-audit-filters__type"
+            className="fl-audit-filters__type"
             value={targetTypeFilter}
             onChange={e => setTargetTypeFilter(e.target.value)}
           >
             <option value="">{msg('All target types')}</option>
             {Object.entries(TARGET_TYPES).map(([type, label]) => <option key={type} value={type}>{label}</option>)}
-          </select>
-          <input
+          </Select>
+          <TextInput
             aria-label={msg('Filter by target ID')}
-            className="fl-input fl-audit-filters__target"
+            className="fl-audit-filters__target"
             placeholder={msg('Target ID…')}
             value={targetIdFilter}
             onChange={e => setTargetIdFilter(e.target.value)}

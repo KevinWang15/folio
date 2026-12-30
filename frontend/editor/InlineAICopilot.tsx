@@ -8,7 +8,7 @@ import { useAskHost } from '../assistant/askHostContext.ts'
 import { loadSavedConnection, useAiKeyStore } from '../assistant/keyStore.ts'
 import { notify } from '../lib/notify.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Alert, Button, CopyButton, MarkdownText, Modal } from '../ui/index.ts'
+import { Alert, Button, CopyButton, MarkdownText, Modal, TextInput } from '../ui/index.ts'
 
 const QUICK_ACTIONS: readonly { id: InlineAiAction; label: string; instruction: string }[] = [
   { id: 'polish', get label() { return msg('Polish & clarify') }, instruction: 'Rewrite the selected text so it is clearer, more concise, and better structured while preserving all facts. Return only the improved Markdown.' },
@@ -185,8 +185,7 @@ function InlineAICopilotBody({
       </div>
 
       <div className="fl-row">
-        <input
-          className="fl-input"
+        <TextInput
           placeholder={msg('Or describe what to write, rewrite, or translate…')}
           value={customPrompt}
           onChange={e => setCustomPrompt(e.target.value)}

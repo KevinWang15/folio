@@ -11,7 +11,7 @@ import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { useResource } from '../lib/useResource.ts'
 import { cx, formatDateTime, formatRelativeTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Avatar, Alert, Button, confirm, EmptyState, Icon, IconButton, SearchField, Tabs } from '../ui/index.ts'
+import { Avatar, Alert, Button, confirm, EmptyState, Icon, IconButton, SearchField, Tabs, Select } from '../ui/index.ts'
 import { useDocumentContextMenu } from '../workspace/documentMenuContext.ts'
 import { DocumentMenuButton, FavoriteButton } from '../workspace/DocumentMenu.tsx'
 import { documentChanged, useDocumentChange } from '../workspace/documentActions.ts'
@@ -153,16 +153,16 @@ export function DocumentList({ view: route }: { view: 'home' | 'trash' }) {
       {!hideTrashTools && <div className="fl-drive-tools">
         <SearchField value={search} onChange={next => { setPage(0); setSearch(next) }} placeholder={msg('Search by title, owner or location')} />
         <div className="fl-drive-filters">
-          {route === 'trash' && <select className="fl-select" aria-label={msg('Filter by owner')} value={owner}
+          {route === 'trash' && <Select aria-label={msg('Filter by owner')} value={owner}
             onChange={e => { setPage(0); setOwner(e.target.value as typeof owner) }}>
             <option value="all">{msg('All owners')}</option><option value="mine">{msg('Owned by me')}</option><option value="others">{msg('Others')}</option>
-          </select>}
-          <select className="fl-select" aria-label={msg('Sort documents')} value={view === 'shared' && sort === 'updated' ? 'activity' : sort}
+          </Select>}
+          <Select aria-label={msg('Sort documents')} value={view === 'shared' && sort === 'updated' ? 'activity' : sort}
             onChange={e => { setPage(0); setSort(e.target.value as typeof sort) }}>
             <option value="activity">{trash ? msg('Recently deleted') : view === 'favorites' ? msg('Recently added') : view === 'shared' ? msg('Last updated') : msg('Last activity')}</option>
             {view !== 'shared' && <option value="updated">{msg('Last updated')}</option>}
             <option value="oldest">{msg('Oldest first')}</option><option value="title">{msg('Title A–Z')}</option>
-          </select>
+          </Select>
           <div role="group" aria-label={msg('Layout')} className="fl-drive-layout">
             {(['list', 'grid'] as const).map(layout => <IconButton key={layout} icon={layout} size="sm"
               label={layout === 'grid' ? msg('Grid view') : msg('List view')} aria-pressed={grid === (layout === 'grid')} onClick={() => {

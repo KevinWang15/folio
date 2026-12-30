@@ -9,7 +9,7 @@ import {
 import { api, ApiError, errorMessage } from '../api.ts'
 import { withBase } from '../lib/base.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Alert, Button, Field, LoadingStatus } from '../ui/index.ts'
+import { Alert, Button, Field, LoadingStatus, TextInput } from '../ui/index.ts'
 import { AuthPage } from './AuthPage.tsx'
 
 function RequestLink() {
@@ -51,7 +51,7 @@ function RequestLink() {
             <p className="fl-muted">{msg('Get a private space for your documents. We’ll email you a link to verify your address.')}</p>
           </div>
           <Field label={msg('Email address')}>
-            <input className="fl-input" type="email" autoComplete="email" placeholder="you@example.com"
+            <TextInput type="email" autoComplete="email" placeholder="you@example.com"
               maxLength={200} required value={email} onChange={e => setEmail(e.target.value)} />
           </Field>
         </>
@@ -118,16 +118,16 @@ function CompleteSignup({ token }: { token: string }) {
         <p className="fl-muted">{msg('Verified email')} <strong>{email}</strong></p>
       </div>
       <Field label={msg('Display name')}>
-        <input className="fl-input" name="name" autoComplete="name" required maxLength={120} />
+        <TextInput name="name" autoComplete="name" required maxLength={120} />
       </Field>
       <Field label={msg('Username')} hint={msg('Use 3–40 letters, numbers, periods, underscores or hyphens. Start with a letter or number.')}>
-        <input className="fl-input" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false}
+        <TextInput name="username" autoComplete="username" autoCapitalize="none" spellCheck={false}
           required minLength={3} maxLength={40} pattern={SIGNUP_USERNAME_PATTERN} />
       </Field>
-      <Field label={msg('Password')} hint={msg('At least {passwordMin} characters.', { passwordMin: PASSWORD_LOGIN_LIMITS.passwordMin })} htmlFor="signup-password">
+      <Field label={msg('Password')} hint={msg('At least {passwordMin} characters.', { passwordMin: PASSWORD_LOGIN_LIMITS.passwordMin })}>
         <div className="fl-auth-page__password">
-          <input className="fl-input" id="signup-password" name="password" type={visible ? 'text' : 'password'} autoComplete="new-password"
-            aria-describedby="signup-password-hint" required minLength={PASSWORD_LOGIN_LIMITS.passwordMin} maxLength={PASSWORD_LOGIN_LIMITS.passwordMax} />
+          <TextInput name="password" type={visible ? 'text' : 'password'} autoComplete="new-password"
+            required minLength={PASSWORD_LOGIN_LIMITS.passwordMin} maxLength={PASSWORD_LOGIN_LIMITS.passwordMax} />
           <Button size="sm" variant="ghost" onClick={() => setVisible(!visible)}>{visible ? msg('Hide') : msg('Show')}</Button>
         </div>
       </Field>

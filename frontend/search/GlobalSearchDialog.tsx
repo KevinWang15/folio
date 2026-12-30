@@ -8,7 +8,7 @@ import { searchPath, type HighlightedText, type SearchHit, type SearchResults, t
 import { api, errorMessage } from '../api.ts'
 import { runAsyncHook, usePluginRegistryVersion } from '../plugins/registry.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Alert, Badge, Button, Icon, Modal } from '../ui/index.ts'
+import { Alert, Badge, Button, Icon, Modal, TextInput } from '../ui/index.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
 
 function HighlightRuns({ runs }: { runs: HighlightedText }) {
@@ -122,7 +122,7 @@ function GlobalSearchBody({ onClose, searchTypes }: { onClose: () => void; searc
     <div className="fl-search">
       <div className="fl-search__bar">
         <Icon name="search" size={18} className="fl-muted" />
-        <input
+        <TextInput
           ref={inputRef}
           role="combobox"
           aria-expanded={hits.length > 0}
@@ -130,7 +130,7 @@ function GlobalSearchBody({ onClose, searchTypes }: { onClose: () => void; searc
           aria-activedescendant={activeDescendant}
           aria-autocomplete="list"
           aria-label={msg('Search documents, spaces and comments')}
-          className="fl-input fl-search-input"
+          className="fl-search-input"
           placeholder={msg('Search documents, spaces and comments…')}
           value={query}
           onChange={e => {

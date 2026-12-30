@@ -68,6 +68,6 @@ Change the code, pack it again and install the new ZIP: a package with the same 
 
 ## Next
 
-- Style it: add `"styles": ["assets/style.css"]` to the manifest and use Folio's tokens, such as `color: var(--fl-text-muted)`.
+- Style it: add `"styles": ["assets/style.css"]` to the manifest and use Folio's tokens, such as `color: var(--fl-text-muted)`. For buttons and form controls, use the components from `@folio/ui`, such as `Button`, `TextInput` and `Select`, rather than Folio's class names ([Styling](api.md#styling)).
 - Write JSX: put the source in `src/hooks/shell.jsx`, which `folio-plugin.mjs pack` bundles ([Package layout](index.md#package-layout)).
 - Read the [example plugins](examples.md): a desktop with pages in windows, a Bash terminal, and an owl that uses AI and the gateway's MCP tools.

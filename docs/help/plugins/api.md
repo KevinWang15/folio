@@ -13,9 +13,36 @@ summary: The modules Folio provides to plugins, every @folio/host export, the pl
 Import these by name; Folio supplies them at run time, so don't bundle them.
 
 - `react`, `react-dom`, `react/jsx-runtime`, `react-router`: the copies Folio uses. Use react-router's `Link`, `useLocation` and `useParams` as usual.
-- `@folio/ui`: Folio's components, such as `Button`, `IconButton`, `Icon`, `Field`, `Switch`, `Segmented`, `Badge`, `Alert` (with an optional `action`, such as a Retry button), `Modal`, `FloatingMenu` and `EmptyState`. `Switch`'s `label` is its name for screen readers; put the visible text beside it.
+- `@folio/ui`: Folio's components, such as `Button`, `IconButton`, `Icon`, `Field`, `TextInput`, `Select`, `TextArea`, `Switch`, `Segmented`, `Badge`, `Alert` (with an optional `action`, such as a Retry button), `Modal`, `FloatingMenu` and `EmptyState`. `Switch`'s `label` is its name for screen readers; put the visible text beside it. The form controls are [below](#folioui-form-controls).
 - `@folio/api`: `api(path, options)` for authenticated requests to Folio's API, `ApiError` and `isAbortError`.
 - `@folio/host`: the rest, listed below.
+
+### `@folio/ui` form controls
+
+- `Field`: a `label` above a control, and an optional `hint` and `error` under it. The `TextInput`, `Select` or `TextArea` inside it, however deep, takes the label and is described by the hint and error; an `error` also marks it invalid. A control's own `id` and `aria-describedby` win over the Field's, so give a second control in the same Field an `id` and an `aria-label` of its own. Other content, such as buttons or a radio group, gets no label from the Field; label it yourself.
+- `TextInput`: a text box, with `<input>`'s props. `type` is `text` (the default), `email`, `password`, `search`, `url`, `tel`, `number`, `date`, `datetime-local`, `month`, `week` or `time`. `size` is `md` (the default) or `sm`.
+- `Select`: a drop-down list, with `<select>`'s props and `<option>` children. `size` is `md` (the default) or `sm`.
+- `TextArea`: a box for several lines of text, with `<textarea>`'s props.
+
+All three pass `ref` through to the element and add your `className` to their own.
+
+```jsx
+import { Field, Select, TextInput } from '@folio/ui'
+
+function CardSettings({ card, onChange }) {
+  return <>
+    <Field label="Title" hint="Shown on the card.">
+      <TextInput value={card.title} maxLength={40} onChange={e => onChange({ ...card, title: e.target.value })} />
+    </Field>
+    <Field label="Color">
+      <Select value={card.color} onChange={e => onChange({ ...card, color: e.target.value })}>
+        <option value="blue">Blue</option>
+        <option value="green">Green</option>
+      </Select>
+    </Field>
+  </>
+}
+```
 
 ### `@folio/host`
 
@@ -106,7 +133,7 @@ Run on the user's action rather than on every page load, keep the limits small, 
 
 Folio's colors, radii, shadows and fonts are CSS variables such as `--fl-bg`, `--fl-bg-elevated`, `--fl-text`, `--fl-text-muted`, `--fl-border`, `--fl-accent`, `--fl-radius`, `--fl-shadow`, `--fl-font` and `--fl-mono`. They use `light-dark()`, so styles built on them follow the light and dark themes. A theme plugin overrides them on `:root`.
 
-Give your own markup your own class names. Folio's class names (`fl-…`) change without notice; style through tokens and `@folio/ui` components instead. A theme that restyles Folio's own markup, as Windows 98 does, has to follow those changes.
+Folio's class names (`fl-…`) change without notice, so don't put them on your markup or in your CSS. For buttons, text boxes, drop-down lists and Folio's other controls, use the `@folio/ui` components; give the rest of your markup your own class names and style it with the tokens. A theme that restyles Folio's own markup, as Windows 98 does, has to follow those changes.
 
 ## Workers and WebAssembly
 

@@ -204,6 +204,9 @@ Put this in the plugin repository's `AGENTS.md` or `CLAUDE.md`:
   node folio-plugin.mjs test . --visit <pages to check> --theme both
   Fix everything in report.json's `problems`, check `failedRequests` for missing token permissions, and
   look at every screenshot in both themes. Repeat until `ok` is true and the pages look right.
+- Build buttons and form controls from @folio/ui's components (Button, Field, TextInput, Select, TextArea).
+  Give the plugin's own markup its own class names and style it with Folio's --fl-… tokens; never use
+  Folio's fl-… class names, which change without notice.
 - FOLIO_TOKEN and FOLIO_SITE are set in the environment. Never print the token, write it to a file or put
   it in a screenshot.
 - When done, run `node folio-plugin.mjs pack . --out <id>.zip` and report the ZIP's path.

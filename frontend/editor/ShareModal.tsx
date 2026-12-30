@@ -11,7 +11,7 @@ import { notify } from '../lib/notify.ts'
 import { coverageLabel } from '../lib/sharedPages.ts'
 import { formatDateTime } from '../lib/utils.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Alert, Avatar, Badge, Button, confirm, CopyButton, Field, Icon, LoadingStatus, Modal, QRCode, Tabs } from '../ui/index.ts'
+import { Alert, Avatar, Badge, Button, confirm, CopyButton, Field, Icon, LoadingStatus, Modal, QRCode, Select, Tabs, TextInput } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
 import { subjectKey, subjectName } from '../workspace/bindingSubjects.ts'
 import { usePeopleLookup } from '../workspace/usePeopleLookup.ts'
@@ -58,9 +58,9 @@ export function SharingPermission({ value, onChange }: { value: SharingRole; onC
     ? msg('Read the saved pages and download their files.')
     : msg('Includes files, discussion, version history and live updates.')
   return <Field label={msg('Permission')} hint={hint}>
-    <select className="fl-select" value={value} onChange={e => onChange(e.target.value as SharingRole)}>
+    <Select value={value} onChange={e => onChange(e.target.value as SharingRole)}>
       {Object.entries(roles).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-    </select>
+    </Select>
   </Field>
 }
 
@@ -77,14 +77,14 @@ function Directory({ roles, grant, busy }: {
     <summary>{msg('Add from the directory')}</summary>
     <div className="fl-share__fields">
       <Field label={msg('Person or group')}>
-        <input className="fl-input" placeholder={msg('Search directory…')} value={selected?.name ?? query}
+        <TextInput placeholder={msg('Search directory…')} value={selected?.name ?? query}
           onChange={e => { setSelected(undefined); setQuery(e.target.value) }} />
       </Field>
       <Field label={msg('Document role')}>
-        <select className="fl-select" value={role} onChange={e => setRole(e.target.value)}>
+        <Select value={role} onChange={e => setRole(e.target.value)}>
           {!role && <option value="">{msg('Choose a role')}</option>}
           {roles.map(r => <option key={r.id} value={r.id}>{roleLabel(r.name)}</option>)}
-        </select>
+        </Select>
       </Field>
       <Button disabled={busy || !selected || !role} onClick={() => selected && grant(selected, role)}>{msg('Grant')}</Button>
     </div>
@@ -196,7 +196,7 @@ export function ShareModal({ onClose, documentId, documentTitle, canShare, canMa
           }}>
             <div className="fl-share__fields">
               <Field label={msg('Email address')}>
-                <input type="email" className="fl-input" value={email} onChange={e => setEmail(e.target.value)}
+                <TextInput type="email" value={email} onChange={e => setEmail(e.target.value)}
                   placeholder="name@example.com" required maxLength={200} />
               </Field>
               <SharingPermission value={role} onChange={setRole} />
@@ -251,21 +251,21 @@ export function ShareModal({ onClose, documentId, documentTitle, canShare, canMa
           {picker}
           <div className="fl-share__fields">
             <Field label={msg('Who can open the link')}>
-              <select className="fl-select" value={audience} onChange={e => setAudience(e.target.value as ShareLinkScope)}>
+              <Select value={audience} onChange={e => setAudience(e.target.value as ShareLinkScope)}>
                 <option value="anyone">{msg('Anyone with the link')}</option>
                 <option value="signed_in">{msg('Anyone signed in to Folio')}</option>
-              </select>
+              </Select>
             </Field>
             <SharingPermission value={role} onChange={setRole} />
             <Field label={msg('Expires')}>
-              <select className="fl-select" value={expires} onChange={e => setExpires(e.target.value)}>
+              <Select value={expires} onChange={e => setExpires(e.target.value)}>
                 {[7, 30, 90].map(count => <option key={count} value={count}>{msg('{count, plural, one {# day} other {# days}}', { count })}</option>)}
                 <option value="">{msg('Never')}</option>
-              </select>
+              </Select>
             </Field>
           </div>
           <Field label={msg('Password (optional)')}>
-            <input className="fl-input" type="password" autoComplete="new-password" placeholder={msg('At least {passwordMin} characters.', { passwordMin: SHARE_PASSWORD_LIMITS.min })}
+            <TextInput type="password" autoComplete="new-password" placeholder={msg('At least {passwordMin} characters.', { passwordMin: SHARE_PASSWORD_LIMITS.min })}
               minLength={SHARE_PASSWORD_LIMITS.min} maxLength={SHARE_PASSWORD_LIMITS.max} value={password} onChange={e => setPassword(e.target.value)} />
           </Field>
           <label><input type="checkbox" checked={allowExport} onChange={e => setAllowExport(e.target.checked)} /> {msg('Allow Markdown and HTML export')}</label>

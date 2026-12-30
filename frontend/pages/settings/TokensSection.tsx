@@ -1,6 +1,6 @@
 import { msg } from '../../i18n/messages.ts'
 import { Link } from 'react-router'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import {
   MCP_PATH,
   TOKEN_RESOURCES,
@@ -17,7 +17,7 @@ import { notify } from '../../lib/notify.ts'
 import { useResource } from '../../lib/useResource.ts'
 import { formatDate, formatRelativeTime } from '../../lib/utils.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
-import { Alert, Badge, Button, confirm, CopyButton, EmptyState, Field, MenuButton, Modal, Segmented } from '../../ui/index.ts'
+import { Alert, Badge, Button, confirm, CopyButton, EmptyState, Field, MenuButton, Modal, Segmented, Select, TextInput } from '../../ui/index.ts'
 import { FormDialog } from '../../workspace/FormDialog.tsx'
 import { Loaded, PageSection } from '../../workspace/Sections.tsx'
 
@@ -234,6 +234,8 @@ function TokenDialog({ token, onClose, onSaved }: { token: TokenSummary | null; 
   const [description, setDescription] = useState(token?.description ?? '')
   const [expiration, setExpiration] = useState<Expiration>('30')
   const [customDay, setCustomDay] = useState('')
+  // The Expiration field labels the select; the date beside it has its own id and aria-label.
+  const customDayId = useId()
   const [permissions, setPermissions] = useState<TokenPermissions>(token ? { ...token.permissions } : {})
   // The dialog's notion of now, for the date limits and the expiry preview.
   const [now] = useState(() => Date.now())
@@ -263,25 +265,25 @@ function TokenDialog({ token, onClose, onSaved }: { token: TokenSummary | null; 
       submitLabel={token ? msg('Save') : msg('Generate token')} submitIcon={token ? undefined : 'key'}
       disabled={!name.trim() || (!token && days === undefined)} actionKey={`token:${token?.id ?? 'new'}`} submit={save}>
       <Field label={msg('Token name')}>
-        <input className="fl-input" maxLength={100} placeholder={msg('For example: Claude Code on my laptop')} value={name} onChange={e => setName(e.target.value)} />
+        <TextInput maxLength={100} placeholder={msg('For example: Claude Code on my laptop')} value={name} onChange={e => setName(e.target.value)} />
       </Field>
       <Field label={msg('Description')}>
-        <input className="fl-input" maxLength={300} placeholder={msg('What is it for, and where is it used?')} value={description} onChange={e => setDescription(e.target.value)} />
+        <TextInput maxLength={300} placeholder={msg('What is it for, and where is it used?')} value={description} onChange={e => setDescription(e.target.value)} />
       </Field>
       {token ? (
         <p className="fl-muted fl-small">{token.expiresAt ? msg('Expires {date}', { date: formatDate(token.expiresAt) }) : msg('No expiration')}</p>
       ) : (
         <Field label={msg('Expiration')} hint={typeof days === 'number' ? msg('The token will expire on {date}.', { date: formatDate(new Date(now + days * DAY_MS).toISOString()) }) : undefined}>
           <div className="fl-row fl-row--wrap">
-            <select className="fl-select" value={expiration} onChange={e => setExpiration(e.target.value as Expiration)}>
+            <Select value={expiration} onChange={e => setExpiration(e.target.value as Expiration)}>
               {EXPIRATIONS.map(choice => (
                 <option key={choice} value={choice}>
                   {choice === 'custom' ? msg('Custom…') : choice === 'never' ? msg('No expiration') : msg('{count, plural, one {# day} other {# days}}', { count: Number(choice) })}
                 </option>
               ))}
-            </select>
+            </Select>
             {expiration === 'custom' && (
-              <input className="fl-input" type="date" aria-label={msg('Expiration date')} min={localDay(now + DAY_MS)} max={localDay(now + (MAX_DAYS - 1) * DAY_MS)}
+              <TextInput id={customDayId} type="date" aria-label={msg('Expiration date')} min={localDay(now + DAY_MS)} max={localDay(now + (MAX_DAYS - 1) * DAY_MS)}
                 value={customDay} onChange={e => setCustomDay(e.target.value)} />
             )}
           </div>

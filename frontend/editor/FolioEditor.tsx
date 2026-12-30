@@ -71,7 +71,7 @@ import { cx } from '../lib/utils.ts'
 import { runHook } from '../plugins/registry.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { EditorToolbar, type ToolbarState } from './EditorToolbar.tsx'
-import { Button, Icon, IconButton } from '../ui/index.ts'
+import { Button, Icon, IconButton, TextInput } from '../ui/index.ts'
 import { createFolioAttachmentExtension } from './attachmentExtension.ts'
 import { literalSearch } from './documentTools.ts'
 import { InlineAICopilot } from './InlineAICopilot.tsx'
@@ -1336,9 +1336,9 @@ export function FolioEditor({
           {findOpen && (
             <div className="fl-find-bar" role="search" aria-label={msg('Find in document')}>
               <Icon name="search" size={14} />
-              <input
+              <TextInput
                 ref={findInputRef}
-                className="fl-input fl-input--sm"
+                size="sm"
                 autoFocus
                 aria-label={msg('Find in document')}
                 placeholder={msg('Find in document…')}
@@ -1382,8 +1382,8 @@ export function FolioEditor({
               <IconButton icon="close" label={msg('Close find bar')} size="sm" onClick={closeFindBar} />
               {showReplace && canWrite && mode === 'editing' && (
                 <div className="fl-find-bar__replace">
-                  <input
-                    className="fl-input fl-input--sm"
+                  <TextInput
+                    size="sm"
                     aria-label={msg('Replace with')}
                     placeholder={msg('Replace with…')}
                     value={replaceQuery}

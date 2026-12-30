@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { errorMessage } from '../api.ts'
 import { useAskHost } from '../assistant/askHostContext.ts'
 import { downloadFile } from '../lib/exportDocument.ts'
-import { Alert, Button, CopyButton, Field, Modal } from '../ui/index.ts'
+import { Alert, Button, CopyButton, Field, Modal, Select, TextArea } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
 import { translationParts } from './documentTools.ts'
 import type { DocumentSnapshot } from './DocumentOutput.tsx'
@@ -61,19 +61,19 @@ export function TranslateDocument({ page, close }: { page: DocumentSnapshot; clo
     <Modal open title={msg('Translate document')} onClose={close} wide={!!output}>
       <div className="fl-stack">
         <Field label={msg('Translate into')}>
-          <select className="fl-select" value={language} disabled={busy}
+          <Select value={language} disabled={busy}
             onChange={e => { setLanguage(e.target.value); setOutput(''); setError('') }}>
             {Object.entries(languages).map(([name, tag]) => (
               <option value={name} key={tag}>{getLocale() === 'en' ? name : names.of(tag)}</option>
             ))}
-          </select>
+          </Select>
         </Field>
         <p className="fl-small fl-muted">{msg('Translation sends Markdown and links to your connected AI provider in {count, plural, one {# request} other {# requests}}. The original stays unchanged.', { count: parts.length })}</p>
         {needsModel && <Alert tone="info" action={<Button size="sm" icon="sparkles" onClick={() => { close(); openFloating({ page: 'settings' }) }}>{msg('Connect a model')}</Button>}>
           {msg('Translating needs an AI model connected in this browser.')}
         </Alert>}
         {error && <Alert tone="danger">{error}</Alert>}
-        {output && <textarea className="fl-input fl-translation" aria-label={msg('Translated Markdown')} readOnly value={output} />}
+        {output && <TextArea className="fl-translation" aria-label={msg('Translated Markdown')} readOnly value={output} />}
         <div className="fl-btn-row">
           {busy && <>
             <span className="fl-small fl-muted" role="status">{msg('Translating part {part} of {total}…', { part, total: parts.length })}</span>

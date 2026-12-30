@@ -13,7 +13,7 @@ import { exportDocument } from '../lib/exportDocument.ts'
 import { pageRows } from '../lib/sharedPages.ts'
 import { formatBytes } from '../lib/formatBytes.ts'
 import { formatDateTime } from '../lib/utils.ts'
-import { Alert, LoadingStatus, Button, Field, FolioMark, Icon } from '../ui/index.ts'
+import { Alert, LoadingStatus, Button, Field, FolioMark, Icon, Select, TextInput } from '../ui/index.ts'
 import { AuthPage } from './AuthPage.tsx'
 import { MarkdownText } from '../ui/MarkdownText.tsx'
 import { usePendingForm } from '../ui/usePendingAction.ts'
@@ -90,10 +90,10 @@ function SharedDocView({ token, root, path, pageId }: {
   if (view) {
     if (editGrant) {
       const navigation = view.pages.length === 1 ? <span>{msg('Shared /')}</span> :
-        <select aria-label={msg('Shared pages')} className="fl-select fl-reader__select" value={view.document.id}
+        <Select aria-label={msg('Shared pages')} className="fl-reader__select" value={view.document.id}
           onChange={e => navigate(path + '/' + e.target.value)}>
           {pageRows(view.pages).map(p => <option key={p.id} value={p.id}>{'— '.repeat(p.depth)}{p.title}</option>)}
-        </select>
+        </Select>
       // Editing through a link happens in Folio's frame; the link's route itself has the whole screen.
       return <AppFrame>
         <DocumentPage forcedDocId={view.document.id} shareRef={editGrant.id}
@@ -108,7 +108,7 @@ function SharedDocView({ token, root, path, pageId }: {
         <form onSubmit={onSubmit} className="fl-share__stack">
           {error && <Alert tone="danger">{error}</Alert>}
           <Field label={msg('Enter link password')}>
-            <input className="fl-input" type="password" value={password} onChange={e => setPassword(e.target.value)} required />
+            <TextInput type="password" value={password} onChange={e => setPassword(e.target.value)} required />
           </Field>
           <Button type="submit" busy={busy} variant="primary" block>{msg('Unlock document')}</Button>
         </form>
@@ -150,7 +150,7 @@ function Reader({ view, path }: { view: SharedView; path: string }) {
     </header>
     <main>
       {pages.length > 1 && <nav aria-label={msg('Shared pages')}>
-        {pages.length > 8 && <input className="fl-input" type="search" aria-label={msg('Filter pages')} placeholder={msg('Filter pages…')}
+        {pages.length > 8 && <TextInput type="search" aria-label={msg('Filter pages')} placeholder={msg('Filter pages…')}
           value={query} onChange={e => setQuery(e.target.value)} />}
         {pageRows(pages).filter(p => p.title.toLowerCase().includes(query.toLowerCase())).map(page => (
           <Link key={page.id} to={pagePath(page.id)} aria-current={doc.id === page.id ? 'page' : undefined}

@@ -7,7 +7,7 @@ import { notify } from '../../lib/notify.ts'
 import { useResource } from '../../lib/useResource.ts'
 import { formatRelativeTime } from '../../lib/utils.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
-import { Avatar, Badge, Button, confirm, EmptyState, Field, MenuButton, SearchField } from '../../ui/index.ts'
+import { Avatar, Badge, Button, confirm, EmptyState, Field, MenuButton, SearchField, Select, TextInput } from '../../ui/index.ts'
 import { FormDialog } from '../../workspace/FormDialog.tsx'
 import { OrgSelect } from '../../workspace/OrgSelect.tsx'
 import { Loaded, PageSection } from '../../workspace/Sections.tsx'
@@ -168,16 +168,16 @@ function CreateUserDialog({ orgTree, onClose, onSaved }: { orgTree: OrgTreeView 
     <FormDialog title={msg('Create user account')} submitLabel={msg('Create user')} actionKey="new-user"
       disabled={!name.trim() || !username.trim()} submit={submit} onClose={onClose}>
       <Field label={msg('Full name')}>
-        <input className="fl-input" value={name} onChange={e => setName(e.target.value)} placeholder="Lin Mei" />
+        <TextInput value={name} onChange={e => setName(e.target.value)} placeholder="Lin Mei" />
       </Field>
       <Field label={msg('Username')}>
-        <input className="fl-input" value={username} onChange={e => setUsername(e.target.value)} placeholder="linmei" />
+        <TextInput value={username} onChange={e => setUsername(e.target.value)} placeholder="linmei" />
       </Field>
       <Field label={msg('Email (optional)')}>
-        <input className="fl-input" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="linmei@company.local" />
+        <TextInput type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="linmei@company.local" />
       </Field>
       <Field label={msg('Initial password (optional)')} hint={msg('At least {passwordMin} characters. Leave empty for single sign-on only.', { passwordMin })}>
-        <input className="fl-input" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
+        <TextInput type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
       </Field>
       <OrgSelect tree={orgTree} label={msg('Department / org node')} value={orgNodeId || orgTree?.rootId || ''} onChange={setOrgNodeId} />
     </FormDialog>
@@ -233,23 +233,23 @@ function EditUserDialog({ user, users, orgTree, onClose, onSaved, onChanged }: {
     <FormDialog title={msg('Edit user: @{username}', { username: user.username })} submitLabel={msg('Save changes')} actionKey={key}
       disabled={!name.trim()} submit={save} onClose={onClose}>
       <Field label={msg('Full name')}>
-        <input className="fl-input" value={name} onChange={e => setName(e.target.value)} />
+        <TextInput value={name} onChange={e => setName(e.target.value)} />
       </Field>
       <Field label={msg('Email')}>
-        <input className="fl-input" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="user@company.local" />
+        <TextInput type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="user@company.local" />
       </Field>
       <OrgSelect tree={orgTree} label={msg('Department / org node')} value={orgNodeId || orgTree?.rootId || ''} onChange={setOrgNodeId} />
       <Field label={msg('Set or reset password (optional)')} hint={msg('Leave empty to keep current password. Minimum {passwordMin} characters.', { passwordMin })}>
-        <input className="fl-input" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
+        <TextInput type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
       </Field>
       <div className="fl-sections__danger">
         {!self && !!user.ownedDocCount && (
           <Field label={msg('Transfer owned documents ({count})', { count: user.ownedDocCount })}>
             <div className="fl-row">
-              <select aria-label={msg('New document owner')} className="fl-select" value={transferTo} onChange={e => setTransferTo(e.target.value)}>
+              <Select aria-label={msg('New document owner')} value={transferTo} onChange={e => setTransferTo(e.target.value)}>
                 <option value="">{msg('Select new owner…')}</option>
                 {users.filter(u => u.id !== user.id && !u.disabledAt).map(u => <option key={u.id} value={u.id}>{u.name} (@{u.username})</option>)}
-              </select>
+              </Select>
               <Button disabled={!recipient} actionKey={key} onClick={() => recipient && act({
                 title: msg('Transfer document ownership'),
                 message: msg('Transfer {count, plural, one {# document} other {all # documents}} from @{owner} to @{recipient}?', {

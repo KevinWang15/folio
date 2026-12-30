@@ -3,7 +3,7 @@ import { useState } from 'react'
 import type { PersonLookupItem } from '#shared/access.ts'
 import { searchPath, type SearchResults } from '#shared/search.ts'
 import { useResource } from '../../lib/useResource.ts'
-import { Avatar, Badge, Button, Field } from '../../ui/index.ts'
+import { Avatar, Badge, Button, Field, TextInput } from '../../ui/index.ts'
 import { usePeopleLookup } from '../../workspace/usePeopleLookup.ts'
 
 export function DocumentPicker({ value, onChange, label = msg('Document') }: {
@@ -20,8 +20,7 @@ export function DocumentPicker({ value, onChange, label = msg('Document') }: {
   return (
     <div className="fl-doc-picker">
       <Field label={label} hint={msg('Search by title or paste a document UUID.')}>
-        <input
-          className="fl-input"
+        <TextInput
           placeholder={msg('Search document title or paste UUID…')}
           value={selectedTitle ?? (query || value)}
           onChange={e => {
@@ -77,7 +76,7 @@ export function SubjectPicker({ label, value, onChange, kinds = ['user', 'group'
         </div>
       ) : (
         <div className="fl-doc-picker">
-          <input className="fl-input" autoFocus placeholder={msg('Search people and groups…')} value={query} onChange={e => setQuery(e.target.value)} />
+          <TextInput autoFocus placeholder={msg('Search people and groups…')} value={query} onChange={e => setQuery(e.target.value)} />
           {!!items.length && <div className="fl-doc-picker__hits" role="listbox">
             {items.map(item => (
               <button key={item.kind + item.id} type="button" role="option" aria-selected="false" className="fl-menu__item" onClick={() => onChange(item)}>

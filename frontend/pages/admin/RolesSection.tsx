@@ -6,7 +6,7 @@ import { api } from '../../api.ts'
 import { notify } from '../../lib/notify.ts'
 import { useResource } from '../../lib/useResource.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
-import { Badge, Button, confirm, Field, MenuButton } from '../../ui/index.ts'
+import { Badge, Button, confirm, Field, MenuButton, Select, TextInput } from '../../ui/index.ts'
 import { FormDialog } from '../../workspace/FormDialog.tsx'
 import { Loaded, PageSection } from '../../workspace/Sections.tsx'
 import { SCOPE_LABELS, SCOPES } from './labels.ts'
@@ -95,19 +95,19 @@ function RoleDialog({ role, onClose, onSaved }: { role: RoleView | null; onClose
       submitLabel={role ? msg('Save role') : msg('Create role')} actionKey={`save-role:${role?.id ?? 'new'}`} submit={save}>
       <div className="fl-grid-2">
         <Field label={msg('Role name')}>
-          <input className="fl-input" value={name} onChange={e => setName(e.target.value)} placeholder={msg('Editorial team')} />
+          <TextInput value={name} onChange={e => setName(e.target.value)} placeholder={msg('Editorial team')} />
         </Field>
         <Field label={msg('Capability scope')}>
-          <select className="fl-select" value={scope} disabled={!!role} onChange={e => {
+          <Select value={scope} disabled={!!role} onChange={e => {
             setScope(e.target.value as CapabilityScope)
             setSelected({})
           }}>
             {SCOPES.map(s => <option key={s} value={s}>{SCOPE_LABELS[s]}</option>)}
-          </select>
+          </Select>
         </Field>
       </div>
       <Field label={msg('Description')}>
-        <input className="fl-input" value={description} onChange={e => setDescription(e.target.value)} placeholder={msg('What this role grants')} />
+        <TextInput value={description} onChange={e => setDescription(e.target.value)} placeholder={msg('What this role grants')} />
       </Field>
       <fieldset className="fl-capabilities">
         <legend>{msg('Capabilities ({scope} scope)', { scope: SCOPE_LABELS[scope] })}</legend>

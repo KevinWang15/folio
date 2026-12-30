@@ -12,7 +12,7 @@ import { DesktopPushControl } from '../../notifications/DesktopPushControl.tsx'
 import { notify } from '../../lib/notify.ts'
 import { formatRelativeTime } from '../../lib/utils.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
-import { Alert, Avatar, Badge, Button, confirm, Field, LoadingStatus, Segmented } from '../../ui/index.ts'
+import { Alert, Avatar, Badge, Button, confirm, Field, LoadingStatus, Segmented, TextInput } from '../../ui/index.ts'
 import { usePendingForm } from '../../ui/usePendingAction.ts'
 import { PageSection } from '../../workspace/Sections.tsx'
 
@@ -77,14 +77,14 @@ function PasswordCard() {
       {open && <form className="fl-setting__form" onSubmit={onSubmit}>
         {error && <Alert tone="danger">{error}</Alert>}
         <Field label={msg('Current password')}>
-          <input className="fl-input" type="password" autoComplete="current-password" autoFocus value={current} onChange={e => setCurrent(e.target.value)} required />
+          <TextInput type="password" autoComplete="current-password" autoFocus value={current} onChange={e => setCurrent(e.target.value)} required />
         </Field>
         <Field label={msg('New password')} hint={msg('At least {passwordMin} characters.', { passwordMin: PASSWORD_LOGIN_LIMITS.passwordMin })}>
-          <input className="fl-input" type="password" autoComplete="new-password" minLength={PASSWORD_LOGIN_LIMITS.passwordMin}
+          <TextInput type="password" autoComplete="new-password" minLength={PASSWORD_LOGIN_LIMITS.passwordMin}
             value={next} onChange={e => setNext(e.target.value)} required />
         </Field>
         <Field label={msg('Confirm new password')}>
-          <input className="fl-input" type="password" autoComplete="new-password" minLength={PASSWORD_LOGIN_LIMITS.passwordMin}
+          <TextInput type="password" autoComplete="new-password" minLength={PASSWORD_LOGIN_LIMITS.passwordMin}
             value={again} onChange={e => setAgain(e.target.value)} required />
         </Field>
         <div className="fl-row">

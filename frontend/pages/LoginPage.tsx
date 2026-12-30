@@ -8,7 +8,7 @@ import { errorMessage } from '../api.ts'
 import { withBase } from '../lib/base.ts'
 import { sameSitePath } from '../lib/safeHref.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Alert, Button, Field, LoadingStatus } from '../ui/index.ts'
+import { Alert, Button, Field, LoadingStatus, TextInput } from '../ui/index.ts'
 import { AuthPage } from './AuthPage.tsx'
 
 export function LoginPage() {
@@ -64,8 +64,7 @@ export function LoginPage() {
           <form onSubmit={submit} className="fl-auth-page__form">
             {error && <Alert tone="danger">{error}</Alert>}
             <Field label={msg('Username or verified email')}>
-              <input
-                className="fl-input"
+              <TextInput
                 autoComplete="username"
                 autoCapitalize="none"
                 spellCheck={false}
@@ -75,8 +74,7 @@ export function LoginPage() {
               />
             </Field>
             <Field label={msg('Password')}>
-              <input
-                className="fl-input"
+              <TextInput
                 type="password"
                 autoComplete="current-password"
                 value={password}

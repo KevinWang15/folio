@@ -1,6 +1,6 @@
 import { isLanguagePreference, locales } from '#shared/locale.ts'
 import { useSession } from '../session/SessionProvider.tsx'
-import { Icon } from '../ui/index.ts'
+import { Icon, Select } from '../ui/index.ts'
 import { usePendingAction } from '../ui/usePendingAction.ts'
 import { msg, useLanguage } from './messages.ts'
 
@@ -14,7 +14,7 @@ export function LanguageSelect() {
   return (
     <div className="fl-language">
       <Icon name="globe" size={15} />
-      <select className="fl-select fl-select--sm" value={preference} aria-label={msg('Language')}
+      <Select size="sm" value={preference} aria-label={msg('Language')}
         disabled={busy || loading || (account && !canGlobal('setting.write'))}
         aria-busy={busy}
         onChange={e => {
@@ -24,7 +24,7 @@ export function LanguageSelect() {
         }}>
         <option value="system">{msg('Browser language')}</option>
         {locales.map(locale => <option key={locale} lang={locale} value={locale}>{names[locale]}</option>)}
-      </select>
+      </Select>
     </div>
   )
 }

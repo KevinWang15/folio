@@ -1,5 +1,5 @@
 import type { OrgTreeView } from '#shared/access.ts'
-import { Field } from '../ui/index.ts'
+import { Field, Select } from '../ui/index.ts'
 
 /** Picks an organization node, shown by its path. Shows nothing until the tree has loaded. */
 export function OrgSelect({ tree, label, hint, value, onChange, nodes = tree?.nodes }: {
@@ -14,9 +14,9 @@ export function OrgSelect({ tree, label, hint, value, onChange, nodes = tree?.no
   if (!tree || !nodes) return null
   return (
     <Field label={label} hint={hint}>
-      <select className="fl-select" value={value} onChange={e => onChange(e.target.value)}>
+      <Select value={value} onChange={e => onChange(e.target.value)}>
         {nodes.map(n => <option key={n.id} value={n.id}>{n.path.join(' / ')}</option>)}
-      </select>
+      </Select>
     </Field>
   )
 }

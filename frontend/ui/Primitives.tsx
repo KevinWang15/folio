@@ -1,15 +1,16 @@
 import { msg } from '../i18n/messages.ts'
 import {
-  cloneElement,
-  isValidElement,
+  createContext,
+  useContext,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
+  type AriaAttributes,
   type ComponentPropsWithRef,
   type CSSProperties,
   type KeyboardEvent,
-  type ReactElement,
   type ReactNode,
 } from 'react'
 import { withBase } from '../lib/base.ts'
@@ -125,7 +126,7 @@ export function SearchField({ value, onChange, placeholder, maxLength = 200 }: {
   return (
     <div className="fl-search-field">
       <Icon name="search" size={16} />
-      <input ref={input} className="fl-input" value={value} onChange={e => onChange(e.target.value)}
+      <TextInput ref={input} value={value} onChange={e => onChange(e.target.value)}
         maxLength={maxLength} placeholder={placeholder} aria-label={placeholder} />
       {value && <IconButton icon="close" size="sm" label={msg('Clear search')} onClick={() => { onChange(''); input.current?.focus() }} />}
     </div>
@@ -414,43 +415,82 @@ export function Alert({
   )
 }
 
+/** What a Field gives the control inside it: the id its label points at, the ids of its hint and error, and whether it has an error. */
+interface FieldControl {
+  id: string
+  describedBy: string | undefined
+  invalid: boolean
+}
+
+const FieldContext = createContext<FieldControl | null>(null)
+
+/** A control's props with its Field's id and description filled in. The control's own props win, but a Field's error always marks it invalid. */
+function useFieldControl<P extends { id?: string; 'aria-describedby'?: string; 'aria-invalid'?: AriaAttributes['aria-invalid'] }>(props: P): P {
+  const field = useContext(FieldContext)
+  if (!field) return props
+  return {
+    ...props,
+    id: props.id ?? field.id,
+    'aria-describedby': props['aria-describedby'] ?? field.describedBy,
+    'aria-invalid': field.invalid || props['aria-invalid'],
+  }
+}
+
+/**
+ * A label above a control, with an optional hint and error under it. The TextInput, Select or TextArea inside, at any
+ * depth, takes the label's id and is described by the hint and error. Another control beside it, which the label
+ * doesn't name, needs an `id` and `aria-label` of its own.
+ */
 export function Field({
   label,
   hint,
   error,
-  htmlFor,
   children,
 }: {
   label: string
   hint?: string
   error?: string
-  htmlFor?: string
   children: ReactNode
 }) {
-  const autoId = useId()
-  const controlId = htmlFor ?? autoId
-  const hintId = hint ? `${controlId}-hint` : undefined
-  const errorId = error ? `${controlId}-error` : undefined
+  const id = useId()
+  const hintId = hint ? `${id}-hint` : undefined
+  const errorId = error ? `${id}-error` : undefined
   const describedBy = [errorId, hintId].filter(Boolean).join(' ') || undefined
-
-  let enhancedChild = children
-  if (isValidElement(children) && typeof children.type === 'string' && (children.type === 'input' || children.type === 'select' || children.type === 'textarea')) {
-    const el = children as ReactElement<Record<string, unknown>>
-    enhancedChild = cloneElement(el, {
-      id: el.props.id ?? controlId,
-      'aria-describedby': el.props['aria-describedby'] ?? describedBy,
-      'aria-invalid': error ? true : el.props['aria-invalid'],
-    })
-  }
+  const invalid = Boolean(error)
+  const control = useMemo(() => ({ id, describedBy, invalid }), [id, describedBy, invalid])
 
   return (
     <div className="fl-field">
-      <label className="fl-field__label" htmlFor={controlId}>{label}</label>
-      {enhancedChild}
+      <label className="fl-field__label" htmlFor={id}>{label}</label>
+      <FieldContext value={control}>{children}</FieldContext>
       {hint && <span id={hintId} className="fl-field__hint">{hint}</span>}
       {error && <span id={errorId} className="fl-field__error" role="alert">{error}</span>}
     </div>
   )
+}
+
+/** The input types that take typed text. Checkboxes, radios, files and the like are other controls. */
+type TextInputType = 'text' | 'email' | 'password' | 'search' | 'url' | 'tel' | 'number' | 'date' | 'datetime-local' | 'month' | 'week' | 'time'
+
+export function TextInput({
+  size = 'md',
+  className,
+  ...rest
+}: Omit<ComponentPropsWithRef<'input'>, 'size' | 'type'> & { type?: TextInputType; size?: 'sm' | 'md' }) {
+  return <input {...useFieldControl(rest)} className={cx('fl-input', size === 'sm' && 'fl-input--sm', className)} />
+}
+
+/** A drop-down list. Its children are `<option>` and `<optgroup>` elements. */
+export function Select({
+  size = 'md',
+  className,
+  ...rest
+}: Omit<ComponentPropsWithRef<'select'>, 'size'> & { size?: 'sm' | 'md' }) {
+  return <select {...useFieldControl(rest)} className={cx('fl-select', size === 'sm' && 'fl-select--sm', className)} />
+}
+
+export function TextArea({ className, ...rest }: ComponentPropsWithRef<'textarea'>) {
+  return <textarea {...useFieldControl(rest)} className={cx('fl-textarea', className)} />
 }
 
 export function Switch({

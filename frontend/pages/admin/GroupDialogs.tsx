@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { GROUPS_PATH, type GroupView, type PersonLookupItem } from '#shared/access.ts'
 import { api } from '../../api.ts'
 import { notify } from '../../lib/notify.ts'
-import { Alert, Avatar, Button, Field, Icon, LoadingStatus, SearchField } from '../../ui/index.ts'
+import { Alert, Avatar, Button, Field, Icon, LoadingStatus, SearchField, TextArea, TextInput } from '../../ui/index.ts'
 import { FormDialog } from '../../workspace/FormDialog.tsx'
 import { usePeopleLookup } from '../../workspace/usePeopleLookup.ts'
 
@@ -29,10 +29,10 @@ export function GroupDetailsDialog({ group, onClose, onSaved }: DialogProps & { 
     <FormDialog title={group ? msg('Edit group') : msg('New group')} submitLabel={group ? msg('Save changes') : msg('Create group')}
       actionKey={group ? `edit-group:${group.id}` : 'new-group'} submit={save} disabled={!name.trim()} onClose={onClose}>
       <Field label={msg('Group name')}>
-        <input className="fl-input" value={name} onChange={e => setName(e.target.value)} maxLength={80} required />
+        <TextInput value={name} onChange={e => setName(e.target.value)} maxLength={80} required />
       </Field>
       <Field label={msg('Description')}>
-        <textarea className="fl-textarea" value={description} onChange={e => setDescription(e.target.value)}
+        <TextArea value={description} onChange={e => setDescription(e.target.value)}
           maxLength={300} placeholder={msg('What does this group work on?')} />
       </Field>
     </FormDialog>

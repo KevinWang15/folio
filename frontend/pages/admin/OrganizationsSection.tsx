@@ -7,7 +7,7 @@ import { notify } from '../../lib/notify.ts'
 import { useResource } from '../../lib/useResource.ts'
 import { cx } from '../../lib/utils.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
-import { Badge, confirm, Field, Icon, IconButton, MenuButton } from '../../ui/index.ts'
+import { Badge, confirm, Field, Icon, IconButton, MenuButton, TextInput } from '../../ui/index.ts'
 import { FormDialog } from '../../workspace/FormDialog.tsx'
 import { OrgSelect } from '../../workspace/OrgSelect.tsx'
 import { Loaded, PageSection } from '../../workspace/Sections.tsx'
@@ -148,7 +148,7 @@ function CreateDepartment({ parent, onClose, onSaved }: DepartmentDialogProps & 
         onSaved(msg('Department created'))
       }}>
       <Field label={msg('Department name')}>
-        <input className="fl-input" value={name} onChange={e => setName(e.target.value)} placeholder={msg('e.g. AI Research')} />
+        <TextInput value={name} onChange={e => setName(e.target.value)} placeholder={msg('e.g. AI Research')} />
       </Field>
     </FormDialog>
   )
@@ -163,7 +163,7 @@ function RenameDepartment({ node, onClose, onSaved }: DepartmentDialogProps & { 
         onSaved(msg('Department renamed'))
       }}>
       <Field label={msg('Name')}>
-        <input className="fl-input" value={name} onChange={e => setName(e.target.value)} />
+        <TextInput value={name} onChange={e => setName(e.target.value)} />
       </Field>
     </FormDialog>
   )

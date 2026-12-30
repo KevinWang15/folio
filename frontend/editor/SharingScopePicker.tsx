@@ -2,7 +2,7 @@ import { msg } from '../i18n/messages.ts'
 import type { CSSProperties } from 'react'
 import type { SharedPage, SharingScope } from '#shared/documents.ts'
 import { pageRows } from '../lib/sharedPages.ts'
-import { Field } from '../ui/index.ts'
+import { Field, Select } from '../ui/index.ts'
 
 export function SharingScopePicker({ pages, value, onChange }: {
   pages: SharedPage[]
@@ -14,11 +14,11 @@ export function SharingScopePicker({ pages, value, onChange }: {
   return (
     <div className="fl-share__stack">
       <Field label={msg('Pages to share')}>
-        <select className="fl-select" value={reach}
+        <Select value={reach}
           onChange={e => onChange({ reach: e.target.value === 'subtree' ? 'subtree' : 'self', excludedIds: [] })}>
           <option value="self">{msg('This page only')}</option>
           <option value="subtree">{msg('This page and its subpages')}</option>
-        </select>
+        </Select>
       </Field>
       {reach === 'subtree' && rows.length > 1 && (
         <details className="fl-share__branches">

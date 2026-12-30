@@ -6,7 +6,7 @@ import { api } from '../../api.ts'
 import { notify } from '../../lib/notify.ts'
 import { useResource } from '../../lib/useResource.ts'
 import { useSession } from '../../session/SessionProvider.tsx'
-import { Alert, Avatar, Badge, Button, confirm, EmptyState, Field, Icon, IconButton, LoadingStatus, SearchField } from '../../ui/index.ts'
+import { Alert, Avatar, Badge, Button, confirm, EmptyState, Field, Icon, IconButton, LoadingStatus, SearchField, Select } from '../../ui/index.ts'
 import { subjectKey, subjectName } from '../../workspace/bindingSubjects.ts'
 import { FormDialog } from '../../workspace/FormDialog.tsx'
 import { OrgSelect } from '../../workspace/OrgSelect.tsx'
@@ -164,43 +164,43 @@ function AddBindingDialog({ onClose, onSaved }: { onClose: () => void; onSaved: 
       {/* Where a role can be granted depends on the role, so both wait for the role list. */}
       {!roles.data ? !roles.error && <LoadingStatus>{msg('Loading roles…')}</LoadingStatus> : <>
       <Field label={msg('Role')}>
-        <select className="fl-select" value={role?.id ?? ''} onChange={e => setRoleId(e.target.value)}>
+        <Select value={role?.id ?? ''} onChange={e => setRoleId(e.target.value)}>
           {SCOPES.map(scope => {
             const list = roleList.filter(r => r.scope === scope)
             return !!list.length && <optgroup key={scope} label={SCOPE_LABELS[scope]}>
               {list.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
             </optgroup>
           })}
-        </select>
+        </Select>
       </Field>
       <Field label={msg('Where')}>
-        <select className="fl-select" value={where} onChange={e => setKind(e.target.value as BindingScope['kind'])}>
+        <Select value={where} onChange={e => setKind(e.target.value as BindingScope['kind'])}>
           {kinds.map(k => <option key={k} value={k}>{k === 'global' ? msg('Whole workspace') : SCOPE_LABELS[k]}</option>)}
-        </select>
+        </Select>
       </Field>
       </>}
       {where === 'organization' && tree && <>
         <OrgSelect tree={tree} label={msg('Organization')} value={nodeId} onChange={setOrgId} />
         <Field label={msg('Reach')}>
-          <select className="fl-select" value={reach} onChange={e => setReach(e.target.value as OrgReach)}>
+          <Select value={reach} onChange={e => setReach(e.target.value as OrgReach)}>
             {ORG_REACHES.map(r => <option key={r} value={r}>{ORG_REACH_LABELS[r]}</option>)}
-          </select>
+          </Select>
         </Field>
       </>}
       {where === 'space' && <Field label={msg('Space')}>
-        <select className="fl-select" value={space} onChange={e => setSpaceId(e.target.value)}>
+        <Select value={space} onChange={e => setSpaceId(e.target.value)}>
           {spaces.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
+        </Select>
       </Field>}
       {where === 'document' && <>
         <DocumentPicker value={docId} onChange={id => { setDocId(id); setDocReach('self') }} label={msg('Target document')} />
         <Field label={msg('Pages covered')}>
-          <select className="fl-select" value={docReach} onChange={e => setDocReach(e.target.value as DocumentReach)}>
+          <Select value={docReach} onChange={e => setDocReach(e.target.value as DocumentReach)}>
             {DOCUMENT_REACHES.map(r => <option key={r} value={r}>{{
               self: msg('This page only'), children: msg('Direct subpages only'), descendants: msg('All subpages only'),
               subtree: msg('This page and all subpages'),
             }[r]}</option>)}
-          </select>
+          </Select>
         </Field>
       </>}
     </FormDialog>

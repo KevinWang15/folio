@@ -43,9 +43,8 @@
   > button { cursor: pointer; &:hover { background: var(--fl-bg-hover); } }
 }
 
-.fl-translation.fl-input {
+.fl-translation.fl-textarea {
   height: min(46dvh, 420px);
-  resize: vertical;
   line-height: 1.7;
   padding: 14px;
 }

@@ -10,7 +10,7 @@ import { notify } from '../lib/notify.ts'
 import { pageDataContext, pageKey, usePageData } from '../lib/pageContext.ts'
 import { useResource } from '../lib/useResource.ts'
 import { formatRelativeTime } from '../lib/utils.ts'
-import { Badge, Button, confirm, EmptyState, Field, Icon, MenuButton } from '../ui/index.ts'
+import { Badge, Button, confirm, EmptyState, Field, Icon, MenuButton, TextArea, TextInput } from '../ui/index.ts'
 import { FormDialog } from '../workspace/FormDialog.tsx'
 import { Loaded } from '../workspace/Sections.tsx'
 import { usePageImport } from '../workspace/usePageImport.ts'
@@ -154,10 +154,10 @@ function EditSpaceDialog({ space, onClose, onSaved }: { space: SpaceSummary; onC
       await onSaved()
     }}>
       <Field label={msg('Space name')}>
-        <input className="fl-input" value={name} onChange={e => setName(e.target.value)} />
+        <TextInput value={name} onChange={e => setName(e.target.value)} />
       </Field>
       <Field label={msg('Description')}>
-        <textarea className="fl-textarea" value={description} onChange={e => setDescription(e.target.value)} />
+        <TextArea value={description} onChange={e => setDescription(e.target.value)} />
       </Field>
     </FormDialog>
   )

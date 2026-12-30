@@ -4,7 +4,7 @@ import { EXPLAIN_PATH, ORG_PATH, type ExplainResponse, type OrgTreeView, type Pe
 import { ALL_CAPABILITIES, scopeOf, type BindingScope, type Capability } from '#shared/capabilities.ts'
 import { api, errorMessage } from '../../api.ts'
 import { useResource } from '../../lib/useResource.ts'
-import { Alert, Badge, Button, Field } from '../../ui/index.ts'
+import { Alert, Badge, Button, Field, Select } from '../../ui/index.ts'
 import { OrgSelect } from '../../workspace/OrgSelect.tsx'
 import { useWorkspace } from '../../workspace/WorkspaceProvider.tsx'
 import { PageSection } from '../../workspace/Sections.tsx'
@@ -61,17 +61,17 @@ export function PolicySection() {
         {!anonymous && <SubjectPicker label={msg('Person')} kinds={['user']} value={person} onChange={setPerson} />}
         <div className="fl-grid-2">
           <Field label={msg('Capability')}>
-            <select className="fl-select" value={capability} onChange={e => { setCapability(e.target.value as Capability); setTarget(''); setResult(null) }}>
+            <Select value={capability} onChange={e => { setCapability(e.target.value as Capability); setTarget(''); setResult(null) }}>
               {SCOPES.map(scope => <optgroup key={scope} label={SCOPE_LABELS[scope]}>
                 {ALL_CAPABILITIES.filter(cap => scopeOf(cap) === scope).map(cap => <option key={cap} value={cap}>{cap}</option>)}
               </optgroup>)}
-            </select>
+            </Select>
           </Field>
           {kind === 'organization' && <OrgSelect tree={tree} label={msg('Organization')} value={targetId} onChange={setTarget} />}
           {kind === 'space' && <Field label={msg('Space')}>
-            <select className="fl-select" value={targetId} onChange={e => setTarget(e.target.value)}>
+            <Select value={targetId} onChange={e => setTarget(e.target.value)}>
               {spaces.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
+            </Select>
           </Field>}
         </div>
         {kind === 'document' && <DocumentPicker value={target} onChange={setTarget} label={msg('Target document')} />}

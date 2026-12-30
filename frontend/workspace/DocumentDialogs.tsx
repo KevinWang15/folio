@@ -2,7 +2,7 @@ import { msg } from '../i18n/messages.ts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { DocumentActionTarget, DocumentTreeNode } from '#shared/documents.ts'
 import { ApiError, isAbortError } from '../api.ts'
-import { Alert, Button, Field, Icon, LoadingStatus } from '../ui/index.ts'
+import { Alert, Button, Field, Icon, LoadingStatus, Select, TextInput } from '../ui/index.ts'
 import { documentMenuKey, moveDestinations, type Destination } from './documentActions.ts'
 import { moveDocument, renameDocument } from './documentCommands.ts'
 import { FormDialog } from './FormDialog.tsx'
@@ -24,7 +24,7 @@ export function RenameDocument({ doc, onClose, shareRef }: DialogProps & { share
       onClose()
     }}>
     <Field label={msg('Document name')}>
-      <input ref={input} className="fl-input" value={title} maxLength={240} required onChange={e => setTitle(e.target.value)} />
+      <TextInput ref={input} value={title} maxLength={240} required onChange={e => setTitle(e.target.value)} />
     </Field>
   </FormDialog>
 }
@@ -83,7 +83,7 @@ export function MoveDocument({ doc, onClose }: DialogProps) {
       <Button onClick={() => { setWarning(''); setAccepted(false) }}>{msg('Change destination')}</Button>
     </> : <>
       <Field label={msg('Space')}>
-        <select className="fl-select" value={spaceId} onChange={e => {
+        <Select value={spaceId} onChange={e => {
           setSpaceId(e.target.value)
           setTree(undefined)
           setFailed(false)
@@ -92,10 +92,10 @@ export function MoveDocument({ doc, onClose }: DialogProps) {
         }}>
           {!choices.some(space => space.id === doc.spaceId) && <option value={doc.spaceId}>{msg('Current space')}</option>}
           {choices.map(space => <option key={space.id} value={space.id}>{space.name}</option>)}
-        </select>
+        </Select>
       </Field>
       <Field label={msg('Destination')}>
-        <input className="fl-input" type="search" placeholder={msg('Find a page or folder')} value={search}
+        <TextInput type="search" placeholder={msg('Find a page or folder')} value={search}
           onChange={e => { setSearch(e.target.value); setSelected(undefined) }} />
       </Field>
       {failed ? <Alert tone="danger" action={<Button size="sm" onClick={() => {
