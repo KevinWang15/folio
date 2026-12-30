@@ -35,6 +35,17 @@ function useActiveHeading(scroller: HTMLElement | null, headings: readonly HelpH
   return active
 }
 
+/**
+ * The entry a list of headings marks as current. The list may show only some levels, so when the heading
+ * being read isn't in it, the nearest shown heading before it is: the section that heading sits in.
+ */
+function currentIn(headings: readonly HelpHeading[], active: string, shown: (heading: HelpHeading) => boolean): string {
+  for (let index = headings.findIndex(heading => heading.id === active); index >= 0; index--) {
+    if (shown(headings[index]!)) return headings[index]!.id
+  }
+  return ''
+}
+
 /** Highlights `term` in `root` with the CSS Custom Highlight API, where the browser has it. */
 function useTermHighlight(root: HTMLElement | null, term: string | null) {
   useEffect(() => {
@@ -58,7 +69,11 @@ function useTermHighlight(root: HTMLElement | null, term: string | null) {
   }, [root, term])
 }
 
+const isSection = (heading: HelpHeading) => heading.level === 2
+const isInOutline = (heading: HelpHeading) => heading.level <= 3
+
 function Nav({ page, headings, active, onJump, onOpen }: { page: Page; headings: readonly HelpHeading[]; active: string; onJump: (id: string) => void; onOpen: () => void }) {
+  const currentSection = currentIn(headings, active, isSection)
   return (
     <nav className="fl-help-nav" aria-label={msg('Help pages')}>
       {helpCatalog.sections.map(section => (
@@ -69,10 +84,10 @@ function Nav({ page, headings, active, onJump, onOpen }: { page: Page; headings:
             return (
               <div key={item.slug}>
                 <Link to={helpPath(item.slug)} className={cx(current && 'is-current')} aria-current={current ? 'page' : undefined} onClick={onOpen}>{item.navTitle}</Link>
-                {current && headings.some(h => h.level === 2) && (
+                {current && headings.some(isSection) && (
                   <div className="fl-help-nav__headings">
-                    {headings.filter(h => h.level === 2).map(heading => (
-                      <a key={heading.id} href={`#${heading.id}`} className={cx(active === heading.id && 'is-active')}
+                    {headings.filter(isSection).map(heading => (
+                      <a key={heading.id} href={`#${heading.id}`} className={cx(currentSection === heading.id && 'is-active')}
                         onClick={event => { event.preventDefault(); onJump(heading.id); onOpen() }}>{heading.text}</a>
                     ))}
                   </div>
@@ -87,13 +102,14 @@ function Nav({ page, headings, active, onJump, onOpen }: { page: Page; headings:
 }
 
 function OnThisPage({ headings, active, onJump }: { headings: readonly HelpHeading[]; active: string; onJump: (id: string) => void }) {
-  const shown = headings.filter(heading => heading.level <= 3)
+  const shown = headings.filter(isInOutline)
+  const current = currentIn(headings, active, isInOutline)
   if (shown.length < 2) return null
   return (
     <nav className="fl-help-toc" aria-label={msg('On this page')}>
       <span>{msg('On this page')}</span>
       {shown.map(heading => (
-        <a key={heading.id} href={`#${heading.id}`} data-level={heading.level} className={cx(active === heading.id && 'is-active')}
+        <a key={heading.id} href={`#${heading.id}`} data-level={heading.level} className={cx(current === heading.id && 'is-active')}
           onClick={event => { event.preventDefault(); onJump(heading.id) }}>{heading.text}</a>
       ))}
     </nav>
