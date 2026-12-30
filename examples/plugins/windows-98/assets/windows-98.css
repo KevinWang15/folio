@@ -639,6 +639,19 @@ dialog::backdrop {
 
 .w98-start-items {
   min-width: 0;
+  /* Up to the top of the screen: the menu sits 38 px up and has 10 px of border and padding. */
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+}
+
+.w98-start-menu[data-small-icons] .w98-start-item {
+  gap: 8px;
+  min-height: 26px !important;
+  padding: 2px 8px !important;
+}
+
+.w98-start-menu[data-small-icons] .w98-menu-icon {
+  --w98-icon-zoom: 0.56;
 }
 
 .w98-start-item {

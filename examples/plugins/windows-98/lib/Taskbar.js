@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLocale } from '@folio/host'
 import { STRINGS } from './strings.js'
 
@@ -35,6 +35,22 @@ export function Taskbar({ windows, activeId, userName, onOpen, onTask, onFind, o
   const [now, setNow] = useState(() => new Date())
   const rootRef = useRef(null)
   const startRef = useRef(null)
+  const menuRef = useRef(null)
+  const itemsRef = useRef(null)
+
+  // Like Windows 98's "Show small icons in Start menu", taken when the menu wouldn't fit above the taskbar
+  // with large icons. A menu still too tall scrolls. Measured before paint, so the menu never jumps.
+  useLayoutEffect(() => {
+    if (!open) return undefined
+    const fit = () => {
+      menuRef.current.removeAttribute('data-small-icons')
+      const items = itemsRef.current
+      if (items.scrollHeight > items.clientHeight) menuRef.current.setAttribute('data-small-icons', '')
+    }
+    fit()
+    window.addEventListener('resize', fit)
+    return () => window.removeEventListener('resize', fit)
+  }, [open])
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 1000)
@@ -76,10 +92,10 @@ export function Taskbar({ windows, activeId, userName, onOpen, onTask, onFind, o
   const time = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(now)
 
   return h('div', { className: 'w98-taskbar', ref: rootRef },
-    open && h('div', { className: 'w98-start-menu', id: 'w98-start-menu', role: 'menu', 'aria-label': strings.startMenu },
+    open && h('div', { className: 'w98-start-menu', id: 'w98-start-menu', role: 'menu', 'aria-label': strings.startMenu, ref: menuRef },
       h('div', { className: 'w98-start-brand', 'aria-hidden': true },
         h('span', null, 'Folio'), h('strong', null, '98')),
-      h('div', { className: 'w98-start-items' },
+      h('div', { className: 'w98-start-items', ref: itemsRef },
         APP_ITEMS.map((item, index) => h(React.Fragment, { key: item.to },
           index === APP_ITEMS.length - 1 && separator(),
           startItem(item.icon, strings[item.key], () => onOpen(item)))),
