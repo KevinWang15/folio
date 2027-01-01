@@ -21,8 +21,9 @@ use crate::requests::WindowLink;
 /// What the window is asked to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ask {
-    /// Show it, at a page of Folio's when given.
-    Open(Option<String>),
+    /// Show a window, at a page of Folio's when given: a new one with `new_window`, else one
+    /// showing that page, else the one last used.
+    Open { path: Option<String>, new_window: bool },
     /// Show Connect, filled in with a server when given.
     Connect(Option<String>),
     /// Sign in: the site's sign-in, unless the window's session is signed in already (then it
@@ -35,20 +36,21 @@ pub enum Ask {
 impl Ask {
     fn event(&self) -> Value {
         match self {
-            Ask::Open(path) => json!({ "event": "open", "path": path }),
+            Ask::Open { path, new_window } => json!({ "event": "open", "path": path, "newWindow": new_window }),
             Ask::Connect(server) => json!({ "event": "connect", "server": server }),
             Ask::SignIn => json!({ "event": "signIn" }),
             Ask::SignOut(token) => json!({ "event": "signOut", "tokenId": token }),
         }
     }
 
-    fn arg(&self) -> Option<String> {
+    /// The window's command line for it, when it isn't running yet.
+    fn args(&self) -> Vec<String> {
         match self {
-            Ask::Open(path) => path.as_ref().map(|p| format!("--open={p}")),
-            Ask::Connect(Some(server)) => Some(format!("--connect={server}")),
-            Ask::Connect(None) => Some("--connect".into()),
-            Ask::SignIn => Some("--sign-in".into()),
-            Ask::SignOut(token) => Some(format!("--sign-out={}", token.as_deref().unwrap_or(""))),
+            Ask::Open { path, new_window } => path.iter().map(|p| format!("--open={p}")).chain(new_window.then(|| "--new-window".to_string())).collect(),
+            Ask::Connect(Some(server)) => vec![format!("--connect={server}")],
+            Ask::Connect(None) => vec!["--connect".into()],
+            Ask::SignIn => vec!["--sign-in".into()],
+            Ask::SignOut(token) => vec![format!("--sign-out={}", token.as_deref().unwrap_or(""))],
         }
     }
 }
@@ -114,7 +116,7 @@ impl Shell {
             .arg(format!("--native-pipe={}", self.pipe()))
             .arg(format!("--user-data={}", self.data.display()))
             .args((!server.is_empty()).then(|| format!("--server={server}")))
-            .args(ask.arg());
+            .args(ask.args());
         command.spawn().context("starting the app window")?;
         Ok(())
     }
@@ -143,7 +145,12 @@ mod tests {
             PathBuf::from("/Applications/Folio.app/Contents/MacOS/Folio Window.exe")
         };
         assert_eq!(window_exe(exe), expected);
-        assert_eq!(Ask::Connect(Some("https://a.org".into())).arg().as_deref(), Some("--connect=https://a.org"));
+        assert_eq!(Ask::Connect(Some("https://a.org".into())).args(), ["--connect=https://a.org"]);
         assert_eq!(Ask::SignOut(None).event(), json!({ "event": "signOut", "tokenId": null }));
+        let new = Ask::Open { path: Some("/docs/d1".into()), new_window: true };
+        assert_eq!(new.event(), json!({ "event": "open", "path": "/docs/d1", "newWindow": true }));
+        assert_eq!(new.args(), ["--open=/docs/d1", "--new-window"]);
+        assert_eq!(Ask::Open { path: None, new_window: false }.event(), json!({ "event": "open", "path": null, "newWindow": false }));
+        assert!(Ask::Open { path: None, new_window: false }.args().is_empty());
     }
 }

@@ -103,6 +103,13 @@ impl List {
         &self.items[self.top..end]
     }
 
+    /// How far down the list's view `row` starts, if it is in view: where a menu for it opens.
+    pub fn offset(&self, row: usize, height: f32) -> Option<f32> {
+        let visible = self.visible(height);
+        let at = visible.iter().position(|item| *item == Item::Row(row))?;
+        Some(visible[..at].iter().map(|i| i.height()).sum())
+    }
+
     /// The height of the items in view.
     pub fn used(&self, height: f32) -> f32 {
         self.visible(height).iter().map(|i| i.height()).sum()
@@ -152,6 +159,9 @@ mod tests {
         let mut list = List::new(&rows, Lang::En);
         let height = TITLE_HEIGHT + 4. * ROW_HEIGHT;
         assert_eq!(list.visible(height).len(), 5);
+        assert_eq!(list.offset(0, height), Some(TITLE_HEIGHT));
+        assert_eq!(list.offset(2, height), Some(TITLE_HEIGHT + 2. * ROW_HEIGHT));
+        assert_eq!(list.offset(5, height), None);
         list.reveal(5, height);
         assert_eq!(list.visible(height).last(), Some(&Item::Row(5)));
         // The next section's first row: its title comes into view with it.

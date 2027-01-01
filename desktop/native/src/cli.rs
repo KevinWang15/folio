@@ -6,6 +6,7 @@
 //! folio toggle                show or hide the search box (bind it to a key elsewhere)
 //! folio search                show the search box
 //! folio open [PATH]           show the window, at PATH on the server (/docs/…)
+//! folio new-window [PATH]     open a new window, at PATH (Home without one)
 //! folio sign-out              sign this computer out of Folio
 //! folio quit                  quit the running app (the installer uses this)
 //! folio folio://open/PATH     what a folio: link opens (folio://search, folio://connect?server=URL)
@@ -28,8 +29,10 @@ pub enum Command {
     /// The search box, or hide it when it's showing.
     Toggle,
     Search,
-    /// The app window at a page of Folio's.
+    /// The app window at a page of Folio's: a window showing it, else the last one used.
     Open(Option<String>),
+    /// A new window, at a page of Folio's (Home without one).
+    NewWindow(Option<String>),
     /// The app window's Connect page, filled in with this server.
     Connect(Option<String>),
     SignOut,
@@ -37,11 +40,12 @@ pub enum Command {
 }
 
 /// The Windows jump list's tasks, in the order app.rs lists them: `--dock-action N` is the Nth,
-/// Search, then Notifications.
+/// Search, New Window, then Notifications.
 pub fn jump_list_task(n: usize) -> Option<Command> {
     match n {
         0 => Some(Command::Search),
-        1 => Some(Command::Open(Some(crate::results::NOTIFICATIONS_PAGE.into()))),
+        1 => Some(Command::NewWindow(None)),
+        2 => Some(Command::Open(Some(crate::results::NOTIFICATIONS_PAGE.into()))),
         _ => None,
     }
 }
@@ -54,20 +58,25 @@ impl Command {
             Command::Toggle => json!({ "name": "toggle" }),
             Command::Search => json!({ "name": "search" }),
             Command::Open(path) => json!({ "name": "open", "path": path }),
+            Command::NewWindow(path) => json!({ "name": "newWindow", "path": path }),
             Command::Connect(server) => json!({ "name": "connect", "server": server }),
             Command::SignOut => json!({ "name": "signOut" }),
             Command::Quit => json!({ "name": "quit" }),
         }
     }
 
-    /// From the socket. A path to open has to be a path on the server, a server a web address.
+    /// From the socket. A path to open has to be a path on the server, a server a web address;
+    /// `open` with `newWindow: true` is `newWindow`.
     pub fn from_wire(params: &Value) -> Option<Command> {
         let text = |key: &str| params.get(key).and_then(Value::as_str).map(str::to_string);
+        let path = || text("path").filter(|p| site_path(p));
         Some(match params.get("name").and_then(Value::as_str)? {
             "show" => Command::Show,
             "toggle" => Command::Toggle,
             "search" => Command::Search,
-            "open" => Command::Open(text("path").filter(|p| site_path(p))),
+            "open" if params.get("newWindow").and_then(Value::as_bool) == Some(true) => Command::NewWindow(path()),
+            "open" => Command::Open(path()),
+            "newWindow" => Command::NewWindow(path()),
             "connect" => Command::Connect(text("server").and_then(|s| normalize_server(&s))),
             "signOut" => Command::SignOut,
             "quit" => Command::Quit,
@@ -161,7 +170,8 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args> {
             "sign-out" => Command::SignOut,
             "quit" => Command::Quit,
             "open" => Command::Open(args.next_if(|p| site_path(p))),
-            _ => bail!("unknown argument {arg:?} (try: toggle, search, open /path, sign-out, quit)"),
+            "new-window" => Command::NewWindow(args.next_if(|p| site_path(p))),
+            _ => bail!("unknown argument {arg:?} (try: toggle, search, open /path, new-window /path, sign-out, quit)"),
         });
     }
     Ok(a)
@@ -184,7 +194,10 @@ mod tests {
         assert_eq!(args(&["open"]).command, Some(Command::Open(None)));
         assert_eq!(args(&["--profile=/tmp/x", "quit"]).profile, Some(PathBuf::from("/tmp/x")));
         assert_eq!(args(&["--dock-action", "0"]).command, Some(Command::Search));
-        assert_eq!(args(&["--dock-action", "1"]).command, Some(Command::Open(Some("/notifications".into()))));
+        assert_eq!(args(&["--dock-action", "1"]).command, Some(Command::NewWindow(None)));
+        assert_eq!(args(&["--dock-action", "2"]).command, Some(Command::Open(Some("/notifications".into()))));
+        assert_eq!(args(&["new-window"]).command, Some(Command::NewWindow(None)));
+        assert_eq!(args(&["new-window", "/docs/d1"]).command, Some(Command::NewWindow(Some("/docs/d1".into()))));
         assert!(parse(["dance".to_string()]).is_err());
         assert!(parse(["--dock-action".to_string(), "9".to_string()]).is_err());
     }
@@ -216,7 +229,11 @@ mod tests {
         assert_eq!(open("//evil.org"), Some(Command::Open(None)));
         assert_eq!(Command::from_wire(&json!({ "name": "connect", "server": "nope" })), Some(Command::Connect(None)));
         assert_eq!(Command::from_wire(&json!({ "name": "dance" })), None);
-        for command in [Command::Open(Some("/x".into())), Command::Connect(Some("https://a.org".into())), Command::SignOut, Command::Toggle] {
+        assert_eq!(Command::from_wire(&json!({ "name": "open", "path": "/x", "newWindow": true })), Some(Command::NewWindow(Some("/x".into()))));
+        assert_eq!(Command::from_wire(&json!({ "name": "open", "path": "/x", "newWindow": false })), Some(Command::Open(Some("/x".into()))));
+        assert_eq!(Command::from_wire(&json!({ "name": "newWindow" })), Some(Command::NewWindow(None)));
+        assert_eq!(Command::from_wire(&json!({ "name": "newWindow", "path": "//evil.org" })), Some(Command::NewWindow(None)));
+        for command in [Command::Open(Some("/x".into())), Command::NewWindow(Some("/y".into())), Command::NewWindow(None), Command::Connect(Some("https://a.org".into())), Command::SignOut, Command::Toggle] {
             assert_eq!(Command::from_wire(&command.wire()), Some(command.clone()));
         }
     }

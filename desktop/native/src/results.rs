@@ -137,6 +137,45 @@ pub struct Row {
     pub secondary: Option<(Verb, Target)>,
 }
 
+impl Row {
+    /// The page of Folio's it opens, if it opens one: what a new window can show.
+    pub fn page(&self) -> Option<&str> {
+        match &self.primary.1 {
+            Target::Page(path) => Some(path),
+            _ => None,
+        }
+    }
+
+    /// Its address, for Copy Link and Open in Browser: its page on the server at `base`, or where
+    /// it leads in the browser. None for the app's own actions (signing in, Ask AI, trying again).
+    pub fn link(&self, base: &str) -> Option<String> {
+        link(base, &self.primary.1)
+    }
+}
+
+/// What the box's context menu offers for something that opens (a row, an Ask AI card).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    Open,
+    OpenInNewWindow,
+    OpenInBrowser,
+    CopyLink,
+}
+
+/// The menu for something that opens a page of Folio's (`page`), or an address in the browser.
+pub fn choices(page: bool) -> Vec<Choice> {
+    if page { vec![Choice::Open, Choice::OpenInNewWindow, Choice::OpenInBrowser, Choice::CopyLink] } else { vec![Choice::OpenInBrowser, Choice::CopyLink] }
+}
+
+/// The address `target` stands for, as [`Row::link`] says.
+pub fn link(base: &str, target: &Target) -> Option<String> {
+    match target {
+        Target::Page(path) if !base.is_empty() => Some(format!("{base}{path}")),
+        Target::External(url) => Some(url.clone()),
+        _ => None,
+    }
+}
+
 pub fn plain(text: impl Into<String>) -> Highlighted {
     let text = text.into();
     if text.is_empty() { Vec::new() } else { vec![Run { text, matched: false }] }
@@ -379,6 +418,13 @@ mod tests {
         assert_eq!(row.title.len(), 2);
         assert_eq!(row.subtitle[0].text, "Q3 goals for the ");
         assert_eq!(row.badge.as_deref(), Some("Engineering"));
+        assert_eq!(row.page(), Some("/docs/d1"));
+        assert_eq!(row.link(BASE).as_deref(), Some("https://example.com/folio/docs/d1"));
+        assert_eq!(ask_row(Lang::En, "x", Standing::SignedIn).link(BASE), None);
+        assert_eq!(link("", &Target::Page("/docs/d1".into())), None);
+        assert_eq!(link(BASE, &Target::External("https://example.org/".into())).as_deref(), Some("https://example.org/"));
+        assert_eq!(choices(true), [Choice::Open, Choice::OpenInNewWindow, Choice::OpenInBrowser, Choice::CopyLink]);
+        assert_eq!(choices(false), [Choice::OpenInBrowser, Choice::CopyLink]);
     }
 
     #[test]

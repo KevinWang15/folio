@@ -88,6 +88,7 @@ fn main() -> anyhow::Result<()> {
                 Note::Command(command) => app::Event::Command(command),
                 Note::AccountChanged => app::Event::AccountChanged,
                 Note::NotificationsChanged => app::Event::NotificationsChanged,
+                Note::SearchOpen(query) => app::Event::SearchOpen(query),
             });
         }),
         // Answered on the app's thread, which has the shortcut, the tray and config.json.

@@ -7,6 +7,7 @@ mod ask;
 #[cfg(all(windows, feature = "capture"))]
 pub mod capture;
 mod icons;
+mod menu;
 mod view;
 
 use std::time::Duration;
@@ -27,7 +28,7 @@ use crate::recents::Recents;
 use crate::results::{self, Empty, Row, Standing, Target};
 use crate::window::{self as os, Native};
 
-actions!(folio_search, [SelectNext, SelectPrev, PageDown, PageUp, RunSecondary, Dismiss, AskAi]);
+actions!(folio_search, [SelectNext, SelectPrev, PageDown, PageUp, RunSecondary, RunNewWindow, OpenMenu, Dismiss, AskAi]);
 
 const CONTEXT: &str = "FolioSearch";
 pub const WIDTH: f32 = 680.;
@@ -45,6 +46,21 @@ const LIMIT: usize = 24;
 
 /// The key held with Enter to open in the browser: Ctrl on Windows, ⌘ on macOS.
 pub const SECONDARY_KEY: &str = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
+/// The key held with Enter to open in a new window, as each platform writes it.
+pub const SHIFT_KEY: &str = if cfg!(target_os = "macos") { "⇧" } else { "Shift" };
+/// Between a modifier and its key, as each platform writes a shortcut: `⇧↵`, `Shift+↵`.
+pub const KEY_JOIN: &str = if cfg!(target_os = "macos") { "" } else { "+" };
+/// How long the footer says what just happened ("Link copied").
+const FLASH: Duration = Duration::from_millis(1600);
+
+/// Where Enter opens the selected row: as it opens (the window), in a new window (Shift), or in
+/// the browser (Ctrl or ⌘).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum How {
+    Here,
+    NewWindow,
+    Browser,
+}
 
 pub fn height() -> f32 {
     INPUT_HEIGHT + 1. + PAD + LIST_HEIGHT + PAD + FOOTER_HEIGHT
@@ -60,7 +76,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("pagedown", PageDown, c),
         KeyBinding::new("pageup", PageUp, c),
         KeyBinding::new(if cfg!(target_os = "macos") { "cmd-enter" } else { "ctrl-enter" }, RunSecondary, c),
-        KeyBinding::new("shift-enter", RunSecondary, c),
+        KeyBinding::new("shift-enter", RunNewWindow, c),
+        KeyBinding::new("shift-f10", OpenMenu, c),
+        KeyBinding::new("menu", OpenMenu, c),
         KeyBinding::new("escape", Dismiss, c),
         KeyBinding::new("tab", AskAi, c),
     ]);
@@ -81,8 +99,8 @@ pub struct Search {
     empty: Option<Empty>,
     /// The query `rows` answer ("" before anything is typed): behind `query` while a search is on its way.
     answered: String,
-    /// Enter (or Ctrl+Enter, true) pressed before the answer came: run its first row once it does.
-    run_when_answered: Option<bool>,
+    /// Enter pressed before the answer came: how to run its first row once it does.
+    run_when_answered: Option<How>,
     selected: usize,
     /// Bumped by every new query: answers to older ones are dropped.
     generation: u64,
@@ -92,6 +110,10 @@ pub struct Search {
     unread: Option<u64>,
     /// A problem to show above the list until the next show (a taken shortcut).
     pub notice: Option<String>,
+    /// The context menu, while it's open.
+    menu: Option<menu::Menu>,
+    /// A word in the footer for a moment ("Link copied"), and which one it is.
+    flash: Option<(&'static str, u64)>,
     /// The app's mark, in the footer.
     mark: std::sync::Arc<gpui::RenderImage>,
     pub native: Option<Native>,
@@ -117,7 +139,7 @@ impl Search {
             cx.subscribe(&input, |this, _, event: &InputEvent, cx| match event {
                 InputEvent::CommittedChange(text) => this.query_changed(text.to_string(), cx),
                 InputEvent::Submit(text) if this.ask.is_some() => this.ask(text.to_string(), cx),
-                InputEvent::Submit(_) => this.run(false, cx),
+                InputEvent::Submit(_) => this.run(How::Here, cx),
                 _ => {}
             }),
             // Hide when focus moves elsewhere, once the window has had it since it was shown.
@@ -163,6 +185,8 @@ impl Search {
             recents,
             unread: None,
             notice: None,
+            menu: None,
+            flash: None,
             native: None,
             visible: false,
             had_focus: false,
@@ -358,8 +382,8 @@ impl Search {
                         rows.push(results::ask_row(this.lang, &query, this.standing()));
                         // A new answer starts at its best match.
                         this.set_rows(rows, empty, None);
-                        if let Some(secondary) = run {
-                            this.run_selected(secondary, cx);
+                        if let Some(how) = run {
+                            this.run_selected(how, cx);
                             return;
                         }
                     }
@@ -441,7 +465,46 @@ impl Search {
     }
 
     fn run_secondary(&mut self, _: &RunSecondary, _: &mut Window, cx: &mut Context<Self>) {
-        self.run(true, cx);
+        self.run(How::Browser, cx);
+    }
+
+    fn run_new_window(&mut self, _: &RunNewWindow, _: &mut Window, cx: &mut Context<Self>) {
+        self.run(How::NewWindow, cx);
+    }
+
+    /// The window asks (`search.open`): searching for `query`, as if it had been typed.
+    pub fn search_for(&mut self, query: String, cx: &mut Context<Self>) {
+        if self.ask.is_some() {
+            self.leave_ask(cx);
+        }
+        self.input.update(cx, |input, cx| input.set_value(query.clone(), cx));
+        self.query = query;
+        self.run_when_answered = None;
+        if self.query.trim().is_empty() {
+            self.show_home();
+            cx.notify();
+        } else {
+            self.search(cx);
+        }
+    }
+
+    /// Says `word` in the footer for a moment.
+    fn flash(&mut self, word: &'static str, cx: &mut Context<Self>) {
+        let id = self.flash.map_or(0, |(_, id)| id) + 1;
+        self.flash = Some((word, id));
+        cx.notify();
+        self.paint_soon(cx);
+        cx.spawn(async move |this, cx: &mut AsyncApp| {
+            cx.background_executor().timer(FLASH).await;
+            this.update(cx, |this, cx| {
+                if this.flash.is_some_and(|(_, shown)| shown == id) {
+                    this.flash = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn dismiss(&mut self, _: &Dismiss, _: &mut Window, cx: &mut Context<Self>) {
@@ -470,23 +533,31 @@ impl Search {
     /// A click: the row clicked, whatever is on its way.
     pub(super) fn run_row(&mut self, index: usize, cx: &mut Context<Self>) {
         self.selected = index;
-        self.run_selected(false, cx);
+        self.run_selected(How::Here, cx);
     }
 
-    /// Runs the selected row's action (its second one with `secondary`). Before the rows answer
-    /// what's typed, it waits for the answer and runs its first row.
-    fn run(&mut self, secondary: bool, cx: &mut Context<Self>) {
+    /// Runs the selected row's action, `how` Enter asked. Before the rows answer what's typed, it
+    /// waits for the answer and runs its first row.
+    fn run(&mut self, how: How, cx: &mut Context<Self>) {
         if self.query.trim() != self.answered {
-            self.run_when_answered = Some(secondary);
+            self.run_when_answered = Some(how);
             self.search(cx);
         } else {
-            self.run_selected(secondary, cx);
+            self.run_selected(how, cx);
         }
     }
 
-    fn run_selected(&mut self, secondary: bool, cx: &mut Context<Self>) {
+    fn run_selected(&mut self, how: How, cx: &mut Context<Self>) {
         let Some(row) = self.rows.get(self.selected).cloned() else { return };
-        let action = if secondary { row.secondary.clone().unwrap_or_else(|| row.primary.clone()) } else { row.primary.clone() };
+        // A new window for a page of Folio's; anything else opens as it does.
+        if how == How::NewWindow
+            && let Some(page) = row.page()
+        {
+            self.recents.used(&row);
+            self.open_page(page.to_string(), true, cx);
+            return;
+        }
+        let action = if how == How::Browser { row.secondary.clone().unwrap_or_else(|| row.primary.clone()) } else { row.primary.clone() };
         if matches!(action.1, Target::Page(_) | Target::External(_)) {
             self.recents.used(&row);
         }
@@ -504,10 +575,7 @@ impl Search {
                 self.hide(cx);
                 cx.open_url(&url);
             }
-            Target::Page(path) => {
-                self.hide(cx);
-                crate::app::send(cx, Event::OpenPage(Some(path)));
-            }
+            Target::Page(path) => self.open_page(path, false, cx),
             Target::SignIn => {
                 self.hide(cx);
                 crate::app::send(cx, Event::SignIn);
@@ -516,7 +584,14 @@ impl Search {
         }
     }
 
+    /// A page of Folio's, in a window (a new one with `new_window`).
+    pub(super) fn open_page(&mut self, path: String, new_window: bool, cx: &mut Context<Self>) {
+        self.hide(cx);
+        crate::app::send(cx, Event::OpenPage { path: Some(path), new_window });
+    }
+
     pub fn hide(&mut self, cx: &mut Context<Self>) {
+        self.menu = None;
         if !self.visible {
             return;
         }
@@ -535,6 +610,8 @@ impl Search {
     /// with Ask AI stays, with its answer still coming: Esc goes back to the results.
     fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.had_focus = false;
+        self.menu = None;
+        self.flash = None;
         if self.ask.is_some() {
             window.focus(&self.input.focus_handle(cx), cx);
             cx.notify();

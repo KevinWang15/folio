@@ -6,7 +6,7 @@ use gpui::components::input;
 use gpui::icons::{Icon, LucideIcon};
 
 use gpui::{
-    AnyElement, Context, FontWeight, HighlightStyle, Hsla, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
+    AnyElement, Context, FontWeight, MouseButton, MouseDownEvent, HighlightStyle, Hsla, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
     StatefulInteractiveElement, Styled, StyledText, Window, div, img, linear_color_stop, linear_gradient, prelude::FluentBuilder, px,
     rgb, rgba,
 };
@@ -189,6 +189,7 @@ impl Search {
             .when(selected, |d| d.bg(p.selected))
             .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
             .on_click(cx.listener(move |this, _, _, cx| this.run_row(index, cx)))
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.menu_for_row(index, ev.position, cx)))
             .child(tile(&row.glyph, 34., p))
             .child(
                 div()
@@ -276,7 +277,16 @@ impl Search {
 
     fn footer(&self, p: &Palette) -> AnyElement {
         let t = self.lang.t();
-        let status: AnyElement = if self.searching {
+        let status: AnyElement = if let Some((word, _)) = self.flash {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_color(p.text)
+                .child(Icon::new(LucideIcon::Check).size(px(14.)).color(p.accent_text))
+                .child(word)
+                .into_any_element()
+        } else if self.searching {
             div().text_color(p.subtle).child(t.searching).into_any_element()
         } else if !self.query.trim().is_empty() && self.standing() == Standing::SignedIn {
             // Typing: Tab asks AI, here in the box.
@@ -304,9 +314,15 @@ impl Search {
             .gap(px(14.))
             .child(div().flex_1().min_w_0().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).child(status))
             .when_some(row, |d, row| {
-                d.child(action_hint(row.primary.0.label(t), vec![enter_key(p)], true, p)).when_some(row.secondary.as_ref(), |d, (verb, _)| {
-                    d.child(div().w(px(1.)).h(px(16.)).bg(p.divider)).child(action_hint(verb.label(t), vec![div().child(SECONDARY_KEY).into_any_element(), enter_key(p)], false, p))
-                })
+                let divider = || div().w(px(1.)).h(px(16.)).bg(p.divider);
+                d.child(action_hint(row.primary.0.label(t), vec![enter_key(p)], true, p))
+                    // Shift+Enter: a page of Folio's in a new window.
+                    .when(row.page().is_some(), |d| {
+                        d.child(divider()).child(action_hint(t.act_new_window, vec![div().child(SHIFT_KEY).into_any_element(), enter_key(p)], false, p))
+                    })
+                    .when_some(row.secondary.as_ref(), |d, (verb, _)| {
+                        d.child(divider()).child(action_hint(verb.label(t), vec![div().child(SECONDARY_KEY).into_any_element(), enter_key(p)], false, p))
+                    })
             })
             .into_any_element()
     }
@@ -364,6 +380,8 @@ impl Render for Search {
             .on_action(cx.listener(Self::page_down))
             .on_action(cx.listener(Self::page_up))
             .on_action(cx.listener(Self::run_secondary))
+            .on_action(cx.listener(Self::run_new_window))
+            .on_action(cx.listener(Self::menu_for_selected))
             .on_action(cx.listener(Self::dismiss))
             .on_action(cx.listener(Self::ask_ai))
             .size_full()
@@ -379,6 +397,8 @@ impl Render for Search {
             .child(div().h(px(PAD)).flex_none())
             .child(footer);
 
+        // The menu is outside the box's keys, so its own (the arrows, Enter, Esc) reach it.
+        let menu = self.menu_element(cx);
         #[cfg(all(windows, feature = "capture"))]
         if let Some(backdrop) = self.backdrop.clone() {
             return div()
@@ -386,8 +406,9 @@ impl Render for Search {
                 .relative()
                 .child(img(backdrop).absolute().top_0().left_0().size_full())
                 .child(panel.absolute().top_0().left_0())
+                .child(menu)
                 .into_any_element();
         }
-        panel.into_any_element()
+        div().size_full().relative().child(panel).child(menu).into_any_element()
     }
 }

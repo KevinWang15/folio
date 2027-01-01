@@ -345,9 +345,12 @@ fn shown(citation: &Citation, found: &Found) -> Shown {
     Shown { glyph, title, why, target: Target::Page(citation.path.clone()) }
 }
 
-fn card_element(id: SharedString, shown: Shown, search: WeakEntity<Search>, p: &view::Palette) -> AnyElement {
+/// A card: a click opens what it shows, a right-click the box's menu for it (menu.rs).
+fn card_element(id: SharedString, shown: Shown, search: WeakEntity<Search>, base: &str, p: &view::Palette) -> AnyElement {
     let Shown { glyph, title, why, target } = shown;
     let hover = p.selected;
+    let about = super::menu::About::target(&target, base);
+    let menu_search = search.clone();
     div()
         .id(id)
         .w_full()
@@ -365,6 +368,11 @@ fn card_element(id: SharedString, shown: Shown, search: WeakEntity<Search>, p: &
         .on_click(move |_, _, cx| {
             let target = target.clone();
             search.update(cx, |search, cx| search.open_target(target, cx)).ok();
+        })
+        .on_mouse_down(gpui::MouseButton::Right, move |ev, _, cx| {
+            if let Some(about) = about.clone() {
+                menu_search.update(cx, |search, cx| search.open_menu(ev.position, about, cx)).ok();
+            }
         })
         .child(view::tile(&glyph, 30., p))
         .child(
@@ -503,7 +511,7 @@ impl Search {
                     let cards: Vec<AnyElement> = ask::citations(&text, &base)
                         .iter()
                         .take(6)
-                        .map(|c| card_element(SharedString::from(format!("card-{}-{}", message.id, c.id)), shown(c, &session.found), weak.clone(), p))
+                        .map(|c| card_element(SharedString::from(format!("card-{}-{}", message.id, c.id)), shown(c, &session.found), weak.clone(), &base, p))
                         .collect();
                     if !cards.is_empty() {
                         items.push(div().mt(px(10.)).flex().flex_col().gap(px(6.)).children(cards).into_any_element());

@@ -16,6 +16,7 @@ pub enum TrayCommand {
     Click,
     Search,
     Open,
+    NewWindow,
     Notifications,
     /// Sign in, or sign out when signed in.
     Account,
@@ -44,6 +45,7 @@ pub struct Tray {
     hotkey: Option<String>,
     who: MenuItem,
     open: MenuItem,
+    new_window: MenuItem,
     search: MenuItem,
     notifications: MenuItem,
     account: MenuItem,
@@ -56,13 +58,15 @@ pub struct Tray {
 
 impl Tray {
     /// Call on the main thread (its messages arrive through gpui's run loop).
-    /// The menu: who is signed in; then where to go (the window, the search box, Notifications);
+    /// The menu: who is signed in; then where to go (the window, a new window, the search box,
+    /// Notifications);
     /// then the app's settings (starting at login at hand, the rest in Settings) and the account;
     /// then quitting. `hotkey` is the search shortcut in `global-hotkey` syntax, while it works.
     pub fn new(lang: Lang, hotkey: Option<&str>, start_at_login: bool, on_command: OnCommand) -> Result<Self> {
         let on_command = std::sync::Arc::new(on_command);
         let who = MenuItem::with_id("who", "Folio", false, None);
         let open = MenuItem::with_id("open", "", true, None);
+        let new_window = MenuItem::with_id("newWindow", "", true, None);
         let search = MenuItem::with_id("search", "", true, None);
         let notifications = MenuItem::with_id("notifications", "", false, None);
         let account = MenuItem::with_id("account", "", true, None);
@@ -74,6 +78,7 @@ impl Tray {
             &who,
             &PredefinedMenuItem::separator(),
             &open,
+            &new_window,
             &search,
             &notifications,
             &PredefinedMenuItem::separator(),
@@ -87,6 +92,7 @@ impl Tray {
         MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
             let command = match event.id.0.as_str() {
                 "open" => TrayCommand::Open,
+                "newWindow" => TrayCommand::NewWindow,
                 "search" => TrayCommand::Search,
                 "notifications" => TrayCommand::Notifications,
                 "account" => TrayCommand::Account,
@@ -116,6 +122,7 @@ impl Tray {
             hotkey: hotkey.map(str::to_string),
             who,
             open,
+            new_window,
             search,
             notifications,
             account,
@@ -134,6 +141,7 @@ impl Tray {
         self.lang = lang;
         let t = lang.t();
         self.open.set_text(t.tray_open);
+        self.new_window.set_text(t.tray_new_window);
         self.start_at_login.set_text(t.tray_start_at_login);
         self.settings.set_text(t.tray_settings);
         self.quit.set_text(t.tray_quit);

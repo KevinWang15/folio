@@ -220,10 +220,12 @@ struct Scene {
     searching: bool,
     notice: Option<String>,
     ask: Option<fn(Lang) -> Conversation>,
+    /// The context menu open: on the selected row, or on the answer's first card.
+    menu: bool,
 }
 
 fn scenes() -> Vec<Scene> {
-    let scene = |name, query, rows, empty| Scene { name, lang: Lang::En, standing: Standing::SignedIn, query, rows, empty, selected: 0, searching: false, notice: None, ask: None };
+    let scene = |name, query, rows, empty| Scene { name, lang: Lang::En, standing: Standing::SignedIn, query, rows, empty, selected: 0, searching: false, notice: None, ask: None, menu: false };
     let signed_out = |lang| {
         let mut rows: Vec<Row> = results::sign_in_row(lang, Standing::SignedOut).into_iter().collect();
         rows.extend(results::places(lang, SERVER, Standing::SignedOut, None));
@@ -256,6 +258,9 @@ fn scenes() -> Vec<Scene> {
         Scene { ask: Some(streaming), ..scene("ask-streaming", "", Vec::new(), None) },
         Scene { ask: Some(compared), ..scene("ask-table", "", Vec::new(), None) },
         Scene { ask: Some(no_model), ..scene("ask-no-model", "", Vec::new(), None) },
+        Scene { selected: 1, menu: true, ..scene("menu", "roadmap", roadmap_results(Lang::En), None) },
+        Scene { selected: 1, menu: true, ..scene("menu-recent", "", home(Lang::En), None) },
+        Scene { ask: Some(answered), menu: true, ..scene("ask-card-menu", "", Vec::new(), None) },
     ];
     for (lang, prefix) in [(Lang::Zh, "zh"), (Lang::Ja, "ja")] {
         let name = |state: &str| -> &'static str { Box::leak(format!("{prefix}-{state}").into_boxed_str()) };
@@ -263,6 +268,7 @@ fn scenes() -> Vec<Scene> {
         all.push(Scene { lang, selected: 1, ..scene(name("results"), query(lang), roadmap_results(lang), None) });
         all.push(Scene { lang, standing: Standing::SignedOut, ..scene(name("signed-out"), "", signed_out(lang), Some(Empty::SignedOut)) });
         all.push(Scene { lang, ask: Some(answered), ..scene(name("ask-answer"), "", Vec::new(), None) });
+        all.push(Scene { lang, selected: 1, menu: true, ..scene(name("menu"), query(lang), roadmap_results(lang), None) });
     }
     all
 }
@@ -287,6 +293,13 @@ impl Search {
         if let Some(conversation) = scene.ask {
             let c = conversation(scene.lang);
             self.stage_ask(c.messages, c.found, c.running, c.problem, cx);
+            if scene.menu {
+                // Over the answer's first card, as a right-click on it opens it.
+                let about = super::menu::About::target(&results::Target::Page(format!("/docs/{ROADMAP}")), SERVER).expect("a page");
+                self.open_menu(gpui::point(gpui::px(300.), gpui::px(388.)), about, cx);
+            }
+        } else if scene.menu {
+            self.open_menu_at_selected(cx);
         }
         self.visible = true;
         self.backdrop = Some(backdrop(dark));

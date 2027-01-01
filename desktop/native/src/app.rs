@@ -42,8 +42,10 @@ pub enum Event {
     Hotkey,
     Command(Command),
     Tray(TrayCommand),
-    /// From the search box: the app window, at this page.
-    OpenPage(Option<String>),
+    /// From the search box: a window at this page (a new one with `new_window`).
+    OpenPage { path: Option<String>, new_window: bool },
+    /// The window asks for the search box, searching for this (`search.open`).
+    SearchOpen(String),
     /// Sign in, or connect first while there's no server.
     SignIn,
     /// The token was set or cleared over the socket, or its owner's name arrived.
@@ -247,17 +249,18 @@ pub fn run(startup: Startup, events: UnboundedSender<Event>, mut rx: UnboundedRe
 }
 
 #[cfg(windows)]
-gpui::actions!(folio_jump_list, [JumpSearch, JumpNotifications]);
+gpui::actions!(folio_jump_list, [JumpSearch, JumpNewWindow, JumpNotifications]);
 
 /// The Windows jump list (right-clicking the window's taskbar button, or the Start menu entry):
-/// Search and Notifications, which start `folio --dock-action N` (cli.rs `jump_list_task`).
-/// macOS has the menu bar item instead.
+/// Search, New Window and Notifications, which start `folio --dock-action N` (cli.rs
+/// `jump_list_task`, in the same order). macOS has the menu bar item instead.
 fn set_jump_list(lang: Lang, cx: &mut App) {
     #[cfg(windows)]
     {
         let t = lang.t();
         cx.set_dock_menu(vec![
             gpui::MenuItem::action(t.tray_search.trim_end_matches('…'), JumpSearch),
+            gpui::MenuItem::action(t.tray_new_window, JumpNewWindow),
             gpui::MenuItem::action(t.tray_notifications, JumpNotifications),
         ]);
     }
@@ -336,20 +339,21 @@ impl State {
         }
     }
 
-    /// A page of Folio's in the window; Folio's files and anything else in the browser.
-    fn open_page(&self, path: Option<String>, cx: &mut AsyncApp) {
+    /// A page of Folio's in a window (a new one with `new_window`); Folio's files and anything
+    /// else in the browser.
+    fn open_page(&self, path: Option<String>, new_window: bool, cx: &mut AsyncApp) {
         match path {
             Some(path) if !crate::results::is_app_page(&path) && self.folio.connected() => {
                 let url = self.folio.url(&path);
                 cx.update(|cx| cx.open_url(&url));
             }
-            path => self.ask(Ask::Open(path)),
+            path => self.ask(Ask::Open { path, new_window }),
         }
     }
 
-    /// The window at `path`, or at Connect while there's no server.
+    /// A window at `path`, or Connect while there's no server.
     fn open_at(&self, path: &str) {
-        if self.folio.connected() { self.ask(Ask::Open(Some(path.into()))) } else { self.ask(Ask::Connect(None)) }
+        if self.folio.connected() { self.ask(Ask::Open { path: Some(path.into()), new_window: false }) } else { self.ask(Ask::Connect(None)) }
     }
 
     async fn show_search(&self, cx: &mut AsyncApp) {
@@ -373,8 +377,16 @@ impl State {
                     self.show_search(cx).await;
                 }
             }
-            Event::Command(Command::Show) | Event::Tray(TrayCommand::Open | TrayCommand::Click) => self.ask(Ask::Open(None)),
-            Event::Command(Command::Open(path)) | Event::OpenPage(path) => self.open_page(path, cx),
+            Event::Command(Command::Show) | Event::Tray(TrayCommand::Open | TrayCommand::Click) => self.ask(Ask::Open { path: None, new_window: false }),
+            Event::Command(Command::Open(path)) => self.open_page(path, false, cx),
+            Event::Command(Command::NewWindow(path)) => self.open_page(path, true, cx),
+            Event::Tray(TrayCommand::NewWindow) => self.open_page(None, true, cx),
+            Event::OpenPage { path, new_window } => self.open_page(path, new_window, cx),
+            Event::SearchOpen(query) => {
+                search::show(self.search, cx).await;
+                self.search.update(cx, |s, _, cx| s.search_for(query, cx)).ok();
+                let _ = self.poll.send(());
+            }
             Event::Command(Command::Connect(server)) => self.ask(Ask::Connect(server)),
             Event::Tray(TrayCommand::Notifications) => self.open_at(NOTIFICATIONS_PAGE),
             // The app's settings are a section of Folio's Settings, shown only in the app window.

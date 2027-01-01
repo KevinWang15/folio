@@ -6,7 +6,8 @@
 //! | method                  | from            | params → result |
 //! |-------------------------|-----------------|-----------------|
 //! | `hello`                 | anyone          | → `{pid, version}`: lets the caller hand over the foreground |
-//! | `command`               | a second launch | `{name: show\|toggle\|search\|open\|connect\|signOut\|quit, path?, server?}` → `{}` |
+//! | `command`               | a second launch, the window | `{name: show\|toggle\|search\|open\|newWindow\|connect\|signOut\|quit, path?, newWindow?, server?}` → `{}` |
+//! | `search.open`           | the window      | `{query}` (at most 200 characters) → `{}`: the search box, searching for `query` |
 //! | `shell.attach`          | the window      | `{pid}` → `{version, server}`: this connection is the window's |
 //! | `server.set`            | the window      | `{server}` → `{server}`: checked (`/health`, `/api/session`), then config.json |
 //! | `server.clear`          | the window      | → `{}`: Change server: forgets the server, the token, the AI connection and the recents |
@@ -20,8 +21,9 @@
 //! | `settings.set`          | the window      | any of `{shortcut, startAtLogin, notifications}` → the settings; errors `shortcutInvalid`, `shortcutTaken` |
 //! | `settings.recording`    | the window      | `{on}` → the settings: Settings records a shortcut, the app lets go of its own meanwhile |
 //!
-//! Events to the window ([`WindowLink::push`]): `{"event":"open","path":"/…"|null}` (show, at that
-//! page if given), `{"event":"connect","server":"https://…"|null}` (show the Connect page, filled
+//! Events to the window ([`WindowLink::push`]): `{"event":"open","path":"/…"|null,"newWindow":bool}`
+//! (show a window, at that page if given; a new one with `newWindow`),
+//! `{"event":"connect","server":"https://…"|null}` (show the Connect page, filled
 //! in), `{"event":"signIn"}`, `{"event":"signOut","tokenId":"…"|null}`, `{"event":"credential"}`
 //! (the token stopped working: a signed-in window makes a new one) and `{"event":"quit"}`.
 //!
@@ -48,7 +50,12 @@ pub enum Note {
     AccountChanged,
     /// Notifications were read or deleted (in the window).
     NotificationsChanged,
+    /// The window asks for the search box, searching for this.
+    SearchOpen(String),
 }
+
+/// The longest query Folio searches for (shared/search.ts SEARCH_QUERY_MAX).
+pub const QUERY_MAX: usize = 200;
 
 /// What the window asks of the app itself (app.rs answers, on its own thread).
 #[derive(Debug, Clone, PartialEq)]
@@ -168,6 +175,15 @@ impl Handler for Requests {
             "ai.clear" => {
                 let _change = self.change();
                 self.ai.set(&self.secrets, None).map_err(|e| format!("{e:#}"))?;
+                Ok(json!({}))
+            }
+            "search.open" => {
+                let query = p.get("query").and_then(Value::as_str).ok_or("query must be a string")?;
+                let length = query.trim().chars().count();
+                if length > QUERY_MAX {
+                    return Err(format!("query must be 0 to {QUERY_MAX} characters, not {length}"));
+                }
+                (self.notify)(Note::SearchOpen(query.trim().to_string()));
                 Ok(json!({}))
             }
             "notifications.changed" => {
@@ -414,10 +430,17 @@ mod tests {
         let dir = temp("commands");
         let Served { notes, link, mut window, .. } = serve(Account::new(None), Secrets::in_file(dir.join("c.json")), "https://folio.example.com");
         window.call("command", json!({ "name": "open", "path": "/docs/d1" })).unwrap();
+        window.call("command", json!({ "name": "open", "path": "/docs/d2", "newWindow": true })).unwrap();
+        window.call("search.open", json!({ "query": "  roadmap " })).unwrap();
+        assert!(window.call("search.open", json!({ "query": "x".repeat(201) })).unwrap_err().to_string().contains("0 to 200 characters"));
+        assert!(window.call("search.open", json!({})).is_err());
         assert!(window.call("command", json!({ "name": "dance" })).is_err());
         assert!(window.call("credential.get", Value::Null).is_err());
         assert_eq!(window.call("settings.get", Value::Null).unwrap(), json!({ "shortcut": "Alt+Shift+Space" }));
-        assert_eq!(*notes.lock().unwrap(), [Note::Command(Command::Open(Some("/docs/d1".into())))]);
+        assert_eq!(
+            *notes.lock().unwrap(),
+            [Note::Command(Command::Open(Some("/docs/d1".into()))), Note::Command(Command::NewWindow(Some("/docs/d2".into()))), Note::SearchOpen("roadmap".into())]
+        );
 
         assert!(!link.push(json!({ "event": "open" })));
         assert_eq!(window.call("shell.attach", json!({ "pid": 4242 })).unwrap()["server"], "https://folio.example.com");
