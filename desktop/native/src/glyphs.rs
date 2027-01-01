@@ -5,7 +5,7 @@
 use std::sync::OnceLock;
 
 /// Each icon's name in frontend/ui/icons.ts and its path there.
-pub const PATHS: [(&str, &str); 16] = [
+pub const PATHS: [(&str, &str); 18] = [
     ("file", "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M8 13h8 M8 17h5"),
     ("book", "M4 19.5A2.5 2.5 0 0 1 6.5 17H20 M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"),
     ("comment", "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"),
@@ -22,6 +22,8 @@ pub const PATHS: [(&str, &str); 16] = [
     ("close", "M18 6 6 18M6 6l12 12"),
     ("chevronRight", "M9 18l6-6-6-6"),
     ("alert", "M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z M12 9v4 M12 17h.01"),
+    ("link", "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71 M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"),
+    ("windowRestore", "M6.5 9.5h8v8h-8z M9.5 9.5v-3h8v8h-3"),
 ];
 
 /// Icon `name`'s SVG document; gpui draws it in the element's text color.

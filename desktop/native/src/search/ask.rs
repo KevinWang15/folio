@@ -59,6 +59,8 @@ pub struct Ask {
     found: Found,
     setup: Option<Setup>,
     pub abort: Option<Arc<AtomicBool>>,
+    /// The answers whose steps are open (by message id); a finished answer's are closed.
+    open_steps: std::collections::HashSet<String>,
 }
 
 impl Ask {
@@ -67,7 +69,7 @@ impl Ask {
     }
 
     fn new(found: Found) -> Ask {
-        Ask { messages: Vec::new(), activity: AiActivity::Thinking, problem: None, scroll: ScrollHandle::new(), found, setup: None, abort: None }
+        Ask { messages: Vec::new(), activity: AiActivity::Thinking, problem: None, scroll: ScrollHandle::new(), found, setup: None, abort: None, open_steps: Default::default() }
     }
 }
 
@@ -349,7 +351,7 @@ fn shown(citation: &Citation, found: &Found) -> Shown {
 fn card_element(id: SharedString, shown: Shown, search: WeakEntity<Search>, base: &str, p: &view::Palette) -> AnyElement {
     let Shown { glyph, title, why, target } = shown;
     let hover = p.selected;
-    let about = super::menu::About::target(&target, base);
+    let about = super::menu::About::target(&target, glyph.clone(), base);
     let menu_search = search.clone();
     div()
         .id(id)
@@ -399,6 +401,80 @@ impl Search {
             Some(q) if !q.trim().is_empty() => format!("{said} · {}", q.trim()),
             _ => said,
         }
+    }
+
+    /// An answer's steps (its tool calls), quieter and smaller than the answer: each as it runs,
+    /// then, once the answer is written, a line that says what they did and opens to list them, as
+    /// Folio's Ask AI does.
+    fn steps(&self, message: &AiMessage, running: bool, session: &Ask, p: &view::Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let t = self.lang.t();
+        let calls: Vec<(&String, &Value, &ToolCallStatus)> = message
+            .parts
+            .iter()
+            .filter_map(|part| match part {
+                AiMessagePart::ToolCall { name, arguments, status, .. } => Some((name, arguments, status)),
+                _ => None,
+            })
+            .collect();
+        if calls.is_empty() {
+            return Vec::new();
+        }
+        let id = message.id.to_string();
+        let open = running || session.open_steps.contains(&id);
+        let mut items = Vec::new();
+        if !running {
+            let failed = calls.iter().any(|(_, _, status)| matches!(status, ToolCallStatus::Error | ToolCallStatus::Interrupted));
+            let count = if calls.len() == 1 { t.ask_step_one.to_string() } else { fill(t.ask_steps, calls.len()) };
+            let said = if failed { format!("{}; {}", t.ask_steps_done, t.ask_steps_failed) } else { t.ask_steps_done.to_string() };
+            let toggled = id.clone();
+            items.push(
+                div()
+                    .id(SharedString::from(format!("steps-{id}")))
+                    .mt(px(6.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(px(12.))
+                    .text_color(p.faint)
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(p.muted))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(session) = this.ask.as_mut()
+                            && !session.open_steps.remove(&toggled)
+                        {
+                            session.open_steps.insert(toggled.clone());
+                        }
+                        cx.notify();
+                    }))
+                    .child(view::glyph("check", 12., p.faint))
+                    .child(div().truncate().child(format!("{said} · {count}")))
+                    .child(view::glyph("chevronRight", 12., p.faint).when(open, |g| g.with_transformation(gpui::Transformation::rotate(gpui::radians(std::f32::consts::FRAC_PI_2)))))
+                    .into_any_element(),
+            );
+        }
+        if open {
+            for (name, arguments, status) in calls {
+                let icon = match status {
+                    ToolCallStatus::Running => gpui::icons::Icon::new(gpui::icons::LucideIcon::LoaderCircle).size(px(12.)).color(p.accent).spin().into_any_element(),
+                    ToolCallStatus::Error | ToolCallStatus::Interrupted => view::glyph("close", 12., p.faint).into_any_element(),
+                    ToolCallStatus::Complete => view::glyph("check", 12., p.faint).into_any_element(),
+                };
+                items.push(
+                    div()
+                        .mt(px(4.))
+                        .when(!running, |d| d.pl(px(18.)))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_size(px(12.))
+                        .text_color(p.faint)
+                        .child(icon)
+                        .child(div().truncate().child(self.tool_line(name, arguments)))
+                        .into_any_element(),
+                );
+            }
+        }
+        items
     }
 
     fn activity_label(&self, activity: &AiActivity) -> &'static str {
@@ -471,28 +547,10 @@ impl Search {
                 continue;
             }
             let running = message.status == AiMessageStatus::Running;
-            for part in &message.parts {
-                if let AiMessagePart::ToolCall { name, arguments, status, .. } = part {
-                    let icon = match status {
-                        ToolCallStatus::Running => gpui::icons::Icon::new(gpui::icons::LucideIcon::LoaderCircle).size(px(13.)).color(p.accent).spin().into_any_element(),
-                        ToolCallStatus::Error | ToolCallStatus::Interrupted => view::glyph("close", 13., p.subtle).into_any_element(),
-                        ToolCallStatus::Complete => view::glyph("check", 13., p.subtle).into_any_element(),
-                    };
-                    items.push(
-                        div()
-                            .mt(px(6.))
-                            .flex()
-                            .items_center()
-                            .gap(px(7.))
-                            .text_size(px(12.))
-                            .text_color(p.subtle)
-                            .child(icon)
-                            .child(div().truncate().child(self.tool_line(name, arguments)))
-                            .into_any_element(),
-                    );
-                }
-            }
-            let text = message.plain_text();
+            items.extend(self.steps(message, running, session, p, cx));
+            let written = message.plain_text();
+            // Once written, a list of links to the pages its cards show gives way to the cards.
+            let text = if running { written.clone() } else { ask::without_cited_lists(&written, &base) };
             if !text.trim().is_empty() {
                 let open = weak.clone();
                 items.push(
@@ -507,7 +565,7 @@ impl Search {
                 );
                 // What it cites, once it's written.
                 if !running {
-                    let cards: Vec<AnyElement> = ask::citations(&text, &base)
+                    let cards: Vec<AnyElement> = ask::citations(&written, &base)
                         .iter()
                         .take(6)
                         .map(|c| card_element(SharedString::from(format!("card-{}-{}", message.id, c.id)), shown(c, &session.found), weak.clone(), &base, p))
@@ -608,7 +666,15 @@ impl Search {
 /// For `--capture`: a conversation to draw, as if it had been asked.
 #[cfg(captures)]
 impl Search {
-    pub(super) fn stage_ask(&mut self, messages: Vec<AiMessage>, found: Vec<(String, crate::ask::Item)>, running: Option<AiActivity>, problem: Option<Problem>, cx: &mut Context<Self>) {
+    pub(super) fn stage_ask(
+        &mut self,
+        messages: Vec<AiMessage>,
+        found: Vec<(String, crate::ask::Item)>,
+        running: Option<AiActivity>,
+        problem: Option<Problem>,
+        open_steps: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
         let cards = Found::default();
         for (id, item) in found {
             cards.put(&id, item);
@@ -618,6 +684,7 @@ impl Search {
         session.activity = running.clone().unwrap_or_default();
         session.problem = problem;
         session.abort = running.map(|_| Arc::new(AtomicBool::new(false)));
+        session.open_steps = open_steps.into_iter().collect();
         self.ask = Some(session);
         let placeholder = self.lang.t().ask_placeholder;
         self.input.update(cx, |input, cx| input.set_placeholder(placeholder, cx));

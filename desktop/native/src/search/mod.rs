@@ -6,7 +6,6 @@
 mod ask;
 #[cfg(captures)]
 pub mod capture;
-mod icons;
 mod menu;
 pub mod theme;
 mod view;
@@ -48,8 +47,6 @@ const LIMIT: usize = 24;
 pub const SECONDARY_KEY: &str = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
 /// The key held with Enter to open in a new window, as each platform writes it.
 pub const SHIFT_KEY: &str = if cfg!(target_os = "macos") { "⇧" } else { "Shift" };
-/// Between a modifier and its key, as each platform writes a shortcut: `⇧↵`, `Shift+↵`.
-pub const KEY_JOIN: &str = if cfg!(target_os = "macos") { "" } else { "+" };
 /// How long the footer says what just happened ("Link copied").
 const FLASH: Duration = Duration::from_millis(1600);
 /// How long the box takes to appear and to go (none when the OS asks for reduced motion).
@@ -86,8 +83,17 @@ fn send(cx: &App, request: Request) {
     }
 }
 
+/// The empty state's room under the rows (results.rs `Empty`).
+pub const EMPTY_HEIGHT: f32 = 176.;
+
+/// The box at its tallest: the window is placed for it, so its top stays put as it sizes to what
+/// it shows (`Search::box_height`).
 pub fn height() -> f32 {
-    INPUT_HEIGHT + 1. + PAD + LIST_HEIGHT + PAD + FOOTER_HEIGHT
+    box_height(LIST_HEIGHT)
+}
+
+fn box_height(list: f32) -> f32 {
+    INPUT_HEIGHT + 1. + PAD + list + PAD + FOOTER_HEIGHT
 }
 
 pub fn bind_keys(cx: &mut App) {
@@ -138,8 +144,8 @@ pub struct Search {
     menu: Option<menu::Menu>,
     /// A word in the footer for a moment ("Link copied"), and which one it is.
     flash: Option<(&'static str, u64)>,
-    /// The app's mark, in the footer.
-    mark: std::sync::Arc<gpui::RenderImage>,
+    /// The box's height the window was last given.
+    fitted: f32,
     pub native: Option<Native>,
     pub visible: bool,
     /// Counts the times the box was shown: each opening animates once, and a close that started
@@ -167,6 +173,8 @@ impl Search {
             // Committed text only: what an IME is still composing isn't searched.
             cx.subscribe(&input, |this, _, event: &InputEvent, cx| match event {
                 InputEvent::CommittedChange(text) => this.query_changed(text.to_string(), cx),
+                // Enter picks the menu's item while it's open.
+                InputEvent::Submit(_) if this.menu_pick(cx) => {}
                 InputEvent::Submit(text) if this.ask.is_some() => this.ask(text.to_string(), cx),
                 InputEvent::Submit(_) => this.run(How::Here, cx),
                 _ => {}
@@ -197,7 +205,7 @@ impl Search {
         let dark = is_dark(window);
         let mut this = Search {
             input,
-            mark: icons::mark(),
+            fitted: height(),
             folio,
             account,
             ai,
@@ -339,6 +347,43 @@ impl Search {
         LIST_HEIGHT - if self.notice.is_some() { NOTICE_HEIGHT } else { 0. }
     }
 
+    /// Whether the empty state shows: there's one to say, with room for it under the rows.
+    fn shows_empty(&self) -> bool {
+        self.empty.is_some() && self.list_height() - self.list.used(self.list_height()) >= EMPTY_HEIGHT
+    }
+
+    /// The list's part of the box, as tall as what it shows: the notice, the rows and the empty
+    /// state; all of it in Ask AI.
+    fn list_area(&self) -> f32 {
+        if self.ask.is_some() {
+            return LIST_HEIGHT;
+        }
+        let notice = if self.notice.is_some() { NOTICE_HEIGHT } else { 0. };
+        let empty = if self.shows_empty() { EMPTY_HEIGHT } else { 0. };
+        (notice + self.list.used(self.list_height()) + empty).clamp(list::ROW_HEIGHT, LIST_HEIGHT)
+    }
+
+    /// The box's height for what it shows now.
+    pub fn box_height(&self) -> f32 {
+        box_height(self.list_area())
+    }
+
+    /// Fits the window to the box, if it is showing and its height changed (as it draws).
+    fn fit(&mut self, cx: &mut Context<Self>) {
+        let height = self.box_height();
+        if height == self.fitted || !self.visible {
+            return;
+        }
+        self.fitted = height;
+        if let Some(n) = self.native {
+            cx.spawn(async move |_, _| {
+                os::resize(n, (WIDTH, height));
+                os::paint_now(n);
+            })
+            .detach();
+        }
+    }
+
     fn reveal_selected(&mut self) {
         let height = self.list_height();
         self.list.reveal(self.selected, height);
@@ -349,6 +394,7 @@ impl Search {
             return;
         }
         self.query = text;
+        self.close_menu(cx);
         if self.ask.is_some() {
             // A follow-up being typed: nothing to search.
             return;
@@ -478,7 +524,7 @@ impl Search {
     }
 
     fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
-        if self.scroll_ask(60., cx) {
+        if self.menu_move(1, cx) || self.scroll_ask(60., cx) {
             return;
         }
         // Past the last row, back to the first, as Folio's search does.
@@ -487,7 +533,7 @@ impl Search {
     }
 
     fn select_prev(&mut self, _: &SelectPrev, _: &mut Window, cx: &mut Context<Self>) {
-        if self.scroll_ask(-60., cx) {
+        if self.menu_move(-1, cx) || self.scroll_ask(-60., cx) {
             return;
         }
         let prev = if self.selected == 0 { self.rows.len().saturating_sub(1) } else { self.selected - 1 };
@@ -514,11 +560,15 @@ impl Search {
     }
 
     fn run_secondary(&mut self, _: &RunSecondary, _: &mut Window, cx: &mut Context<Self>) {
-        self.run(How::Browser, cx);
+        if !self.menu_key(results::Choice::OpenInBrowser, cx) {
+            self.run(How::Browser, cx);
+        }
     }
 
     fn run_new_window(&mut self, _: &RunNewWindow, _: &mut Window, cx: &mut Context<Self>) {
-        self.run(How::NewWindow, cx);
+        if !self.menu_key(results::Choice::OpenInNewWindow, cx) {
+            self.run(How::NewWindow, cx);
+        }
     }
 
     /// The window asks (`search.open`): searching for `query`, as if it had been typed.
@@ -557,7 +607,9 @@ impl Search {
     }
 
     fn dismiss(&mut self, _: &Dismiss, _: &mut Window, cx: &mut Context<Self>) {
-        if self.ask.is_some() {
+        if self.menu.is_some() {
+            self.close_menu(cx);
+        } else if self.ask.is_some() {
             self.ask_escape(cx);
         } else if self.query.is_empty() {
             self.hide(cx);
@@ -568,6 +620,10 @@ impl Search {
 
     /// Tab: Ask AI what's typed (signed out, the Ask AI row says to sign in first).
     fn ask_ai(&mut self, _: &AskAi, _: &mut Window, cx: &mut Context<Self>) {
+        if self.menu.is_some() {
+            self.close_menu(cx);
+            return;
+        }
         if self.ask.is_some() || self.query.trim().is_empty() {
             return;
         }
@@ -748,14 +804,16 @@ pub async fn show(handle: WindowHandle<Search>, cx: &mut AsyncApp) {
     let prepared = handle.update(cx, |search, window, cx| {
         search.reset(window, cx);
         search.visible = true;
-        search.native
+        search.fitted = search.box_height();
+        search.native.map(|n| (n, search.fitted))
     });
-    let Ok(Some(n)) = prepared else { return };
-    let size = (WIDTH, height());
+    let Ok(Some((n, box_height))) = prepared else { return };
+    // As tall as what it shows, where it would be at its tallest.
+    let size = (WIDTH, box_height);
     os::set_cloaked(n, true);
-    os::place_at_cursor(n, size);
+    os::place_at_cursor(n, size, height());
     os::show(n);
-    os::ensure_placed_at_cursor(n, size);
+    os::ensure_placed_at_cursor(n, size, height());
     os::paint_now(n);
     os::set_cloaked(n, false);
     // The process that got the shortcut may take the foreground itself.

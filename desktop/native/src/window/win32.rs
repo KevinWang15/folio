@@ -17,7 +17,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetWindowRect, HWND_TOPMOST, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
+    GetCursorPos, GetWindowRect, HWND_TOPMOST, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
     SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, USER_DEFAULT_SCREEN_DPI, WM_PAINT,
 };
 
@@ -52,13 +52,15 @@ pub fn setup(n: Native, dark: bool) {
     }
 }
 
-/// The window's rectangle in a monitor's work area: centered, a fifth of the way down.
-fn rect_in(work: RECT, size: (f32, f32), dpi: u32) -> RECT {
+/// The window's rectangle in a monitor's work area: centered, its top where a window `reserve`
+/// tall would be a fifth of the way down, so it grows and shrinks below a top that stays put.
+fn rect_in(work: RECT, size: (f32, f32), reserve: f32, dpi: u32) -> RECT {
     let scale = dpi as f32 / USER_DEFAULT_SCREEN_DPI as f32;
-    let width = ((size.0 * scale).round() as i32).min(work.right - work.left).max(1);
-    let height = ((size.1 * scale).round() as i32).min(work.bottom - work.top).max(1);
-    let left = work.left + (work.right - work.left - width) / 2;
-    let top = work.top + (work.bottom - work.top - height) / 5;
+    let (work_w, work_h) = (work.right - work.left, work.bottom - work.top);
+    let width = ((size.0 * scale).round() as i32).min(work_w).max(1);
+    let top = work.top + (work_h - ((reserve * scale).round() as i32).min(work_h)) / 5;
+    let height = ((size.1 * scale).round() as i32).min(work.bottom - top).max(1);
+    let left = work.left + (work_w - width) / 2;
     RECT { left, top, right: left + width, bottom: top + height }
 }
 
@@ -71,7 +73,7 @@ unsafe fn monitor_dpi(mon: HMONITOR, h: HWND) -> u32 {
     unsafe { GetDpiForWindow(h) }
 }
 
-unsafe fn target_at_cursor(h: HWND, size: (f32, f32)) -> Option<(HMONITOR, RECT)> {
+unsafe fn target_at_cursor(h: HWND, size: (f32, f32), reserve: f32) -> Option<(HMONITOR, RECT)> {
     let mut p = POINT::default();
     if unsafe { GetCursorPos(&mut p) } == 0 {
         return None;
@@ -82,14 +84,15 @@ unsafe fn target_at_cursor(h: HWND, size: (f32, f32)) -> Option<(HMONITOR, RECT)
         return None;
     }
     let dpi = unsafe { monitor_dpi(mon, h) };
-    (dpi != 0).then(|| (mon, rect_in(info.rcWork, size, dpi)))
+    (dpi != 0).then(|| (mon, rect_in(info.rcWork, size, reserve, dpi)))
 }
 
-/// Sizes (logical `size`) and places the window on the monitor under the pointer, on top.
-pub fn place_at_cursor(n: Native, size: (f32, f32)) {
+/// Sizes (logical `size`) and places the window on the monitor under the pointer, on top, as if
+/// it were `reserve` tall.
+pub fn place_at_cursor(n: Native, size: (f32, f32), reserve: f32) {
     let h = hwnd(n);
     unsafe {
-        let Some((mon, r)) = target_at_cursor(h, size) else { return };
+        let Some((mon, r)) = target_at_cursor(h, size, reserve) else { return };
         if MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) != mon {
             // Onto the other monitor first, so the DPI change it causes is done before the final
             // placement below.
@@ -102,15 +105,25 @@ pub fn place_at_cursor(n: Native, size: (f32, f32)) {
 }
 
 /// Places it again if showing it applied a deferred DPI change that moved or resized it.
-pub fn ensure_placed_at_cursor(n: Native, size: (f32, f32)) {
+pub fn ensure_placed_at_cursor(n: Native, size: (f32, f32), reserve: f32) {
     let h = hwnd(n);
     unsafe {
-        let Some((_, r)) = target_at_cursor(h, size) else { return };
+        let Some((_, r)) = target_at_cursor(h, size, reserve) else { return };
         let mut now = RECT::default();
         if GetWindowRect(h, &mut now) != 0 && (now.left, now.top, now.right, now.bottom) == (r.left, r.top, r.right, r.bottom) {
             return;
         }
         SetWindowPos(h, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE);
+    }
+}
+
+/// Resizes the window to logical `size`, its top left where it is.
+pub fn resize(n: Native, size: (f32, f32)) {
+    let h = hwnd(n);
+    unsafe {
+        let scale = GetDpiForWindow(h) as f32 / USER_DEFAULT_SCREEN_DPI as f32;
+        let (w, ht) = ((size.0 * scale).round() as i32, (size.1 * scale).round() as i32);
+        SetWindowPos(h, std::ptr::null_mut(), 0, 0, w, ht, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE);
     }
 }
 
@@ -211,12 +224,15 @@ mod tests {
     #[test]
     fn the_window_is_centered_high_in_the_work_area_and_fits_it() {
         let work = RECT { left: -1920, top: 40, right: 0, bottom: 1080 };
-        let r = rect_in(work, (680., 520.), 144);
+        let r = rect_in(work, (680., 520.), 520., 144);
         assert_eq!((r.right - r.left, r.bottom - r.top), (1020, 780));
         assert_eq!(r.left, -1920 + (1920 - 1020) / 2);
         assert_eq!(r.top, 40 + (1040 - 780) / 5);
         let small = RECT { left: 0, top: 0, right: 800, bottom: 600 };
-        let r = rect_in(small, (680., 520.), 192);
+        let r = rect_in(small, (680., 520.), 520., 192);
         assert_eq!((r.right - r.left, r.bottom - r.top), (800, 600));
+        // Shorter than its tallest: the same top, growing down from it.
+        let short = rect_in(work, (680., 300.), 520., 144);
+        assert_eq!((short.top, short.bottom - short.top), (40 + (1040 - 780) / 5, 450));
     }
 }

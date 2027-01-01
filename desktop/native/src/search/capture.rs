@@ -252,10 +252,12 @@ struct Scene {
     ask: Option<fn(Lang) -> Conversation>,
     /// The context menu open: on the selected row, or on the answer's first card.
     menu: bool,
+    /// An answer's steps opened, as a click on their line opens them.
+    steps_open: bool,
 }
 
 fn scenes() -> Vec<Scene> {
-    let scene = |name, query, rows, empty| Scene { name, lang: Lang::En, standing: Standing::SignedIn, query, rows, empty, selected: 0, searching: false, notice: None, ask: None, menu: false };
+    let scene = |name, query, rows, empty| Scene { name, lang: Lang::En, standing: Standing::SignedIn, query, rows, empty, selected: 0, searching: false, notice: None, ask: None, menu: false, steps_open: false };
     let signed_out = |lang| {
         let mut rows: Vec<Row> = results::sign_in_row(lang, Standing::SignedOut).into_iter().collect();
         rows.extend(results::places(lang, SERVER, Standing::SignedOut, None));
@@ -291,6 +293,7 @@ fn scenes() -> Vec<Scene> {
         Scene { selected: 1, menu: true, ..scene("menu", "roadmap", roadmap_results(Lang::En), None) },
         Scene { selected: 1, menu: true, ..scene("menu-recent", "", home(Lang::En), None) },
         Scene { ask: Some(answered), menu: true, ..scene("ask-card-menu", "", Vec::new(), None) },
+        Scene { ask: Some(answered), steps_open: true, ..scene("ask-steps-open", "", Vec::new(), None) },
         scene("long-titles", "quarterly business review", long_titles(), None),
     ];
     let lang = Lang::Zh;
@@ -331,11 +334,12 @@ impl Search {
         self.backdrop = Some(backdrop(dark));
         if let Some(conversation) = scene.ask {
             let c = conversation(scene.lang);
-            self.stage_ask(c.messages, c.found, c.running, c.problem, cx);
+            let open: Vec<String> = if scene.steps_open { c.messages.iter().map(|m| m.id.to_string()).collect() } else { Vec::new() };
+            self.stage_ask(c.messages, c.found, c.running, c.problem, open, cx);
             if scene.menu {
-                // Over the answer's first card, as a right-click on it opens it.
-                let about = super::menu::About::target(&results::Target::Page(format!("/docs/{ROADMAP}")), SERVER).expect("a page");
-                self.open_menu(gpui::point(gpui::px(FRAME + 300.), gpui::px(FRAME + 388.)), about, cx);
+                // On the answer's second card, as a right-click on it opens it.
+                let about = super::menu::About::target(&results::Target::Page(format!("/docs/{PLAN}")), results::Glyph::Document, SERVER).expect("a page");
+                self.open_menu(gpui::point(gpui::px(FRAME + 340.), gpui::px(FRAME + 234.)), about, cx);
             }
         } else if scene.menu {
             self.open_menu_at_selected(cx);
@@ -451,6 +455,11 @@ async fn capture_all(dir: &std::path::Path, cx: &mut AsyncApp) -> anyhow::Result
             // Its fonts and icons drawn, and composed (slower in software, on Linux).
             cx.background_executor().timer(Duration::from_millis(if cfg!(windows) { 600 } else { 1200 })).await;
             let image = os::capture(native)?;
+            // The desktop around the box, as tall as the box is for this state.
+            let box_height = handle.update(cx, |search, _, _| search.box_height())?;
+            let scale = image.width() as f32 / framed().0;
+            let height = (((box_height + 2. * FRAME) * scale).round() as u32).min(image.height());
+            let image = image::imageops::crop_imm(&image, 0, 0, image.width(), height).to_image();
             let path = dir.join(format!("{}-{}.png", if dark { "dark" } else { "light" }, scene.name));
             image.save(&path)?;
             println!("{}", path.display());

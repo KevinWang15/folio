@@ -474,9 +474,38 @@ pub fn citations(answer: &str, base: &str) -> Vec<Citation> {
     out
 }
 
+/// `answer` without the list items that are only a link to a page or space it cites (the cards
+/// under the answer open those), as `- [Roadmap](/docs/…)`. Links in sentences stay, and so do
+/// items that say more than the link.
+pub fn without_cited_lists(answer: &str, base: &str) -> String {
+    let only_a_citation = |line: &str| {
+        let item = line.trim_start();
+        let Some(rest) = ["- ", "* ", "+ "].iter().find_map(|m| item.strip_prefix(m)).or_else(|| {
+            let digits = item.chars().take_while(char::is_ascii_digit).count();
+            (digits > 0).then(|| item[digits..].strip_prefix(". ")).flatten()
+        }) else {
+            return false;
+        };
+        let link = rest.trim().trim_end_matches(['.', ',', ';', '。', '，', '；']).trim_matches('*').trim_matches('_');
+        link.starts_with('[') && link.ends_with(')') && link.matches("](").count() == 1 && citations(link, base).len() == 1
+    };
+    let kept: Vec<&str> = answer.lines().filter(|line| !only_a_citation(line)).collect();
+    kept.join("\n").trim_end().to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lists_of_cited_links_give_way_to_the_cards() {
+        let id = "6f1c2f9e-0000-4000-8000-000000000001";
+        let answer = format!("See [the roadmap](/docs/{id}) for the plan.\n\n- [Product roadmap 2027](/docs/{id})\n* **[Engineering](/spaces/{id})**\n1. [Q3 notes](https://example.com/folio/docs/{id}).\n- [Roadmap](/docs/{id}): the plan for the year\n- [The web](https://example.org)\n");
+        assert_eq!(
+            without_cited_lists(&answer, "https://example.com/folio"),
+            format!("See [the roadmap](/docs/{id}) for the plan.\n\n- [Roadmap](/docs/{id}): the plan for the year\n- [The web](https://example.org)")
+        );
+    }
 
     #[test]
     fn the_spec_is_folios_and_every_tool_in_it_runs_here() {

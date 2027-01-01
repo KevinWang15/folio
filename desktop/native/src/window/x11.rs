@@ -17,8 +17,9 @@ pub fn native(window: &dyn HasWindowHandle) -> Option<Native> {
 }
 
 pub fn setup(_: Native, _dark: bool) {}
-pub fn place_at_cursor(_: Native, _: (f32, f32)) {}
-pub fn ensure_placed_at_cursor(_: Native, _: (f32, f32)) {}
+pub fn place_at_cursor(_: Native, _: (f32, f32), _: f32) {}
+pub fn ensure_placed_at_cursor(_: Native, _: (f32, f32), _: f32) {}
+pub fn resize(_: Native, _: (f32, f32)) {}
 pub fn set_cloaked(_: Native, _: bool) {}
 pub fn show(_: Native) {}
 pub fn hide(_: Native) {}

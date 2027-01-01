@@ -51,9 +51,9 @@ fn work_area_at_pointer() -> Option<NSRect> {
 
 /// Sizes (points) and places the window on the screen under the pointer, centered, a fifth of the
 /// way down.
-pub fn place_at_cursor(n: Native, size: (f32, f32)) {
+pub fn place_at_cursor(n: Native, size: (f32, f32), reserve: f32) {
     let (Some(window), Some(area)) = (ns_window(n), work_area_at_pointer()) else { return };
-    let (x, down, width, height) = super::centered_high((area.origin.x, 0., area.size.width, area.size.height), (size.0 as f64, size.1 as f64));
+    let (x, down, width, height) = super::centered_high((area.origin.x, 0., area.size.width, area.size.height), (size.0 as f64, size.1 as f64), reserve as f64);
     // AppKit's y grows up from the bottom of the primary screen.
     let top = area.origin.y + area.size.height;
     let frame = NSRect::new(NSPoint::new(x, top - down - height), NSSize::new(width, height));
@@ -61,7 +61,17 @@ pub fn place_at_cursor(n: Native, size: (f32, f32)) {
 }
 
 /// AppKit applies the frame at once: nothing to do again.
-pub fn ensure_placed_at_cursor(_: Native, _: (f32, f32)) {}
+pub fn ensure_placed_at_cursor(_: Native, _: (f32, f32), _: f32) {}
+
+/// Resizes the window to `size` (points), its top where it is; smoothly, unless the person asks
+/// for reduced motion.
+pub fn resize(n: Native, size: (f32, f32)) {
+    let Some(window) = ns_window(n) else { return };
+    let frame = window.frame();
+    let height = size.1 as f64;
+    let moved = NSRect::new(NSPoint::new(frame.origin.x, frame.origin.y + frame.size.height - height), NSSize::new(size.0 as f64, height));
+    window.setFrame_display_animate(moved, true, !reduce_motion());
+}
 
 /// gpui draws a hidden window's frames as it shows it: no cloak needed.
 pub fn set_cloaked(_: Native, _: bool) {}

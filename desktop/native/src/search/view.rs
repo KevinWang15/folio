@@ -8,7 +8,7 @@ use gpui::icons::{Icon, LucideIcon};
 
 use gpui::{
     Animation, AnimationExt, AnyElement, Context, FontWeight, MouseButton, MouseDownEvent, Svg, ease_out_quint, svg, HighlightStyle, Hsla, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, StyledText, Window, div, img, linear_color_stop, linear_gradient, prelude::FluentBuilder, px,
+    StatefulInteractiveElement, Styled, StyledText, Window, div, linear_color_stop, linear_gradient, prelude::FluentBuilder, px,
     rgb, rgba,
 };
 
@@ -38,6 +38,11 @@ pub struct Palette {
     /// A key cap's face and edge.
     pub key: Hsla,
     pub key_edge: Hsla,
+    /// What is quieter than the muted text: Ask AI's steps.
+    pub faint: Hsla,
+    /// The context menu's surface and edge: Folio's elevated surface.
+    pub menu: Hsla,
+    pub menu_edge: Hsla,
 }
 
 fn hex(c: u32) -> Hsla {
@@ -68,6 +73,9 @@ pub fn palette(dark: bool) -> Palette {
             pill: alpha(0xffffff, 0.07),
             key: alpha(0xffffff, 0.06),
             key_edge: alpha(0xffffff, 0.1),
+            faint: hex(0x6b7079),
+            menu: hex(0x1d1f24),
+            menu_edge: alpha(0xffffff, 0.1),
         }
     } else {
         Palette {
@@ -88,6 +96,9 @@ pub fn palette(dark: bool) -> Palette {
             pill: alpha(0x101114, 0.06),
             key: hex(0xffffff),
             key_edge: alpha(0x101114, 0.12),
+            faint: hex(0x9a9fa8),
+            menu: hex(0xffffff),
+            menu_edge: alpha(0x101114, 0.1),
         }
     }
 }
@@ -253,7 +264,8 @@ impl Search {
         };
         let (title, hint) = empty.text(self.lang);
         div()
-            .flex_1()
+            .h(px(EMPTY_HEIGHT))
+            .flex_none()
             .flex()
             .flex_col()
             .items_center()
@@ -282,6 +294,46 @@ impl Search {
             .into_any_element()
     }
 
+    /// Who the box searches as, small and muted: their initials and name, or the server's address
+    /// when nobody is signed in (nothing before there's a server).
+    fn who(&self, p: &Palette) -> AnyElement {
+        let base = self.folio.base();
+        match self.account.display_name().filter(|_| self.standing() == Standing::SignedIn) {
+            Some(name) => div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .min_w_0()
+                .text_color(p.subtle)
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(20.))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(p.accent_soft)
+                        .text_color(p.accent_text)
+                        .text_size(px(9.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(crate::results::initials(&name)),
+                )
+                .child(div().min_w_0().truncate().child(name))
+                .into_any_element(),
+            None if !base.is_empty() => div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .min_w_0()
+                .text_color(p.subtle)
+                .child(glyph("globe", 14., p.subtle))
+                .child(div().min_w_0().truncate().child(crate::results::host(&base).to_string()))
+                .into_any_element(),
+            None => div().into_any_element(),
+        }
+    }
+
     fn footer(&self, p: &Palette) -> AnyElement {
         let t = self.lang.t();
         let status: AnyElement = if let Some((word, _)) = self.flash {
@@ -307,7 +359,7 @@ impl Search {
                 .child(key_cap(div().child("Tab").into_any_element(), p))
                 .into_any_element()
         } else {
-            div().flex().items_center().gap(px(8.)).text_color(p.subtle).child(img(self.mark.clone()).size(px(16.)).rounded(px(4.))).child("Folio").into_any_element()
+            self.who(p)
         };
         let row = self.rows.get(self.selected);
         div()
@@ -337,6 +389,7 @@ impl Search {
 
 impl Render for Search {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.fit(cx);
         let p = palette(self.dark);
         let asking = self.ask.as_ref().map(|a| a.running());
         let leading = match asking {
@@ -365,11 +418,9 @@ impl Render for Search {
                 Item::Row(i) => self.row(i, &self.rows[i], &p, cx),
             })
             .collect();
-        // The empty state shows when there's room for it under the rows.
-        let room = height - self.list.used(height);
-        let empty = self.empty.as_ref().filter(|_| room >= 150.).map(|e| self.empty_state(e, &p));
+        let empty = self.empty.as_ref().filter(|_| self.shows_empty()).map(|e| self.empty_state(e, &p));
         let list = div()
-            .h(px(LIST_HEIGHT))
+            .h(px(self.list_area()))
             .flex_none()
             .px(px(PAD + 2.))
             .flex()
@@ -432,14 +483,14 @@ impl Render for Search {
             return div()
                 .size_full()
                 .relative()
-                .child(img(backdrop).absolute().top_0().left_0().size_full())
+                .child(gpui::img(backdrop).absolute().top_0().left_0().size_full())
                 .child(
                     div()
                         .absolute()
                         .top(px(FRAME))
                         .left(px(FRAME))
                         .w(px(WIDTH))
-                        .h(px(super::height()))
+                        .h(px(self.box_height()))
                         .rounded(px(RADIUS))
                         .border_1()
                         .border_color(edge)

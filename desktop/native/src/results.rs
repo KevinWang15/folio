@@ -343,15 +343,13 @@ pub fn places(lang: Lang, base: &str, standing: Standing, unread: Option<u64>) -
         let (primary, secondary) = targets(base, path);
         Row { secondary, ..app_row(key, Section::Folio, glyph, title, subtitle, primary) }
     };
+    let unread = unread.unwrap_or(0);
     let mut rows = vec![place("home", Glyph::Home, t.row_home, t.row_home_sub.into(), "/")];
     if standing == Standing::SignedIn {
-        let unread_text = match unread {
-            Some(0) => t.row_notifications_none.to_string(),
-            Some(n) => fill(t.row_notifications_unread, n),
-            None => String::new(),
-        };
         rows.push(place("favorites", Glyph::Favorites, t.row_favorites, t.row_favorites_sub.into(), FAVORITES_PAGE));
-        rows.push(place("notifications", Glyph::Bell { unread: unread.unwrap_or(0) > 0 }, t.row_notifications, unread_text, NOTIFICATIONS_PAGE));
+        // How many are unread, as a count at the row's end.
+        let notifications = place("notifications", Glyph::Bell { unread: unread > 0 }, t.row_notifications, t.row_notifications_sub.into(), NOTIFICATIONS_PAGE);
+        rows.push(Row { badge: (unread > 0).then(|| fill(t.row_notifications_unread, unread)), ..notifications });
         rows.push(place("ask", Glyph::Ask, t.row_ask_page, t.row_ask_page_sub.into(), ASK_PAGE));
     }
     rows
@@ -380,6 +378,23 @@ pub fn ask_row(lang: Lang, query: &str, standing: Standing) -> Row {
 /// After Folio didn't answer: search again.
 pub fn retry_row(lang: Lang) -> Row {
     Row { subtitle: Vec::new(), ..app_row("retry", Section::Account, Glyph::Retry, lang.t().row_retry, "", (Verb::Retry, Target::Retry)) }
+}
+
+/// A person's initials for an avatar: the first letters of their first and last names ("Ada
+/// Lovelace": "AL"), or the first character of a name written without spaces ("张伟": "张").
+pub fn initials(name: &str) -> String {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    let first = |word: &str| word.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default();
+    match words.as_slice() {
+        [] => String::new(),
+        [one] => first(one),
+        [head, .., last] => first(head) + &first(last),
+    }
+}
+
+/// The host a server address names, and its base path: `example.com/folio`.
+pub fn host(base: &str) -> &str {
+    base.split_once("://").map_or(base, |(_, rest)| rest)
 }
 
 /// Percent-encodes a query parameter's value (`encodeURIComponent`).
@@ -466,7 +481,9 @@ mod tests {
         let keys: Vec<&str> = rows.iter().map(|r| r.key.as_str()).collect();
         assert_eq!(keys, ["app:home", "app:favorites", "app:notifications", "app:ask"]);
         assert_eq!(rows[1].primary.1, Target::Page(FAVORITES_PAGE.into()));
-        assert_eq!(rows[2].subtitle, plain("3 unread"));
+        assert_eq!(rows[2].badge.as_deref(), Some("3 unread"));
+        assert_eq!(rows[2].subtitle, plain("Mentions, comments and shares"));
+        assert_eq!(places(Lang::En, BASE, Standing::SignedIn, Some(0))[2].badge, None);
         assert_eq!(rows[2].glyph, Glyph::Bell { unread: true });
         assert!(sign_in_row(Lang::En, Standing::SignedIn).is_none());
         assert_eq!(sign_in_row(Lang::En, Standing::Lapsed).unwrap().primary.1, Target::SignIn);
@@ -474,5 +491,7 @@ mod tests {
         assert_eq!(ask_row(Lang::En, " roadmap ", Standing::SignedIn).primary.1, Target::Ask);
         assert_eq!(ask_row(Lang::En, "roadmap", Standing::SignedOut).primary.1, Target::SignIn);
         assert_eq!(encode("a&b c"), "a%26b%20c");
+        assert_eq!((initials("Ada Lovelace"), initials("ada"), initials("张伟"), initials("Mary Ann Evans"), initials(" ")), ("AL".into(), "A".into(), "张".into(), "ME".into(), String::new()));
+        assert_eq!(host("https://example.com/folio"), "example.com/folio");
     }
 }

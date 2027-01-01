@@ -18,20 +18,25 @@ mod x11;
 #[cfg(all(target_os = "linux", captures))]
 pub use x11::*;
 
-/// A window's rectangle in a work area (`x, y, width, height`, y growing down): centered, a fifth
-/// of the way down, and no larger than the area.
+/// A window's rectangle in a work area (`x, y, width, height`, y growing down): centered, its top
+/// where a window `reserve` tall would be a fifth of the way down (so it grows and shrinks below a
+/// top that stays put), and inside the area.
 #[cfg(any(test, target_os = "macos"))]
-pub fn centered_high(work: (f64, f64, f64, f64), size: (f64, f64)) -> (f64, f64, f64, f64) {
+pub fn centered_high(work: (f64, f64, f64, f64), size: (f64, f64), reserve: f64) -> (f64, f64, f64, f64) {
     let (x, y, w, h) = work;
-    let (width, height) = (size.0.min(w).max(1.), size.1.min(h).max(1.));
-    (x + ((w - width) / 2.).floor(), y + ((h - height) / 5.).floor(), width, height)
+    let width = size.0.min(w).max(1.);
+    let top = ((h - reserve.min(h)) / 5.).floor();
+    let height = size.1.min(h - top).max(1.);
+    (x + ((w - width) / 2.).floor(), y + top, width, height)
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn the_box_is_centered_high_in_the_work_area_and_fits_it() {
-        assert_eq!(super::centered_high((0., 25., 1440., 875.), (680., 520.)), (380., 96., 680., 520.));
-        assert_eq!(super::centered_high((-1920., 0., 800., 600.), (680., 700.)), (-1860., 0., 680., 600.));
+        assert_eq!(super::centered_high((0., 25., 1440., 875.), (680., 520.), 520.), (380., 96., 680., 520.));
+        // Shorter than it can be: the same top.
+        assert_eq!(super::centered_high((0., 25., 1440., 875.), (680., 300.), 520.), (380., 96., 680., 300.));
+        assert_eq!(super::centered_high((-1920., 0., 800., 600.), (680., 700.), 700.), (-1860., 0., 680., 600.));
     }
 }
