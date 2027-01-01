@@ -68,8 +68,9 @@ export function Terminal({ ctx }) {
       const viewport = window.visualViewport
       const resize = () => {
         if (viewport && viewport.scale === 1) {
-          shell.style.top = viewport.offsetTop + 'px'
-          shell.style.height = viewport.height + 'px'
+          // The visible part of the page (a phone's keyboard shrinks it), below the desktop app's title bar.
+          shell.style.top = `calc(${viewport.offsetTop}px + var(--fl-titlebar))`
+          shell.style.height = `calc(${viewport.height}px - var(--fl-titlebar))`
         }
         const size = sizeOf(node)
         if (term.options.fontSize !== size) term.options.fontSize = size

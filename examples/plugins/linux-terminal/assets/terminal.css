@@ -8,7 +8,8 @@
 
 .lt-console {
   position: fixed;
-  inset: 0;
+  /* Below the desktop app's title bar, which is 0 px tall in a browser. */
+  inset: var(--fl-titlebar) 0 0;
   overflow: hidden;
   background: #0c1019;
   color-scheme: dark;

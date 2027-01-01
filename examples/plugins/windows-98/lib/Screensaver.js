@@ -33,8 +33,10 @@ export function FlyingWindows({ onExit }) {
     const context = canvas.getContext('2d')
     let frame = 0
     let lastTime = -FRAME_DURATION
-    let width = Math.max(160, Math.ceil(window.innerWidth / PIXEL_RATIO))
-    let height = Math.max(120, Math.ceil(window.innerHeight / PIXEL_RATIO))
+    // The screensaver's own box: the window below the desktop app's title bar.
+    const root = rootRef.current
+    let width = Math.max(160, Math.ceil(root.clientWidth / PIXEL_RATIO))
+    let height = Math.max(120, Math.ceil(root.clientHeight / PIXEL_RATIO))
     const logos = Array.from({ length: 14 }, (_, index) => {
       const scale = index % 4 === 0 ? 2 : 1
       return {
@@ -47,8 +49,8 @@ export function FlyingWindows({ onExit }) {
     })
 
     const resize = () => {
-      const nextWidth = Math.max(160, Math.ceil(window.innerWidth / PIXEL_RATIO))
-      const nextHeight = Math.max(120, Math.ceil(window.innerHeight / PIXEL_RATIO))
+      const nextWidth = Math.max(160, Math.ceil(root.clientWidth / PIXEL_RATIO))
+      const nextHeight = Math.max(120, Math.ceil(root.clientHeight / PIXEL_RATIO))
       if (canvas.width === nextWidth && canvas.height === nextHeight) return
       width = nextWidth
       height = nextHeight

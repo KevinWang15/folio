@@ -480,7 +480,7 @@ dialog::backdrop {
 
 .w98-desktop {
   position: fixed;
-  inset: 0;
+  inset: var(--fl-titlebar) 0 0;
   z-index: -10;
   pointer-events: none;
   background-color: var(--w98-teal);
@@ -639,8 +639,9 @@ dialog::backdrop {
 
 .w98-start-items {
   min-width: 0;
-  /* Up to the top of the screen: the menu sits 38 px up and has 10 px of border and padding. */
-  max-height: calc(100dvh - 48px);
+  /* Up to the top of the screen, below the desktop app's title bar: the menu sits 38 px up and has 10 px
+     of border and padding. */
+  max-height: calc(100dvh - var(--fl-titlebar) - 48px);
   overflow-y: auto;
 }
 
@@ -752,9 +753,10 @@ dialog::backdrop {
 
 .w98-os {
   position: fixed;
-  inset: 0;
+  /* Below the desktop app's title bar, which is 0 px tall in a browser. */
+  inset: var(--fl-titlebar) 0 0;
   width: 100vw;
-  height: 100dvh !important;
+  height: calc(100dvh - var(--fl-titlebar)) !important;
   min-height: 0 !important;
   box-sizing: border-box;
   margin: 0 !important;
