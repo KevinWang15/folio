@@ -97,17 +97,19 @@ the folders above stay until you remove them.
 
 - **Windows**: the window has no frame of the system's. It is clear, and the site draws it when it
   sees `<html data-window="windows">`: 12 px corners with a hairline edge (square when maximized)
-  and a title bar with Folio's icon, its name and the minimize, maximize and close buttons
-  (`frontend/components/WindowTitleBar.tsx`).
+  and a title bar with Folio's mark and the page's title at its left, cut with an ellipsis, and the
+  minimize, maximize and close buttons (`frontend/components/WindowTitleBar.tsx`).
 - **macOS**: the window keeps the traffic lights (`titleBarStyle: 'hiddenInset'`), centred in the
-  40 px title strip the site draws for `<html data-window="macos">`; the strip moves the window. The
+  40 px title strip the site draws for `<html data-window="macos">`, with the mark and the page's
+  title centred between them and the same room on the right; the strip moves the window. The
   app has the standard menus (Folio, File, Edit, View, History, Window, Help), so copy, paste and the
   other keys work. **Cmd+N** opens a new window, **Cmd+W** closes one and **Cmd+Q** quits the whole
   app; the Window menu lists the windows.
 - **Activation on macOS**: `Folio.app` is a menu bar app (`LSUIElement`), and so is the window
   process while no window is open. While one is, it has a Dock icon and is in Cmd+Tab, as windows
   people work in should be; closing the last takes them away again.
-- Each window is titled after its page (the taskbar, Alt+Tab, the Window menu), keeps its own size
+- Each window is titled after its page (the taskbar, Alt+Tab, the Window menu: in the app the site
+  sets `document.title` to the page's title alone, without " — Folio"), keeps its own size
   and place, and tells its page its own state: `<html data-window-state>` holds `maximized` and
   `focused`, as they apply.
 

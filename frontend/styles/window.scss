@@ -89,15 +89,27 @@ html[data-window='windows'][data-window-state*='maximized'] {
   -webkit-app-region: drag;
   app-region: drag;
 
-  // The system's traffic lights sit at its left; the name is centred, as macOS names a window.
+  // The system's traffic lights sit at its left; the title is centred, as macOS names a window, with the
+  // same room kept on the right so it stays centred in the window.
   html[data-window='macos'] & {
     justify-content: center;
     padding: 0 80px;
   }
 
+  // The window's title: Folio's mark and the page's title, cut with an ellipsis when it doesn't fit.
+  &__title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-weight: 560;
+
+    > svg { flex: none; }
+  }
+
   &.is-inactive {
     color: var(--fl-text-faint, GrayText);
-    > .fl-icon { opacity: 0.6; }
+    .fl-titlebar__title > svg { opacity: 0.55; filter: saturate(0.2); }
   }
 
   &__name {
@@ -108,8 +120,10 @@ html[data-window='windows'][data-window-state*='maximized'] {
 
   &__buttons {
     display: flex;
+    flex: none;
     align-self: stretch;
     margin-left: auto;
+    padding-left: 12px;
     -webkit-app-region: no-drag;
     app-region: no-drag;
   }
