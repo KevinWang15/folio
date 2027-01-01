@@ -1,0 +1,315 @@
+# Folio's desktop app (desktop/, desktop/README.md): its tests and builds, and its releases.
+#
+# A push or pull request that touches the app, or what the site exports for it, tests both parts
+# (the native part on Linux and, under wine, its Windows build; the window's unit tests) and builds
+# them unsigned: the Windows installer and the macOS disk image, as artifacts.
+#
+# A tag desktop-v<version> (the version in desktop/native/Cargo.toml and desktop/shell/package.json)
+# builds the release: the Windows installer, and the macOS disk image signed with the Developer ID
+# certificate, notarized and stapled (the job fails without the signing secrets). The GitHub release
+# desktop-v<version> gets Folio-Setup-<version>.exe and Folio-<version>.dmg, the same under the
+# stable names Folio-Setup.exe and Folio.dmg (what /releases/latest/download/ links to), and
+# SHA256SUMS.txt.
+#
+#   git tag desktop-v0.1.0 && git push origin desktop-v0.1.0
+name: Desktop
+
+on:
+  push:
+    branches: ['**']
+    tags: ['desktop-v*']
+    paths:
+      - desktop/**
+      - shared/sitePaths.ts
+      - shared/askSpec.ts
+      - shared/tokens.ts
+      - scripts/export-for-desktop.ts
+      - frontend/folio.svg
+      - .github/workflows/desktop.yml
+  pull_request:
+    paths:
+      - desktop/**
+      - shared/sitePaths.ts
+      - shared/askSpec.ts
+      - shared/tokens.ts
+      - scripts/export-for-desktop.ts
+      - frontend/folio.svg
+      - .github/workflows/desktop.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RUST_VERSION: 1.99.1
+
+jobs:
+  # The version both parts have; on a tag, also the one the tag names.
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/desktop-v* ]]; then
+            version="$(bash desktop/scripts/version.sh "$GITHUB_REF_NAME")"
+          else
+            version="$(bash desktop/scripts/version.sh)"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  # The native part: its tests on Linux (the platform-independent modules) and on its Windows build
+  # under wine, then folio.exe, cross-built with mingw-w64. On Debian 13 (mingw-w64 12, binutils
+  # 2.44): Debian 12's mingw-w64 (binutils 2.40) links an exe that crashes as it starts, in Rust's
+  # own startup, before the app's code runs.
+  native:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container: rust:1.99.1-trixie
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc
+      CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER: wine
+      WINEDEBUG: -all
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: echo "CARGO_HOME=$GITHUB_WORKSPACE/.cargo-home" >> "$GITHUB_ENV"
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            .cargo-home/registry/cache
+            .cargo-home/registry/index
+            .cargo-home/git/db
+            desktop/native/target
+          key: native-trixie-${{ env.RUST_VERSION }}-${{ hashFiles('desktop/native/Cargo.lock') }}
+          restore-keys: native-trixie-${{ env.RUST_VERSION }}-
+      - name: Install mingw-w64 and wine
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends mingw-w64 wine wine64 >/dev/null
+          rustup target add x86_64-pc-windows-gnu
+      - name: Test on Linux
+        working-directory: desktop/native
+        run: cargo test --locked
+      - name: Test the Windows build under wine
+        working-directory: desktop/native
+        run: cargo test --locked --target x86_64-pc-windows-gnu
+      - name: Build folio.exe
+        working-directory: desktop/native
+        run: cargo build --release --locked --target x86_64-pc-windows-gnu
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: folio-exe
+          path: desktop/native/target/x86_64-pc-windows-gnu/release/folio.exe
+          if-no-files-found: error
+          retention-days: 3
+
+  # The app window's unit tests.
+  shell:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: desktop/shell/package-lock.json
+      - working-directory: desktop/shell
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+
+  # Folio-Setup-<version>.exe: the window (Electron) and folio.exe in one per-user installer. On
+  # Linux electron-builder runs Windows programs through wine: rcedit, for the window exe's icon and
+  # version, and the installer's own stub, a 32-bit program that writes the uninstaller (hence wine32).
+  windows:
+    needs: [version, native, shell]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: node:26.13.1-trixie
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      WINEDEBUG: -all
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: folio-exe
+          path: desktop/out/native
+      - name: Install wine
+        run: |
+          dpkg --add-architecture i386
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends wine wine64 wine32:i386 >/dev/null
+      - working-directory: desktop/shell
+        run: npm ci --no-audit --no-fund
+      - name: Build the installer
+        run: NATIVE_EXE="$GITHUB_WORKSPACE/desktop/out/native/folio.exe" bash desktop/scripts/build-windows.sh
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: folio-windows
+          path: desktop/shell/dist/Folio-Setup-${{ needs.version.outputs.version }}.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  # Folio-<version>.dmg: Folio.app (universal) with the window nested in it
+  # (desktop/scripts/build-macos.sh). Unsigned (ad hoc) but for a release tag, which signs it with the
+  # Developer ID certificate from the secrets, in a keychain of its own, and notarizes it.
+  macos:
+    needs: [version, native, shell]
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: desktop/shell/package-lock.json
+      - name: Install Rust and the Metal toolchain
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-apple-darwin --target x86_64-apple-darwin
+          rustup default "$RUST_VERSION"
+          # gpui compiles its shaders with Xcode's Metal compiler, a download of its own since Xcode 26.
+          xcrun metal -v >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            desktop/native/target
+          key: native-macos-${{ env.RUST_VERSION }}-${{ hashFiles('desktop/native/Cargo.lock') }}
+          restore-keys: native-macos-${{ env.RUST_VERSION }}-
+      - working-directory: desktop/shell
+        run: npm ci --no-audit --no-fund
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+
+      - name: Build, unsigned
+        if: ${{ !startsWith(github.ref, 'refs/tags/desktop-v') }}
+        run: bash desktop/scripts/build-macos.sh
+
+      - name: Import the signing certificate
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          missing=()
+          for name in MACOS_CERTIFICATE_P12 MACOS_CERTIFICATE_PASSWORD APPLE_ID APPLE_APP_PASSWORD APPLE_TEAM_ID; do
+            [[ -n "${!name}" ]] || missing+=("$name")
+          done
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::A release is signed and notarized: set the repository secrets ${missing[*]} (desktop/README.md, Release)."
+            exit 1
+          fi
+          keychain="$RUNNER_TEMP/folio-signing.keychain-db"
+          password="$(openssl rand -base64 24)"
+          echo "::add-mask::$password"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          certificate="$RUNNER_TEMP/folio-signing.p12"
+          printf '%s' "$MACOS_CERTIFICATE_P12" | base64 --decode > "$certificate"
+          security import "$certificate" -k "$keychain" -f pkcs12 -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security >/dev/null
+          rm -f "$certificate"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)"$/\1/p' | head -1)"
+          if [[ -z "$identity" ]]; then
+            echo "::error::MACOS_CERTIFICATE_P12 holds no Developer ID Application certificate with its key."
+            exit 1
+          fi
+          echo "MACOS_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "MACOS_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+
+      - name: Build, signed and notarized
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash desktop/scripts/build-macos.sh
+
+      - name: Remove the signing keychain
+        if: always() && startsWith(github.ref, 'refs/tags/desktop-v')
+        run: |
+          if [[ -n "${MACOS_KEYCHAIN:-}" ]]; then security delete-keychain "$MACOS_KEYCHAIN"; fi
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: folio-macos
+          path: desktop/out/Folio-${{ needs.version.outputs.version }}.dmg
+          if-no-files-found: error
+          retention-days: 14
+
+  # The GitHub release: both installers, under their versioned and stable names, and their sums.
+  # A re-run replaces the assets of the release it made.
+  release:
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    needs: [version, windows, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: folio-*
+          path: artifacts
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir release
+          cp "artifacts/Folio-Setup-$VERSION.exe" "release/Folio-Setup-$VERSION.exe"
+          cp "artifacts/Folio-Setup-$VERSION.exe" release/Folio-Setup.exe
+          cp "artifacts/Folio-$VERSION.dmg" "release/Folio-$VERSION.dmg"
+          cp "artifacts/Folio-$VERSION.dmg" release/Folio.dmg
+          (cd release && sha256sum Folio-Setup-"$VERSION".exe Folio-Setup.exe Folio-"$VERSION".dmg Folio.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          cat > notes.md <<NOTES
+          Folio's desktop app $VERSION: your Folio server in a window of its own, with a search box and Ask AI on a shortcut, and notifications from the tray or menu bar.
+
+          - **Windows** (10 and later, x64): \`Folio-Setup-$VERSION.exe\`. It installs for you alone, without administrator rights, and starts.
+          - **macOS** (12 and later, Apple silicon and Intel): \`Folio-$VERSION.dmg\`. Open it and drag Folio to Applications.
+
+          Installing a newer version over an older one keeps your server, sign-in and settings. The checksums are in \`SHA256SUMS.txt\`.
+          NOTES
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "Folio desktop $VERSION" --notes-file notes.md
+          fi
