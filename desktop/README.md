@@ -2,10 +2,10 @@
 
 Folio for Windows and Folio for Mac. The app has two parts:
 
-- **The app window** (`shell/`, Electron): the person's own Folio server, loaded live in a window of
-  its own (no copy of the web UI), so it always shows what that server runs. While the window is
-  hidden, it checks the server's `/health` commit every 5 minutes and reloads when a new version is
-  deployed.
+- **The app windows** (`shell/`, Electron): the person's own Folio server, loaded live in windows of
+  its own (no copy of the web UI), so they always show what that server runs. There can be any
+  number of them, one page each, all in one session. While a window is hidden, it checks the
+  server's `/health` commit every 5 minutes and reloads when a new version is deployed.
 - **The native part** (`native/`, Rust + gpui): `folio.exe` in the Windows tray, `Folio.app` in the
   macOS menu bar. It is the only keeper of the token and the Ask AI connection, and it starts and
   drives the window.
@@ -13,15 +13,16 @@ Folio for Windows and Folio for Mac. The app has two parts:
     changes it). It searches Folio (`/api/search`) as you type, in sections: Pages, Spaces, Comments,
     Organizations. With nothing typed, it lists Recent (the last five things opened from it, per
     account) and Folio's places (Home, Favorites, Notifications, Ask AI). **Enter** opens the row in
-    the window; **Ctrl+Enter** (**Cmd+Enter**) opens it in the default browser.
+    a window; **Shift+Enter** in a new window; **Ctrl+Enter** (**Cmd+Enter**) in the default browser.
   - **Ask AI in the box**: **Tab** asks what's typed, with the person's own AI connection and
     Folio's read tools over the token. The prompt and tools come from `shared/askSpec.ts`, exported to
     `native/src/ask/spec.json`, so it says what the site's Ask AI says.
   - **Tray / menu bar**: a red dot while there are unread notifications. Its menu: who is signed in;
-    Open Folio, Search, Notifications; Start at login, Settings…; Sign in or out; Quit.
+    Open Folio, New Window, Search, Notifications; Start at login, Settings…; Sign in or out; Quit.
   - **OS notifications**: one for each new Folio notification; clicking it opens it in the window.
     On macOS they need the app's bundle id, so they work only from inside `Folio.app`.
-  - **Jump list** (Windows): right-clicking the taskbar button offers Search and Notifications.
+  - **Jump list** (Windows): right-clicking the taskbar button offers Search, New Window and
+    Notifications.
   - **`folio:` links**: `folio://open/<path>` opens a page of the server in the window,
     `folio://search` opens the search box, and `folio://connect?server=<url>` opens Connect filled in
     (Help → Desktop app offers this link for its own server).
@@ -81,7 +82,7 @@ the desktop app.
 | `config.json`: `server`, the shortcut, notifications, the language | `%APPDATA%\Folio\` | `~/Library/Application Support/Folio/` |
 | The token and the AI connection | `%APPDATA%\Folio\credential.json` (DPAPI) | Keychain: service `io.github.kevinwang15.folio`, accounts `token` and `ai` |
 | The search box's recents | `%LOCALAPPDATA%\Folio\recents.json` | `~/Library/Application Support/Folio/recents.json` |
-| The window's profile: cookies, cache, `window.json` (size, place), `revoke.json` | `%LOCALAPPDATA%\Folio\shell\` | `~/Library/Application Support/Folio/shell/` |
+| The windows' profile: cookies, cache, `window.json` (the windows to reopen: pages, bounds, maximized; the pages' theme), `revoke.json` | `%LOCALAPPDATA%\Folio\shell\` | `~/Library/Application Support/Folio/shell/` |
 | Logs: `folio.log`, `crash.log`, `shell.log` | `%LOCALAPPDATA%\Folio\logs\` | `~/Library/Logs/Folio/` |
 | The instance's pipe or socket | `\\.\pipe\folio-<user>` | `~/Library/Application Support/Folio/folio.sock` (0600) |
 | Start at login | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `Folio` | `~/Library/LaunchAgents/io.github.kevinwang15.folio.plist` |
@@ -100,22 +101,67 @@ the folders above stay until you remove them.
   (`frontend/components/WindowTitleBar.tsx`).
 - **macOS**: the window keeps the traffic lights (`titleBarStyle: 'hiddenInset'`), centred in the
   40 px title strip the site draws for `<html data-window="macos">`; the strip moves the window. The
-  app has the standard menus (Folio, Edit, View, History, Window, Help), so copy, paste and the other
-  keys work. **Cmd+W** hides the window and **Cmd+Q** quits the whole app.
+  app has the standard menus (Folio, File, Edit, View, History, Window, Help), so copy, paste and the
+  other keys work. **Cmd+N** opens a new window, **Cmd+W** closes one and **Cmd+Q** quits the whole
+  app; the Window menu lists the windows.
 - **Activation on macOS**: `Folio.app` is a menu bar app (`LSUIElement`), and so is the window
-  process while its window is hidden. While the window shows, it has a Dock icon and is in Cmd+Tab,
-  as a window people work in should be; hiding it takes them away again.
-- Closing the window hides it; the native part brings it back. Its size and place are kept.
-- `<html data-window-state>` holds `maximized` and `focused`, as they apply.
+  process while no window is open. While one is, it has a Dock icon and is in Cmd+Tab, as windows
+  people work in should be; closing the last takes them away again.
+- Each window is titled after its page (the taskbar, Alt+Tab, the Window menu), keeps its own size
+  and place, and tells its page its own state: `<html data-window-state>` holds `maximized` and
+  `focused`, as they apply.
+
+## Several windows
+
+`shell/src/windows.mjs` keeps the windows; `shell/src/layout.mjs` decides, and its tests say how.
+
+- **Where a page opens** (the search box's Enter, a notification, `folio://open/…`, the tray): in a
+  window that shows that page already (the same path, whatever its query and hash), brought up;
+  otherwise in the window used last; otherwise in a new one.
+- **A new window**, always: File → New Window and **Ctrl+N** / **Cmd+N**, the tray's and the jump
+  list's New Window, `folio new-window [path]`, **Shift+Enter** in the search box, **Ctrl/Cmd+click**
+  or a middle-click on a link to a Folio page, and Open in New Window in its context menu. It opens
+  Home unless given a page, 24 px right of and below the window used last, on the same screen, back
+  at its top left when it would leave it.
+- **Folio's own "Open in new window"** (the document menu, a space's right-click, Shift+Enter in
+  the Ctrl+K dialog) calls `folioDesktop.openWindow(path)`: a window that shows that page is brought
+  up, or a new one opens. From the page's own window, it always opens a second one.
+- **Closing** a window closes it; closing the last one hides it, so the next opens at once. Quit
+  closes them all, and the windows open then come back at the next start, on their pages, where
+  they were (those on another server don't).
+- Sign-in, sign-out and Change server apply to every window: after a sign-out the others show the
+  sign-in page, after a sign-in the others waiting there go where they were going, and Change server
+  keeps one window, for Connect.
+
+## Context menus
+
+Right-clicking a page that shows no menu of its own (Folio's menus call `preventDefault`, and then
+Electron shows none) gets a native menu, in the page's language (`<html lang>`: English, Chinese or
+Japanese). `shell/src/contextmenu.mjs` builds it; its tests cover each kind.
+
+| On | Items |
+| --- | --- |
+| An editable field | spelling suggestions and Add to Dictionary (a misspelled word), Undo, Redo, Cut, Copy, Paste, Paste as Plain Text, Select All |
+| Selected text | Copy, Search Folio for "…" (the native part's search box, `search.open`), Look Up "…" (macOS) |
+| A link to a Folio page | Open, Open in New Window, Copy Link |
+| A file of Folio's | Download, Copy Link |
+| Another link | Open in Browser, Copy Link |
+| A mail link | Copy Address |
+| An image | Copy Image, Save Image As…, Copy Image Address |
+| Anything else | Back, Forward, Reload, Copy Page Link, Open Page in Browser |
+
+Development builds add Inspect. Spelling uses the system's languages (Chromium's dictionaries on
+Windows, the system's spellchecker on macOS).
 
 ## How the parts talk
 
 The native part is single-instance. It listens on a named pipe (Windows) or a Unix socket (macOS)
 for newline-delimited JSON: requests with ids, their replies, and events it pushes. A second launch
-sends it a command and exits: `folio toggle`, `search`, `open <path>`, `sign-out`, `quit` (the
-Windows installer uses `quit`). It starts the window with `--native-pipe=<address>`,
-`--user-data=<profile>`, `--server=<url>` when it has one, and what to show (`--open=<path>`,
-`--connect[=<url>]`, `--sign-in`, `--sign-out=<tokenId>`); the window connects back and attaches.
+sends it a command and exits: `folio toggle`, `search`, `open <path>`, `new-window [path]`,
+`sign-out`, `quit` (the Windows installer uses `quit`). It starts the window process with
+`--native-pipe=<address>`, `--user-data=<profile>`, `--server=<url>` when it has one, and what to
+show (`--open=<path>` with `--new-window` for a new window, `--connect[=<url>]`, `--sign-in`,
+`--sign-out=<tokenId>`); the window process connects back and attaches.
 
 | Method | From | Params → result |
 | --- | --- | --- |
@@ -132,17 +178,19 @@ Windows installer uses `quit`). It starts the window with `--native-pipe=<addres
 | `settings.get` | the window | → `{shortcut, startAtLogin, notifications, server, version}` |
 | `settings.set` | the window | any of `{shortcut, startAtLogin, notifications}` → the settings; errors `shortcutInvalid`, `shortcutTaken` |
 | `settings.recording` | the window | `{on}` → the settings: the native part lets go of its shortcut meanwhile |
-| `command` | a second launch, the window | `{name, path?, server?}` → `{}`; the window sends `{name: "quit"}` for Cmd+Q |
+| `search.open` | the window | `{query}` → `{}`: the search box, with that text (Search Folio for "…") |
+| `command` | a second launch, the window | `{name, path?, newWindow?, server?}` → `{}`: `open` (with `newWindow: true` in a new window), `newWindow`, `show`, `toggle`, `search`, `connect`, `signOut`, `quit`; the window sends `{name: "quit"}` for Cmd+Q |
 
-Events to the window: `{"event":"open","path":"/…"|null}`, `{"event":"connect","server":"…"|null}`,
+Events to the window: `{"event":"open","path":"/…"|null,"newWindow":false|true}`, `{"event":"connect","server":"…"|null}`,
 `{"event":"signIn"}`, `{"event":"signOut","tokenId":"…"|null}`, `{"event":"credential"}` (the
 token stopped working: a signed-in window makes a new one) and `{"event":"quit"}`.
 
 The window's preload (`shell/src/preload.cjs`) lends the server's pages `window.folioDesktop`
 (`frontend/desktopApp.ts` has its type): `version`, `platform`, the window's buttons and state,
-`settings.get/set/recording/changeServer`, `aiChanged()` and `notificationsChanged()`. It reports the
-page's theme (`data-mdw-theme`) for the window's menus and background. The site recognizes the
-window by ` FolioDesktop/<version> (<windows|macos>)` in its user agent.
+`settings.get/set/recording/changeServer`, `openWindow(path)`, `aiChanged()` and
+`notificationsChanged()`. It reports the page's theme (`data-mdw-theme`) for the window's menus and
+background, and its language for the context menu. The site recognizes the window by
+` FolioDesktop/<version> (<windows|macos>)` in its user agent.
 
 **The window keeps to the server** (`shell/src/policy.mjs`). What is Folio's on the server's host,
 under its base path, is `shared/sitePaths.ts`'s `folioPathKind()`, exported to
@@ -202,7 +250,7 @@ and `tray-template-unread.png`).
 (cd desktop/native && cargo test)                          # the platform-independent parts, on Linux
 (cd desktop/native && CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine \
   cargo test --target x86_64-pc-windows-gnu)               # the Windows build, under wine
-(cd desktop/shell && npm test)                             # the window: policy, token, AI connection, Connect, IPC
+(cd desktop/shell && npm test)                             # the window: policy, token, AI connection, Connect, IPC, windows, menus
 npm run check                                              # Folio's gate; ESLint covers desktop/shell
 ```
 
@@ -243,5 +291,9 @@ The Windows installer isn't code-signed.
   `FOLIO_SHELL_APP` to the `desktop\shell` folder; on macOS the same with the `Electron.app`'s
   executable. `--profile=DIR` keeps a run's config, secrets and logs under `DIR`.
 - The window's Developer Tools: **F12** on Windows, **Option+Cmd+I** on macOS.
+- A test run: `FOLIO_SHELL_TEST=<dir>` writes each context menu the window builds to
+  `<dir>/menus.jsonl` and lends its pages `window.folioDesktopTest.call(action, params)` (clicks and
+  keys as a person gives them, the windows as the app sees them, captures of them, closing a menu
+  on one of its items, quitting), so a driver over the DevTools protocol can test it end to end.
 - After changing `shared/sitePaths.ts` or `shared/askSpec.ts`: `npm run desktop:export`. After
   changing the mark: `node desktop/scripts/render-icons.mjs`.
