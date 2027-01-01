@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { readdir, readFile } from 'node:fs/promises'
-import { extname, join, relative } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { extname, join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url))
-const SKIP_DIRS = new Set(['node_modules', 'dist', '.git', '.data', '.models'])
 const TEXT_EXTS = new Set(['.ts', '.tsx', '.js', '.mjs', '.cjs', '.scss', '.css', '.html', '.json', '.sql', '.md', '.py', '.yml', '.yaml'])
 
 // Encoded patterns checked so this test file itself stays clean.
@@ -19,31 +20,20 @@ const FORBIDDEN: readonly RegExp[] = [
   new RegExp(['ai-', 'finops'].join(''), 'i'),
 ]
 
-async function walk(dir: string): Promise<string[]> {
-  const entries = await readdir(dir, { withFileTypes: true })
-  const files: string[] = []
-  for (const entry of entries) {
-    if (SKIP_DIRS.has(entry.name)) continue
-    const full = join(dir, entry.name)
-    if (entry.isDirectory()) {
-      files.push(...await walk(full))
-    } else if (entry.isFile() && TEXT_EXTS.has(extname(entry.name))) {
-      files.push(full)
-    }
-  }
-  return files
+/** The repository's text files as git sees them: tracked, or new and not ignored. Nested checkouts are skipped. */
+function repositoryFiles(): string[] {
+  const listed = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' })
+  return listed.split('\0').filter(path => path && !path.endsWith('/') && TEXT_EXTS.has(extname(path)) && existsSync(join(ROOT, path)))
 }
 
 test('repository contains zero forbidden external/internal identifiers', async () => {
-  const files = await walk(ROOT)
   const violations: string[] = []
-  for (const file of files) {
-    const rel = relative(ROOT, file)
-    if (rel === 'package-lock.json') continue
-    const content = await readFile(file, 'utf8')
+  for (const path of repositoryFiles()) {
+    if (path === 'package-lock.json') continue
+    const content = await readFile(join(ROOT, path), 'utf8')
     for (const pattern of FORBIDDEN) {
       if (pattern.test(content)) {
-        violations.push(`${rel} matched ${pattern}`)
+        violations.push(`${path} matched ${pattern}`)
       }
     }
   }
