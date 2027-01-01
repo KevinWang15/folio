@@ -7,7 +7,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url))
-const TEXT_EXTS = new Set(['.ts', '.tsx', '.js', '.mjs', '.cjs', '.scss', '.css', '.html', '.json', '.sql', '.md', '.py', '.yml', '.yaml'])
+const TEXT_EXTS = new Set(['.ts', '.tsx', '.js', '.mjs', '.cjs', '.scss', '.css', '.html', '.json', '.sql', '.md', '.py', '.yml', '.yaml', '.rs', '.toml', '.sh', '.nsh', '.plist', '.txt'])
 
 // Encoded patterns checked so this test file itself stays clean.
 const FORBIDDEN: readonly RegExp[] = [
