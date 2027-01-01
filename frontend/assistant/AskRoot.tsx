@@ -13,6 +13,7 @@ import {
   type ResizeEdge,
 } from '@kevinwang15/byok-ai'
 import type { AiGatewayPublicConfig } from '#shared/ai.ts'
+import { askSystemPrompt } from '#shared/askSpec.ts'
 import { notify } from '../lib/notify.ts'
 import { PAGE_DATA_READER, readPageData } from '../lib/pageContext.ts'
 import { PAGE_PARTS_READER, pagePartsReader } from '../lib/pageParts.ts'
@@ -22,7 +23,7 @@ import { Icon, IconButton } from '../ui/index.ts'
 import { useWorkspace } from '../workspace/WorkspaceProvider.tsx'
 import { getActiveDocument, useActiveDocument } from '../workspace/activeDocument.ts'
 import { ASK_LIMITS, AssistantContext, COAUTHOR_LIMITS, type AssistantConfig } from './config.ts'
-import { buildFolioSystemPrompt, createFolioTools } from './folioTools.ts'
+import { createFolioTools } from './folioTools.ts'
 import { aiSettingsFailure, buildAssistantProviders, createGatewayMcpServers, loadAiGateway } from './providers.ts'
 import { askConnectionKey, askScopeKey, useAiKeyStore } from './keyStore.ts'
 import { AssistantMessage, Composer, EditComposer, EmptyChat, UserMessage } from './ChatParts.tsx'
@@ -302,7 +303,7 @@ export default function AskRoot({
   // Stable system prompt (never mutates when document title changes) so LLM KV/prefix caching works.
   const systemPrompt = useMemo(() => {
     void pluginVersion
-    return runHook('ask.systemPrompt', buildFolioSystemPrompt(), prompt => prompt)
+    return runHook('ask.systemPrompt', askSystemPrompt('site'), prompt => prompt)
   }, [pluginVersion])
 
   const pageReaders = useMemo(() => {

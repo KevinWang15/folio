@@ -17,6 +17,7 @@
     "build:client": "npm run plugins:build && vite build",
     "build:server": "node scripts/build-server.ts",
     "plugins:build": "node scripts/build-example-plugins.ts && node scripts/build-plugin-harness.ts",
+    "desktop:export": "node scripts/export-for-desktop.ts",
     "start": "node --enable-source-maps dist/server/server.js",
     "lint": "eslint . --max-warnings 0",
     "ts:debug": "node --watch --inspect-brk=127.0.0.1:9229",

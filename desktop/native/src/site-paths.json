@@ -1,0 +1,32 @@
+{
+  "pages": [
+    "admin",
+    "ask",
+    "docs",
+    "help",
+    "invitations",
+    "login",
+    "notifications",
+    "oauth",
+    "p",
+    "permissions",
+    "plugins",
+    "s",
+    "settings",
+    "signup",
+    "spaces",
+    "trash"
+  ],
+  "files": [
+    "api",
+    "assets",
+    "health",
+    "llms-full.txt",
+    "llms.txt",
+    "mcp",
+    "notification-icon.png",
+    "sw.js",
+    "ws"
+  ],
+  "signIn": "/oauth/login"
+}
