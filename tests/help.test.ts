@@ -156,7 +156,7 @@ test('pages as Markdown have absolute links, and llms.txt lists every page', () 
     const markdown = helpPageMarkdown(p, catalog, site).replace(/```[\s\S]*?```/g, '').replace(/`[^`]*`/g, '')
     assert.ok(markdown.startsWith(`# ${p.title}\n`))
     for (const [, target] of markdown.matchAll(/\]\(([^)\s]+)/g)) {
-      assert.match(target, /^(https?:|mailto:)/, `${p.sourcePath}: ${target} is not absolute in Markdown`)
+      assert.match(target, /^(https?:|mailto:|folio:)/, `${p.sourcePath}: ${target} is not absolute in Markdown`)
     }
   }
   const index = llmsTxt(catalog, site)

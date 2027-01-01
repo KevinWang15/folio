@@ -15,6 +15,9 @@
  * page), `summary` (the lead under the title and the llms.txt line), and optionally `navTitle` (a shorter
  * sidebar label) and `draft: true` (left out everywhere). /docs/<id> is where Folio opens a document, which
  * is why Help lives at /help.
+ *
+ * In a page, a paragraph of nothing but links shows them as buttons, the first one the main one. The link
+ * `folio://connect` opens the desktop app's Connect page with this server's address filled in.
  */
 import { Lexer, type Token, type Tokens } from 'marked'
 import { resolveRelativePath } from './paths.ts'
@@ -26,6 +29,9 @@ const HELP_FILES_PATH = '/help/files/'
 export const LLMS_PATH = '/llms.txt'
 export const LLMS_FULL_PATH = '/llms-full.txt'
 const PLUGIN_HARNESS_PATH = `${HELP_FILES_PATH}folio-plugin.mjs`
+/** The desktop app's link to its Connect page; Help adds this server's address (desktopConnectUrl). */
+const DESKTOP_CONNECT_LINK = 'folio://connect'
+export const desktopConnectUrl = (site: string) => `${DESKTOP_CONNECT_LINK}?server=${encodeURIComponent(site)}`
 const HELP_TITLE = 'Folio Help'
 const HELP_DESCRIPTION = 'How to use Folio, a collaborative Markdown docs and knowledge base app, and how to extend it with its API, MCP server and browser plugins.'
 export const HELP_IMAGE_PATTERN = /\.(?:png|jpe?g|webp|gif|svg)$/i
@@ -297,16 +303,19 @@ type HelpLink =
   /** Something the server answers rather than a page of the app: `/llms.txt`, a `.md` page, a download. */
   | { kind: 'file'; href: string }
   | { kind: 'external'; href: string }
+  /** The desktop app's Connect page, for this server. */
+  | { kind: 'connect' }
   | null
 
 /**
  * Where a link on a page goes: another page (`hooks.md#order`, `../api/index.md`, `/help/plugins`), a
- * heading on this page (`#order`), a page of the app (`/plugins`), a file, or another site. Anything else,
+ * heading on this page (`#order`), a page of the app (`/plugins`), a file, another site, or the desktop app. Anything else,
  * such as a page that doesn't exist, is null and shows as plain text.
  */
 export function resolveHelpLink(rawHref: string, fromSource: string, known: ReadonlySet<string>): HelpLink {
   const href = rawHref.trim()
   if (!href) return null
+  if (href === DESKTOP_CONNECT_LINK) return { kind: 'connect' }
   if (href.startsWith('#')) return href.length > 1 ? { kind: 'anchor', hash: href.slice(1) } : null
   const [path = '', hash] = href.split('#', 2) as [string, string | undefined]
   const withHash = <T extends object>(link: T) => (hash ? { ...link, hash } : link)
@@ -374,6 +383,7 @@ export function helpPageMarkdown(page: HelpPage, catalog: HelpCatalog, site: str
     if (link.kind === 'page') return `${site}${helpMarkdownPath(link.slug)}${link.hash ? `#${link.hash}` : ''}`
     if (link.kind === 'anchor') return `${site}${helpMarkdownPath(page.slug)}#${link.hash}`
     if (link.kind === 'app' || link.kind === 'file') return `${site}${link.href}`
+    if (link.kind === 'connect') return desktopConnectUrl(site)
     return link.href
   })
   return [`# ${page.title}`, '', ...(page.summary ? [`> ${page.summary}`, ''] : []), body.trimEnd(), ''].join('\n')

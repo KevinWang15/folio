@@ -19,6 +19,10 @@ Folio Help, for people using and extending Folio, is in [docs/help/](docs/help/i
 - **Browser-Direct Ask AI, Inline Copilot & MCP Server:** Zero-proxy browser-direct `@kevinwang15/byok-ai` assistant with per-user saved credentials (`/api/ai/keys`), live model probing, workspace search/read/edit tools, inline selection copilot outputting directly to Tracked Suggestions, and an authenticated stateless Streamable HTTP MCP endpoint (`/mcp`).
 - **Plugins:** ZIP packages installed per browser that change routes, the app frame, the editor, document panels, search, Ask AI and notifications through middleware hooks. See [Plugins](docs/help/plugins/index.md) and the Windows 98, Linux Terminal and Quill examples in `examples/plugins/`, downloadable as ZIPs from Help's Example plugins page. Coding agents can build and test plugins on their own with a personal access token, `/llms.txt` and the `folio-plugin.mjs` script ([Developing plugins with AI agents](docs/help/plugins/agents.md)). Safe mode: `/plugins?safeMode=1`.
 
+## Desktop app
+
+Folio for Windows and macOS, in [`desktop/`](desktop/README.md): the person's Folio server in a window of its own (Electron), and a native part (Rust + gpui) in the notification area or menu bar with a global-shortcut search box, Ask AI over a read-only access token, OS notifications and `folio:` links. The site draws the window's title bar and its Settings → Desktop app page, and `npm run desktop:export` writes the paths and Ask AI words the app reads from `shared/`. Help's [Desktop app](docs/help/desktop.md) page is for the people using it; [desktop/README.md](desktop/README.md) covers building, signing and releasing it.
+
 ## Interface language
 
 Choose **Settings → Preferences → Language** to use English, 简体中文
@@ -261,4 +265,5 @@ npm run typecheck   # TypeScript across client, backend, scripts, and tests
 npm run build       # Production client (dist/client) and server (dist/server) bundles
 npm test            # Node.js test runner (tests/**/*.test.ts)
 npm start           # Run production bundle (node --enable-source-maps dist/server/server.js)
+npm run desktop:export  # Write the site paths and Ask AI spec the desktop app reads (desktop/*/src/*.json)
 ```

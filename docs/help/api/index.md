@@ -49,6 +49,8 @@ Those answer **403 `sessionRequired`**. Do them in Folio yourself, signed in.
 
 Regenerating a token replaces its secret; revoking it deletes it. Either way, programs using it stop at once.
 
+Folio's [desktop app](../desktop.md) makes a token of its own when you sign in to it, named **Folio for Windows (*computer name*)** or **Folio for Mac (*computer name*)**. It can only read, and the app renews it before it expires. Revoking it signs the app out on that computer.
+
 ## Signing a browser in with a token
 
 A headless browser driven by a script can't sign in through a form or single sign-on. Instead, the script posts the token once:

@@ -2,8 +2,9 @@ import { msg } from '../i18n/messages.ts'
 import { Fragment, useMemo, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { Token, Tokens } from 'marked'
-import { headingSlugger, helpPath, inlineText, lexHelp, resolveHelpLink } from '#shared/help.ts'
-import { withBase } from '../lib/base.ts'
+import { desktopConnectUrl, headingSlugger, helpPath, inlineText, lexHelp, resolveHelpLink } from '#shared/help.ts'
+import { basePath, withBase } from '../lib/base.ts'
+import { cx } from '../lib/utils.ts'
 import { CopyButton, Icon } from '../ui/index.ts'
 import { helpImageUrl, knownSlugs } from './catalog.ts'
 import { highlight, languageOf } from './highlight.tsx'
@@ -17,19 +18,25 @@ interface Context {
 const CALLOUT = /^\[!(note|tip|important|warning|caution)\]\s*/i
 const CALLOUT_TITLES = { note: 'Note', tip: 'Tip', important: 'Important', warning: 'Warning', caution: 'Caution' } as const
 
-function HelpLink({ href, ctx, children }: { href: string; ctx: Context; children: ReactNode }) {
+function HelpLink({ href, ctx, className, children }: { href: string; ctx: Context; className?: string; children: ReactNode }) {
   const link = resolveHelpLink(href, ctx.sourcePath, knownSlugs)
   switch (link?.kind) {
-    case 'page': return <Link to={helpPath(link.slug, link.hash)}>{children}</Link>
-    case 'app': return <Link to={link.href}>{children}</Link>
+    case 'page': return <Link className={className} to={helpPath(link.slug, link.hash)}>{children}</Link>
+    case 'app': return <Link className={className} to={link.href}>{children}</Link>
     case 'anchor': return (
-      <a href={`#${link.hash}`} onClick={event => { event.preventDefault(); ctx.onJump(link.hash) }}>{children}</a>
+      <a className={className} href={`#${link.hash}`} onClick={event => { event.preventDefault(); ctx.onJump(link.hash) }}>{children}</a>
     )
-    case 'file': return <a href={withBase(link.href)}>{children}</a>
-    case 'external': return <a href={link.href} target="_blank" rel="noopener noreferrer">{children}<Icon name="externalLink" size={11} /></a>
+    case 'file': return <a className={className} href={withBase(link.href)}>{children}</a>
+    case 'external': return <a className={className} href={link.href} target="_blank" rel="noopener noreferrer">{children}<Icon name="externalLink" size={11} /></a>
+    case 'connect': return <a className={className} href={desktopConnectUrl(`${location.origin}${basePath()}`)}>{children}</a>
     default: return <>{children}</>
   }
 }
+
+/** A paragraph of nothing but links: it shows them as buttons. */
+const onlyLinks = (tokens: readonly Token[]) =>
+  tokens.some(token => token.type === 'link')
+  && tokens.every(token => token.type === 'link' || (token.type === 'text' && !(token as Tokens.Text).text.trim()))
 
 function inline(tokens: readonly Token[] | undefined, ctx: Context): ReactNode[] {
   return (tokens ?? []).map((token, i) => {
@@ -102,6 +109,16 @@ function blocks(tokens: readonly Token[], ctx: Context): ReactNode[] {
               {image.text && <figcaption>{image.text}</figcaption>}
             </figure>
           ) : null
+        }
+        if (onlyLinks(paragraph.tokens)) {
+          const links = paragraph.tokens.filter((token): token is Tokens.Link => token.type === 'link')
+          return (
+            <p key={i} className="fl-help-actions">
+              {links.map((link, n) => (
+                <HelpLink key={n} href={link.href} ctx={ctx} className={cx('fl-btn', n === 0 && 'fl-btn--primary')}>{inline(link.tokens, ctx)}</HelpLink>
+              ))}
+            </p>
+          )
         }
         return <p key={i}>{inline(paragraph.tokens, ctx)}</p>
       }

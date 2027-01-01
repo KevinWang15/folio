@@ -52,6 +52,14 @@
     li > input[type='checkbox'] { margin: 0 6px 0 -20px; accent-color: var(--fl-accent); }
     a { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); }
     a .fl-icon { margin-left: 2px; vertical-align: -1px; }
+    // A paragraph of links only: a row of buttons (HelpMarkdown).
+    .fl-help-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      a { text-decoration: none; }
+      a:hover { text-decoration: none; }
+    }
     code { font-size: 0.86em; }
     hr { border: 0; border-top: 1px solid var(--fl-border); margin: 32px 0; }
     blockquote { margin: 0; padding: 2px 16px; border-left: 3px solid var(--fl-border-strong); color: var(--fl-text-muted); }
