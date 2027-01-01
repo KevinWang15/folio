@@ -39,7 +39,10 @@ test('selected text: Copy, Search Folio for it, and Look Up on macOS', () => {
   const menu = menuFor(selected, context())
   assert.deepEqual(ids(menu), ['copy', 'search-folio'])
   assert.equal(menu[1].label, 'Search Folio for “quarterly planning notes…”')
-  assert.equal(menu[1].query, 'quarterly   planning\nnotes for the whole team')
+  assert.equal(menu[1].query, 'quarterly planning notes for the whole team')
+  // The search box takes 200 characters: a longer selection is only copied.
+  assert.deepEqual(ids(menuFor(params({ selectionText: 'x'.repeat(201) }), context())), ['copy'])
+  assert.deepEqual(ids(menuFor(params({ selectionText: ` ${'x'.repeat(200)} ` }), context())), ['copy', 'search-folio'])
   assert.deepEqual(ids(menuFor(selected, context({ platform: 'macos' }))), ['copy', 'search-folio', 'look-up'])
   assert.equal(quote('short'), 'short')
   assert.equal(quote('季度计划会议纪要和下一步的行动项以及负责人名单还有截止日期'), '季度计划会议纪要和下一步的行动项以及负责人名单还有截止…')

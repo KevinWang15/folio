@@ -2,7 +2,7 @@
 // new one goes, what closing one does, and which come back at the next start (layout.mjs decides;
 // window.json keeps them). Closing the last window hides it, so the next one opens at once; Quit
 // closes them all.
-import { BrowserWindow, app, screen } from 'electron'
+import { BrowserWindow, app, nativeTheme, screen } from 'electron'
 import { cascade, pickWindow, restore } from './layout.mjs'
 import { serverAddress } from './policy.mjs'
 import { PAGES, createWindow, pageOf, platform, present, presentPage } from './window.mjs'
@@ -24,7 +24,11 @@ export function windows({ server, store, keepLast, actions, onServerLoaded, log 
   const parked = new WeakSet()
   let clock = 0
   let quitting = false
-  let theme = store.read().theme ?? null
+  const stored = store.read()
+  let theme = stored.theme ?? null
+  // The theme the pages showed last, until a page says: Connect and the first paint follow it, so a
+  // dark Folio doesn't open white.
+  if (theme) nativeTheme.themeSource = stored.explicit ? theme : 'system'
 
   const all = () => [...used.keys()].filter(win => !win.isDestroyed())
   const open = () => all().filter(win => !parked.has(win))
@@ -181,11 +185,12 @@ export function windows({ server, store, keepLast, actions, onServerLoaded, log 
     /** Whether any window is open (not the parked last one). */
     anyOpen: () => open().length > 0,
 
-    /** The pages' theme, for the next windows' background before their first paint. */
-    setTheme(next) {
-      if (next === theme) return
+    /** The pages' theme, and whether it was chosen (not the system's), for the next start and windows. */
+    setTheme(next, explicit) {
+      if (next === theme && explicit === stored.explicit) return
       theme = next
-      store.write({ theme })
+      stored.explicit = explicit
+      store.write({ theme, explicit })
     },
 
     /** Quitting: keeps the windows as they are now, and lets them all close. */

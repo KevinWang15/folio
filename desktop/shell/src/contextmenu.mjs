@@ -6,6 +6,8 @@ import { kindOf, opensExternally } from './policy.mjs'
 
 /** Longest selection a menu item quotes ("Search Folio for “…”"). */
 const QUOTE_MAX = 28
+/** The longest query the search box takes (the native part's search.open). */
+export const SEARCH_MAX = 200
 
 /** `text` on one line and cut to at most QUOTE_MAX characters, with an ellipsis when cut. */
 export function quote(text) {
@@ -54,9 +56,11 @@ export function menuFor(params, { server, words, history, ownPage, platform, dev
       { id: 'select-all', role: 'selectAll', label: words.selectAll, enabled: can.canSelectAll !== false },
     ])
   } else if (selection) {
+    // The selection on one line, as the search box takes it: offered only when it fits there.
+    const query = String(params.selectionText).replace(/\s+/g, ' ').trim()
     groups.push([
       { id: 'copy', role: 'copy', label: words.copy },
-      { id: 'search-folio', label: words.searchFolioFor.replace('{text}', selection), query: String(params.selectionText).trim() },
+      ...(query.length <= SEARCH_MAX ? [{ id: 'search-folio', label: words.searchFolioFor.replace('{text}', selection), query }] : []),
       ...(platform === 'macos' ? [{ id: 'look-up', label: words.lookUp.replace('{text}', selection) }] : []),
     ])
   }

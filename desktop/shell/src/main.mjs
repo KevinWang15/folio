@@ -25,7 +25,7 @@ import { appMenu } from './menu.mjs'
 import { Native } from './native.mjs'
 import { isPage, pagePath, serverAddress, serverOf, serverUrl } from './policy.mjs'
 import { jsonFile } from './store.mjs'
-import { PAGES, applyPage, closeTestMenu, isOwnPageFile, platform, serveWindowButtons, setRecording, testDir, useSystemSpelling } from './window.mjs'
+import { PAGES, applyPage, closeTestMenu, forceTheme, isOwnPageFile, platform, presentPage, serveWindowButtons, setRecording, testDir, useSystemSpelling } from './window.mjs'
 import { windows } from './windows.mjs'
 import { wordsFor } from './words.mjs'
 
@@ -495,7 +495,7 @@ const fromOwnPage = event => isOwnPageFile(event.sender.getURL(), PAGES.connect)
 ipcMain.on('folio:page', (event, page) => {
   if (!fromServer(event) && !fromOwnPage(event)) return
   applyPage(BrowserWindow.fromWebContents(event.sender), page ?? {})
-  if (fromServer(event) && (page?.theme === 'light' || page?.theme === 'dark')) wins?.setTheme(page.theme)
+  if (fromServer(event) && (page?.theme === 'light' || page?.theme === 'dark')) wins?.setTheme(page.theme, page.explicit === true)
 })
 serveWindowButtons(() => server)
 
@@ -512,7 +512,7 @@ const actions = {
   newWindow: () => showServer(null, 'new'),
   // "Search Folio for …": the native part's search box, with the text.
   searchFolio: query => {
-    if (native.connected) native.call('search.open', { query: String(query).slice(0, 500) }).catch(error => log('opening the search box:', error))
+    if (native.connected) native.call('search.open', { query }).catch(error => log('opening the search box:', error))
   },
 }
 
@@ -595,7 +595,7 @@ if (testDir) {
   const press = (contents, key, modifiers = []) => {
     for (const type of ['keyDown', 'char', 'keyUp']) contents.sendInputEvent({ type, keyCode: key, modifiers })
   }
-  ipcMain.handle('folio:test', async (event, { action, id, x, y, width, height, button = 'left', modifiers = [], key } = {}) => {
+  ipcMain.handle('folio:test', async (event, { action, id, x, y, width, height, maximized, focused, page, query, theme, button = 'left', modifiers = [], key } = {}) => {
     const target = typeof id === 'number' ? BrowserWindow.fromId(id) : BrowserWindow.fromWebContents(event.sender)
     switch (action) {
       case 'click':
@@ -614,11 +614,23 @@ if (testDir) {
       case 'focus':
         target.focus()
         return true
+      case 'state':
+        // What the page is told of its window, for design captures (a display without a window manager
+        // maximizes and focuses nothing).
+        target.webContents.send('folio:window-state', { maximized: maximized === true, focused: focused !== false })
+        return true
       case 'close':
         target.close()
         return true
       case 'resize':
         target.setBounds({ x, y, width, height })
+        return true
+      case 'page':
+        // One of the window's own pages (PAGES), as the window shows it: Connect, offline.
+        presentPage(target, PAGES[page], query ?? {})
+        return true
+      case 'theme':
+        forceTheme(theme)
         return true
       case 'capture':
         return (await target.webContents.capturePage()).toPNG().toString('base64')

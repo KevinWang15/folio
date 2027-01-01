@@ -19,6 +19,9 @@ export const platform = process.platform === 'darwin' ? 'macos' : 'windows'
 /** A test run's folder (FOLIO_SHELL_TEST): its context menus are written there, and its pages get test controls (preload.cjs). */
 export const testDir = process.env.FOLIO_SHELL_TEST || null
 
+/** The platform the pages are told: a test run may ask for macOS's (FOLIO_SHELL_TEST_PLATFORM), to capture the site's macOS title bar. */
+const pagePlatform = testDir && process.env.FOLIO_SHELL_TEST_PLATFORM === 'macos' ? 'macos' : platform
+
 /** Folio's page background (frontend/styles/_tokens.scss --fl-bg), for a window that isn't clear. */
 export const BACKGROUND = { light: '#f5f6f8', dark: '#101114' }
 
@@ -79,7 +82,7 @@ const webPreferences = () => ({
   // Spelling in editable fields, with the system's languages (main.mjs) and the context menu's suggestions.
   spellcheck: true,
   // What the bridge says of the app (preload.cjs).
-  additionalArguments: [`--folio-version=${app.getVersion()}`, `--folio-platform=${platform}`, ...(testDir ? ['--folio-test'] : [])],
+  additionalArguments: [`--folio-version=${app.getVersion()}`, `--folio-platform=${pagePlatform}`, ...(testDir ? ['--folio-test'] : [])],
 })
 
 /** The smallest a window gets: the site's narrowest layout with its sidebar. */
@@ -134,12 +137,21 @@ export function createWindow({ bounds, maximized, theme, server, actions, onServ
 export function applyPage(win, { theme, explicit, lang }) {
   if (typeof lang === 'string' && win && !win.isDestroyed()) languages.set(win.webContents, lang)
   if (theme !== 'light' && theme !== 'dark') return
-  nativeTheme.themeSource = explicit ? theme : 'system'
+  if (!forcedTheme) nativeTheme.themeSource = explicit ? theme : 'system'
   if (platform === 'macos' && win && !win.isDestroyed()) win.setBackgroundColor(BACKGROUND[theme])
 }
 
 /** Each page's language, as it last said (<html lang>). */
 const languages = new WeakMap()
+
+/** A test run's theme (the theme control), which the pages' own reports don't change. */
+let forcedTheme = null
+
+/** Shows every page in `theme` ('light' or 'dark'), as the system would, for a test run's captures. */
+export function forceTheme(theme) {
+  forcedTheme = theme
+  nativeTheme.themeSource = theme
+}
 
 /** Reloads the page; on the offline page, the server page it couldn't load. */
 export function reload(contents, ignoringCache = false) {
