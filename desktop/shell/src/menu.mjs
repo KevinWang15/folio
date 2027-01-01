@@ -1,6 +1,7 @@
-// The macOS menu bar's menus while the window shows: the app menu (Settings…, Hide, Quit, which
-// quits the whole app through the native part), Edit (for the usual copy and paste keys), View,
-// History, Window (Cmd+W hides the window) and Help.
+// The macOS menu bar's menus while a window shows: the app menu (Settings…, Hide, Quit, which
+// quits the whole app through the native part), File (New Window, Close Window: closing the last
+// one hides it), Edit (for the usual copy and paste keys), View, History, Window (the system's,
+// listing the windows by their pages' titles) and Help.
 import { BrowserWindow, Menu } from 'electron'
 import { browsing } from './window.mjs'
 
@@ -10,8 +11,11 @@ const on = action => () => {
   if (contents) action(contents)
 }
 
-/** The menus, in `words` (words.mjs). `open(path)` shows a page of the server; `quit()` quits the app. */
-export function appMenu({ words, open, quit }) {
+/**
+ * The menus, in `words` (words.mjs). `open(path)` shows a page of the server; `newWindow()` opens
+ * a window at Home; `quit()` quits the app.
+ */
+export function appMenu({ words, open, newWindow, quit }) {
   return Menu.buildFromTemplate([
     {
       label: 'Folio',
@@ -30,6 +34,14 @@ export function appMenu({ words, open, quit }) {
       ],
     },
     {
+      label: words.file,
+      submenu: [
+        { label: words.newWindow, accelerator: 'Command+N', click: newWindow },
+        { type: 'separator' },
+        { role: 'close', label: words.closeWindow },
+      ],
+    },
+    {
       label: words.edit,
       submenu: [
         { role: 'undo', label: words.undo },
@@ -38,7 +50,7 @@ export function appMenu({ words, open, quit }) {
         { role: 'cut', label: words.cut },
         { role: 'copy', label: words.copy },
         { role: 'paste', label: words.paste },
-        { role: 'pasteAndMatchStyle', label: words.pasteAndMatchStyle },
+        { role: 'pasteAndMatchStyle', label: words.pastePlain },
         { role: 'delete', label: words.delete },
         { role: 'selectAll', label: words.selectAll },
       ],
@@ -64,17 +76,7 @@ export function appMenu({ words, open, quit }) {
         { label: words.forward, accelerator: 'Command+]', click: on(browsing.forward) },
       ],
     },
-    {
-      role: 'window',
-      label: words.window,
-      submenu: [
-        { role: 'minimize', label: words.minimize },
-        { role: 'zoom', label: words.zoom },
-        { role: 'close', label: words.close },
-        { type: 'separator' },
-        { role: 'front', label: words.front },
-      ],
-    },
+    { role: 'windowMenu', label: words.window },
     {
       role: 'help',
       label: words.help,

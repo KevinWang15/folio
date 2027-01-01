@@ -10,24 +10,23 @@
 //   --server=URL           the Folio server, origin and base path, until the native part says which
 //                          it keeps (shell.attach); without either, Connect
 //   --user-data=DIR        the browser profile (default: see README, "Files")
-//   --open=PATH            show this page of the server
+//   --open=PATH            show this page of the server (with --new-window, in a new window)
 //   --sign-in              sign in (or, already signed in, hand the native part its token)
 //   --sign-out=TOKEN_ID    revoke that token and sign the session out
 //   --connect[=URL]        show Connect, filled in with URL
 import { appendFileSync, mkdirSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { app, BrowserWindow, ipcMain, Menu, net, session } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, net, session, webContents } from 'electron'
 import * as aiConnection from './ai.mjs'
 import * as connect from './connect.mjs'
 import * as credential from './credential.mjs'
 import { appMenu } from './menu.mjs'
 import { Native } from './native.mjs'
-import { isPage, serverAddress, serverOf, serverUrl } from './policy.mjs'
+import { isPage, pagePath, serverAddress, serverOf, serverUrl } from './policy.mjs'
 import { jsonFile } from './store.mjs'
-import {
-  PAGES, applyTheme, createWindow, isOwnPageFile, onOwnPage, platform, present, presentPage, serveWindowButtons, setRecording,
-} from './window.mjs'
+import { PAGES, applyPage, closeTestMenu, isOwnPageFile, platform, serveWindowButtons, setRecording, testDir, useSystemSpelling } from './window.mjs'
+import { windows } from './windows.mjs'
 import { wordsFor } from './words.mjs'
 
 const APP_ID = 'io.github.kevinwang15.folio'
@@ -106,14 +105,15 @@ if (!primary) app.quit()
 
 const words = wordsFor(app.getPreferredSystemLanguages?.()[0] ?? app.getLocale())
 const native = new Native()
-const windowState = jsonFile(path.join(userData, 'window.json'))
+/** The windows to reopen (their pages, bounds and whether maximized) and the pages' theme. */
+const windowStore = jsonFile(path.join(userData, 'window.json'))
 /** Tokens a sign-out couldn't revoke (no session left to do it with), and on which server: revoked once signed in there again. */
 const revocations = jsonFile(path.join(userData, 'revoke.json'))
-let win = null
+/** The app's windows (windows.mjs), once it's ready. */
+let wins = null
 let quitting = false
-/** The server's commit the window's page came from, and whether a newer one is deployed. */
-let loadedCommit = null
-let updatePending = false
+/** The server's commit each window's page came from. */
+const commits = new WeakMap()
 
 /** The server's API with the window's session (its cookie): { status, json }. */
 async function api(method, apiPath, body) {
@@ -231,7 +231,9 @@ const signOut = tokenId => serially(async () => {
     }
   } finally {
     await clearNative().catch(error => log('clearing the app:', error))
-    showServer('/login')
+    // Every window was the session's: this one signs in again, the others follow.
+    const shown = showServer('/login')
+    wins.reloadOthers(shown?.webContents)
   }
 })
 
@@ -249,17 +251,14 @@ async function signIn() {
 
 // --- The server ------------------------------------------------------------------------------------
 
-function showServer(target) {
-  if (!server) return showConnect()
-  present(win, server, target, { reload: updatePending })
+/** Shows a page of the server in the window that opens it (windows.mjs: 'route', 'window' or 'new'; `from` the window asking). */
+function showServer(target, mode = 'route', from = null) {
+  return wins.open(target, mode, from)
 }
 
 /** Shows Connect, filled in with `prefill` (or the server's address, to go back to). */
 function showConnect(prefill = null) {
-  const query = {}
-  if (typeof prefill === 'string' && prefill !== '') query.server = prefill
-  if (server) query.current = serverAddress(server)
-  presentPage(win, PAGES.connect, query)
+  return wins.connect(prefill)
 }
 
 /**
@@ -280,8 +279,8 @@ async function leaveServer() {
   revocations.write({ server: null, tokens: [] })
   log('left', server ? serverAddress(server) : 'no server')
   server = null
-  loadedCommit = null
-  updatePending = false
+  // One window stays, for Connect.
+  wins.closeAllButOne()
   watchServer()
 }
 
@@ -329,9 +328,28 @@ function watchServer() {
       await clearNative()
     }).catch(() => {}).finally(() => callback({}))
   })
-  webRequest.onCompleted({ urls: [serverUrl(server, '/api/session/password'), serverUrl(server, '/api/signup/complete')] }, details => {
-    if (details.method === 'POST' && details.statusCode === 200 && details.webContentsId !== undefined) scheduleSync()
+  webRequest.onCompleted({ urls: [serverUrl(server, '/api/session'), serverUrl(server, '/api/session/password'), serverUrl(server, '/api/signup/complete')] }, details => {
+    if (details.webContentsId === undefined || details.statusCode !== 200) return
+    const from = webContents.fromId(details.webContentsId)
+    if (details.method === 'DELETE') {
+      // Signed out in one window: the others show sign-in too.
+      wins.reloadOthers(from)
+    } else if (details.method === 'POST') {
+      scheduleSync()
+      signedInElsewhere(from)
+    }
   })
+}
+
+/** Signed in in one window: the others that wait on the sign-in page go where they were going. */
+function signedInElsewhere(from) {
+  for (const win of wins.all()) {
+    if (win.webContents === from) continue
+    const at = pagePath(server, win.webContents.getURL())
+    if (!at?.startsWith('/login')) continue
+    const returnTo = new URLSearchParams(at.split('?')[1] ?? '').get('returnTo')
+    void win.loadURL(serverUrl(server, returnTo?.startsWith('/') && !returnTo.startsWith('//') ? returnTo : '/'))
+  }
 }
 
 // --- The native part ----------------------------------------------------------------------------
@@ -340,9 +358,10 @@ async function attach() {
   try {
     await native.connect(args['native-pipe'])
     const attached = await native.call('shell.attach', { pid: process.pid })
-    // The native part keeps the server (config.json): what it has is the window's.
-    if (attached && 'server' in attached) {
+    // The native part keeps the server (config.json): what it has is the windows'.
+    if (attached && 'server' in attached && (attached.server || '') !== (server ? serverAddress(server) : '')) {
       server = parseServer(attached.server)
+      if (!server && wins) showConnect()
       watchServer()
     }
     aiSent = undefined
@@ -363,7 +382,7 @@ const whenStarted = action => (ready ? action() : queued.push(action))
 native.on('event', message => whenStarted(() => {
   switch (message.event) {
     case 'open':
-      showServer(message.path ?? null)
+      showServer(message.path ?? null, message.newWindow === true ? 'new' : 'route')
       break
     case 'signIn':
       void signIn()
@@ -416,21 +435,17 @@ async function health() {
   }
 }
 
-function reloadForUpdate() {
-  log('a new deployment of Folio is out: reloading')
-  updatePending = false
-  win.webContents.reload()
-}
-
+/** A new deployment: each window whose page came from an older one reloads, while it's hidden. */
 async function checkForUpdate() {
-  if (!server || onOwnPage(win)) return
+  if (!server) return
   const commit = await health()
   if (!commit) return
-  // Unknown since the page loaded (/health didn't answer then): this is the page's.
-  if (!loadedCommit) loadedCommit = commit
-  if (commit === loadedCommit) return
-  updatePending = true
-  if (!win.isVisible()) reloadForUpdate()
+  const older = wins.all().filter(win => {
+    // Unknown since the page loaded (/health didn't answer then): this is the page's.
+    if (!commits.has(win.webContents)) commits.set(win.webContents, commit)
+    return commits.get(win.webContents) !== commit
+  })
+  if (older.length > 0) wins.markStale(older)
 }
 
 // --- Starting ------------------------------------------------------------------------------------
@@ -447,7 +462,7 @@ function run(command) {
   if (command.connect !== undefined) return connectLink(typeof command.connect === 'string' ? command.connect : null)
   if (command['sign-out'] !== undefined) return void signOut(typeof command['sign-out'] === 'string' ? command['sign-out'] : null)
   if (command['sign-in']) return void signIn()
-  showServer(typeof command.open === 'string' ? command.open : null)
+  showServer(typeof command.open === 'string' ? command.open : null, command['new-window'] ? 'new' : 'route')
 }
 
 /** Whether a page of the server asks (the preload runs in pages, not in the frames they embed). */
@@ -465,17 +480,41 @@ app.on('before-quit', event => {
     return
   }
   quitting = true
+  // The windows open now come back at the next start.
+  wins?.quit()
 })
 
-// The Dock icon (macOS, while the window shows): clicking it brings the window up.
+// The Dock icon (macOS, while a window shows): clicking it brings one up.
 app.on('activate', () => whenStarted(() => {
-  if (win && !win.isVisible()) showServer(null)
+  if (!wins.anyOpen()) showServer(null)
 }))
 
-ipcMain.on('folio:theme', (event, page) => {
-  if (fromServer(event)) applyTheme(BrowserWindow.fromWebContents(event.sender), page ?? {})
+/** Whether one of the window's own pages asks. */
+const fromOwnPage = event => isOwnPageFile(event.sender.getURL(), PAGES.connect) || isOwnPageFile(event.sender.getURL(), PAGES.offline)
+
+ipcMain.on('folio:page', (event, page) => {
+  if (!fromServer(event) && !fromOwnPage(event)) return
+  applyPage(BrowserWindow.fromWebContents(event.sender), page ?? {})
+  if (fromServer(event) && (page?.theme === 'light' || page?.theme === 'dark')) wins?.setTheme(page.theme)
 })
 serveWindowButtons(() => server)
+
+// The site's "Open in new window" (folioDesktop.openWindow): a window that shows the page, or a new one.
+ipcMain.on('folio:open-window', (event, target) => {
+  if (fromServer(event) && typeof target === 'string' && target.startsWith('/') && !target.startsWith('//')) {
+    showServer(target, 'window', BrowserWindow.fromWebContents(event.sender))
+  }
+})
+
+/** What the windows' pages ask of the app (window.mjs). */
+const actions = {
+  open: (target, mode) => showServer(target, mode),
+  newWindow: () => showServer(null, 'new'),
+  // "Search Folio for …": the native part's search box, with the text.
+  searchFolio: query => {
+    if (native.connected) native.call('search.open', { query: String(query).slice(0, 500) }).catch(error => log('opening the search box:', error))
+  },
+}
 
 ipcMain.on('folio:ai-changed', event => {
   if (fromServer(event)) void syncAi()
@@ -549,14 +588,57 @@ ipcMain.handle('folio:settings', async (event, { method, params } = {}) => {
   }
 })
 
+// A test run's controls (FOLIO_SHELL_TEST; preload.cjs lends them to its pages as
+// window.folioDesktopTest): input as a person gives it, the windows as the app sees them, and
+// captures of them.
+if (testDir) {
+  const press = (contents, key, modifiers = []) => {
+    for (const type of ['keyDown', 'char', 'keyUp']) contents.sendInputEvent({ type, keyCode: key, modifiers })
+  }
+  ipcMain.handle('folio:test', async (event, { action, id, x, y, width, height, button = 'left', modifiers = [], key } = {}) => {
+    const target = typeof id === 'number' ? BrowserWindow.fromId(id) : BrowserWindow.fromWebContents(event.sender)
+    switch (action) {
+      case 'click':
+        for (const type of ['mouseDown', 'mouseUp']) target.webContents.sendInputEvent({ type, x, y, button, modifiers, clickCount: 1 })
+        return true
+      case 'key':
+        press(target.webContents, key, modifiers)
+        return true
+      case 'closeMenu':
+        return closeTestMenu(id ?? null)
+      case 'windows':
+        return wins.all().map(win => ({
+          id: win.id, url: win.webContents.getURL(), title: win.getTitle(), visible: win.isVisible(), focused: win.isFocused(),
+          bounds: win.getBounds(), maximized: win.isMaximized(),
+        }))
+      case 'focus':
+        target.focus()
+        return true
+      case 'close':
+        target.close()
+        return true
+      case 'resize':
+        target.setBounds({ x, y, width, height })
+        return true
+      case 'capture':
+        return (await target.webContents.capturePage()).toPNG().toString('base64')
+      case 'quit':
+        quitApp()
+        return true
+    }
+    return false
+  })
+}
+
 app.whenReady().then(async () => {
   if (!primary) return
   if (platform === 'windows') app.setAppUserModelId(APP_ID)
   if (platform === 'macos') {
     app.dock?.hide()
-    Menu.setApplicationMenu(appMenu({ words, open: target => showServer(target), quit: quitApp }))
+    Menu.setApplicationMenu(appMenu({ words, open: target => showServer(target), newWindow: actions.newWindow, quit: quitApp }))
   }
   const ses = session.defaultSession
+  useSystemSpelling()
 
   // While the window shows the server, its pages (and the frames they embed, as far as their
   // `allow` lets them) may use what a browser would let them. Other schemes are the navigation
@@ -569,26 +651,25 @@ app.whenReady().then(async () => {
   ses.setPermissionCheckHandler((contents, permission) => permission !== 'openExternal' && onSite(contents))
   watchServer()
 
-  win = createWindow({
+  wins = windows({
     server: () => server,
-    state: windowState,
+    store: windowStore,
     log,
-    words,
-    // The native part brings it back; on its own (no native part), closing it ends the app.
-    keepOnClose: () => !quitting && native.connected,
-    onServerLoaded: () => {
-      updatePending = false
+    actions,
+    // The native part brings the last window back; on its own (no native part), closing it ends the app.
+    keepLast: () => !quitting && native.connected,
+    onServerLoaded: win => {
+      const loaded = win.webContents
       void health().then(commit => {
-        loadedCommit = commit
+        if (commit && !loaded.isDestroyed()) commits.set(loaded, commit)
       })
       scheduleSync()
     },
   })
-  win.on('hide', () => {
-    if (updatePending) reloadForUpdate()
-  })
 
   if (typeof args['native-pipe'] === 'string') await attach()
+  // The windows from last time, then what this start asks for, in them.
+  wins.restore()
   ready = true
   run(args)
   for (const action of queued.splice(0)) action()

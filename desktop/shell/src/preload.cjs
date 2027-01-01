@@ -2,9 +2,10 @@
 // `window.folioDesktop` (the window's buttons and state, the app's settings, and word of what
 // changed: frontend/desktopApp.ts reads it), keeps `<html data-window="windows|macos">` and
 // `data-window-state` ("maximized", "focused", both or neither, space-separated) for the site's
-// title bar, and tells the window which theme the page shows, so the window's menus and
-// background match. The window's own pages (Connect, offline) get the window's buttons too, and
-// Connect its `window.folioDesktopPage.connect`. main.mjs and window.mjs check who asks.
+// title bar, and tells the window which theme and language the page shows, so the window's
+// background and menus match. The window's own pages (Connect, offline) get the window's buttons
+// too, and Connect its `window.folioDesktopPage.connect`. A test run's pages also get
+// `window.folioDesktopTest` (main.mjs). main.mjs and window.mjs check who asks.
 const { contextBridge, ipcRenderer } = require('electron')
 
 /** `--folio-version=` and `--folio-platform=`, from window.mjs's webPreferences.additionalArguments. */
@@ -33,15 +34,22 @@ function setState(next) {
 ipcRenderer.invoke('folio:window-state').then(setState, () => {})
 ipcRenderer.on('folio:window-state', (_, next) => setState(next))
 
-// --- The page's theme -----------------------------------------------------------------------------
+// --- The page's theme and language -----------------------------------------------------------------
 
-/** Folio's theme (frontend/lib/theme.ts): data-mdw-theme is the one shown, data-fl-theme the one chosen (none: the system's). */
-function reportTheme() {
+/**
+ * Folio's theme (frontend/lib/theme.ts: data-mdw-theme is the one shown, data-fl-theme the one
+ * chosen, none for the system's) and the page's language (<html lang>, which the context menu speaks).
+ */
+function reportPage() {
   const root = document.documentElement
-  const theme = root?.getAttribute('data-mdw-theme')
-  if (theme !== 'light' && theme !== 'dark') return
+  if (!root) return
+  const theme = root.getAttribute('data-mdw-theme')
   const chosen = root.getAttribute('data-fl-theme')
-  ipcRenderer.send('folio:theme', { theme, explicit: chosen === 'light' || chosen === 'dark' })
+  ipcRenderer.send('folio:page', {
+    theme: theme === 'light' || theme === 'dark' ? theme : null,
+    explicit: chosen === 'light' || chosen === 'dark',
+    lang: root.lang || null,
+  })
 }
 
 // --- The bridge -----------------------------------------------------------------------------------
@@ -77,6 +85,8 @@ contextBridge.exposeInMainWorld('folioDesktop', {
     /** Signs out of this server and shows Connect. */
     changeServer: () => settings('changeServer').then(() => undefined),
   },
+  /** Opens a path of Folio's in a new window, or brings up a window that shows it already. */
+  openWindow: target => ipcRenderer.send('folio:open-window', String(target ?? '')),
   aiChanged: () => ipcRenderer.send('folio:ai-changed'),
   notificationsChanged: () => ipcRenderer.send('folio:notifications-changed'),
 })
@@ -88,9 +98,16 @@ if (location.protocol === 'file:') {
   })
 }
 
+if (process.argv.includes('--folio-test')) {
+  contextBridge.exposeInMainWorld('folioDesktopTest', {
+    /** `action` with `params` (main.mjs's test controls): click, key, closeMenu, windows, focus, close, resize, capture, quit. */
+    call: (action, params = {}) => ipcRenderer.invoke('folio:test', { ...params, action }),
+  })
+}
+
 showState()
 window.addEventListener('DOMContentLoaded', () => {
   showState()
-  reportTheme()
-  new MutationObserver(reportTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-mdw-theme', 'data-fl-theme'] })
+  reportPage()
+  new MutationObserver(reportPage).observe(document.documentElement, { attributes: true, attributeFilter: ['data-mdw-theme', 'data-fl-theme', 'lang'] })
 })
