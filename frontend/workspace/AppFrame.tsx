@@ -7,6 +7,7 @@ import { docPage, spacePage } from '#shared/pages.ts'
 import type { SpaceSummary } from '#shared/spaces.ts'
 import { preventFileNavigation } from '../components/useFileDrop.tsx'
 import { useAskHost } from '../assistant/askHostContext.ts'
+import { desktopApp } from '../desktopApp.ts'
 import { cx, prefersReducedMotion } from '../lib/utils.ts'
 import { mayUseAi } from '#shared/session.ts'
 import { NotificationBell } from '../notifications/NotificationBell.tsx'
@@ -284,6 +285,8 @@ export function AppFrame({ children }: { children: ReactNode }) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [newSpaceOpen, setNewSpaceOpen] = useState(false)
   const [accountMenu, setAccountMenu] = useState<HTMLButtonElement | null>(null)
+  // In the desktop app, a space's right-click menu opens it in a window of its own.
+  const [spaceMenu, setSpaceMenu] = useState<{ x: number; y: number; id: string } | null>(null)
   const navigate = useNavigate()
   const treeRef = useRef<HTMLDivElement>(null)
 
@@ -578,6 +581,10 @@ export function AppFrame({ children }: { children: ReactNode }) {
                     <div
                       className={cx('fl-tree__row fl-tree__row--space', active && 'is-active')}
                       {...importing.bind(sp)}
+                      onContextMenu={desktopApp ? event => {
+                        event.preventDefault()
+                        setSpaceMenu({ x: event.clientX, y: event.clientY, id: sp.id })
+                      } : undefined}
                     >
                       <button
                         type="button"
@@ -682,6 +689,10 @@ export function AppFrame({ children }: { children: ReactNode }) {
                 <Icon name="more" size={16} />
               </>}
             </button>
+            <FloatingMenu anchor={spaceMenu && { x: spaceMenu.x, y: spaceMenu.y }} onClose={() => setSpaceMenu(null)} entries={spaceMenu ? [
+              { kind: 'item', id: 'open-window', icon: 'windowRestore', label: msg('Open in new window'),
+                onSelect: () => desktopApp?.openWindow(spacePage(spaceMenu.id)) },
+            ] : []} />
             <FloatingMenu anchor={accountMenu && { element: accountMenu, placement: 'bottom-start' }} onClose={() => setAccountMenu(null)} entries={[
               { kind: 'item', id: 'settings', icon: 'settings', label: msg('Settings'), onSelect: () => { setMobileNavOpen(false); navigate('/settings') } },
               { kind: 'item', id: 'plugins', icon: 'puzzle', label: msg('Plugins'), onSelect: () => { setMobileNavOpen(false); navigate('/plugins') } },

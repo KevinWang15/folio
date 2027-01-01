@@ -52,6 +52,8 @@ export interface FolioDesktop {
     /** Signs this computer out of the server, forgets Ask AI's connection and the recents, and shows Connect. */
     changeServer(): Promise<void>
   }
+  /** Opens a path of Folio's (`/docs/…`) in a new window, or brings up a window that shows it already. */
+  openWindow(path: string): void
   /** Ask AI's connection was saved or removed: the app reads it again. */
   aiChanged(): void
   /** Notifications were read or deleted: the app's unread dot asks again. */

@@ -2,6 +2,8 @@ import { msg } from '../i18n/messages.ts'
 import { useId, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import type { DocumentActionTarget as Target } from '#shared/documents.ts'
+import { docPage } from '#shared/pages.ts'
+import { desktopApp } from '../desktopApp.ts'
 import { ShareModal } from '../editor/ShareModal.tsx'
 import { exportDocument } from '../lib/exportDocument.ts'
 import { cx } from '../lib/utils.ts'
@@ -106,8 +108,11 @@ function DocumentMenu({ doc, shareRef, allowExport = true, editorEntries, anchor
     canFavorite && { kind: 'item', id: 'favorite', icon: 'star', label: favoriteLabel(doc),
       actionKey: favoriteKey(id), onSelect: () => toggleFavorite(doc) },
   )
-  if (!shareRef) more.push({ kind: 'item', id: 'open', icon: 'externalLink', label: msg('Open in new tab'),
-    onSelect: () => { window.open(documentLink(id), '_blank', 'noopener,noreferrer') } })
+  // In the desktop app, a window of the app's own, beside this one.
+  if (!shareRef) more.push(desktopApp
+    ? { kind: 'item', id: 'open', icon: 'windowRestore', label: msg('Open in new window'), onSelect: () => desktopApp?.openWindow(docPage(id)) }
+    : { kind: 'item', id: 'open', icon: 'externalLink', label: msg('Open in new tab'),
+        onSelect: () => { window.open(documentLink(id), '_blank', 'noopener,noreferrer') } })
   if (caps.canWrite) more.push({ kind: 'item', id: 'rename', icon: 'edit', label: msg('Rename'),
     onSelect: () => open({ kind: 'rename', doc, shareRef }) })
   if (!shareRef && caps.canCreateChild) more.push({ kind: 'item', id: 'subpage', icon: 'plus', label: msg('Add subpage'),

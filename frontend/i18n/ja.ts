@@ -1672,4 +1672,6 @@ export default {
   "Change the search shortcut, now {shortcut}": "検索のショートカットを変更（現在は {shortcut}）",
   "Recording…": "記録中…",
   "Reset to {shortcut}": "{shortcut} に戻す",
+  "Open in new window": "新しいウインドウで開く",
+  "Shift+Enter New window": "Shift+Enter 新しいウインドウ",
 } as const

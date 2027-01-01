@@ -1672,4 +1672,6 @@ export default {
   "Change the search shortcut, now {shortcut}": "更改搜索快捷键（当前为 {shortcut}）",
   "Recording…": "正在录制…",
   "Reset to {shortcut}": "恢复为 {shortcut}",
+  "Open in new window": "在新窗口中打开",
+  "Shift+Enter New window": "Shift+Enter 新窗口",
 } as const

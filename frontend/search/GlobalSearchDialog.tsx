@@ -6,6 +6,7 @@ import type { DriveResult } from '#shared/drive.ts'
 import { docPage } from '#shared/pages.ts'
 import { searchPath, type HighlightedText, type SearchHit, type SearchResults, type SearchType } from '#shared/search.ts'
 import { api, errorMessage } from '../api.ts'
+import { desktopApp } from '../desktopApp.ts'
 import { runAsyncHook, usePluginRegistryVersion } from '../plugins/registry.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { Alert, Badge, Button, Icon, Modal, TextInput } from '../ui/index.ts'
@@ -115,6 +116,11 @@ function GlobalSearchBody({ onClose, searchTypes }: { onClose: () => void; searc
     onClose()
     navigate(url)
   }
+  // In the desktop app, Shift+Enter opens the result in a window of its own.
+  const openHitInWindow = (url: string) => {
+    onClose()
+    desktopApp?.openWindow(url)
+  }
 
   const activeDescendant = hits[selectedIndex] ? `${listboxId}-opt-${selectedIndex}` : undefined
 
@@ -154,7 +160,8 @@ function GlobalSearchBody({ onClose, searchTypes }: { onClose: () => void; searc
               setSelectedIndex(hits.length - 1)
             } else if (e.key === 'Enter' && hits[selectedIndex]) {
               e.preventDefault()
-              openHit(hits[selectedIndex].url)
+              if (e.shiftKey && desktopApp) openHitInWindow(hits[selectedIndex].url)
+              else openHit(hits[selectedIndex].url)
             }
           }}
         />
@@ -200,7 +207,7 @@ function GlobalSearchBody({ onClose, searchTypes }: { onClose: () => void; searc
               role="option"
               aria-selected={idx === selectedIndex}
               className="fl-search__hit"
-              onClick={() => openHit(hit.url)}
+              onClick={event => (event.shiftKey && desktopApp ? openHitInWindow(hit.url) : openHit(hit.url))}
               onMouseEnter={() => setSelectedIndex(idx)}
             >
               <div className="fl-search__hit-head">
@@ -215,7 +222,9 @@ function GlobalSearchBody({ onClose, searchTypes }: { onClose: () => void; searc
           ))
         )}
       </div>
-      <div className="fl-search__keys" aria-hidden="true">{msg('↑↓ Select')} <span>{msg('Enter Open')}</span> {msg('Esc Close')}</div>
+      <div className="fl-search__keys" aria-hidden="true">
+        {msg('↑↓ Select')} <span>{msg('Enter Open')}</span> {desktopApp && <span>{msg('Shift+Enter New window')}</span>} {msg('Esc Close')}
+      </div>
     </div>
   )
 }
