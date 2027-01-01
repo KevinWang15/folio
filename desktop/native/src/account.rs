@@ -20,7 +20,7 @@ struct Inner {
 pub struct Account(Arc<Mutex<Inner>>);
 
 impl Account {
-    #[cfg(any(test, feature = "capture"))]
+    #[cfg(any(test, captures))]
     pub fn new(credential: Option<Credential>) -> Self {
         Account(Arc::new(Mutex::new(Inner { valid: credential.is_some(), credential, name: None })))
     }

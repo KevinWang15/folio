@@ -71,9 +71,11 @@ impl Search {
         let (Some(row), Some(offset)) = (self.rows.get(self.selected), self.list.offset(self.selected, height)) else { return };
         let Some(about) = About::row(row, &self.folio.base()) else { return };
         let notice = if self.notice.is_some() { NOTICE_HEIGHT } else { 0. };
-        // Under the row's title, where its text starts (the list's padding, the row's, its tile).
-        let top = INPUT_HEIGHT + 1. + PAD + notice + offset + list::ROW_HEIGHT - 6.;
-        self.open_menu(point(px(PAD + 2. + 56.), px(top)), about, cx);
+        // Just under the row, its items' text under the row's (the list's padding, the row's, its
+        // tile, less the menu's own padding).
+        let top = INPUT_HEIGHT + 1. + PAD + notice + offset + list::ROW_HEIGHT + 2.;
+        let origin = self.origin();
+        self.open_menu(point(px(origin + PAD + 12. + 36. + 12. - 14.), px(origin + top)), about, cx);
     }
 
     fn choose(&mut self, choice: Choice, cx: &mut Context<Self>) {

@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
-use gpui::components::Theme;
 use gpui::{App, AsyncApp, SystemNotification, WindowHandle};
 use serde_json::{Value, json};
 
@@ -24,18 +23,12 @@ use crate::paths::Paths;
 use crate::recents::Recents;
 use crate::requests::{AppCall, WindowLink};
 use crate::results::{NOTIFICATIONS_PAGE, SETTINGS_PAGE, Standing};
-use crate::search::{self, Search};
+use crate::APP_ID;
+use crate::search::{self, Request, Search};
 use crate::secrets::Secrets;
 use crate::shell::{Ask, Shell};
 use crate::tray::{Tray, TrayCommand};
 use crate::{autostart, window as os};
-
-/// The app's identity: the macOS bundle id, and on Windows the AppUserModelID the app window
-/// (desktop/shell), the Start menu shortcut and notifications share, so all of them are one app.
-pub const APP_ID: &str = "io.github.kevinwang15.folio";
-
-/// The UI font: the OS's own.
-pub const FONT: &str = if cfg!(target_os = "macos") { ".SystemUIFont" } else { "Segoe UI" };
 
 /// Everything that reaches the event loop.
 pub enum Event {
@@ -62,36 +55,6 @@ pub enum Event {
     NotificationClicked(String),
     /// The window asks of the app itself (requests.rs): the answer goes back on the sender.
     Call(AppCall, std::sync::mpsc::SyncSender<Result<Value, String>>),
-}
-
-pub struct Events(pub UnboundedSender<Event>);
-
-impl gpui::Global for Events {}
-
-/// Sends `event` to the event loop.
-pub fn send(cx: &App, event: Event) {
-    let _ = cx.global::<Events>().0.unbounded_send(event);
-}
-
-/// The components' theme (the search field, Ask AI's answers: their tables, code and quotes), in
-/// Folio's colors (frontend/styles/_tokens.scss): its neutral grays over the box's glass, and its
-/// one blue accent.
-pub fn apply_theme(dark: bool, cx: &mut App) {
-    let accent: gpui::Hsla = gpui::rgb(if dark { 0x0a84ff } else { 0x0071e3 }).into();
-    let over = |c: u32, a: f32| -> gpui::Hsla { gpui::rgba((c << 8) | (a * 255.).round() as u32).into() };
-    let mut theme = if dark { Theme::dark() } else { Theme::light() }.with_accent(accent);
-    theme.font_family = Some(FONT.into());
-    theme.input_bg = gpui::transparent_black();
-    theme.foreground = gpui::rgb(if dark { 0xe9eaee } else { 0x1c1e22 }).into();
-    theme.muted_foreground = gpui::rgb(if dark { 0xa3a8b2 } else { 0x5d636e }).into();
-    theme.surface = if dark { over(0xffffff, 0.03) } else { over(0xffffff, 0.6) };
-    theme.surface_muted = if dark { over(0xffffff, 0.07) } else { over(0x101114, 0.05) };
-    theme.surface_hover = if dark { over(0xffffff, 0.055) } else { over(0x101114, 0.045) };
-    theme.border = if dark { over(0xffffff, 0.09) } else { over(0x101114, 0.08) };
-    theme.placeholder = gpui::rgb(if dark { 0x7d828c } else { 0x80868f }).into();
-    theme.caret = Some(accent);
-    theme.selection = accent.opacity(if dark { 0.34 } else { 0.2 });
-    Theme::set_global(theme, cx);
 }
 
 /// What the app starts with (main.rs gathers it).
@@ -143,7 +106,8 @@ pub fn run(startup: Startup, events: UnboundedSender<Event>, mut rx: UnboundedRe
     #[cfg(target_os = "macos")]
     autostart::refresh();
 
-    let application = gpui_platform::application();
+    // It quits when asked (the menu, `folio quit`), never because a window closed.
+    let application = gpui_platform::application().with_quit_mode(gpui::QuitMode::Explicit);
     // A menu bar app: no Dock icon, no menu bar of its own (Info.plist's LSUIElement says so too,
     // and gpui would make it a regular app when it finishes launching).
     #[cfg(target_os = "macos")]
@@ -156,7 +120,17 @@ pub fn run(startup: Startup, events: UnboundedSender<Event>, mut rx: UnboundedRe
     });
     application.run(move |cx| {
         cx.set_app_identity(APP_ID, "Folio");
-        cx.set_global(Events(events.clone()));
+        // The OS's reduced motion, for the box's and the components' animations.
+        cx.set_reduce_motion(os::reduce_motion());
+        search::theme::load_fonts(cx);
+        let requests = events.clone();
+        cx.set_global(search::Outbox(Box::new(move |request| {
+            let _ = requests.unbounded_send(match request {
+                Request::OpenPage { path, new_window } => Event::OpenPage { path: Some(path), new_window },
+                Request::SignIn => Event::SignIn,
+                Request::AccountLapsed => Event::AccountLapsed,
+            });
+        })));
         gpui::components::init_components(cx);
         search::bind_keys(cx);
         set_jump_list(lang, cx);

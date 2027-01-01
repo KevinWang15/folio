@@ -385,7 +385,7 @@ fn card_element(id: SharedString, shown: Shown, search: WeakEntity<Search>, base
                 .child(div().text_size(px(13.5)).font_weight(gpui::FontWeight::SEMIBOLD).text_color(p.text).truncate().child(title))
                 .when_some(why, |d, why| d.child(div().text_size(px(12.5)).text_color(p.muted).truncate().child(why))),
         )
-        .child(gpui::icons::Icon::new(gpui::icons::LucideIcon::ChevronRight).size(px(15.)).color(p.subtle))
+        .child(view::glyph("chevronRight", 16., p.subtle))
         .into_any_element()
 }
 
@@ -422,7 +422,7 @@ impl Search {
             .gap(px(12.))
             .rounded(px(10.))
             .bg(p.accent_soft)
-            .child(gpui::icons::Icon::new(gpui::icons::LucideIcon::CircleExclamationPoint).size(px(16.)).color(p.accent_text))
+            .child(view::glyph("alert", 16., p.accent_text))
             .child(div().flex_1().min_w_0().text_size(px(13.)).text_color(p.text).child(text))
             .when_some(action, |d, (label, target)| {
                 d.child(
@@ -473,12 +473,11 @@ impl Search {
             let running = message.status == AiMessageStatus::Running;
             for part in &message.parts {
                 if let AiMessagePart::ToolCall { name, arguments, status, .. } = part {
-                    let (icon, spin) = match status {
-                        ToolCallStatus::Running => (gpui::icons::LucideIcon::LoaderCircle, true),
-                        ToolCallStatus::Error | ToolCallStatus::Interrupted => (gpui::icons::LucideIcon::X, false),
-                        ToolCallStatus::Complete => (gpui::icons::LucideIcon::Check, false),
+                    let icon = match status {
+                        ToolCallStatus::Running => gpui::icons::Icon::new(gpui::icons::LucideIcon::LoaderCircle).size(px(13.)).color(p.accent).spin().into_any_element(),
+                        ToolCallStatus::Error | ToolCallStatus::Interrupted => view::glyph("close", 13., p.subtle).into_any_element(),
+                        ToolCallStatus::Complete => view::glyph("check", 13., p.subtle).into_any_element(),
                     };
-                    let icon = gpui::icons::Icon::new(icon).size(px(13.)).color(if spin { p.accent } else { p.subtle });
                     items.push(
                         div()
                             .mt(px(6.))
@@ -487,7 +486,7 @@ impl Search {
                             .gap(px(7.))
                             .text_size(px(12.))
                             .text_color(p.subtle)
-                            .child(if spin { icon.spin().into_any_element() } else { icon.into_any_element() })
+                            .child(icon)
                             .child(div().truncate().child(self.tool_line(name, arguments)))
                             .into_any_element(),
                     );
@@ -579,7 +578,7 @@ impl Search {
                 .items_center()
                 .gap(px(7.))
                 .text_color(p.subtle)
-                .child(gpui::icons::Icon::new(gpui::icons::LucideIcon::Sparkles).size(px(14.)).color(p.accent_text))
+                .child(view::glyph("sparkles", 14., p.accent_text))
                 .child(t.act_ask)
                 .into_any_element()
         };
@@ -607,7 +606,7 @@ impl Search {
 }
 
 /// For `--capture`: a conversation to draw, as if it had been asked.
-#[cfg(all(windows, feature = "capture"))]
+#[cfg(captures)]
 impl Search {
     pub(super) fn stage_ask(&mut self, messages: Vec<AiMessage>, found: Vec<(String, crate::ask::Item)>, running: Option<AiActivity>, problem: Option<Problem>, cx: &mut Context<Self>) {
         let cards = Found::default();

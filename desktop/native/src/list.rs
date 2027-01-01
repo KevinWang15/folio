@@ -12,8 +12,8 @@ pub enum Item {
     Row(usize),
 }
 
-pub const TITLE_HEIGHT: f32 = 28.;
-pub const ROW_HEIGHT: f32 = 52.;
+pub const TITLE_HEIGHT: f32 = 32.;
+pub const ROW_HEIGHT: f32 = 56.;
 
 impl Item {
     pub fn height(self) -> f32 {

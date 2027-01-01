@@ -13,6 +13,11 @@ mod appkit;
 #[cfg(target_os = "macos")]
 pub use appkit::*;
 
+#[cfg(all(target_os = "linux", captures))]
+mod x11;
+#[cfg(all(target_os = "linux", captures))]
+pub use x11::*;
+
 /// A window's rectangle in a work area (`x, y, width, height`, y growing down): centered, a fifth
 /// of the way down, and no larger than the area.
 #[cfg(any(test, target_os = "macos"))]

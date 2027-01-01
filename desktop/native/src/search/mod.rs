@@ -4,10 +4,11 @@
 //! asks AI what's typed, here in the box (ask.rs).
 
 mod ask;
-#[cfg(all(windows, feature = "capture"))]
+#[cfg(captures)]
 pub mod capture;
 mod icons;
 mod menu;
+pub mod theme;
 mod view;
 
 use std::time::Duration;
@@ -20,7 +21,6 @@ use gpui::{
 
 use crate::account::Account;
 use crate::ai::Ai;
-use crate::app::Event;
 use crate::folio::{Folio, FolioError};
 use crate::i18n::Lang;
 use crate::list::{self, List};
@@ -32,14 +32,14 @@ actions!(folio_search, [SelectNext, SelectPrev, PageDown, PageUp, RunSecondary, 
 
 const CONTEXT: &str = "FolioSearch";
 pub const WIDTH: f32 = 680.;
-pub const INPUT_HEIGHT: f32 = 60.;
+pub const INPUT_HEIGHT: f32 = 56.;
 /// The list's room: what it shows before anything is typed, all in view at once: Recent's five
 /// rows and Folio's four places, under their titles.
 pub const LIST_HEIGHT: f32 = 2. * list::TITLE_HEIGHT + (crate::recents::MAX as f32 + 4.) * list::ROW_HEIGHT;
-pub const FOOTER_HEIGHT: f32 = 44.;
-pub const PAD: f32 = 6.;
+pub const FOOTER_HEIGHT: f32 = 48.;
+pub const PAD: f32 = 8.;
 /// A notice over the list (a taken shortcut) takes this much of its room.
-pub const NOTICE_HEIGHT: f32 = 44.;
+pub const NOTICE_HEIGHT: f32 = 48.;
 /// How long typing pauses before a search is sent.
 const DEBOUNCE: Duration = Duration::from_millis(120);
 const LIMIT: usize = 24;
@@ -52,6 +52,9 @@ pub const SHIFT_KEY: &str = if cfg!(target_os = "macos") { "⇧" } else { "Shift
 pub const KEY_JOIN: &str = if cfg!(target_os = "macos") { "" } else { "+" };
 /// How long the footer says what just happened ("Link copied").
 const FLASH: Duration = Duration::from_millis(1600);
+/// How long the box takes to appear and to go (none when the OS asks for reduced motion).
+pub const OPENING: Duration = Duration::from_millis(140);
+const CLOSING: Duration = Duration::from_millis(90);
 
 /// Where Enter opens the selected row: as it opens (the window), in a new window (Shift), or in
 /// the browser (Ctrl or ⌘).
@@ -60,6 +63,27 @@ pub enum How {
     Here,
     NewWindow,
     Browser,
+}
+
+/// What the box asks of the app (app.rs does it).
+pub enum Request {
+    /// A page of Folio's in a window (a new one with `new_window`).
+    OpenPage { path: String, new_window: bool },
+    /// Sign in, or connect first while there's no server.
+    SignIn,
+    /// Folio refused the token.
+    AccountLapsed,
+}
+
+/// Where the box's requests go: app.rs sets it.
+pub struct Outbox(pub Box<dyn Fn(Request)>);
+
+impl gpui::Global for Outbox {}
+
+fn send(cx: &App, request: Request) {
+    if let Some(outbox) = cx.try_global::<Outbox>() {
+        (outbox.0)(request);
+    }
 }
 
 pub fn height() -> f32 {
@@ -118,6 +142,11 @@ pub struct Search {
     mark: std::sync::Arc<gpui::RenderImage>,
     pub native: Option<Native>,
     pub visible: bool,
+    /// Counts the times the box was shown: each opening animates once, and a close that started
+    /// before the box was shown again leaves it shown.
+    opened: u64,
+    /// Fading out, before the window goes.
+    closing: bool,
     /// Whether the window has been active since it was last shown.
     had_focus: bool,
     pub dark: bool,
@@ -126,7 +155,7 @@ pub struct Search {
     /// Ask AI's conversation, while the box shows it (Tab asks what's typed; Esc leaves).
     ask: Option<ask::Ask>,
     /// For `--capture`: a picture of a desktop, drawn where the OS would show it blurred.
-    #[cfg(all(windows, feature = "capture"))]
+    #[cfg(captures)]
     backdrop: Option<std::sync::Arc<gpui::RenderImage>>,
     _subs: Vec<gpui::Subscription>,
 }
@@ -151,13 +180,13 @@ impl Search {
                 }
             }),
             cx.observe_window_appearance(window, |this, window, cx| {
-                #[cfg(all(windows, feature = "capture"))]
+                #[cfg(captures)]
                 if this.backdrop.is_some() {
                     return;
                 }
                 this.dark = is_dark(window);
                 this.dark_cell.set(this.dark);
-                crate::app::apply_theme(this.dark, cx);
+                theme::apply_theme(this.dark, cx);
                 if let Some(n) = this.native {
                     let dark = this.dark;
                     cx.spawn(async move |_, _| os::setup(n, dark)).detach();
@@ -189,11 +218,13 @@ impl Search {
             flash: None,
             native: None,
             visible: false,
+            opened: 0,
+            closing: false,
             had_focus: false,
             dark,
             dark_cell: std::rc::Rc::new(std::cell::Cell::new(dark)),
             ask: None,
-            #[cfg(all(windows, feature = "capture"))]
+            #[cfg(captures)]
             backdrop: None,
             _subs: subs,
         };
@@ -285,6 +316,24 @@ impl Search {
         }
     }
 
+    /// Where the box is in its window: at its corner, but in a capture's frame (capture.rs).
+    fn origin(&self) -> f32 {
+        #[cfg(captures)]
+        if self.backdrop.is_some() {
+            return capture::FRAME;
+        }
+        0.
+    }
+
+    /// The box's corners as it draws them: square, as the OS rounds the window, but in a capture.
+    fn corner(&self) -> f32 {
+        #[cfg(captures)]
+        if self.backdrop.is_some() {
+            return capture::RADIUS;
+        }
+        0.
+    }
+
     /// The list's room, less a notice over it.
     fn list_height(&self) -> f32 {
         LIST_HEIGHT - if self.notice.is_some() { NOTICE_HEIGHT } else { 0. }
@@ -365,7 +414,7 @@ impl Search {
             this.update(cx, |this, cx| {
                 let (answer, lapsed) = answer;
                 if lapsed {
-                    crate::app::send(cx, Event::AccountLapsed);
+                    send(cx, Request::AccountLapsed);
                 }
                 if this.generation != generation {
                     return;
@@ -526,7 +575,7 @@ impl Search {
             self.ask(self.query.clone(), cx);
         } else {
             self.hide(cx);
-            crate::app::send(cx, Event::SignIn);
+            send(cx, Request::SignIn);
         }
     }
 
@@ -578,7 +627,7 @@ impl Search {
             Target::Page(path) => self.open_page(path, false, cx),
             Target::SignIn => {
                 self.hide(cx);
-                crate::app::send(cx, Event::SignIn);
+                send(cx, Request::SignIn);
             }
             Target::Retry | Target::Ask => {}
         }
@@ -587,7 +636,7 @@ impl Search {
     /// A page of Folio's, in a window (a new one with `new_window`).
     pub(super) fn open_page(&mut self, path: String, new_window: bool, cx: &mut Context<Self>) {
         self.hide(cx);
-        crate::app::send(cx, Event::OpenPage { path: Some(path), new_window });
+        send(cx, Request::OpenPage { path, new_window });
     }
 
     pub fn hide(&mut self, cx: &mut Context<Self>) {
@@ -598,8 +647,22 @@ impl Search {
         self.visible = false;
         self.had_focus = false;
         let native = self.native;
-        cx.spawn(async move |_, _| {
-            if let Some(n) = native {
+        let fade = !cx.reduce_motion();
+        self.closing = fade;
+        let opened = self.opened;
+        cx.notify();
+        cx.spawn(async move |this, cx: &mut AsyncApp| {
+            if fade {
+                cx.background_executor().timer(CLOSING).await;
+            }
+            // Shown again meanwhile: it stays.
+            let gone = this
+                .update(cx, |this, _| {
+                    this.closing = false;
+                    !this.visible && this.opened == opened
+                })
+                .unwrap_or(true);
+            if gone && let Some(n) = native {
                 os::hide(n);
             }
         })
@@ -610,6 +673,8 @@ impl Search {
     /// with Ask AI stays, with its answer still coming: Esc goes back to the results.
     fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.had_focus = false;
+        self.opened += 1;
+        self.closing = false;
         self.menu = None;
         self.flash = None;
         if self.ask.is_some() {
@@ -641,7 +706,7 @@ pub fn open(cx: &mut App, folio: Folio, account: Account, ai: Ai, lang: Lang, re
         // macOS draws a titled panel (its rounded corners and shadow): without its traffic lights.
         #[cfg(target_os = "macos")]
         window.set_native_titlebar_visibility(false);
-        crate::app::apply_theme(is_dark(window), cx);
+        theme::apply_theme(is_dark(window), cx);
         cx.new(|cx| Search::new(folio, account, ai, lang, recents, window, cx))
     })
     .map_err(|e| log::error!("can't create the search box: {e:#}"))
@@ -652,8 +717,12 @@ pub fn open(cx: &mut App, folio: Folio, account: Account, ai: Ai, lang: Lang, re
 /// (Windows' acrylic, macOS's vibrancy). On macOS it's a non-activating panel that stays up
 /// while another app is in front.
 fn window_options(origin: gpui::Point<gpui::Pixels>) -> WindowOptions {
+    window_options_sized(origin, (WIDTH, height()))
+}
+
+fn window_options_sized(origin: gpui::Point<gpui::Pixels>, (width, height): (f32, f32)) -> WindowOptions {
     WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds { origin, size: size(px(WIDTH), px(height())) })),
+        window_bounds: Some(WindowBounds::Windowed(Bounds { origin, size: size(px(width), px(height)) })),
         titlebar: None,
         focus: false,
         show: false,
@@ -663,7 +732,7 @@ fn window_options(origin: gpui::Point<gpui::Pixels>) -> WindowOptions {
         is_minimizable: false,
         always_on_top: cfg!(target_os = "macos"),
         window_background: WindowBackgroundAppearance::Blurred,
-        app_id: Some(crate::app::APP_ID.into()),
+        app_id: Some(crate::APP_ID.into()),
         ..Default::default()
     }
 }

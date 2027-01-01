@@ -7,6 +7,10 @@
 // Elsewhere only the platform-neutral modules build, for their tests.
 #![cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 
+/// The app's identity: the macOS bundle id, and on Windows the AppUserModelID the app window
+/// (desktop/shell), the Start menu shortcut and notifications share, so all of them are one app.
+pub const APP_ID: &str = "io.github.kevinwang15.folio";
+
 mod account;
 mod ai;
 mod ask;
@@ -15,6 +19,7 @@ mod cli;
 mod config;
 mod credential;
 mod folio;
+mod glyphs;
 mod i18n;
 mod inbox;
 mod instance;
@@ -33,7 +38,7 @@ mod app;
 mod hotkey;
 #[cfg(windows)]
 mod registry;
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(search_box)]
 mod search;
 #[cfg(any(windows, target_os = "macos"))]
 mod tray;
@@ -41,8 +46,18 @@ mod tray;
 #[cfg(test)]
 mod live_tests;
 
+/// `--capture=DIR`: draw the search box's states into DIR (search/capture.rs).
+#[cfg(captures)]
+fn capture_dir() -> Option<std::path::PathBuf> {
+    std::env::args().find_map(|a| a.strip_prefix("--capture=").map(std::path::PathBuf::from))
+}
+
 #[cfg(not(any(windows, target_os = "macos")))]
 fn main() -> anyhow::Result<()> {
+    #[cfg(captures)]
+    if let Some(dir) = capture_dir() {
+        return search::capture::run(dir);
+    }
     anyhow::bail!("Folio's desktop app runs on Windows and macOS")
 }
 
@@ -58,8 +73,8 @@ fn main() -> anyhow::Result<()> {
     use crate::requests::{Note, Requests, WindowLink};
     use crate::secrets::Secrets;
 
-    #[cfg(all(windows, feature = "capture"))]
-    if let Some(dir) = std::env::args().find_map(|a| a.strip_prefix("--capture=").map(std::path::PathBuf::from)) {
+    #[cfg(captures)]
+    if let Some(dir) = capture_dir() {
         return search::capture::run(dir);
     }
     let args = cli::parse(std::env::args().skip(1))?;

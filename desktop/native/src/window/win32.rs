@@ -133,13 +133,21 @@ pub fn paint_now(n: Native) {
     unsafe { SendMessageW(hwnd(n), WM_PAINT, 0, 0) };
 }
 
+/// Whether Windows' "Animation effects" setting is off (Settings → Accessibility → Visual effects).
+pub fn reduce_motion() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW};
+    let mut animate: i32 = 1;
+    let ok = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&mut animate as *mut i32).cast(), 0) };
+    ok != 0 && animate == 0
+}
+
 pub fn take_focus(n: Native) {
     unsafe { SetForegroundWindow(hwnd(n)) };
 }
 
 /// For `--capture`: shows the window at `size` (logical) far off every monitor, where it renders
 /// but no one sees it, and returns its pixel size.
-#[cfg(feature = "capture")]
+#[cfg(captures)]
 pub fn place_offscreen(n: Native, size: (f32, f32)) -> (i32, i32) {
     let h = hwnd(n);
     unsafe {
@@ -152,7 +160,7 @@ pub fn place_offscreen(n: Native, size: (f32, f32)) -> (i32, i32) {
 }
 
 /// For `--capture`: the window's own pixels (nothing else on the screen), as RGBA.
-#[cfg(feature = "capture")]
+#[cfg(captures)]
 pub fn capture(n: Native) -> anyhow::Result<image::RgbaImage> {
     use windows_sys::Win32::Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,

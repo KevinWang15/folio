@@ -1,12 +1,13 @@
-//! Drawing the search box, in Folio's look (frontend/styles/_tokens.scss): its quiet neutral grays
-//! as glass over the OS's blur, and its one blue accent kept to small things: matches, the Ask AI
-//! mark, the unread dot.
+//! Drawing the search box, in Folio's look (frontend/styles/_tokens.scss and its search dialog):
+//! its quiet neutral grays as glass over the OS's blur, Folio's icons (glyphs.rs), an 8 px grid,
+//! and its one blue accent kept to small things: the selected row's tint, matches, the Ask AI mark,
+//! the unread dot.
 
 use gpui::components::input;
 use gpui::icons::{Icon, LucideIcon};
 
 use gpui::{
-    AnyElement, Context, FontWeight, MouseButton, MouseDownEvent, HighlightStyle, Hsla, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
+    Animation, AnimationExt, AnyElement, Context, FontWeight, MouseButton, MouseDownEvent, Svg, ease_out_quint, svg, HighlightStyle, Hsla, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
     StatefulInteractiveElement, Styled, StyledText, Window, div, img, linear_color_stop, linear_gradient, prelude::FluentBuilder, px,
     rgb, rgba,
 };
@@ -55,8 +56,8 @@ pub fn palette(dark: bool) -> Palette {
             muted: hex(0xa3a8b2),
             subtle: hex(0x7d828c),
             divider: alpha(0xffffff, 0.085),
-            hover: alpha(0xffffff, 0.055),
-            selected: alpha(0xffffff, 0.085),
+            hover: alpha(0xffffff, 0.05),
+            selected: alpha(0x0a84ff, 0.2),
             accent: hex(0x0a84ff),
             accent_text: hex(0x62b0ff),
             accent_soft: alpha(0x0a84ff, 0.17),
@@ -75,8 +76,8 @@ pub fn palette(dark: bool) -> Palette {
             muted: hex(0x5d636e),
             subtle: hex(0x80868f),
             divider: alpha(0x101114, 0.07),
-            hover: alpha(0x101114, 0.045),
-            selected: alpha(0x101114, 0.065),
+            hover: alpha(0x101114, 0.04),
+            selected: alpha(0x0071e3, 0.11),
             accent: hex(0x0071e3),
             accent_text: hex(0x0066cc),
             accent_soft: alpha(0x0071e3, 0.09),
@@ -91,19 +92,25 @@ pub fn palette(dark: bool) -> Palette {
     }
 }
 
-pub(super) fn glyph_icon(glyph: &Glyph) -> LucideIcon {
+/// One of Folio's icons (glyphs.rs), `size` px, in `color`.
+pub(super) fn glyph(name: &'static str, size: f32, color: Hsla) -> Svg {
+    svg().static_data(SharedString::new_static(name), crate::glyphs::svg(name).as_bytes()).flex_none().size(px(size)).text_color(color)
+}
+
+/// A row's icon, as Folio's search shows each kind (frontend/search/GlobalSearchDialog.tsx).
+pub(super) fn glyph_name(glyph: &Glyph) -> &'static str {
     match glyph {
-        Glyph::Document => LucideIcon::FileText,
-        Glyph::Space => LucideIcon::Library,
-        Glyph::Comment => LucideIcon::MessageSquareText,
-        Glyph::Org => LucideIcon::Network,
-        Glyph::Home => LucideIcon::House,
-        Glyph::Favorites => LucideIcon::Star,
-        Glyph::Bell { .. } => LucideIcon::Bell,
-        Glyph::Ask => LucideIcon::Sparkles,
-        Glyph::SignIn => LucideIcon::LogIn,
-        Glyph::Connect => LucideIcon::Plug,
-        Glyph::Retry => LucideIcon::RotateCw,
+        Glyph::Document => "file",
+        Glyph::Space => "book",
+        Glyph::Comment => "comment",
+        Glyph::Org => "org",
+        Glyph::Home => "home",
+        Glyph::Favorites => "star",
+        Glyph::Bell { .. } => "bell",
+        Glyph::Ask => "sparkles",
+        Glyph::SignIn => "user",
+        Glyph::Connect => "globe",
+        Glyph::Retry => "refresh",
     }
 }
 
@@ -158,17 +165,17 @@ pub(super) fn enter_key(p: &Palette) -> AnyElement {
 /// A row's or a card's picture at `side` px: its glyph on a tile, the accent's soft tile for Ask
 /// AI, with a dot on the bell while there are unread notifications.
 pub(super) fn tile(glyph: &Glyph, side: f32, p: &Palette) -> AnyElement {
-    let base = div().flex_none().size(px(side)).rounded(px(side * 0.26)).flex().items_center().justify_center().overflow_hidden();
-    let icon = Icon::new(glyph_icon(glyph)).size(px(side * 0.5));
+    let base = div().flex_none().size(px(side)).rounded(px((side * 0.25).round())).flex().items_center().justify_center().overflow_hidden();
+    let icon = |color| self::glyph(glyph_name(glyph), (side * 0.5).round(), color);
     if matches!(glyph, Glyph::Ask) {
-        return base.bg(p.accent_soft).child(icon.color(p.accent_text)).into_any_element();
+        return base.bg(p.accent_soft).child(icon(p.accent_text)).into_any_element();
     }
     let dot = matches!(glyph, Glyph::Bell { unread: true });
     base.relative()
         .bg(linear_gradient(180., linear_color_stop(p.tile_top, 0.), linear_color_stop(p.tile_bottom, 1.)))
         .border_1()
         .border_color(p.tile_edge)
-        .child(icon.color(p.tile_icon))
+        .child(icon(p.tile_icon))
         .when(dot, |d| d.child(div().absolute().top(px(side * 0.17)).right(px(side * 0.17)).size(px(7.)).rounded_full().bg(p.accent)))
         .into_any_element()
 }
@@ -180,17 +187,17 @@ impl Search {
             .id(("row", index))
             .h(px(list::ROW_HEIGHT))
             .flex_none()
-            .px(px(10.))
+            .px(px(12.))
             .flex()
             .items_center()
             .gap(px(12.))
-            .rounded(px(10.))
+            .rounded(px(8.))
             .cursor_pointer()
             .when(selected, |d| d.bg(p.selected))
             .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
             .on_click(cx.listener(move |this, _, _, cx| this.run_row(index, cx)))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.menu_for_row(index, ev.position, cx)))
-            .child(tile(&row.glyph, 34., p))
+            .child(tile(&row.glyph, 36., p))
             .child(
                 div()
                     .flex_1()
@@ -198,8 +205,8 @@ impl Search {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .child(div().min_w_0().text_size(px(14.)).font_weight(FontWeight::MEDIUM).text_color(p.text).truncate().child(highlighted(&row.title, p)))
-                    .when(!row.subtitle.is_empty(), |d| d.child(div().text_size(px(12.5)).text_color(p.muted).truncate().child(highlighted(&row.subtitle, p)))),
+                    .child(div().min_w_0().text_size(px(14.5)).font_weight(FontWeight::MEDIUM).text_color(p.text).truncate().child(highlighted(&row.title, p)))
+                    .when(!row.subtitle.is_empty(), |d| d.child(div().text_size(px(13.)).text_color(p.muted).truncate().child(highlighted(&row.subtitle, p)))),
             )
             .when_some(row.badge.clone(), |d, badge| {
                 d.child(
@@ -226,10 +233,10 @@ impl Search {
             .h(px(list::TITLE_HEIGHT))
             .flex_none()
             .px(px(12.))
-            .pb(px(4.))
+            .pb(px(6.))
             .flex()
             .items_end()
-            .text_size(px(11.5))
+            .text_size(px(12.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(p.subtle)
             .child(section.title(self.lang).unwrap_or_default())
@@ -239,10 +246,10 @@ impl Search {
     /// The empty part of the list, saying why it's empty and what to do.
     fn empty_state(&self, empty: &Empty, p: &Palette) -> AnyElement {
         let icon = match empty {
-            Empty::NothingFound(_) => LucideIcon::SearchX,
-            Empty::Offline => LucideIcon::WifiOff,
-            Empty::SignedOut => LucideIcon::LogIn,
-            Empty::Unconnected => LucideIcon::Plug,
+            Empty::NothingFound(_) => "search",
+            Empty::Offline => "alert",
+            Empty::SignedOut => "user",
+            Empty::Unconnected => "globe",
         };
         let (title, hint) = empty.text(self.lang);
         div()
@@ -253,7 +260,7 @@ impl Search {
             .justify_center()
             .gap(px(6.))
             .pb(px(18.))
-            .child(div().size(px(44.)).mb(px(6.)).rounded_full().flex().items_center().justify_center().bg(p.pill).child(Icon::new(icon).size(px(20.)).color(p.subtle)))
+            .child(div().size(px(48.)).mb(px(8.)).rounded_full().flex().items_center().justify_center().bg(p.pill).child(glyph(icon, 22., p.subtle)))
             .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(title))
             .child(div().max_w(px(460.)).text_center().text_size(px(12.5)).text_color(p.muted).child(hint))
             .into_any_element()
@@ -270,8 +277,8 @@ impl Search {
             .gap(px(10.))
             .rounded(px(10.))
             .bg(p.accent_soft)
-            .child(Icon::new(LucideIcon::CircleExclamationPoint).size(px(16.)).color(p.accent_text))
-            .child(div().flex_1().min_w_0().text_size(px(12.5)).text_color(p.text).truncate().child(notice.to_string()))
+            .child(glyph("alert", 16., p.accent_text))
+            .child(div().flex_1().min_w_0().text_size(px(13.)).text_color(p.text).truncate().child(notice.to_string()))
             .into_any_element()
     }
 
@@ -283,7 +290,7 @@ impl Search {
                 .items_center()
                 .gap(px(6.))
                 .text_color(p.text)
-                .child(Icon::new(LucideIcon::Check).size(px(14.)).color(p.accent_text))
+                .child(glyph("check", 14., p.accent_text))
                 .child(word)
                 .into_any_element()
         } else if self.searching {
@@ -295,7 +302,7 @@ impl Search {
                 .items_center()
                 .gap(px(7.))
                 .text_color(p.muted)
-                .child(Icon::new(LucideIcon::Sparkles).size(px(14.)).color(p.accent_text))
+                .child(glyph("sparkles", 14., p.accent_text))
                 .child(t.act_ask)
                 .child(key_cap(div().child("Tab").into_any_element(), p))
                 .into_any_element()
@@ -334,18 +341,18 @@ impl Render for Search {
         let asking = self.ask.as_ref().map(|a| a.running());
         let leading = match asking {
             Some(true) => Icon::new(LucideIcon::LoaderCircle).size(px(20.)).color(p.accent).spin().into_any_element(),
-            Some(false) => Icon::new(LucideIcon::Sparkles).size(px(20.)).color(p.accent_text).into_any_element(),
+            Some(false) => glyph("sparkles", 20., p.accent_text).into_any_element(),
             None if self.searching => Icon::new(LucideIcon::LoaderCircle).size(px(20.)).color(p.accent).spin().into_any_element(),
-            None => Icon::new(LucideIcon::Search).size(px(20.)).color(p.subtle).into_any_element(),
+            None => glyph("search", 20., p.subtle).into_any_element(),
         };
         let search_row = div()
             .h(px(INPUT_HEIGHT))
             .flex_none()
-            .pl(px(20.))
-            .pr(px(14.))
+            .pl(px(PAD + 2. + 12. + 8.))
+            .pr(px(16.))
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(px(12.))
             .child(leading)
             .child(input(&self.input).flex_1().bg(gpui::transparent_black()).border_0().shadow(Vec::new()).text_color(p.text));
 
@@ -388,8 +395,10 @@ impl Render for Search {
             .flex()
             .flex_col()
             .bg(p.panel)
+            // The OS rounds the window; a capture draws its corners.
+            .rounded(px(self.corner()))
             .text_color(p.text)
-            .font_family(crate::app::FONT)
+            .font_family(super::theme::FONT)
             .child(search_row)
             .child(div().h(px(1.)).flex_none().bg(p.divider))
             .child(div().h(px(PAD)).flex_none())
@@ -399,13 +408,44 @@ impl Render for Search {
 
         // The menu is outside the box's keys, so its own (the arrows, Enter, Esc) reach it.
         let menu = self.menu_element(cx);
-        #[cfg(all(windows, feature = "capture"))]
+        let animate = !cx.reduce_motion();
+        #[cfg(captures)]
+        let animate = animate && self.backdrop.is_none();
+        let panel: AnyElement = if !animate {
+            panel.into_any_element()
+        } else if self.closing {
+            panel
+                .with_animation(("closing", self.opened), Animation::new(super::CLOSING).with_easing(ease_out_quint()), |el, t| el.opacity(1. - t))
+                .into_any_element()
+        } else {
+            // A short rise into place as it fades in.
+            panel
+                .relative()
+                .with_animation(("opening", self.opened), Animation::new(super::OPENING).with_easing(ease_out_quint()), |el, t| el.opacity(t).top(px(6. * (1. - t))))
+                .into_any_element()
+        };
+        // A capture: the box on a desktop, rounded, with the edge and shadow the OS gives it.
+        #[cfg(captures)]
         if let Some(backdrop) = self.backdrop.clone() {
+            use super::capture::{FRAME, RADIUS};
+            let edge = if self.dark { alpha(0xffffff, 0.12) } else { alpha(0x000000, 0.16) };
             return div()
                 .size_full()
                 .relative()
                 .child(img(backdrop).absolute().top_0().left_0().size_full())
-                .child(panel.absolute().top_0().left_0())
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(FRAME))
+                        .left(px(FRAME))
+                        .w(px(WIDTH))
+                        .h(px(super::height()))
+                        .rounded(px(RADIUS))
+                        .border_1()
+                        .border_color(edge)
+                        .shadow_lg()
+                        .child(panel),
+                )
                 .child(menu)
                 .into_any_element();
         }

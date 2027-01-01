@@ -1,0 +1,67 @@
+# The desktop app's search box in each of its states, both themes, English, Chinese and Japanese,
+# drawn on Linux in an X window on Xvfb with Mesa's software Vulkan (desktop/scripts/capture.sh),
+# and uploaded as the artifact desktop-captures: every PNG and the light and dark contact sheets.
+name: Desktop captures
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - desktop/native/**
+      - desktop/scripts/capture.sh
+      - frontend/ui/icons.ts
+      - .github/workflows/desktop-captures.yml
+  pull_request:
+    paths:
+      - desktop/native/**
+      - desktop/scripts/capture.sh
+      - frontend/ui/icons.ts
+      - .github/workflows/desktop-captures.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-captures-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  captures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container: rust:1.99.1-trixie
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: echo "CARGO_HOME=$GITHUB_WORKSPACE/.cargo-home" >> "$GITHUB_ENV"
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            .cargo-home/registry/cache
+            .cargo-home/registry/index
+            .cargo-home/git/db
+            desktop/native/target/capture-linux
+          key: captures-trixie-${{ hashFiles('desktop/native/Cargo.lock') }}
+          restore-keys: captures-trixie-
+      - name: Install Xvfb, Mesa's Vulkan, ImageMagick, CJK fonts and gpui's build dependencies
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            xvfb xauth mesa-vulkan-drivers libvulkan1 imagemagick fonts-noto-cjk \
+            cmake pkg-config libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libfreetype-dev libwayland-dev >/dev/null
+      # Chinese and Japanese in Noto Sans CJK (the system's fonts), standing in for the OS's.
+      - name: Capture the search box
+        run: desktop/scripts/capture.sh --sheets="$GITHUB_WORKSPACE/captures/desktop-native-sheet"
+      - run: cp desktop/native/target/capture/out/*.png captures/
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: desktop-captures
+          path: captures/
+          if-no-files-found: error
+          retention-days: 14

@@ -7,7 +7,19 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/folio.ico");
     println!("cargo:rerun-if-changed=build.rs");
     // The target, not the host: this runs on Linux for cross builds too.
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    // `captures`: the capture feature where it draws (Windows, and Linux, where it's all the box
+    // builds for); `search_box`: wherever the box builds, the app's platforms and those.
+    println!("cargo::rustc-check-cfg=cfg(captures)");
+    println!("cargo::rustc-check-cfg=cfg(search_box)");
+    let captures = std::env::var_os("CARGO_FEATURE_CAPTURE").is_some() && (os == "windows" || os == "linux");
+    if captures {
+        println!("cargo::rustc-cfg=captures");
+    }
+    if captures || os == "windows" || os == "macos" {
+        println!("cargo::rustc-cfg=search_box");
+    }
+    if os != "windows" {
         return;
     }
     let dir = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());

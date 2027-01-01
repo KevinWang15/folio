@@ -11,9 +11,10 @@ name = "folio"
 path = "src/main.rs"
 
 [features]
-# `--capture=DIR` (Windows): renders the search box off-screen in each of its states and saves PNGs
-# (design checks; src/search/capture.rs). Not in release builds.
-capture = []
+# `--capture=DIR`: draws the search box in each of its states and saves PNGs (design checks;
+# src/search/capture.rs). Windows draws it off-screen; Linux, where only this builds the box, on
+# an X display (desktop/scripts/capture.sh runs it on Xvfb). Not in release builds.
+capture = ["dep:gpui", "dep:gpui_platform", "dep:async-channel", "dep:image", "dep:raw-window-handle", "dep:smallvec"]
 
 [profile.release]
 lto = "thin"
@@ -43,6 +44,15 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 raw-window-handle = "0.6"
 smallvec = "1"
 tray-icon = { version = "0.26", default-features = false }
+
+# Linux builds the search box only for design captures (the `capture` feature).
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui = { git = "https://github.com/KevinWang15/gpui", rev = "212cb94af70c479cb097a99ff0a9fdeb79bdfd4a", optional = true }
+gpui_platform = { git = "https://github.com/KevinWang15/gpui", rev = "212cb94af70c479cb097a99ff0a9fdeb79bdfd4a", features = ["x11"], optional = true }
+async-channel = { version = "2.5", optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+raw-window-handle = { version = "0.6", optional = true }
+smallvec = { version = "1", optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61", features = [

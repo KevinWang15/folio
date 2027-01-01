@@ -1,7 +1,12 @@
-//! `--capture=DIR` (the `capture` feature, Windows): draws the search box in each of its states,
-//! in both themes and in English, Chinese and Japanese, off every monitor, and saves each as
-//! `DIR/<theme>-<state>.png`, for design checks. The rows are made the way searches make them
-//! (results.rs), from hits like a Folio's; nothing is asked of a server.
+//! `--capture=DIR` (the `capture` feature): draws the search box in each of its states, in both
+//! themes and in English, Chinese and Japanese, and saves each as `DIR/<theme>-<state>.png`, for
+//! design checks: on Windows off every monitor, on Linux on an X display (Xvfb). Each shows the
+//! box on a desktop, with the rounded corners, hairline edge and shadow the OS gives its window.
+//! The rows are made the way searches make them (results.rs), from hits like a Folio's; nothing
+//! is asked of a server.
+//!
+//! On Linux, `FOLIO_CAPTURE_FONTS` names a folder of fonts to add (Chinese and Japanese ones,
+//! standing in for the OS's).
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -21,6 +26,14 @@ use crate::results::{self, Empty, Row, Standing};
 use crate::window as os;
 
 const SERVER: &str = "https://folio.example.com";
+/// The desktop around the box in a capture, and the box's corners (Windows 11's).
+pub const FRAME: f32 = 28.;
+pub const RADIUS: f32 = 8.;
+
+/// A capture window's size: the box and the desktop around it.
+fn framed() -> (f32, f32) {
+    (super::WIDTH + 2. * FRAME, super::height() + 2. * FRAME)
+}
 const ROADMAP: &str = "6f1c2f9e-3b1a-4c6d-9e2f-7a5d3c1b0e91";
 const PLAN: &str = "0b3c2f4e-8d1a-4c6b-9e2f-7a5d3c1b0e92";
 const ENGINEERING: &str = "5d053b1d-a6ad-4ffb-a56f-dc7ada50174e";
@@ -73,6 +86,23 @@ fn roadmap_results(lang: Lang) -> Vec<Row> {
     ]}));
     let mut rows: Vec<Row> = hits.iter().map(|hit| results::hit_row(SERVER, hit)).collect();
     rows.push(results::ask_row(lang, word, Standing::SignedIn));
+    rows
+}
+
+/// Titles too long for a row, as some pages have: they end in an ellipsis, the snippet too.
+fn long_titles() -> Vec<Row> {
+    let hits = folio::parse_hits(json!({ "hits": [
+        { "kind": "document", "id": ROADMAP, "title": "Quarterly business review: engineering, design and research priorities, staffing and the migration timeline for 2027",
+          "titleHighlight": runs(&[("Quarterly business ", false), ("review", true), (": engineering, design and research priorities, staffing and the migration timeline for 2027", false)]),
+          "snippet": runs(&[("Agenda, decisions and owners from the review of every team's plan, with the open questions we carry into the next planning cycle and the dates they are due.", false)]),
+          "spaceName": "Leadership and operations", "url": format!("/docs/{ROADMAP}") },
+        { "kind": "comment", "id": "c2", "title": "Quarterly business review: engineering, design and research priorities",
+          "titleHighlight": runs(&[("Quarterly business review: engineering, design and research priorities", false)]),
+          "snippet": runs(&[("Can we split the migration timeline from the staffing plan? It's hard to ", false), ("review", true), (" them together when they change on different weeks.", false)]),
+          "spaceName": "Leadership and operations", "url": format!("/docs/{ROADMAP}?comment=c2") },
+    ]}));
+    let mut rows: Vec<Row> = hits.iter().map(|hit| results::hit_row(SERVER, hit)).collect();
+    rows.push(results::ask_row(Lang::En, "quarterly business review staffing and migration timeline", Standing::SignedIn));
     rows
 }
 
@@ -261,15 +291,23 @@ fn scenes() -> Vec<Scene> {
         Scene { selected: 1, menu: true, ..scene("menu", "roadmap", roadmap_results(Lang::En), None) },
         Scene { selected: 1, menu: true, ..scene("menu-recent", "", home(Lang::En), None) },
         Scene { ask: Some(answered), menu: true, ..scene("ask-card-menu", "", Vec::new(), None) },
+        scene("long-titles", "quarterly business review", long_titles(), None),
     ];
-    for (lang, prefix) in [(Lang::Zh, "zh"), (Lang::Ja, "ja")] {
-        let name = |state: &str| -> &'static str { Box::leak(format!("{prefix}-{state}").into_boxed_str()) };
-        all.push(Scene { lang, ..scene(name("home"), "", home(lang), None) });
-        all.push(Scene { lang, selected: 1, ..scene(name("results"), query(lang), roadmap_results(lang), None) });
-        all.push(Scene { lang, standing: Standing::SignedOut, ..scene(name("signed-out"), "", signed_out(lang), Some(Empty::SignedOut)) });
-        all.push(Scene { lang, ask: Some(answered), ..scene(name("ask-answer"), "", Vec::new(), None) });
-        all.push(Scene { lang, selected: 1, menu: true, ..scene(name("menu"), query(lang), roadmap_results(lang), None) });
-    }
+    let lang = Lang::Zh;
+    all.extend([
+        Scene { lang, ..scene("zh-home", "", home(lang), None) },
+        Scene { lang, selected: 1, ..scene("zh-results", query(lang), roadmap_results(lang), None) },
+        Scene { lang, standing: Standing::SignedOut, ..scene("zh-signed-out", "", signed_out(lang), Some(Empty::SignedOut)) },
+        Scene { lang, ..scene("zh-nothing-found", "看板", vec![results::ask_row(lang, "看板", Standing::SignedIn)], Some(Empty::NothingFound("看板".into()))) },
+        Scene { lang, ask: Some(answered), ..scene("zh-ask-answer", "", Vec::new(), None) },
+        Scene { lang, ask: Some(no_model), ..scene("zh-ask-no-model", "", Vec::new(), None) },
+        Scene { lang, selected: 1, menu: true, ..scene("zh-menu", query(lang), roadmap_results(lang), None) },
+    ]);
+    let lang = Lang::Ja;
+    all.extend([
+        Scene { lang, selected: 1, ..scene("ja-results", query(lang), roadmap_results(lang), None) },
+        Scene { lang, selected: 1, menu: true, ..scene("ja-menu", query(lang), roadmap_results(lang), None) },
+    ]);
     all
 }
 
@@ -290,20 +328,20 @@ impl Search {
         self.reveal_selected();
         self.searching = scene.searching;
         self.set_dark(dark);
+        self.backdrop = Some(backdrop(dark));
         if let Some(conversation) = scene.ask {
             let c = conversation(scene.lang);
             self.stage_ask(c.messages, c.found, c.running, c.problem, cx);
             if scene.menu {
                 // Over the answer's first card, as a right-click on it opens it.
                 let about = super::menu::About::target(&results::Target::Page(format!("/docs/{ROADMAP}")), SERVER).expect("a page");
-                self.open_menu(gpui::point(gpui::px(300.), gpui::px(388.)), about, cx);
+                self.open_menu(gpui::point(gpui::px(FRAME + 300.), gpui::px(FRAME + 388.)), about, cx);
             }
         } else if scene.menu {
             self.open_menu_at_selected(cx);
         }
         self.visible = true;
-        self.backdrop = Some(backdrop(dark));
-        crate::app::apply_theme(dark, cx);
+        super::theme::apply_theme(dark, cx);
         cx.notify();
     }
 }
@@ -311,7 +349,7 @@ impl Search {
 /// A desktop to see through the glass, as the OS blurs it behind the box: a soft bloom, in the
 /// light or dark theme. Smooth already, so it needs no blur of its own.
 fn backdrop(dark: bool) -> std::sync::Arc<gpui::RenderImage> {
-    let (w, h) = (super::WIDTH as u32, super::height() as u32);
+    let (w, h) = (framed().0 as u32, framed().1 as u32);
     let (top, bottom, glow): ([f32; 3], [f32; 3], [f32; 3]) =
         if dark { ([12., 20., 40.], [20., 22., 34.], [24., 92., 190.]) } else { ([210., 226., 246.], [236., 238., 244.], [140., 190., 248.]) };
     let image = image::RgbaImage::from_fn(w, h, |x, y| {
@@ -327,8 +365,13 @@ fn backdrop(dark: bool) -> std::sync::Arc<gpui::RenderImage> {
 
 pub fn run(dir: PathBuf) -> anyhow::Result<()> {
     std::fs::create_dir_all(&dir)?;
-    gpui_platform::application().run(move |cx| {
+    // Each scene's window closes before the next opens: the run ends when it's done.
+    gpui_platform::application().with_quit_mode(gpui::QuitMode::Explicit).run(move |cx| {
         gpui::components::init_components(cx);
+        // Each state drawn settled: a capture shows the first frame, before any animation.
+        cx.set_reduce_motion(true);
+        super::theme::load_fonts(cx);
+        load_extra_fonts(cx);
         super::bind_keys(cx);
         cx.spawn(async move |cx| {
             if let Err(e) = capture_all(&dir, cx).await {
@@ -339,6 +382,29 @@ pub fn run(dir: PathBuf) -> anyhow::Result<()> {
         .detach();
     });
     Ok(())
+}
+
+/// The fonts in `FOLIO_CAPTURE_FONTS`, if it's set.
+fn load_extra_fonts(cx: &mut gpui::App) {
+    let Some(dir) = std::env::var_os("FOLIO_CAPTURE_FONTS") else { return };
+    let fonts: Vec<std::borrow::Cow<'static, [u8]>> = std::fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "ttf" | "otf" | "ttc")))
+        .filter_map(|path| std::fs::read(path).ok().map(std::borrow::Cow::Owned))
+        .collect();
+    if let Err(e) = cx.text_system().add_fonts(fonts) {
+        eprintln!("capture: loading {}: {e:#}", std::path::Path::new(&dir).display());
+    }
+}
+
+/// Where a capture window opens: off every monitor on Windows, where it still renders; at the
+/// display's corner on Linux, where the X server keeps only what is on it.
+fn capture_origin() -> gpui::Point<gpui::Pixels> {
+    let at = if cfg!(windows) { -20_000. } else { 0. };
+    gpui::point(gpui::px(at), gpui::px(at))
 }
 
 /// Someone signed in, for the scenes that are.
@@ -359,12 +425,15 @@ fn signed_in() -> Account {
 /// frame: Windows composes a window there once, so a capture shows its first frame.
 async fn capture_all(dir: &std::path::Path, cx: &mut AsyncApp) -> anyhow::Result<()> {
     let mut windows = Vec::new();
-    for scene in scenes() {
+    let scenes = scenes();
+    let order: String = scenes.iter().map(|scene| format!("{}\n", scene.name)).collect();
+    std::fs::write(dir.join("order.txt"), order)?;
+    for scene in scenes {
         for dark in [false, true] {
             let staged = &scene;
             let handle: WindowHandle<Search> = cx.update(|cx| {
-                cx.open_window(super::window_options(gpui::point(gpui::px(-20_000.), gpui::px(-20_000.))), |window, cx| {
-                    crate::app::apply_theme(dark, cx);
+                cx.open_window(super::window_options_sized(capture_origin(), framed()), |window, cx| {
+                    super::theme::apply_theme(dark, cx);
                     cx.new(|cx| {
                         let recents = crate::recents::Recents::load(std::env::temp_dir().join("folio-capture-recents.json"), None);
                         let folio = Folio::new(if staged.standing == Standing::Unconnected { "" } else { SERVER });
@@ -377,16 +446,21 @@ async fn capture_all(dir: &std::path::Path, cx: &mut AsyncApp) -> anyhow::Result
             })?;
             let native = handle.update(cx, |_, window, _| os::native(window))?.ok_or_else(|| anyhow::anyhow!("no window handle"))?;
             os::setup(native, dark);
-            os::place_offscreen(native, (super::WIDTH, super::height()));
+            os::place_offscreen(native, framed());
             os::paint_now(native);
-            // Its fonts and icons drawn, and composed.
-            cx.background_executor().timer(Duration::from_millis(600)).await;
+            // Its fonts and icons drawn, and composed (slower in software, on Linux).
+            cx.background_executor().timer(Duration::from_millis(if cfg!(windows) { 600 } else { 1200 })).await;
             let image = os::capture(native)?;
             let path = dir.join(format!("{}-{}.png", if dark { "dark" } else { "light" }, scene.name));
             image.save(&path)?;
             println!("{}", path.display());
             os::hide(native);
-            windows.push(handle);
+            if cfg!(windows) {
+                windows.push(handle);
+            } else {
+                // The next one opens in its place.
+                handle.update(cx, |_, window, _| window.remove_window())?;
+            }
         }
     }
     Ok(())

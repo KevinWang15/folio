@@ -83,6 +83,11 @@ pub fn hide(n: Native) {
 /// gpui's display link paints the next frame: nothing to hurry.
 pub fn paint_now(_: Native) {}
 
+/// Whether macOS' "Reduce motion" is on (System Settings → Accessibility → Display).
+pub fn reduce_motion() -> bool {
+    objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+}
+
 pub fn take_focus(n: Native) {
     if let Some(window) = ns_window(n) {
         window.makeKeyWindow();
