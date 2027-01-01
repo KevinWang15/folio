@@ -7,7 +7,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 
 export default defineConfig([
   // Third-party libraries that example plugins ship as built files.
-  globalIgnores(['dist', '.data', '.models', 'public/help', 'examples/plugins/*/vendor']),
+  globalIgnores(['dist', '.data', '.models', 'public/help', 'examples/plugins/*/vendor', 'desktop/shell/dist', 'desktop/native/target', 'desktop/out']),
   js.configs.recommended,
   tseslint.configs.recommended,
   {
@@ -21,6 +21,22 @@ export default defineConfig([
   {
     files: ['public/sw.js'],
     languageOptions: { globals: globals.serviceworker },
+  },
+  {
+    // The desktop app's window process (Electron's main process), its tests and its build scripts run in Node.
+    files: ['desktop/**/*.{js,mjs,cjs}'],
+    languageOptions: { globals: globals.node },
+  },
+  {
+    // The window's preload and its own pages (Connect, offline) run beside its pages.
+    files: ['desktop/shell/src/*.{js,cjs}'],
+    languageOptions: { globals: globals.browser },
+  },
+  {
+    // Electron loads a sandboxed preload as CommonJS.
+    files: ['desktop/shell/src/preload.cjs'],
+    languageOptions: { globals: globals.commonjs },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
   {
     // Example plugins: browser modules packed by scripts/build-example-plugins.ts.

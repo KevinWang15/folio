@@ -1,0 +1,4 @@
+shell/node_modules/
+shell/dist/
+shell/build/native/
+out/

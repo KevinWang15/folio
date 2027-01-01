@@ -1,0 +1,87 @@
+{
+  "name": "folio",
+  "productName": "Folio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Folio's app window: the person's Folio server in a window of its own, started by the native part (desktop/native)",
+  "author": "Folio",
+  "license": "MIT",
+  "main": "src/main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test 'test/*.test.mjs'"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.1"
+  },
+  "build": {
+    "appId": "io.github.kevinwang15.folio",
+    "productName": "Folio",
+    "executableName": "Folio Window",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "package.json",
+      "src/**/*",
+      "build/icon.png"
+    ],
+    "asar": true,
+    "electronLanguages": [
+      "en-US",
+      "zh-CN",
+      "ja"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "extraFiles": [
+        {
+          "from": "build/native",
+          "to": "."
+        }
+      ],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": false,
+      "createStartMenuShortcut": false,
+      "include": "build/installer.nsh",
+      "artifactName": "Folio-Setup-${version}.${ext}",
+      "uninstallDisplayName": "Folio",
+      "runAfterFinish": false
+    },
+    "mac": {
+      "appId": "io.github.kevinwang15.folio.window",
+      "icon": "build/icon.icns",
+      "category": "public.app-category.productivity",
+      "minimumSystemVersion": "12.0",
+      "darkModeSupport": true,
+      "hardenedRuntime": true,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "notarize": false,
+      "extendInfo": {
+        "LSUIElement": true
+      },
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "universal"
+          ]
+        }
+      ]
+    }
+  }
+}
