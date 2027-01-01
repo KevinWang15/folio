@@ -105,6 +105,8 @@ export async function createTestHarness(options: {
   signupEnabled?: boolean
   basePath?: string
   site?: string
+  /** Serve the web app from this folder, as a production server does. */
+  frontendRoot?: string
   webPushEnabled?: boolean
 } = {}): Promise<TestHarness> {
   const database = await createTestDatabase()
@@ -140,6 +142,7 @@ export async function createTestHarness(options: {
     db,
     logger: false,
     searchOverride: options.searchOverride,
+    frontendRoot: options.frontendRoot,
     ...(options.webPush && { webPushOverride: await options.webPush(db) }),
     collabSaveRetryMs: 50,
   })

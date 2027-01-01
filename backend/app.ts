@@ -456,7 +456,8 @@ export async function createApp(options: {
         reply.header('Cache-Control', 'no-cache')
         return reply.type('text/html; charset=utf-8').send(html)
       }
-      scope.get('/', (_request, reply) => sendSpa('/', reply))
+      // Only `<prefix>/`: the bare prefix redirects there (above), and Fastify would register both.
+      scope.get('/', { prefixTrailingSlash: 'slash' }, (_request, reply) => sendSpa('/', reply))
       scope.setNotFoundHandler((request, reply) => {
         const url = (request.url.split('?')[0] ?? '/').slice(prefix.length) || '/'
         const lastSegment = url.split('/').pop() ?? ''
