@@ -12,6 +12,7 @@ import {
   type NotificationView,
 } from '#shared/notifications.ts'
 import { api, errorMessage, isAbortError } from '../api.ts'
+import { desktopApp } from '../desktopApp.ts'
 import { notify } from '../lib/notify.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 import { NotificationsContext, type NotificationsContextValue } from './notifications.ts'
@@ -31,7 +32,7 @@ const EMPTY: InboxState = { status: 'idle', notifications: [], unreadCount: 0 }
 /**
  * Keeps the signed-in user's notification inbox in sync across the top-bar bell popover and
  * `/notifications` page, refreshing on focus, visibility-aware polling, and instant Service Worker
- * push wake-up messages.
+ * push wake-up messages. Reading or deleting tells the desktop app (desktopApp.ts), whose unread dot follows.
  */
 export function NotificationsProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
@@ -148,6 +149,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     })
     try {
       await api<void>(notificationReadPath(id), { method: nextRead ? 'PUT' : 'DELETE' })
+      desktopApp?.notificationsChanged()
     } catch (error) {
       if (isAbortError(error)) return
       notify.error(errorMessage(error, msg('Could not update notification status.')))
@@ -181,6 +183,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     })
     try {
       await api<void>(NOTIFICATIONS_READ_ALL_PATH, { method: 'POST' })
+      desktopApp?.notificationsChanged()
     } catch (error) {
       if (isAbortError(error)) return
       notify.error(errorMessage(error, msg('Could not mark notifications as read.')))
@@ -209,6 +212,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     })
     try {
       await api<void>(notificationPath(id), { method: 'DELETE' })
+      desktopApp?.notificationsChanged()
     } catch (error) {
       if (isAbortError(error)) return
       notify.error(errorMessage(error, msg('Could not delete notification.')))
@@ -239,6 +243,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
         method: 'POST',
         body: { ids: unique } satisfies DeleteNotificationsBody,
       })
+      desktopApp?.notificationsChanged()
       notify.success(msg('Deleted {count, plural, one {# notification} other {# notifications}}', { count: unique.length }))
     } catch (error) {
       if (isAbortError(error)) return

@@ -1,4 +1,6 @@
 import { msg } from '../i18n/messages.ts'
+import { Link } from 'react-router'
+import { inDesktopApp } from '../desktopApp.ts'
 import { Alert, Badge, Button, Icon, Switch } from '../ui/index.ts'
 import { useDesktopPush } from './useDesktopPush.ts'
 
@@ -13,6 +15,27 @@ interface DesktopPushControlProps {
  */
 export function DesktopPushControl({ variant }: DesktopPushControlProps) {
   const push = useDesktopPush({ toastErrors: variant === 'footer' })
+
+  // In the desktop app's window the app shows notifications, and Settings → Desktop app controls them.
+  if (inDesktopApp) {
+    if (variant === 'footer') {
+      return (
+        <Link className="fl-push-footer" to="/settings/desktop">
+          <Icon name="bell" size={13} />
+          <span className="fl-push-footer__label">{msg('Alerts from the Folio app')}</span>
+        </Link>
+      )
+    }
+    return (
+      <div className="fl-push-card fl-push-card--muted">
+        <Icon name="bell" size={16} className="fl-faint" />
+        <span className="fl-muted fl-small">
+          {msg('The Folio app shows notifications on this computer.')}{' '}
+          <Link to="/settings/desktop">{msg('Desktop app settings')}</Link>
+        </span>
+      </div>
+    )
+  }
 
   if (push.serverEnabled === false || !push.supported) {
     if (variant === 'footer') return null

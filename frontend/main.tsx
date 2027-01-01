@@ -3,6 +3,7 @@ import { prefetchSession } from './session/bootSession.ts'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App.tsx'
+import { WindowTitleBar } from './components/WindowTitleBar.tsx'
 import { withBase } from './lib/base.ts'
 import { hasActivePluginsFlag, isSafeModeUrl, setPluginHostMeta } from './plugins/registry.ts'
 import type { StockCssDecision } from './plugins/types.ts'
@@ -63,6 +64,8 @@ async function start() {
   if (boot?.settings) await applyLanguage(boot.settings.language)
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
+      {/* Beside the app, where no plugin layout replaces it and a crash keeps the window's buttons. */}
+      <WindowTitleBar />
       <App />
     </StrictMode>,
   )

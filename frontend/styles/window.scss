@@ -1,0 +1,144 @@
+// The desktop app's window (desktop/shell; frontend/desktopApp.ts), as the page draws it. Its title bar is the
+// page's (components/WindowTitleBar.tsx). On Windows the window is clear and has no frame, so the page also
+// draws the frame's rounded corners and hairline edge, square while the window is maximized; on macOS the
+// system draws the frame and its traffic lights. Loaded with the title bar rather than with Folio's
+// stylesheet, so a window whose plugins turn that off still moves and closes. None of it applies in a browser.
+
+:root {
+  // The title bar's height: 0 in a browser. What fills the window with `position: fixed` starts below it.
+  --fl-titlebar: 0px;
+  // Above the page, plugin layouts and the assistant (--fl-layer-assistant-dialog: 90), below menus (1000).
+  --fl-layer-titlebar: 95;
+  --fl-window-radius: 0px;
+}
+
+html[data-window] {
+  --fl-titlebar: 40px;
+
+  // The window's drag region ignores what is drawn over it, so what can cover the title bar opts out.
+  dialog,
+  [popover],
+  .fl-menu,
+  .fl-ai-panel {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+}
+
+html[data-window='windows'] {
+  --fl-window-radius: 12px;
+  --fl-window-edge: light-dark(rgb(16 24 40 / 26%), rgb(255 255 255 / 15%));
+  background: transparent;
+  clip-path: inset(0 round var(--fl-window-radius));
+
+  // The window's fill and edge, with its corners: the page's own backgrounds would fill the clear window's
+  // corners (the root's background isn't clipped), so the fill is drawn beneath everything instead.
+  body {
+    background: transparent;
+  }
+  body::before,
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    border-radius: var(--fl-window-radius);
+    pointer-events: none;
+  }
+  body::before {
+    z-index: -2147483647;
+    background: var(--fl-bg, Canvas);
+  }
+  body::after {
+    z-index: 2147483647;
+    box-shadow: inset 0 0 0 1px var(--fl-window-edge);
+  }
+
+  // The top layer isn't clipped to the corners: what fills the window in it keeps them itself.
+  ::backdrop,
+  .fl-lightbox,
+  .fl-present-shell {
+    border-radius: var(--fl-window-radius);
+  }
+  .fl-dialog--drawer {
+    border-top-right-radius: var(--fl-window-radius);
+    border-bottom-right-radius: var(--fl-window-radius);
+  }
+}
+
+html[data-window='windows'][data-window-state*='maximized'] {
+  --fl-window-radius: 0px;
+  --fl-window-edge: transparent;
+}
+
+.fl-titlebar {
+  position: relative;
+  z-index: var(--fl-layer-titlebar);
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  height: var(--fl-titlebar);
+  padding-left: 14px;
+  border-bottom: 1px solid var(--fl-border, rgb(128 128 128 / 24%));
+  background: var(--fl-bg-elevated, Canvas);
+  color: var(--fl-text, CanvasText);
+  font: 600 12.5px/1 var(--fl-font, system-ui, sans-serif);
+  letter-spacing: -0.005em;
+  user-select: none;
+  -webkit-app-region: drag;
+  app-region: drag;
+
+  // The system's traffic lights sit at its left; the name is centred, as macOS names a window.
+  html[data-window='macos'] & {
+    justify-content: center;
+    padding: 0 80px;
+  }
+
+  &.is-inactive {
+    color: var(--fl-text-faint, GrayText);
+    > .fl-icon { opacity: 0.6; }
+  }
+
+  &__name {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  &__buttons {
+    display: flex;
+    align-self: stretch;
+    margin-left: auto;
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+
+  // Windows' caption buttons: full height, square, the close button red under the pointer.
+  &__button {
+    display: grid;
+    place-items: center;
+    width: 46px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--fl-text-muted, CanvasText);
+    cursor: default;
+
+    &:hover {
+      background: var(--fl-bg-hover, rgb(128 128 128 / 18%));
+      color: var(--fl-text, CanvasText);
+    }
+    &:active { background: var(--fl-border-strong, rgb(128 128 128 / 30%)); }
+    &:focus-visible {
+      outline: 2px solid var(--fl-focus, Highlight);
+      outline-offset: -2px;
+    }
+    &--close:hover,
+    &--close:active {
+      background: #c42b1c;
+      color: #fff;
+    }
+  }
+}

@@ -1,5 +1,6 @@
 import { msg } from '../i18n/messages.ts'
 import { PUSH_SUBSCRIPTION_PATH, type DeletePushSubscriptionBody } from '#shared/push.ts'
+import { inDesktopApp } from '../desktopApp.ts'
 import { withBase } from '../lib/base.ts'
 
 /** Decodes a URL-safe Base64 VAPID public key into the byte buffer `pushManager.subscribe` expects. */
@@ -43,7 +44,9 @@ export function notifyDesktopPushChanged(): void {
 
 export function isDesktopPushSupported(): boolean {
   return (
-    window.isSecureContext
+    // The desktop app's window has no push service: the app shows the notifications (desktopApp.ts).
+    !inDesktopApp
+    && window.isSecureContext
     && 'serviceWorker' in navigator
     && 'PushManager' in window
     && 'Notification' in window

@@ -85,6 +85,11 @@ export const ICONS = {
   rotateCw: 'M21 2v6h-6 M21 13a9 9 0 1 1-3-7.7L21 8',
   rotateCcw: 'M3 2v6h6 M3 13a9 9 0 1 0 3-7.7L3 8',
   camera: 'M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+  monitor: 'M3 4h18v12H3z M8 20h8 M12 16v4',
+  // The desktop app window's buttons (components/WindowTitleBar.tsx).
+  windowMinimize: 'M6 12h12',
+  windowMaximize: 'M6.5 6.5h11v11h-11z',
+  windowRestore: 'M6.5 9.5h8v8h-8z M9.5 9.5v-3h8v8h-3',
 } as const
 
 export type IconName = keyof typeof ICONS

@@ -145,3 +145,32 @@
   span { color: var(--fl-text-muted); font-size: 0.85rem; overflow-wrap: anywhere; }
   @media (max-width: 540px) { flex-wrap: wrap; }
 }
+
+// Settings → Desktop app: the search shortcut's keys, which a click records anew.
+.fl-shortcut {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  &__keys {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 168px;
+    height: var(--fl-control);
+    padding: 0 12px;
+    border: 1px solid var(--fl-border-strong);
+    border-radius: var(--fl-radius-sm);
+    background: var(--fl-bg-elevated);
+    color: var(--fl-accent-text);
+    font: inherit;
+    font-size: 0.84rem;
+    cursor: pointer;
+    &:hover { border-color: var(--fl-text-faint); }
+    &.is-recording { border-color: var(--fl-accent); background: var(--fl-accent-soft); }
+  }
+  &__list { display: inline-flex; gap: 4px; .fl-kbd { height: 22px; min-width: 22px; font-size: 0.76rem; color: var(--fl-text); } }
+}
+.fl-setting__row p.fl-shortcut-said { color: var(--fl-success); &.is-problem { color: var(--fl-danger); } }
+.fl-desktop-version { margin-top: 10px; padding: 0 4px; }

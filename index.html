@@ -9,6 +9,8 @@
     <title>Folio — Collaborative Docs & Knowledge Base</title>
     <script>
       (function () {
+        // Folio's desktop app window (frontend/desktopApp.ts): its frame, from the first paint.
+        if (window.folioDesktop) document.documentElement.setAttribute('data-window', window.folioDesktop.platform);
         try {
           var theme = localStorage.getItem('folio.theme');
           var resolved = (theme === 'light' || theme === 'dark')

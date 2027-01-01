@@ -8,6 +8,7 @@ import {
   type StoredAiKey,
 } from '#shared/ai.ts'
 import { api } from '../api.ts'
+import { desktopApp } from '../desktopApp.ts'
 import { useSession } from '../session/SessionProvider.tsx'
 
 export type KeyState =
@@ -109,6 +110,8 @@ function createKeyController(username: string): KeyController {
     async save(input) {
       const runId = ++generation
       const saved = await api<StoredAiKey>(AI_KEYS_PATH, { method: 'PUT', body: input })
+      // The desktop app keeps its own copy for its search box's Ask AI.
+      desktopApp?.aiChanged()
       if (runId === generation) {
         syncToByok(saved)
         set({ status: 'ready', key: saved })
@@ -118,6 +121,7 @@ function createKeyController(username: string): KeyController {
     async remove() {
       const runId = ++generation
       await api<void>(AI_KEYS_PATH, { method: 'DELETE' })
+      desktopApp?.aiChanged()
       if (runId === generation) {
         syncToByok(null)
         set({ status: 'empty' })

@@ -10,7 +10,8 @@
   bottom: var(--fl-ai-margin, 16px);
   z-index: var(--fl-layer-assistant);
   width: min(var(--byok-panel-width, 460px), calc(100vw - 2 * var(--fl-ai-margin, 16px)));
-  height: min(var(--byok-panel-height, 680px), calc(100dvh - 2 * var(--fl-ai-margin, 16px)));
+  // Below the desktop app window's title bar (--fl-titlebar, styles/window.scss; 0 in a browser).
+  height: min(var(--byok-panel-height, 680px), calc(100dvh - var(--fl-titlebar) - 2 * var(--fl-ai-margin, 16px)));
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -32,7 +33,7 @@
   }
 
   &[data-maximized] {
-    inset: var(--fl-ai-margin, 16px);
+    inset: calc(var(--fl-titlebar) + var(--fl-ai-margin, 16px)) var(--fl-ai-margin, 16px) var(--fl-ai-margin, 16px);
     width: auto;
     height: auto;
     transform: none;
