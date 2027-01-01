@@ -14,7 +14,7 @@
 //   --sign-in              sign in (or, already signed in, hand the native part its token)
 //   --sign-out=TOKEN_ID    revoke that token and sign the session out
 //   --connect[=URL]        show Connect, filled in with URL
-import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
+import { appendFileSync, mkdirSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { app, BrowserWindow, ipcMain, Menu, net, session } from 'electron'
@@ -57,15 +57,18 @@ function parseServer(address) {
 }
 
 /**
- * The window's profile and logs: on Windows %LOCALAPPDATA%\Folio\shell and its logs folder beside
- * it; on macOS ~/Library/Application Support/Folio/shell and ~/Library/Logs/Folio.
+ * The window's profile and logs, where the native part keeps its own: on Windows
+ * %LOCALAPPDATA%\Folio\shell with the logs folder beside it; on macOS
+ * ~/Library/Application Support/Folio/shell and ~/Library/Logs/Folio. A profile elsewhere (the
+ * native part's --profile) has its logs beside it.
  */
 function folders(userDataArg) {
   const local = process.platform === 'win32' && process.env.LOCALAPPDATA
     ? path.join(process.env.LOCALAPPDATA, 'Folio')
     : process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Application Support', 'Folio') : path.join(app.getPath('appData'), 'Folio')
-  const userData = typeof userDataArg === 'string' ? userDataArg : path.join(local, 'shell')
-  const logs = process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Logs', 'Folio') : path.join(userData, '..', 'logs')
+  const standard = path.join(local, 'shell')
+  const userData = typeof userDataArg === 'string' ? path.resolve(userDataArg) : standard
+  const logs = process.platform === 'darwin' && userData === standard ? path.join(os.homedir(), 'Library', 'Logs', 'Folio') : path.join(userData, '..', 'logs')
   return { userData, logs }
 }
 
@@ -447,17 +450,6 @@ function run(command) {
   showServer(typeof command.open === 'string' ? command.open : null)
 }
 
-/**
- * The taskbar button's jump list (right-click): the native part's commands, which reach the window
- * through it. The button is the Start menu entry's (they share the app's AppUserModelID).
- */
-function setJumpList() {
-  const exe = path.join(path.dirname(process.execPath), 'folio.exe')
-  if (!app.isPackaged || !existsSync(exe)) return
-  const task = (title, taskArgs) => ({ program: exe, arguments: taskArgs, title, description: title, iconPath: exe, iconIndex: 0 })
-  app.setUserTasks([task(words.search, 'search'), task(words.notifications, 'open /notifications')])
-}
-
 /** Whether a page of the server asks (the preload runs in pages, not in the frames they embed). */
 const fromServer = event => server !== null && isPage(server, event.sender.getURL())
 
@@ -596,10 +588,7 @@ app.whenReady().then(async () => {
     if (updatePending) reloadForUpdate()
   })
 
-  if (typeof args['native-pipe'] === 'string') {
-    await attach()
-    if (platform === 'windows') setJumpList()
-  }
+  if (typeof args['native-pipe'] === 'string') await attach()
   ready = true
   run(args)
   for (const action of queued.splice(0)) action()

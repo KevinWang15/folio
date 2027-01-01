@@ -1,4 +1,4 @@
-// The few words the window process shows itself (its menus and jump list), in the languages Folio
+// The few words the window process shows itself (its menus), in the languages Folio
 // speaks: English, Simplified Chinese and Japanese, by the system's language.
 const WORDS = {
   en: {
@@ -38,8 +38,6 @@ const WORDS = {
     folioHelp: 'Folio Help',
     openInBrowser: 'Open Link in Browser',
     copyLink: 'Copy Link Address',
-    search: 'Search Folio',
-    notifications: 'Notifications',
   },
   'zh-CN': {
     about: '关于 Folio',
@@ -78,8 +76,6 @@ const WORDS = {
     folioHelp: 'Folio 帮助',
     openInBrowser: '在浏览器中打开链接',
     copyLink: '复制链接地址',
-    search: '搜索 Folio',
-    notifications: '通知',
   },
   ja: {
     about: 'Folio について',
@@ -118,8 +114,6 @@ const WORDS = {
     folioHelp: 'Folio ヘルプ',
     openInBrowser: 'リンクをブラウザで開く',
     copyLink: 'リンクのアドレスをコピー',
-    search: 'Folio を検索',
-    notifications: '通知',
   },
 }
 

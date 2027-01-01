@@ -304,7 +304,7 @@ jobs:
           Folio's desktop app $VERSION: your Folio server in a window of its own, with a search box and Ask AI on a shortcut, and notifications from the tray or menu bar.
 
           - **Windows** (10 and later, x64): \`Folio-Setup-$VERSION.exe\`. It installs for you alone, without administrator rights, and starts.
-          - **macOS** (12 and later, Apple silicon and Intel): \`Folio-$VERSION.dmg\`. Open it and drag Folio to Applications.
+          - **macOS** (13 and later, Apple silicon and Intel): \`Folio-$VERSION.dmg\`. Open it and drag Folio to Applications.
 
           Installing a newer version over an older one keeps your server, sign-in and settings. The checksums are in \`SHA256SUMS.txt\`.
           NOTES

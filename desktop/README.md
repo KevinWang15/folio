@@ -20,6 +20,8 @@ Folio for Windows and Folio for Mac. The app has two parts:
   - **Tray / menu bar**: a red dot while there are unread notifications. Its menu: who is signed in;
     Open Folio, Search, Notifications; Start at login, Settings…; Sign in or out; Quit.
   - **OS notifications**: one for each new Folio notification; clicking it opens it in the window.
+    On macOS they need the app's bundle id, so they work only from inside `Folio.app`.
+  - **Jump list** (Windows): right-clicking the taskbar button offers Search and Notifications.
   - **`folio:` links**: `folio://open/<path>` opens a page of the server in the window,
     `folio://search` opens the search box, and `folio://connect?server=<url>` opens Connect filled in
     (Help → Desktop app offers this link for its own server).
@@ -117,6 +119,7 @@ Windows installer uses `quit`). It starts the window with `--native-pipe=<addres
 
 | Method | From | Params → result |
 | --- | --- | --- |
+| `hello` | anyone | → `{pid, version}` |
 | `shell.attach` | the window | `{pid}` → `{version, server}`: this connection is the window's |
 | `server.set` | the window | `{server}` → `{server}`: checked, then written to `config.json` |
 | `server.clear` | the window | → `{}`: forget the server, the token, the AI connection and the recents |
@@ -178,7 +181,8 @@ desktop/scripts/build-macos.sh   # -> desktop/out/Folio.app, desktop/out/Folio-<
 
 It builds `folio` for both architectures (`lipo`), the window with electron-builder as a universal
 `Folio Window.app`, and nests it: `Folio.app/Contents/MacOS/folio` and
-`Folio.app/Contents/Frameworks/Folio Window.app`. Signing goes inside out: electron-builder signs
+`Folio.app/Contents/Frameworks/Folio Window.app`. Folio.app needs macOS 13: the native part runs
+on 11, but Electron 45 needs 13. Signing goes inside out: electron-builder signs
 `Folio Window.app` (hardened runtime, `shell/build/entitlements.mac.plist`: V8's JIT only), then
 the script signs `Folio.app` around it, then the disk image. With `MACOS_IDENTITY` (a Developer ID
 Application identity in a keychain; `MACOS_KEYCHAIN` when it isn't the login keychain) and
@@ -189,8 +193,8 @@ remove its quarantine first (`xattr -dr com.apple.quarantine Folio.app`).
 **Icons** come from Folio's mark (`frontend/folio.svg`): `node desktop/scripts/render-icons.mjs`
 writes the window's (`shell/build/icon.{png,ico,icns}`) and the native part's
 (`native/assets/`: `folio.ico`, `folio.icns`, `folio.png`, the tray's `tray.png` and
-`tray-unread.png`, and the menu bar's template images, black with alpha, `tray-template.png`,
-`tray-template-unread.png` and their `@2x`).
+`tray-unread.png`, and the menu bar's 36 px template images, black with alpha, `tray-template.png`
+and `tray-template-unread.png`).
 
 ## Tests
 

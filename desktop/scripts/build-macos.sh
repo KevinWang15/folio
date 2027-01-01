@@ -77,6 +77,8 @@ mv "$out/folio" "$contents/MacOS/folio"
 cp "$desktop/native/assets/folio.icns" "$contents/Resources/folio.icns"
 ditto "$window" "$contents/Frameworks/Folio Window.app"
 printf 'APPL????' > "$contents/PkgInfo"
+# The native part runs on macOS 11, but the window is Electron 45, which needs macOS 13: Folio.app
+# asks for what both parts need.
 cat > "$contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -101,7 +103,7 @@ cat > "$contents/Info.plist" <<PLIST
     </dict>
   </array>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
-  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
