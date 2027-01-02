@@ -52,6 +52,10 @@ const WORDS = {
     copyPageLink: 'Copy Page Link',
     openPageInBrowser: 'Open Page in Browser',
     inspect: 'Inspect',
+    leaveTitle: 'Leave this page?',
+    leaveDetail: 'Changes you made may not be saved yet.',
+    leave: 'Leave',
+    stay: 'Stay',
   },
   'zh-CN': {
     about: '关于 Folio',
@@ -103,6 +107,10 @@ const WORDS = {
     copyPageLink: '复制页面链接',
     openPageInBrowser: '在浏览器中打开页面',
     inspect: '检查',
+    leaveTitle: '要离开此页面吗？',
+    leaveDetail: '你所做的更改可能尚未保存。',
+    leave: '离开',
+    stay: '留下',
   },
   ja: {
     about: 'Folio について',
@@ -154,6 +162,10 @@ const WORDS = {
     copyPageLink: 'ページのリンクをコピー',
     openPageInBrowser: 'ページをブラウザで開く',
     inspect: '検証',
+    leaveTitle: 'このページから移動しますか？',
+    leaveDetail: '行った変更が保存されていない可能性があります。',
+    leave: '移動',
+    stay: 'このページにとどまる',
   },
 }
 

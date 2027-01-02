@@ -6,7 +6,7 @@
 import { appendFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { BrowserWindow, Menu, app, clipboard, ipcMain, nativeTheme, session, shell } from 'electron'
+import { BrowserWindow, Menu, app, clipboard, dialog, ipcMain, nativeTheme, session, shell } from 'electron'
 import { menuFor } from './contextmenu.mjs'
 import { endsSignIn, isPage, navigation, opensExternally, pagePath, popup, serverUrl, startsSignIn } from './policy.mjs'
 import { wordsFor } from './words.mjs'
@@ -165,6 +165,18 @@ export function reload(contents, ignoringCache = false) {
   else contents.reload()
 }
 
+/**
+ * Pages reloading for a new deployment (windows.mjs's reloadForUpdate), with what to do when the page
+ * won't be left: Folio's editor refuses while a change isn't confirmed by the server yet.
+ */
+const updating = new WeakMap()
+
+/** Reloads `win` for a new deployment; `blocked()` runs instead when its page has unsaved changes. */
+export function reloadForUpdate(win, blocked) {
+  updating.set(win.webContents, blocked)
+  win.webContents.reload()
+}
+
 /** Pages recording a shortcut (Settings → Desktop app): the keys are all theirs meanwhile. */
 const recordingShortcut = new WeakSet()
 
@@ -310,6 +322,23 @@ function wire(contents, context) {
     })
   }
   contents.on('context-menu', (_, params) => showContextMenu(contents, params, context))
+  // A page that won't be left (unsaved changes): a new deployment waits, and a person is asked, as a
+  // browser asks. Electron asks nobody by itself: it just stays, as if nothing was clicked.
+  contents.on('did-stop-loading', () => updating.delete(contents))
+  contents.on('will-prevent-unload', event => {
+    const blocked = updating.get(contents)
+    updating.delete(contents)
+    if (blocked) return void blocked()
+    const words = wordsFor(languages.get(contents) ?? app.getLocale())
+    const win = BrowserWindow.fromWebContents(contents)
+    const options = {
+      type: 'question', buttons: [words.leave, words.stay], defaultId: 1, cancelId: 1, noLink: true,
+      message: words.leaveTitle, detail: words.leaveDetail,
+    }
+    const choice = win?.isVisible() ? dialog.showMessageBoxSync(win, options) : dialog.showMessageBoxSync(options)
+    // preventDefault here means: leave anyway.
+    if (choice === 0) event.preventDefault()
+  })
 }
 
 /**

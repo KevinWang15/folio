@@ -5,7 +5,7 @@
 import { BrowserWindow, app, nativeTheme, screen } from 'electron'
 import { cascade, pickWindow, restore } from './layout.mjs'
 import { serverAddress } from './policy.mjs'
-import { PAGES, createWindow, pageOf, platform, present, presentPage } from './window.mjs'
+import { PAGES, createWindow, pageOf, platform, present, presentPage, reloadForUpdate } from './window.mjs'
 
 /**
  * The windows. `server()` is the server they show (null before Connect); `store` window.json;
@@ -17,6 +17,8 @@ export function windows({ server, store, keepLast, actions, onServerLoaded, log 
   const used = new Map()
   /** Windows a new deployment should reload, the next time they're hidden or shown. */
   const stale = new WeakSet()
+  /** Windows whose update reload waits for their page's unsaved changes (said once in the log). */
+  const waiting = new WeakSet()
   /**
    * The last window, closed: hidden, kept for the next one to open at once. Every other window is
    * open, shown or about to be (waiting for its first paint), or hidden with the app (macOS's Hide).
@@ -72,6 +74,7 @@ export function windows({ server, store, keepLast, actions, onServerLoaded, log 
     })
     for (const event of ['resize', 'move', 'maximize', 'unmaximize']) win.on(event, save)
     win.webContents.on('did-navigate', save)
+    win.webContents.on('did-finish-load', () => waiting.delete(win))
     win.webContents.on('did-navigate-in-page', save)
     win.on('show', () => {
       parked.delete(win)
@@ -113,8 +116,12 @@ export function windows({ server, store, keepLast, actions, onServerLoaded, log 
 
   function reloadNow(win) {
     stale.delete(win)
-    log('a new version of Folio is out: reloading a window')
-    win.webContents.reload()
+    if (!waiting.has(win)) log('a new version of Folio is out: reloading a window')
+    reloadForUpdate(win, () => {
+      // The next check tries again, once the server has the changes.
+      if (!waiting.has(win)) log('the window has changes not saved yet: it reloads once they are')
+      waiting.add(win)
+    })
   }
 
   return {
