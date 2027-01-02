@@ -272,17 +272,19 @@ and `SHA256SUMS.txt`.
 git tag desktop-v0.1.0 && git push origin desktop-v0.1.0
 ```
 
-The repository's secrets for it:
+The signing secrets are in the repository's `macos-signing` environment, which only `desktop-v*`
+tags may use:
 
 | Secret | What |
 | --- | --- |
-| `MACOS_CERTIFICATE_P12` | the Developer ID Application certificate with its private key, a `.p12`, base64 (`base64 -i cert.p12`) |
-| `MACOS_CERTIFICATE_PASSWORD` | the `.p12`'s password |
-| `APPLE_ID` | the Apple ID of the developer account that notarizes |
-| `APPLE_APP_PASSWORD` | an app-specific password for that Apple ID (appleid.apple.com) |
-| `APPLE_TEAM_ID` | the team's ID (10 characters, Membership details) |
+| `MAC_CERTIFICATE_P12` | the Developer ID Application certificate with its private key, a `.p12`, base64 (`base64 -i cert.p12`) |
+| `MAC_CERTIFICATE_PASSWORD` | the `.p12`'s password |
+| `MAC_NOTARY_APPLE_ID` | the Apple ID of the developer account that notarizes |
+| `MAC_NOTARY_APP_PASSWORD` | an app-specific password for that Apple ID (appleid.apple.com) |
+| `MAC_TEAM_ID` | the team's ID (10 characters, Membership details) |
 
-The workflow imports the certificate into a keychain of its own for the job and deletes it after.
+The workflow imports the certificate, with Apple's Developer ID intermediate
+(`scripts/apple-developer-id-g2.pem`), into a keychain of its own for the job and deletes it after.
 The Windows installer isn't code-signed.
 
 ## Development
