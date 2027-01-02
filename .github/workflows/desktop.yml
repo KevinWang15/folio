@@ -84,6 +84,9 @@ jobs:
       CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc
       CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER: wine
       WINEDEBUG: -all
+      # The container runs as root, but $HOME (/github/home) belongs to the runner's user, and wine
+      # won't make its prefix in a folder someone else owns.
+      WINEPREFIX: /tmp/wine
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -151,6 +154,8 @@ jobs:
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: 1
       WINEDEBUG: -all
+      # As in the native job: wine needs a prefix in a folder the container's root owns.
+      WINEPREFIX: /tmp/wine
     steps:
       - uses: actions/checkout@v7.0.1
         with:
