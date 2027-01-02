@@ -133,6 +133,8 @@ Run on the user's action rather than on every page load, keep the limits small, 
 
 Folio's colors, radii, shadows and fonts are CSS variables such as `--fl-bg`, `--fl-bg-elevated`, `--fl-text`, `--fl-text-muted`, `--fl-border`, `--fl-accent`, `--fl-radius`, `--fl-shadow`, `--fl-font` and `--fl-mono`. They use `light-dark()`, so styles built on them follow the light and dark themes. A theme plugin overrides them on `:root`.
 
+Folio's frame isn't selectable, as in a desktop app, and your plugin's markup inherits that; text boxes stay selectable. Set `user-select: text` (with `-webkit-user-select: text` for Safari) on the text you want people to select and copy, such as an answer or a result.
+
 In Folio's [desktop app](../desktop.md), the window's title bar sits above the page, `--fl-titlebar` tall (`0px` in a browser). A layout that fills the window with `position: fixed` starts at `top: var(--fl-titlebar)`, or the title bar covers its top.
 
 Folio's class names (`fl-…`) change without notice, so don't put them on your markup or in your CSS. For buttons, text boxes, drop-down lists and Folio's other controls, use the `@folio/ui` components; give the rest of your markup your own class names and style it with the tokens. A theme that restyles Folio's own markup, as Windows 98 does, has to follow those changes.

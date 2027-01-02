@@ -922,7 +922,6 @@ dialog::backdrop {
   color: #fff;
   cursor: move;
   touch-action: none;
-  user-select: none;
 }
 
 .w98-active-window > .w98-window-titlebar {

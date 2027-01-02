@@ -123,6 +123,8 @@
 .quill-ask { display: flex; gap: 6px; }
 .quill-ask__input { flex: 1; min-width: 0; }
 .quill-answer :where(p, ul, ol) { margin: 0 0 6px; }
+/* Folio's frame isn't selectable; what Quill answers and shows from pages and tools is, to copy. */
+.quill-answer, .quill-question, .quill-why, .quill-tool__result, .quill-error { -webkit-user-select: text; user-select: text; }
 .quill-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .quill-link { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--fl-accent-text); font: inherit; font-size: 0.8rem; cursor: pointer; }
 
