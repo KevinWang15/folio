@@ -36,8 +36,8 @@ ureq = { version = "3.5", default-features = false, features = ["rustls", "json"
 # The app itself: gpui and the OS pieces both platforms share. Elsewhere (Linux) only the
 # platform-neutral modules build, for their tests.
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
-gpui = { git = "https://github.com/KevinWang15/gpui", rev = "212cb94af70c479cb097a99ff0a9fdeb79bdfd4a" }
-gpui_platform = { git = "https://github.com/KevinWang15/gpui", rev = "212cb94af70c479cb097a99ff0a9fdeb79bdfd4a" }
+gpui = { git = "https://github.com/KevinWang15/gpui", rev = "970e2ce73937af022f44023ecd8e5ec3d4c68c46" }
+gpui_platform = { git = "https://github.com/KevinWang15/gpui", rev = "970e2ce73937af022f44023ecd8e5ec3d4c68c46" }
 async-channel = "2.5"
 global-hotkey = "0.10"
 image = { version = "0.25", default-features = false, features = ["png"] }
@@ -47,8 +47,8 @@ tray-icon = { version = "0.26", default-features = false }
 
 # Linux builds the search box only for design captures (the `capture` feature).
 [target.'cfg(target_os = "linux")'.dependencies]
-gpui = { git = "https://github.com/KevinWang15/gpui", rev = "212cb94af70c479cb097a99ff0a9fdeb79bdfd4a", optional = true }
-gpui_platform = { git = "https://github.com/KevinWang15/gpui", rev = "212cb94af70c479cb097a99ff0a9fdeb79bdfd4a", features = ["x11"], optional = true }
+gpui = { git = "https://github.com/KevinWang15/gpui", rev = "970e2ce73937af022f44023ecd8e5ec3d4c68c46", optional = true }
+gpui_platform = { git = "https://github.com/KevinWang15/gpui", rev = "970e2ce73937af022f44023ecd8e5ec3d4c68c46", features = ["x11"], optional = true }
 async-channel = { version = "2.5", optional = true }
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 raw-window-handle = { version = "0.6", optional = true }
