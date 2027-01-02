@@ -538,7 +538,12 @@ button[aria-busy='true']:disabled { cursor: progress; opacity: 0.85; }
     padding: 20px 24px 14px;
   }
   &__title { font-size: 1.04rem; font-weight: 620; }
-  &__body { padding: 8px 24px 22px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 18px; }
+  &__body {
+    padding: 8px 24px 22px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 18px;
+    // The body scrolls, so what's in it keeps its height. A child that scrolls sideways, such as a tab
+    // list, would otherwise shrink to nothing.
+    > *, > .fl-form-dialog > * { flex-shrink: 0; }
+  }
   // FormDialog's form: its fields lay out as the body's own children.
   .fl-form-dialog { display: contents; overflow-wrap: anywhere; }
   &__foot {
