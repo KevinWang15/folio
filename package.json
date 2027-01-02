@@ -33,7 +33,7 @@
     "@fastify/proxy-addr": "^5.1.3",
     "@fastify/static": "^10.1.12",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "diff": "^8.0.2",
+    "diff": "^10.0.1",
     "fastify": "^5.12.8",
     "lib0": "^0.2.99",
     "marked": "^17.0.0",
