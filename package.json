@@ -36,7 +36,7 @@
     "diff": "^8.0.2",
     "fastify": "^5.12.8",
     "lib0": "^0.2.99",
-    "marked": "^17.0.0",
+    "marked": "^18.4.4",
     "markora": "0.1.31",
     "meilisearch": "^0.63.0",
     "nodemailer": "^11.3.0",
