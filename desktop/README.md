@@ -209,9 +209,10 @@ scheme goes anywhere.
 Both versions, `native/Cargo.toml` and `shell/package.json`, must match (`scripts/version.sh`
 checks).
 
-**Windows**, on Linux (WSL or CI), with `rustup target add x86_64-pc-windows-gnu`, `mingw-w64`,
-Node 26 and `wine` (electron-builder uses it to set the window exe's icon and to make the
-uninstaller):
+**Windows**, on Linux (WSL) with `rustup target add x86_64-pc-windows-gnu`, `mingw-w64`, Node 26
+and `wine` with its 32-bit part (electron-builder uses it to set the window exe's icon and to run
+the installer's 32-bit stub, which makes the uninstaller). CI builds `folio.exe` on Linux and the
+installer on a Windows runner, because GitHub's Linux runners don't run 32-bit programs:
 
 ```sh
 desktop/scripts/build-windows.sh   # -> desktop/shell/dist/Folio-Setup-<version>.exe
