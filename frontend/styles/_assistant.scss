@@ -48,10 +48,6 @@
     }
   }
 
-  &[data-resizing],
-  &[data-moving] {
-    user-select: none;
-  }
   &[data-moving] .fl-ai-header { cursor: grabbing; }
   &[hidden] { display: none; }
   &:focus { outline: none; }
@@ -104,7 +100,6 @@
   &[tabindex] {
     cursor: grab;
     touch-action: none;
-    user-select: none;
     border-radius: calc(var(--fl-radius-lg) - 1px) calc(var(--fl-radius-lg) - 1px) 0 0;
   }
   &[tabindex]:focus-visible {

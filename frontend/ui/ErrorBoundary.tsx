@@ -38,7 +38,7 @@ export class ErrorBoundary extends Component<Props, State> {
       <main className="fl-auth-page" role="alert">
         <div className="fl-auth-page__card">
           <h1 className="fl-auth-page__title">{msg('Something went wrong')}</h1>
-          <p className="fl-muted fl-small">
+          <p className="fl-muted fl-small fl-selectable">
             {error.message || msg('An unexpected rendering error occurred.')}
           </p>
           <div className="fl-row fl-row--wrap">

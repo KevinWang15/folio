@@ -82,9 +82,9 @@ function PluginCard({ entry, index, count, onSettings }: {
 
       {entry.manifest.description && <p className="fl-muted fl-small">{entry.manifest.description}</p>}
 
-      {entry.error && <div data-plugin-error><Alert tone="danger">{entry.error}</Alert></div>}
+      {entry.error && <div className="fl-selectable" data-plugin-error><Alert tone="danger">{entry.error}</Alert></div>}
       {entry.conflicts?.map(conflict => (
-        <div key={conflict.hook} data-plugin-warning>
+        <div key={conflict.hook} className="fl-selectable" data-plugin-warning>
           <Alert tone="danger">
             {msg('On hold: {ownerName} already replaces {hook}. Turn one of them off.', { ownerName: conflict.ownerName, hook: conflict.hook })}
           </Alert>
@@ -92,7 +92,7 @@ function PluginCard({ entry, index, count, onSettings }: {
       ))}
       {entry.warnings.length > 0 && (
         <Alert tone="warning">
-          <ul className="fl-plugin__warnings">{entry.warnings.map(warning => <li key={warning} data-plugin-warning>{warning}</li>)}</ul>
+          <ul className="fl-plugin__warnings fl-selectable">{entry.warnings.map(warning => <li key={warning} data-plugin-warning>{warning}</li>)}</ul>
         </Alert>
       )}
 

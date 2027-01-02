@@ -1,0 +1,64 @@
+// What people can select. Folio is an app, so its frame isn't selectable: the sidebar, top bars, menus,
+// buttons, lists and dialogs. A drag across them or a double-click on a label highlights nothing, Ctrl/Cmd+A
+// outside a text field or the editor selects nothing, and a long press shows no callout on touch screens.
+//
+// What people read, write or copy opts back in, here and nowhere else:
+// - the content Folio draws, listed below: text fields; Markora's documents (.ProseMirror: the editor, and
+//   the read-only pages, comments and Ask AI answers it draws); MarkdownText (.fl-md: version previews,
+//   inline AI, plugins); the shared page, slides and diffs; Help's article; Ask AI's own messages and
+//   errors; code;
+// - the `fl-selectable` class, for a value in the frame that people copy: a link, an email, an ID, an error.
+// Inside content, controls (and what they hold), a diff's line numbers and signs, a Help heading's # link
+// and a code block's bar stay unselectable.
+//
+// `cursor` is left alone: browsers show the arrow over the frame's text and the text cursor over content.
+// Dragging works either way. Safari needs `-webkit-user-select`, and text fields and contenteditable set to
+// text under an unselectable ancestor, or they can't be edited. Plugins follow the same rule
+// (docs/help/plugins/api.md#styling); this is in the base layer, so a plugin's own `user-select` wins.
+
+@mixin selectable {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+@mixin unselectable {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+@layer fl-base {
+  // The body rather than #root, so what's portaled to it (menus, popovers, Markora's pickers) is frame too.
+  // Chromium's own stylesheet makes a modal dialog selectable again (`dialog:modal`), so dialogs are named.
+  body,
+  dialog {
+    @include unselectable;
+  }
+
+  input,
+  textarea,
+  [contenteditable]:not([contenteditable='false']),
+  .ProseMirror,
+  .fl-md,
+  .fl-reader__article,
+  .fl-present__page,
+  .fl-diff,
+  .fl-help__article,
+  .fl-ai-bubble,
+  .fl-ai-error,
+  code,
+  pre,
+  .fl-selectable {
+    @include selectable;
+  }
+
+  :is(button, .fl-btn),
+  :is(button, .fl-btn) *,
+  .fl-diff__ln,
+  .fl-diff__sigil,
+  .fl-help__anchor,
+  .fl-help-code__bar {
+    @include unselectable;
+  }
+}

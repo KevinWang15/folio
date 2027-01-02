@@ -254,7 +254,6 @@
     color: var(--fl-text-muted);
     font-size: 0.87rem;
     cursor: pointer;
-    user-select: none;
     &:hover, &:has([aria-haspopup="menu"][aria-expanded="true"]) { --_row-bg: var(--fl-bg-hover); color: var(--fl-text); }
     &.is-active { --_row-bg: var(--fl-accent-soft); color: var(--fl-accent-text); font-weight: 540; }
   }
@@ -734,8 +733,8 @@
     &--added { background: color-mix(in srgb, var(--fl-success) 14%, transparent); color: var(--fl-text); }
     &--removed { background: color-mix(in srgb, var(--fl-danger) 14%, transparent); color: var(--fl-text); }
   }
-  &__ln { color: var(--fl-text-faint); user-select: none; text-align: right; padding-right: 8px; }
-  &__sigil { font-weight: 700; user-select: none; }
+  &__ln { color: var(--fl-text-faint); text-align: right; padding-right: 8px; }
+  &__sigil { font-weight: 700; }
   &__gap {
     padding: 3px 10px;
     color: var(--fl-text-faint);

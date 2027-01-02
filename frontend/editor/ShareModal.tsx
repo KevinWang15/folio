@@ -178,7 +178,7 @@ export function ShareModal({ onClose, documentId, documentTitle, canShare, canMa
       <QRCode value={created.url} size={88} />
       <div>
         <strong>{msg('Copy your link now. It’s shown only once.')}</strong>
-        <p className="fl-small">{created.url}</p>
+        <p className="fl-small fl-selectable">{created.url}</p>
         <CopyButton value={created.url} label={msg('Copy share URL')} />
       </div>
     </div>}
@@ -213,7 +213,7 @@ export function ShareModal({ onClose, documentId, documentTitle, canShare, canMa
         {!details.mailEnabled && <p className="fl-muted fl-small">{msg('Email invitations are unavailable. You can still create a share link.')}</p>}
         {details.invitations.length > 0 && <strong>{msg('Pending invitations')}</strong>}
         {details.invitations.map(item => <div key={item.id} className="fl-share__row">
-          <div>{item.email} · {roles[item.role]}
+          <div><span className="fl-selectable">{item.email}</span> · {roles[item.role]}
             <p>{coverageLabel(item)} · {msg('Expires {date}', { date: formatDateTime(item.expiresAt) })}</p>
           </div>
           <Button size="sm" onClick={() => remove(invitationPath(item.id), msg('Cancel invitation'), msg('{email} will no longer be able to accept it.', { email: item.email }))}>{msg('Cancel')}</Button>
@@ -287,7 +287,7 @@ export function ShareModal({ onClose, documentId, documentTitle, canShare, canMa
         {publicGrants.length > published.length && <Alert tone="warning">{msg('Other grants for “Anyone” also exist. Check People before changing public access.')}</Alert>}
         {published.length ? <>
           <div className="fl-share__row fl-card">
-            <div><Badge tone="success">{msg('Published')}</Badge><p><a href={publicUrl} target="_blank" rel="noreferrer">{publicUrl}</a></p></div>
+            <div><Badge tone="success">{msg('Published')}</Badge><p className="fl-selectable"><a href={publicUrl} target="_blank" rel="noreferrer">{publicUrl}</a></p></div>
             <CopyButton value={publicUrl} label={msg('Copy public URL')} />
           </div>
           {published.map(b => <div key={b.id} className="fl-share__row">

@@ -161,13 +161,13 @@ function GroupCard({ group, members, canWrite, open, reload }: {
                 <td>
                   <div className="fl-group__person">
                     <Avatar name={member.name} src={member.avatar} size={32} soft />
-                    <div>
+                    <div className="fl-selectable">
                       {member.name}
                       <span className="fl-group__handle">@{member.username}</span>
                     </div>
                   </div>
                 </td>
-                <td className="fl-group__username">@{member.username}</td>
+                <td className="fl-group__username fl-selectable">@{member.username}</td>
                 <td className="fl-group__role">
                   {member.isManager ? <span className="fl-group__manager"><Icon name="shield" size={14} /> {msg('Manager')}</span> : msg('Member')}
                 </td>

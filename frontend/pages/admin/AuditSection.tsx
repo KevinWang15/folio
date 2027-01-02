@@ -138,7 +138,7 @@ export function AuditSection() {
                         <td>
                           <span title={entry.action}><Badge tone={actionTone(entry.action)}>{AUDIT_ACTION_LABELS[entry.action]}</Badge></span>
                         </td>
-                        <td className="fl-small">
+                        <td className="fl-small fl-selectable">
                           {entry.actor ? (
                             <span>
                               <strong>{entry.actor.name}</strong>{' '}
@@ -159,7 +159,7 @@ export function AuditSection() {
                             <> <code className="fl-audit__id">{entry.targetId.slice(0, 12)}</code></>
                           )}
                         </td>
-                        <td className="fl-small fl-faint">{entry.ip ?? '—'}</td>
+                        <td className="fl-small fl-faint fl-selectable">{entry.ip ?? '—'}</td>
                         <td className="fl-table__actions">
                           {hasPayload && (
                             <Button

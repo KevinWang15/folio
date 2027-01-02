@@ -83,7 +83,7 @@ export function UsersSection() {
                     <td>
                       <div className="fl-sections__person">
                         <Avatar name={user.name} src={user.avatar} size={28} />
-                        <div>
+                        <div className="fl-selectable">
                           <strong>{user.name}</strong>
                           <span>
                             @{user.username}{user.email ? ` · ${user.email}` : ''}
